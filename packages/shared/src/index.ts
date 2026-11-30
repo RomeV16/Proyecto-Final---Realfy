@@ -1169,6 +1169,7 @@ export type { InvoiceAmounts, InvoiceLineInput } from './comprobante-engine/invo
 // DTOs — emision de comprobantes, emisores y puntos de venta
 export {
   IvaArrayItemSchema,
+  RenglonSchema,
   TributoSchema,
   OpcionalSchema,
   CbteAsocSchema,

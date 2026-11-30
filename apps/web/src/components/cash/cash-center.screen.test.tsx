@@ -43,7 +43,7 @@ const BETO = '77777777-7777-4777-8777-777777777777';
 const CONTRACT = '88888888-8888-4888-8888-888888888888';
 const RECEIPT = '99999999-9999-4999-8999-999999999999';
 
-const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
+const nb = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
 const ACCOUNTS = {
   items: [
@@ -571,14 +571,14 @@ describe('Caja: movimientos', () => {
     expect(await within(dialog).findByText('Elegí una cuenta de destino de otra moneda')).toBeInTheDocument();
 
     await user.selectOptions(to, BANCO_USD);
-    await user.type(within(dialog).getByLabelText(/^Importe que sale ARS/), '120000');
+    await user.type(within(dialog).getByLabelText(/^Importe que sale ARS/), '120.000');
     await user.type(within(dialog).getByLabelText(/^Tipo de cambio/), '0,0008');
     expect(nb(within(dialog).getByText(/^Entran/).textContent)).toContain('US$ 96,00');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe('/cash-movements/conversion');
-    expect(bodyOf(0)).toMatchObject({ fromAccountId: CAJA, toAccountId: BANCO_USD, amount: '120000', rate: '0.0008', note: null });
+    expect(bodyOf(0)).toMatchObject({ fromAccountId: CAJA, toAccountId: BANCO_USD, amount: '120000.00', rate: '0.0008', note: null });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Conversión registrada'));
 
     // Cambiar el origen limpia el destino.
@@ -617,14 +617,14 @@ describe('Caja: custodia', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Entregar a Ana Ejemplo')).toBeInTheDocument();
     const amount = within(dialog).getByLabelText(/Importe a entregar/);
-    expect(amount).toHaveValue('46500.00');
+    expect(amount).toHaveValue('46500');
     await user.clear(amount);
-    await user.type(amount, '1000');
+    await user.type(amount, '1.000');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar entrega' }));
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/custody/${CUST_ANA}/deliver`);
-    expect(bodyOf(0)).toEqual({ amount: '1000', date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: null });
+    expect(bodyOf(0)).toEqual({ amount: '1000.00', date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: null });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('45.500,00')));
   });
 
@@ -657,7 +657,7 @@ describe('Caja: custodia', () => {
     await user.clear(amount);
     await user.type(amount, 'mucho');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar entrega' }));
-    expect(await within(dialog).findByText(/Ingresá un importe mayor a cero/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Escribí el número así/)).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
   });
 
@@ -758,7 +758,7 @@ describe('Caja: saldo inicial de una cuenta', () => {
     const user = userEvent.setup();
     const dialog = await openFor(user, 'Custodia Beto');
     expect(within(dialog).getByText('Saldo inicial de Custodia Beto (Beto Prueba)')).toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText(/Importe en USD/), '800,50');
+    await user.type(within(dialog).getByLabelText(/Importe en USD/), '1.800,50');
     await user.type(within(dialog).getByLabelText('Fecha de corte'), '2026-10-31');
     await user.type(within(dialog).getByLabelText(/Motivo/), 'Custodia al corte de octubre');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar saldo inicial' }));
@@ -768,7 +768,7 @@ describe('Caja: saldo inicial de una cuenta', () => {
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/financial-accounts/${CUST_BETO}/opening-balance`);
-    expect(bodyOf(0)).toEqual({ amount: '800.50', date: '2026-10-31', reason: 'Custodia al corte de octubre' });
+    expect(bodyOf(0)).toEqual({ amount: '1800.50', date: '2026-10-31', reason: 'Custodia al corte de octubre' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Saldo inicial guardado.'));
   });
 
@@ -778,7 +778,7 @@ describe('Caja: saldo inicial de una cuenta', () => {
     const dialog = await openFor(user, 'Caja ARS');
     await user.type(within(dialog).getByLabelText(/Importe en ARS/), 'abc');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar saldo inicial' }));
-    expect(await within(dialog).findByText(/Ingresá el importe con hasta 2 decimales/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Escribí el número así/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Escribí el motivo/)).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
   });

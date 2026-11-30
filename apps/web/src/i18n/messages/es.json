@@ -5935,7 +5935,15 @@
   "cuit": {
    "invalid": "El CUIT/CUIL ingresado no es válido"
   },
-  "outOfRange": "El valor está fuera del rango permitido"
+  "outOfRange": "El valor está fuera del rango permitido",
+  "numberFormat": "Escribí el número así: 1.500,25 (punto para los miles, coma para los decimales).",
+  "numberNegative": "No puede ser negativo.",
+  "numberGroupAmbiguous": "Es ambiguo: «25.123» puede ser 25,123 o 25123. Escribí «25,123» para veinticinco con decimales, o «25123» (sin separador) para veinticinco mil ciento veintitrés.",
+  "numberTooLargePercent": "El porcentaje es demasiado grande (hasta 100).",
+  "numberTooLargeQuantity": "La cantidad es demasiado grande.",
+  "numberCurrencyMismatch": "El importe trae el símbolo de otra moneda (por ejemplo dólares en un campo en pesos). Pegalo sin el símbolo o cambiá la moneda del campo.",
+  "numberTooLargePercentOpen": "El porcentaje es demasiado grande (hasta 9999,99).",
+  "numberNoSymbol": "Escribí solo el número, sin símbolo de moneda."
  },
  "payments": {
   "title": "Pagos y deuda",
@@ -10260,5 +10268,17 @@
  "actionGate": {
   "title": "No tenés permiso para ver esta pantalla",
   "body": "Tu rol no tiene acceso a esta sección. Pedile al administrador que lo habilite si lo necesitás."
+ },
+ "draftNumbers": {
+  "title": "Hay importes del borrador que hay que volver a escribir porque no se pueden convertir sin cambiar su valor:",
+  "dismiss": "Entendido",
+  "fields": {
+   "rentAmount": "Alquiler mensual",
+   "depositAmount": "Depósito",
+   "customAdjustmentPct": "Porcentaje de ajuste",
+   "repairPreauthLimit": "Límite de reparaciones propio",
+   "lessorPct": "Porcentaje de cobro de {name}",
+   "guaranteeAmount": "Importe de la garantía {n}"
+  }
  }
 }

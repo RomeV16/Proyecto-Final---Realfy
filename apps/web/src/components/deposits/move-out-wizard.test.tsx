@@ -147,6 +147,34 @@ describe('MoveOutWizard', () => {
     expect(body.items).toHaveLength(2);
   });
 
+  it('CP-3045 — egreso: «1.500,50» en un renglón y «1.250,5» de cambio llegan como 1500.50 y 1250.5', async () => {
+    setup();
+    await userEvent.type(await screen.findByLabelText(/Tipo de cambio/), '1.250,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Ver la liquidación' }));
+    await screen.findByText('Total adeudado');
+    expect(String(apiClient.mock.calls.find(([p]) => String(p).includes('preview'))![0])).toContain('rate=1250.5');
+    const cerradura = screen.getByLabelText('Importe: Cerradura');
+    await userEvent.clear(cerradura);
+    await userEvent.type(cerradura, '1.500,50');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Borrador guardado'));
+    const [, init] = calls('/move-out').find(([, i]) => i?.method === 'POST')!;
+    const body = JSON.parse(init.body);
+    expect(body.rate).toBe('1250.5');
+    expect(body.items.map((i: { amount: string }) => i.amount)).toContain('1500.50');
+  });
+
+  it('CP-3045 — egreso: «65.5» en un renglón bloquea guardar y confirmar y se explica', async () => {
+    setup();
+    await toItems();
+    const cerradura = screen.getByLabelText('Importe: Cerradura');
+    await userEvent.clear(cerradura);
+    await userEvent.type(cerradura, '65.5');
+    await userEvent.tab();
+    expect((await screen.findAllByText(/Usá coma para los decimales y punto para los miles/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+  });
+
   it('confirma con diálogo: guarda y confirma una sola vez', async () => {
     const { onDone } = setup();
     await toItems();
@@ -272,16 +300,20 @@ describe('moveOutTotals', () => {
         { kind: 'Deduccion', description: 'b', amount: '99', included: false },
       ],
       { ...PREVIEW.deposit, refundable: '5000.00' },
+      'es',
     );
     expect(t).toMatchObject({ totalOwed: '1000.50', refundToTenant: '3999.50', owedByTenant: '0.00' });
   });
 
   it('sin depósito todo es deuda', () => {
-    expect(moveOutTotals([{ kind: 'Cargo', description: 'a', amount: '10', included: true }], null).owedByTenant).toBe('10.00');
+    expect(moveOutTotals([{ kind: 'Cargo', description: 'a', amount: '10', included: true }], null, 'es').owedByTenant).toBe('10.00');
   });
 
   it('parseSigned acepta negativos y rechaza texto', () => {
-    expect(parseSigned('-5,5')).toBe('-5.5');
-    expect(parseSigned('x')).toBeNull();
+    expect(parseSigned('-5,5', 'es')).toBe('-5.50');
+    expect(parseSigned('-1.500', 'es')).toBe('-1500.00');
+    expect(parseSigned('-5.5', 'es')).toBeNull();
+    expect(parseSigned('-5.5', 'en')).toBe('-5.50');
+    expect(parseSigned('x', 'es')).toBeNull();
   });
 });

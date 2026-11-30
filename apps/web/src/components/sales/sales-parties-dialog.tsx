@@ -1,7 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { FULL_SHARE_UNITS, pctToUnits } from '@realfy/shared';
+import { AmountInput } from '@/components/ui/amount-input';
+import { editableAmount, PERCENT_4, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { apiClient } from '@/lib/api-client';
 import { personName, type SalesParty } from '@/lib/sales';
 import { toast } from '@/lib/toast';
@@ -9,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormDialogFooter } from '@/components/ui/form-dialog-footer';
-import { Input } from '@/components/ui/input';
+import { inputStyles } from '@/components/ui/input';
 import { PersonPicker } from '@/components/parties/person-picker';
 
 interface Row {
@@ -31,8 +34,9 @@ const ROLES = ['Comprador', 'Vendedor'] as const;
 /** Partes de la operación: compradores y vendedores con su parte de cada lado (cada lado suma 100 %). */
 export function SalesPartiesDialog({ operationId, parties, onClose, onDone }: Props) {
   const t = useTranslations('sales.parties');
+  const locale = useLocale() as NumberLocale;
   const [rows, setRows] = useState<Row[]>(() =>
-    parties.map((p) => ({ role: p.role, personId: p.personId, name: personName(p.person), sharePct: String(Number(p.sharePct)) })),
+    parties.map((p) => ({ role: p.role, personId: p.personId, name: personName(p.person), sharePct: editableAmount(p.sharePct, locale) })),
   );
   const [error, setError] = useState<unknown>(null);
   const [sumError, setSumError] = useState('');
@@ -46,15 +50,18 @@ export function SalesPartiesDialog({ operationId, parties, onClose, onDone }: Pr
     setRows([...rows, { role, personId: person.id, name: personName(person), sharePct }]);
   }
 
-  const sideSum = (role: string) => rows.filter((r) => r.role === role).reduce((sum, r) => sum + Math.round(Number(r.sharePct.replace(',', '.')) * 10000), 0);
+  /** El porcentaje escrito de una parte como decimal con punto (`null` si no se entiende o no es mayor que cero). */
+  const shareOf = (r: Row) => readAmount(r.sharePct, locale, { ...PERCENT_4, positive: true });
+  /** Suma de un lado en diezmilésimas de punto porcentual, exacta (no pasa por coma flotante). */
+  const sideSum = (role: string) => rows.filter((r) => r.role === role).reduce((sum, r) => sum + pctToUnits(shareOf(r) ?? '0'), 0);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (rows.some((r) => !(Number(r.sharePct.replace(',', '.')) > 0))) {
+    if (rows.some((r) => shareOf(r) === null)) {
       setSumError(t('shareError'));
       return;
     }
-    const wrong = ROLES.find((role) => rows.some((r) => r.role === role) && sideSum(role) !== 1_000_000);
+    const wrong = ROLES.find((role) => rows.some((r) => r.role === role) && sideSum(role) !== FULL_SHARE_UNITS);
     if (wrong) {
       setSumError(t('sumError', { role: t(`roles.${wrong}`) }));
       return;
@@ -65,7 +72,7 @@ export function SalesPartiesDialog({ operationId, parties, onClose, onDone }: Pr
     try {
       await apiClient(`/sales-operations/${operationId}/parties`, {
         method: 'PUT',
-        body: JSON.stringify({ parties: rows.map((r) => ({ role: r.role, personId: r.personId, sharePct: r.sharePct.replace(',', '.') })) }),
+        body: JSON.stringify({ parties: rows.map((r) => ({ role: r.role, personId: r.personId, sharePct: shareOf(r) })) }),
       });
       toast.success(t('saved'));
       onDone();
@@ -97,12 +104,12 @@ export function SalesPartiesDialog({ operationId, parties, onClose, onDone }: Pr
                     <span className="flex-1 text-sm text-[var(--color-text)]">{r.name}</span>
                     <label className="flex items-center gap-1 text-sm text-[var(--color-muted)]">
                       <span className="sr-only">{t('share', { name: r.name })}</span>
-                      <Input
+                      <AmountInput
                         aria-label={t('share', { name: r.name })}
-                        inputMode="decimal"
-                        className="w-24"
+                        spec={{ ...PERCENT_4, positive: true }}
+                        className={inputStyles({ className: 'w-24' })}
                         value={r.sharePct}
-                        onChange={(e) => setRows(rows.map((x) => (x === r ? { ...x, sharePct: e.target.value } : x)))}
+                        onChange={(sharePct) => setRows(rows.map((x) => (x === r ? { ...x, sharePct } : x)))}
                       />
                       %
                     </label>

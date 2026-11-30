@@ -405,7 +405,7 @@ describe('Locadores: cuenta corriente', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Guardar saldo inicial' }));
     await user.click(await screen.findByRole('button', { name: 'Sí, guardar' }));
     expect(await within(dialog).findByText(/ya está en un estado de cuenta emitido/)).toBeInTheDocument();
-    expect(bodyOf(0)).toEqual({ currency: 'USD', amount: '0', date: '2026-10-31', reason: 'corrección' });
+    expect(bodyOf(0)).toEqual({ currency: 'USD', amount: '0.00', date: '2026-10-31', reason: 'corrección' });
   });
 
   it('pago al locador: propone lo pendiente fuera de custodia, ofrece solo cuentas de la moneda y registra (CP-474)', async () => {
@@ -415,20 +415,22 @@ describe('Locadores: cuenta corriente', () => {
     await screen.findByRole('heading', { name: 'Cuenta corriente de Ana Locadora' });
     await user.click(screen.getByRole('button', { name: 'Registrar pago al locador' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('46000.00');
+    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('46000');
     const account = within(dialog).getByLabelText(/Cuenta/);
     await waitFor(() => expect(within(account).getAllByRole('option')).toHaveLength(2));
     expect(within(account).queryByRole('option', { name: 'Custodia Ana' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Registrar pago' }));
     expect(await within(dialog).findByText('Elegí la cuenta de donde sale el dinero.')).toBeInTheDocument();
 
+    await user.clear(within(dialog).getByLabelText(/Importe/));
+    await user.type(within(dialog).getByLabelText(/Importe/), '45.000,50');
     await user.selectOptions(account, CAJA);
     await user.selectOptions(within(dialog).getByLabelText(/Forma de pago/), 'EntregaEfectivo');
     await user.type(within(dialog).getByLabelText(/Nota/), 'adelanto');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar pago' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/owners/${ANA}/payouts`);
-    expect(bodyOf(0)).toMatchObject({ accountId: CAJA, method: 'EntregaEfectivo', amount: '46000.00', note: 'adelanto' });
+    expect(bodyOf(0)).toMatchObject({ accountId: CAJA, method: 'EntregaEfectivo', amount: '45000.50', note: 'adelanto' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Pago registrado')));
   });
 

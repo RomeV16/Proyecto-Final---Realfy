@@ -277,7 +277,7 @@ describe('BillDocumentDetailScreen', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Aceptar y cargar' }));
     await waitFor(() => expect(accept).toHaveBeenCalled());
     const options = accept.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(options[1].body as string)).toEqual({ serviceId: 's2', amount: '19000.5' });
+    expect(JSON.parse(options[1].body as string)).toEqual({ serviceId: 's2', amount: '19000.50' });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Boleta cargada'));
   });
 
@@ -397,11 +397,11 @@ describe('acceptBody', () => {
   });
 
   it('manda lo que se cambió, incluido sacar el vencimiento', () => {
-    expect(acceptBody('s1', { period: '2026-09', installmentLabel: '09/2026', amount: '120,5', dueDate: '' }, [line])).toEqual({
+    expect(acceptBody('s1', { period: '2026-09', installmentLabel: '09/2026', amount: '120.50', dueDate: '' }, [line])).toEqual({
       serviceId: 's1',
       period: '2026-09',
       installmentLabel: '09/2026',
-      amount: '120.5',
+      amount: '120.50',
       dueDate: null,
     });
   });

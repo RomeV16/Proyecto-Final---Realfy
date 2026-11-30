@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { PaymentMethod } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount, today } from '@/lib/cash';
+import { today } from '@/lib/cash';
 import { DEPOSIT_HOLDERS, DEPOSIT_KINDS, CURRENCIES, personName, type SalesDeposit, type SalesOperation } from '@/lib/sales';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -140,7 +140,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
               method: 'POST',
               body: JSON.stringify({
                 kind: v.kind,
-                amount: parsePositiveAmount(v.amount),
+                amount: v.amount,
                 currency: v.currency,
                 holder: v.holder,
                 payerPersonId: v.payerPersonId || null,
@@ -177,7 +177,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
           description={t(`dialog.${action.kind}Description`)}
           fields={[
             { name: 'at', label: t('dialog.date'), kind: 'date', required: true },
-            { name: 'amount', label: t('dialog.amountOptional'), kind: 'amount', hint: t('dialog.amountHint') },
+            { name: 'amount', label: t('dialog.amountOptional'), kind: 'amount', hint: t('dialog.amountHint'), currency: action.deposit.currency },
             ...(action.kind === 'refund' ? [methodField(t, action.deposit.holder === 'Inmobiliaria')] : []),
             { name: 'note', label: t(action.kind === 'forfeit' ? 'dialog.reason' : 'dialog.note'), kind: 'textarea', required: action.kind === 'forfeit' },
           ]}
@@ -188,7 +188,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
           request={(v) =>
             apiClient(`${base}/${action.deposit.id}/${action.kind}`, {
               method: 'POST',
-              body: JSON.stringify({ at: v.at, amount: v.amount ? (parsePositiveAmount(v.amount) ?? undefined) : undefined, method: v.method || undefined, note: v.note || undefined }),
+              body: JSON.stringify({ at: v.at, amount: v.amount || undefined, method: v.method || undefined, note: v.note || undefined }),
             })
           }
           onClose={() => setAction(null)}
@@ -229,7 +229,7 @@ function methodField(t: T, agencyHolds: boolean): FieldDef {
 function addFields(t: T, buyers: Array<{ value: string; label: string }>): FieldDef[] {
   return [
     { name: 'kind', label: t('dialog.kind'), kind: 'select', required: true, options: DEPOSIT_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) })) },
-    { name: 'amount', label: t('dialog.amount'), kind: 'amount', required: true },
+    { name: 'amount', label: t('dialog.amount'), kind: 'amount', required: true, currencyField: 'currency' },
     { name: 'currency', label: t('dialog.currency'), kind: 'select', required: true, options: CURRENCIES.map((c) => ({ value: c, label: c })) },
     { name: 'holder', label: t('dialog.holder'), kind: 'select', required: true, hint: t('dialog.holderHint'), options: DEPOSIT_HOLDERS.map((h) => ({ value: h, label: t(`holders.${h}`) })) },
     { name: 'payerPersonId', label: t('dialog.payer'), kind: 'select', visible: () => buyers.length > 0, options: buyers },

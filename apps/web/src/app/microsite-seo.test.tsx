@@ -174,8 +174,8 @@ describe('filtros del sitio público', () => {
       />,
     );
     expect(screen.getByLabelText('Zona')).toHaveValue('Córdoba');
-    expect(screen.getByLabelText('Precio desde')).toHaveValue(100000);
-    expect(screen.getByLabelText('Precio hasta')).toHaveValue(500000);
+    expect(screen.getByLabelText('Precio desde')).toHaveValue('100000');
+    expect(screen.getByLabelText('Precio hasta')).toHaveValue('500000');
     expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
   });
 });
@@ -205,7 +205,7 @@ describe('páginas del sitio público', () => {
       'mi-inmo',
       expect.objectContaining({ city: 'Córdoba', minPrice: '100', maxPrice: '900', page: 1 }),
     );
-    expect(screen.getByLabelText('Precio desde')).toHaveValue(100);
+    expect(screen.getByLabelText('Precio desde')).toHaveValue('100');
     const next = screen.getByRole('link', { name: /Siguiente/ });
     expect(next.getAttribute('href')).toContain('minPrice=100');
     expect(next.getAttribute('href')).toContain('maxPrice=900');

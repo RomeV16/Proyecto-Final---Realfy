@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@/lib/amount-input';
 import type { IndexType } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
@@ -29,6 +30,7 @@ const MAX_BULK_ROWS = 200;
 export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPasteDialogProps) {
   const t = useTranslations('indexData');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
 
   const [indexType, setIndexType] = useState<IndexType>(initialType);
   const [text, setText] = useState('');
@@ -40,7 +42,7 @@ export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPas
     setText('');
   }, [open, initialType]);
 
-  const parsed = useMemo(() => parseBulk(text, indexType), [text, indexType]);
+  const parsed = useMemo(() => parseBulk(text, indexType, locale), [text, indexType, locale]);
   const tooMany = parsed.rows.length > MAX_BULK_ROWS;
   const canSubmit = parsed.rows.length > 0 && parsed.errors.length === 0 && !tooMany && !saving;
   const monthly = granularityOf(indexType) === 'month';

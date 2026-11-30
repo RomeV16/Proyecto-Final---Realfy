@@ -4,6 +4,12 @@ import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import { ApiRequestError } from '@/lib/api-client';
+
+// Los hooks leen el idioma de la interfaz; acá no hay proveedor.
+vi.mock('next-intl', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next-intl')>()),
+  useLocale: () => 'es',
+}));
 import { fieldErrorsFromApi, useSchemaMessages, useZodForm, type FormSchema } from './use-zod-form';
 
 type Values = { name: string; email: string };

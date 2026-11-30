@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { custodyAccounts, deliverFormSchema, personLabel, today, type DeliverFormValues, type FinancialAccount } from '@/lib/cash';
 import { toast } from '@/lib/toast';
@@ -15,6 +16,8 @@ import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Textarea } from '@/components/ui/textarea';
 import { formatMoney } from '@/lib/format';
+import { AmountInput } from '@/components/ui/amount-input';
+import { editableAmount, MONEY_POSITIVE } from '@/lib/amount-input';
 
 interface Props {
   accounts: FinancialAccount[];
@@ -83,9 +86,11 @@ export function CustodyPanel({ accounts, loading, error, canManage, onChanged }:
 function DeliverDialog({ account, onClose, onDone }: { account: FinancialAccount; onClose: () => void; onDone: () => void }) {
   const t = useTranslations('cash');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: deliverFormSchema,
-    initialValues: { amount: account.balance, date: today(), note: '' } satisfies DeliverFormValues,
+    currencyOf: () => account.currency,
+    initialValues: { amount: editableAmount(account.balance, locale), date: today(), note: '' } satisfies DeliverFormValues,
     translate: useSchemaMessages(),
   });
   const owner = personLabel(account.owner) || account.name;
@@ -114,7 +119,7 @@ function DeliverDialog({ account, onClose, onDone }: { account: FinancialAccount
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label={t('custody.amount', { currency: account.currency })} hint={t('custody.amountHint')} error={errors.amount}>
-              {(c) => <Input {...c} inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency: account.currency }} value={values.amount} onChange={(v) => set('amount', v)} />}
             </FormField>
             <FormField label={t('custody.date')} error={errors.date} required>
               {(c) => <Input {...c} type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />}

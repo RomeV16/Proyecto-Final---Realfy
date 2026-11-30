@@ -1,8 +1,9 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
-import { parseDecimal } from '@realfy/shared';
-import type { AdvancedStepData, CbteAsocRow, OpcionalRow, TributoRow } from './invoice-wizard-state';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { readAmount, type NumberLocale } from '@/lib/amount-input';
+import { TRIBUTE_AMOUNT, TRIBUTE_RATE, type AdvancedStepData, type CbteAsocRow, type OpcionalRow, type TributoRow } from './invoice-wizard-state';
 
 interface Props {
   value: AdvancedStepData;
@@ -27,7 +28,7 @@ const input =
 const small = 'w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30';
 
 /** Validaciones de lo que ARCA exige en este paso. Cada clave es un mensaje de `step4.errors`. */
-export function advancedErrors(value: AdvancedStepData, concepto: number, cbteFch: string, requiresAssoc: boolean): string[] {
+export function advancedErrors(value: AdvancedStepData, concepto: number, cbteFch: string, requiresAssoc: boolean, locale: NumberLocale): string[] {
   const errors: string[] = [];
   if (concepto !== 1) {
     if (!value.fchServDesde || !value.fchServHasta || !value.fchVtoPago) errors.push('serviceRequired');
@@ -44,8 +45,8 @@ export function advancedErrors(value: AdvancedStepData, concepto: number, cbteFc
       value.cbtesAsoc.every((c) => [c.tipo, c.ptoVta, c.nro].every((n) => /^\d+$/.test(n) && Number(n) > 0));
     if (!ok) errors.push('assocRequired');
   }
-  const amountOk = (raw: string) => parseDecimal(raw) !== null;
-  if (value.tributos.some((x) => !amountOk(x.importe) || !amountOk(x.alic) || (x.baseImp !== '' && !amountOk(x.baseImp)))) {
+  const amountOk = (raw: string, spec = TRIBUTE_AMOUNT) => readAmount(raw, locale, spec) !== null;
+  if (value.tributos.some((x) => !amountOk(x.importe) || !amountOk(x.alic, TRIBUTE_RATE) || (x.baseImp !== '' && !amountOk(x.baseImp)))) {
     errors.push('tributoAmount');
   }
   if (value.opcionales.some((o) => o.id.trim() === '' || o.valor.trim() === '')) errors.push('opcionalIncomplete');
@@ -54,9 +55,10 @@ export function advancedErrors(value: AdvancedStepData, concepto: number, cbteFc
 
 export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, cbteFch, requiresAssoc, previewing }: Props) {
   const t = useTranslations('invoices.newInvoice.step4');
+  const locale = useLocale() as NumberLocale;
 
   const serviceRequired = concepto !== 1;
-  const errors = advancedErrors(value, concepto, cbteFch, requiresAssoc);
+  const errors = advancedErrors(value, concepto, cbteFch, requiresAssoc, locale);
   const isValid = errors.length === 0;
 
   const patchTributo = (idx: number, patch: Partial<TributoRow>) =>
@@ -179,15 +181,15 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, cbt
                 </div>
                 <div>
                   <label htmlFor={`trib-base-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribBase')}</label>
-                  <input id={`trib-base-${idx}`} type="text" inputMode="decimal" value={trib.baseImp} onChange={(e) => patchTributo(idx, { baseImp: e.target.value })} className={`${small} tabular-nums`} />
+                  <AmountInput id={`trib-base-${idx}`} spec={TRIBUTE_AMOUNT} value={trib.baseImp} onChange={(baseImp) => patchTributo(idx, { baseImp })} className={`${small} tabular-nums`} />
                 </div>
                 <div>
                   <label htmlFor={`trib-alic-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribAlic')}</label>
-                  <input id={`trib-alic-${idx}`} type="text" inputMode="decimal" value={trib.alic} onChange={(e) => patchTributo(idx, { alic: e.target.value })} className={`${small} tabular-nums`} />
+                  <AmountInput id={`trib-alic-${idx}`} spec={TRIBUTE_RATE} value={trib.alic} onChange={(alic) => patchTributo(idx, { alic })} className={`${small} tabular-nums`} />
                 </div>
                 <div>
                   <label htmlFor={`trib-imp-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribImporte')}</label>
-                  <input id={`trib-imp-${idx}`} type="text" inputMode="decimal" value={trib.importe} onChange={(e) => patchTributo(idx, { importe: e.target.value })} className={`${small} tabular-nums`} />
+                  <AmountInput id={`trib-imp-${idx}`} spec={TRIBUTE_AMOUNT} value={trib.importe} onChange={(importe) => patchTributo(idx, { importe })} className={`${small} tabular-nums`} />
                 </div>
                 <button
                   type="button"

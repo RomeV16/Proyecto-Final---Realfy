@@ -1,14 +1,16 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Input } from '@/components/ui/input';
+import { AmountInput } from '@/components/ui/amount-input';
+import { Input, inputStyles } from '@/components/ui/input';
+import { PERCENT_4 } from '@/lib/amount-input';
 import { Select } from '@/components/ui/select';
 import type { StaffUserOption } from './use-staff-users';
 
 /** Porcentaje de una fila (coorretaje o comisión). */
 export function PctInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <Input aria-label={label} placeholder="%" inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} className="w-24" />
+    <AmountInput aria-label={label} placeholder="%" spec={PERCENT_4} value={value} onChange={onChange} className={inputStyles({ className: 'w-24' })} />
   );
 }
 

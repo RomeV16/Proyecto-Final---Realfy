@@ -92,6 +92,7 @@ describe('Convenios del contrato (CP-2030 a CP-2034)', () => {
 
     await user.selectOptions(within(dialog).getByLabelText('Período de ajuste'), 'Semestral');
     await user.type(within(dialog).getByLabelText('Descuento'), '7,5');
+    await user.type(within(dialog).getByLabelText('Alquiler acordado'), '1.500');
     await user.type(within(dialog).getByLabelText('Notas'), 'Acuerdo firmado');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
 
@@ -101,7 +102,7 @@ describe('Convenios del contrato (CP-2030 a CP-2034)', () => {
     expect(writes[0].body).toMatchObject({
       kind: 'CambioRegla',
       notes: 'Acuerdo firmado',
-      termsPatch: { adjustmentPeriod: 'Semestral', discountPct: '7.5' },
+      termsPatch: { adjustmentPeriod: 'Semestral', discountPct: '7.5', rentOverride: '1500.00' },
     });
     // Lo que se dejó en blanco no viaja.
     expect(writes[0].body!.termsPatch).not.toHaveProperty('dueDay');
@@ -120,7 +121,7 @@ describe('Convenios del contrato (CP-2030 a CP-2034)', () => {
     await user.type(within(dialog).getByLabelText('Descuento'), '12,345');
     await user.type(within(dialog).getByLabelText('Día de vencimiento'), '40');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(within(dialog).getByText('Escribí un número con hasta dos decimales.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Tiene demasiados decimales.')).toBeInTheDocument();
     expect(within(dialog).getByText('El día de vencimiento va del 1 al 28.')).toBeInTheDocument();
     expect(writes).toHaveLength(0);
   });

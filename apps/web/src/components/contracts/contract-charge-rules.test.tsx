@@ -223,7 +223,7 @@ describe('ContractChargeRules: editor', () => {
     expect(screen.queryByLabelText(/Documento del acuerdo/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/^Servicio/), 's2');
     await user.selectOptions(screen.getByLabelText('Cómo se reparte'), 'Fijo');
-    await user.type(screen.getByLabelText(/Importe fijo por boleta/), '3000,50');
+    await user.type(screen.getByLabelText(/Importe fijo por boleta/), '3.000,50');
     await user.selectOptions(screen.getByLabelText('Plan de pago'), 'Anual');
     // Prorrateado (por defecto): cuotas a elección y qué hacer si el contrato termina antes.
     await user.selectOptions(screen.getByLabelText(/Cantidad de cuotas/), '10');
@@ -276,7 +276,7 @@ describe('ContractChargeRules: editor', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar acuerdo y guardar regla' }));
 
     expect(await screen.findByText('Elegí el servicio')).toBeInTheDocument();
-    expect(screen.getByText('El porcentaje va de 0 a 100')).toBeInTheDocument();
+    expect(screen.getByText('El porcentaje es demasiado grande (hasta 100).')).toBeInTheDocument();
     expect(screen.getByText('Ingresá un enlace que empiece con http:// o https://')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Cómo se reparte'), 'Fijo');

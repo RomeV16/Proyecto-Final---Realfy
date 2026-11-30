@@ -5935,7 +5935,15 @@
   "cuit": {
    "invalid": "The CUIT/CUIL entered is not valid"
   },
-  "outOfRange": "The value is out of the allowed range"
+  "outOfRange": "The value is out of the allowed range",
+  "numberFormat": "Write the number like this: 1,500.25 (comma for thousands, dot for decimals).",
+  "numberNegative": "It cannot be negative.",
+  "numberGroupAmbiguous": "It is ambiguous: «25,123» can be 25.123 or 25123. Write «25.123» for twenty-five point one two three, or «25123» (no separator) for twenty-five thousand one hundred twenty-three.",
+  "numberTooLargePercent": "The percentage is too large (up to 100).",
+  "numberTooLargeQuantity": "The quantity is too large.",
+  "numberCurrencyMismatch": "The amount has the symbol of another currency (for example dollars in a field in pesos). Paste it without the symbol or change the field's currency.",
+  "numberTooLargePercentOpen": "The percentage is too large (up to 9999.99).",
+  "numberNoSymbol": "Write only the number, without a currency symbol."
  },
  "payments": {
   "title": "Payments and debt",
@@ -10260,5 +10268,17 @@
  "actionGate": {
   "title": "You do not have permission to view this screen",
   "body": "Your role does not have access to this section. Ask the administrator to enable it if you need it."
+ },
+ "draftNumbers": {
+  "title": "Some amounts of the draft must be typed again because they cannot be converted without changing their value:",
+  "dismiss": "Got it",
+  "fields": {
+   "rentAmount": "Monthly rent",
+   "depositAmount": "Deposit",
+   "customAdjustmentPct": "Adjustment percentage",
+   "repairPreauthLimit": "Own repair limit",
+   "lessorPct": "Payout percentage of {name}",
+   "guaranteeAmount": "Amount of guarantee {n}"
+  }
  }
 }

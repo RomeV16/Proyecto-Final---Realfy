@@ -1,7 +1,9 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AdjustmentPeriod, AdjustmentType, Currency, GuaranteeType } from '@realfy/shared';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, MONEY, PERCENT_OPEN, type NumberLocale } from '@/lib/amount-input';
 import { GuaranteeBadge } from './guarantee-badge';
 
 /** Campos comunes del alta (asistente) y de la edición del contrato: ajuste y garantías. */
@@ -90,15 +92,12 @@ export function AdjustmentFields({ values, errors = {}, onChange, autoFocusType 
           <label htmlFor="contract-custom-pct" className="mb-1 block text-xs font-medium text-slate-500">
             {t('step3.customPercentage')} *
           </label>
-          <input
+          <AmountInput
             id="contract-custom-pct"
-            min="0"
-            inputMode="decimal"
+            spec={PERCENT_OPEN}
             aria-invalid={Boolean(errors.customAdjustmentPct)}
-            type="number"
-            step="0.01"
             value={values.customAdjustmentPct}
-            onChange={(e) => onChange('customAdjustmentPct', e.target.value)}
+            onChange={(pct) => onChange('customAdjustmentPct', pct)}
             placeholder={t('step3.customPercentagePlaceholder')}
             className={`${INPUT} ${border('customAdjustmentPct')}`}
           />
@@ -141,15 +140,12 @@ export function emptyGuarantee(currency: string): GuaranteeDraft {
   };
 }
 
-/** Importe con hasta dos decimales, como lo acepta la API. */
-export const MONEY_PATTERN = /^\d+(\.\d{1,2})?$/;
-
-/** Errores de una garantía: sin tipo, o con un importe que la API rechazaría. */
-export function guaranteeErrors(g: GuaranteeDraft): { type?: string; amount?: string } {
+/** Errores de una garantía: sin tipo, o con un importe que no se lee en el idioma de la interfaz. */
+export function guaranteeErrors(g: GuaranteeDraft, locale: NumberLocale): { type?: string; amount?: string } {
   const errors: { type?: string; amount?: string } = {};
   const hasData = Boolean(g.description || g.amount || g.issuer || g.policyNumber || g.startDate || g.endDate);
   if (!g.type && hasData) errors.type = 'typeRequired';
-  if (g.amount && !MONEY_PATTERN.test(g.amount.trim())) errors.amount = 'amountInvalid';
+  if (g.amount.trim() && amountIssue(g.amount, locale, { ...MONEY, currency: g.currency })) errors.amount = 'amountInvalid';
   return errors;
 }
 
@@ -166,7 +162,8 @@ export function GuaranteeFields({ index, value: g, onChange, onRemove, removeLab
   const t = useTranslations('contracts.wizard');
   const tContracts = useTranslations('contracts');
   const tCommon = useTranslations('common');
-  const errors = showErrors ? guaranteeErrors(g) : {};
+  const locale = useLocale() as NumberLocale;
+  const errors = showErrors ? guaranteeErrors(g, locale) : {};
 
   return (
     <div className="space-y-3 rounded-lg bg-slate-50 p-4">
@@ -199,12 +196,11 @@ export function GuaranteeFields({ index, value: g, onChange, onRemove, removeLab
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-500">{t('step4.amount')}</label>
-          <input
-            type="text"
-            inputMode="decimal"
+          <AmountInput
+            spec={{ ...MONEY, currency: g.currency }}
             aria-invalid={Boolean(errors.amount)}
             value={g.amount}
-            onChange={(e) => onChange('amount', e.target.value.replace(',', '.'))}
+            onChange={(amount) => onChange('amount', amount)}
             placeholder={t('step4.amountPlaceholder')}
             className={`${INPUT} ${errors.amount ? 'border-red-300' : 'border-slate-200'}`}
           />

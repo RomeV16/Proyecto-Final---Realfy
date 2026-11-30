@@ -1,13 +1,19 @@
 'use client';
 
 import { useCallback, useRef, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ApiRequestError } from '@/lib/api-client';
+import type { NumberLocale } from '@/lib/amount-input';
 
 /** Lo mínimo que se le pide a un esquema zod: así la web no depende de `zod` directamente. */
 export interface FormSchema<T> {
+  /**
+   * `context` es `{ locale }` (el idioma de la interfaz): los importes escritos se leen con él (en español «1.500» es
+   * 1500). Es un `object` para que un esquema zod, que recibe ahí sus opciones, también cumpla la interfaz.
+   */
   safeParse(
     input: unknown,
+    context?: object,
   ): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
 }
 
@@ -53,6 +59,8 @@ interface UseZodFormOptions<V extends object, D> {
   initialValues: V;
   /** Traduce el mensaje del esquema (suelen ser claves i18n, como `validation.required`). */
   translate?: (message: string) => string;
+  /** Moneda de los importes del formulario según lo cargado (cuenta elegida, moneda del renglón...); sin ella se rechaza todo símbolo de moneda. */
+  currencyOf?: (values: V) => string | undefined;
 }
 
 /**
@@ -65,8 +73,9 @@ interface UseZodFormOptions<V extends object, D> {
  *   y deja el error en `formError` para mostrarlo con `ErrorNotice`. Maneja `submitting`.
  * - `dirty`: algún valor difiere de los iniciales.
  */
-export function useZodForm<V extends object, D = V>({ schema, initialValues, translate }: UseZodFormOptions<V, D>) {
+export function useZodForm<V extends object, D = V>({ schema, initialValues, translate, currencyOf }: UseZodFormOptions<V, D>) {
   const initial = useRef(initialValues);
+  const locale = useLocale() as NumberLocale;
   const [values, setValuesState] = useState<V>(initialValues);
   const [errors, setErrors] = useState<FieldErrors<V>>({});
   const [formError, setFormError] = useState<unknown>(null);
@@ -88,7 +97,7 @@ export function useZodForm<V extends object, D = V>({ schema, initialValues, tra
   );
 
   const validate = useCallback((): D | null => {
-    const result = schema.safeParse(values);
+    const result = schema.safeParse(values, { locale, currency: currencyOf?.(values) });
     if (result.success) {
       setErrors({});
       return result.data;
@@ -100,7 +109,7 @@ export function useZodForm<V extends object, D = V>({ schema, initialValues, tra
     }
     setErrors(next as FieldErrors<V>);
     return null;
-  }, [schema, values, translate]);
+  }, [schema, values, translate, locale, currencyOf]);
 
   const submit = useCallback(
     (fn: (data: D) => Promise<void> | void) => async (event?: FormEvent) => {

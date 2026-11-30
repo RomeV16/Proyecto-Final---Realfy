@@ -10,7 +10,8 @@ import {
   OralExtensionSchema,
   RenewContractSchema,
 } from '@realfy/shared';
-import { parsePositiveAmount } from './cash';
+import { MONEY_POSITIVE, PERCENT_OPEN, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { readPositiveAmount } from './cash';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
 
 /* ──────────── Lo que devuelve la API ──────────── */
@@ -74,10 +75,11 @@ export const FEE_CURRENCIES = [Currency.ARS, Currency.USD] as const;
 /** Esquema de formulario a partir de uno compartido: cada error va a su campo con la clave `followUps.errors.<campo>`. */
 const formSchema = (
   shared: SharedSchema,
-  body: (values: Record<string, string>) => Record<string, unknown>,
+  body: (values: Record<string, string>, locale: NumberLocale) => Record<string, unknown>,
   fallbackField: string,
   fieldOf: Record<string, string> = {},
-) => sharedFormSchema('followUps', shared, body, fallbackField, fieldOf);
+  numbers: Record<string, AmountSpec> = {},
+) => sharedFormSchema('followUps', shared, body, fallbackField, fieldOf, numbers);
 
 export interface OralExtensionFormValues {
   until: string;
@@ -109,19 +111,19 @@ const trimmed = (value: string | undefined) => (value ?? '').trim();
 
 export const renewFormSchema = formSchema(
   RenewContractSchema,
-  (v) => {
+  (v, locale) => {
     const values = v as unknown as RenewFormValues;
-    const fee = parsePositiveAmount(values.feeAmount ?? '');
+    const fee = readPositiveAmount(values.feeAmount ?? '', locale);
     const changesRule = trimmed(values.adjustmentType) !== '';
     return {
       start: values.start,
       end: values.end,
-      rent: parsePositiveAmount(values.rent ?? '') ?? '',
+      rent: readPositiveAmount(values.rent ?? '', locale) ?? '',
       ...(changesRule && {
         adjustment: {
           adjustmentType: values.adjustmentType,
           adjustmentPeriod: values.adjustmentPeriod,
-          ...(values.adjustmentType === AdjustmentType.FixedPercent && { customPct: trimmed(values.customPct) }),
+          ...(values.adjustmentType === AdjustmentType.FixedPercent && { customPct: readAmount(values.customPct, locale, PERCENT_OPEN) ?? trimmed(values.customPct) }),
         },
       }),
       ...(values.guarantorPersonIds?.length > 0 && { guarantorPersonIds: values.guarantorPersonIds }),
@@ -132,6 +134,7 @@ export const renewFormSchema = formSchema(
   },
   'end',
   { adjustment: 'adjustmentType', fee: 'feeAmount' },
+  { rent: MONEY_POSITIVE, feeAmount: MONEY_POSITIVE, customPct: PERCENT_OPEN },
 );
 
 const DAY_MS = 86_400_000;
@@ -154,8 +157,8 @@ export function periodEnd(start: string, months: number): string {
  * Honorarios de renovación sugeridos: `pct` % del total del alquiler del período (alquiler por los meses que dura).
  * Es solo una propuesta que se puede cambiar; null si falta algún dato.
  */
-export function suggestedRenewalFee(rent: string, start: string, end: string, pct: number | null): string | null {
-  const amount = parsePositiveAmount(rent);
+export function suggestedRenewalFee(rent: string, start: string, end: string, pct: number | null, locale: NumberLocale): string | null {
+  const amount = readPositiveAmount(rent, locale);
   if (!amount || pct === null || pct <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
   const days = (Date.parse(`${end}T00:00:00.000Z`) + DAY_MS - Date.parse(`${start}T00:00:00.000Z`)) / DAY_MS;
   const months = Math.round(days / (365.25 / 12));

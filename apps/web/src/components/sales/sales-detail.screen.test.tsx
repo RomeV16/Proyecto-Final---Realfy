@@ -98,7 +98,7 @@ describe('Ventas: detalle', () => {
     expect(dialog().getByText('Requiere un comprador y una reserva cargada.')).toBeInTheDocument();
     await userEvent.type(dialog().getByLabelText('Precio pactado (opcional)'), '115000');
     await userEvent.click(dialog().getByRole('button', { name: 'Confirmar' }));
-    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/transition`, method: 'POST', body: { to: 'Reservada', agreedPrice: '115000' } }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/transition`, method: 'POST', body: { to: 'Reservada', agreedPrice: '115000.00' } }));
   });
 
   it('cancelar exige el motivo', async () => {
@@ -149,18 +149,18 @@ describe('Ventas: detalle', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     expect(await dialog().findByText('Cada parte tiene que ser mayor a cero.')).toBeInTheDocument();
     const shareNora = dialog().getByLabelText('Parte de Nora Nueva');
-    await userEvent.type(shareNora, '40');
+    await userEvent.type(shareNora, '33,3333');
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     expect(await dialog().findByText('Las partes de Vendedor tienen que sumar 100 %.')).toBeInTheDocument();
     const shareVera = dialog().getByLabelText('Parte de Vera Sintético');
     await userEvent.clear(shareVera);
-    await userEvent.type(shareVera, '60');
+    await userEvent.type(shareVera, '66,6667');
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/parties`, method: 'PUT' }));
     expect(lastWrite().body.parties).toEqual([
-      { role: 'Vendedor', personId: SELLER_ID, sharePct: '60' },
+      { role: 'Vendedor', personId: SELLER_ID, sharePct: '66.6667' },
       { role: 'Comprador', personId: BUYER_ID, sharePct: '100' },
-      { role: 'Vendedor', personId: 'new-person', sharePct: '40' },
+      { role: 'Vendedor', personId: 'new-person', sharePct: '33.3333' },
     ]);
   });
 
@@ -194,7 +194,7 @@ describe('Ventas: reservas y señas', () => {
       expect(lastWrite()).toMatchObject({
         path: `/sales-operations/${OP_ID}/deposits`,
         method: 'POST',
-        body: { kind: 'Reserva', amount: '2000', currency: 'USD', holder: 'Inmobiliaria', payerPersonId: BUYER_ID, expiresAt: '2026-12-01' },
+        body: { kind: 'Reserva', amount: '2000.00', currency: 'USD', holder: 'Inmobiliaria', payerPersonId: BUYER_ID, expiresAt: '2026-12-01' },
       }),
     );
   });
@@ -207,7 +207,7 @@ describe('Ventas: reservas y señas', () => {
     expect(dialog().queryByLabelText(/^Vencimiento/)).not.toBeInTheDocument();
     await userEvent.type(dialog().getByLabelText(/^Importe/), '10000');
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar' }));
-    await waitFor(() => expect(lastWrite().body).toMatchObject({ kind: 'Sena', amount: '10000', expiresAt: null }));
+    await waitFor(() => expect(lastWrite().body).toMatchObject({ kind: 'Sena', amount: '10000.00', expiresAt: null }));
   });
 
   it('recibe el dinero eligiendo el medio y se puede prorrogar la reserva', async () => {
@@ -242,7 +242,7 @@ describe('Ventas: reservas y señas', () => {
     expect(dialog().getByText(/No se calcula ninguna devolución en doble/)).toBeInTheDocument();
     await userEvent.type(dialog().getByLabelText(/^Importe/), '1500');
     await userEvent.click(dialog().getByRole('button', { name: 'Confirmar' }));
-    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/deposits/dep-1/refund`, body: { amount: '1500', method: 'Efectivo' } }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/deposits/dep-1/refund`, body: { amount: '1500.00', method: 'Efectivo' } }));
 
     await userEvent.click(await first('Retener'));
     await screen.findByRole('dialog');
@@ -292,7 +292,7 @@ describe('Ventas: honorario', () => {
       expect(lastWrite()).toMatchObject({
         path: `/sales-operations/${OP_ID}/fee`,
         method: 'POST',
-        body: { pct: '3', baseAmount: '115000', installments: 1, firstDueDate: '2026-11-10' },
+        body: { pct: '3', baseAmount: '115000.00', installments: 1, firstDueDate: '2026-11-10' },
       }),
     );
   });

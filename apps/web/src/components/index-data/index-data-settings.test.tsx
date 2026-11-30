@@ -152,7 +152,7 @@ describe('IndexDataSettings', () => {
     await user.click(screen.getAllByRole('button', { name: 'Corregir valor' })[0]);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByLabelText('Mes')).toHaveValue('2026-09');
-    expect(within(dialog).getByLabelText('Variación mensual (%)')).toHaveValue('1.9');
+    expect(within(dialog).getByLabelText('Variación mensual (%)')).toHaveValue('1,9');
   });
 
   it('pega varios valores y refresca', async () => {

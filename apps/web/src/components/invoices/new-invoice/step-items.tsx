@@ -1,6 +1,8 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, readAmount, type NumberLocale } from '@/lib/amount-input';
 import type { CatalogItem } from '@/lib/invoices';
 import { formatMoneyFixed } from '@/lib/format';
 import {
@@ -11,7 +13,7 @@ import {
   parseDecimal,
   type ComprobanteLetra,
 } from '@realfy/shared';
-import type { ItemsStepData, LineItem } from './invoice-wizard-state';
+import { canonicalItems, EXCHANGE_RATE, QUANTITY, UNIT_PRICE, type ItemsStepData, type LineItem } from './invoice-wizard-state';
 
 /** Alícuotas que ARCA informa; sin catálogo se usan las de la ley. Los códigos 1 y 2 no son alícuotas: van a "no gravado" y "exento". */
 const STATIC_RATE_IDS = Object.keys(IVA_RATES).map(Number);
@@ -32,7 +34,9 @@ interface Props {
 
 export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions, letra, impTrib = '0' }: Props) {
   const t = useTranslations('invoices.newInvoice.step3');
-  const preferArca = useLocale() === 'es';
+  const locale = useLocale() as NumberLocale;
+  const preferArca = locale === 'es';
+  const tAll = useTranslations();
 
   const rateOptions = (alicuotaOptions.length > 0 ? alicuotaOptions.map((a) => a.id) : STATIC_RATE_IDS)
     .filter((id) => IVA_RATES[id] !== undefined)
@@ -46,12 +50,15 @@ export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions, le
     { id: IVA_EXEMPT_ID, label: t('alicuotaExento') },
   ];
 
-  const lineInputs = value.items.map((i) => ({ quantity: i.cantidad, unitPrice: i.precioUnitario, alicuotaId: i.alicuotaIvaId }));
+  // Lo escrito se lee una vez, según el idioma; los importes se calculan con el decimal con punto.
+  const read = canonicalItems(value, locale);
+  const lineInputs = read.items.map((i) => ({ quantity: i.cantidad, unitPrice: i.precioUnitario, alicuotaId: i.alicuotaIvaId }));
   const totals = computeInvoiceAmounts(lineInputs, letra, { impTrib });
 
   function lineTotals(item: LineItem) {
+    const typed = read.items[value.items.indexOf(item)] ?? item;
     const one = computeInvoiceAmounts(
-      [{ quantity: item.cantidad, unitPrice: item.precioUnitario, alicuotaId: item.alicuotaIvaId }],
+      [{ quantity: typed.cantidad, unitPrice: typed.precioUnitario, alicuotaId: typed.alicuotaIvaId }],
       letra,
     );
     const subtotal = (parseDecimal(one.impNeto) ?? parseDecimal('0'))!
@@ -63,9 +70,9 @@ export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions, le
   const patchItem = (idx: number, patch: Partial<LineItem>) =>
     onChange({ ...value, items: value.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
 
-  const decimalOk = (raw: string) => parseDecimal(raw) !== null;
-  const quantityOk = (raw: string) => (parseDecimal(raw)?.greaterThan(0) ?? false);
-  const cotizOk = value.monId === 'PES' || (parseDecimal(value.monCotiz)?.greaterThan(0) ?? false);
+  const decimalOk = (raw: string) => readAmount(raw, locale, UNIT_PRICE) !== null;
+  const quantityOk = (raw: string) => readAmount(raw, locale, QUANTITY) !== null;
+  const cotizOk = value.monId === 'PES' || readAmount(value.monCotiz, locale, EXCHANGE_RATE) !== null;
   const isValid =
     value.items.length > 0 &&
     value.items.every((it) => it.descripcion.trim() !== '' && quantityOk(it.cantidad) && decimalOk(it.precioUnitario)) &&
@@ -118,25 +125,21 @@ export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions, le
               <div className={`grid gap-3 ${letra === 'C' ? 'grid-cols-2' : 'grid-cols-3'}`}>
                 <div>
                   <label htmlFor={`qty-${idx}`} className="block text-xs font-medium text-slate-500 mb-1">{t('cantidad')} *</label>
-                  <input
+                  <AmountInput
                     id={`qty-${idx}`}
-                    type="text"
-                    inputMode="decimal"
+                    spec={QUANTITY}
                     value={item.cantidad}
-                    onChange={(e) => patchItem(idx, { cantidad: e.target.value })}
-                    aria-invalid={!quantityOk(item.cantidad)}
+                    onChange={(cantidad) => patchItem(idx, { cantidad })}
                     className={`${field} tabular-nums`}
                   />
                 </div>
                 <div>
                   <label htmlFor={`price-${idx}`} className="block text-xs font-medium text-slate-500 mb-1">{t('precioUnitario')}</label>
-                  <input
+                  <AmountInput
                     id={`price-${idx}`}
-                    type="text"
-                    inputMode="decimal"
+                    spec={UNIT_PRICE}
                     value={item.precioUnitario}
-                    onChange={(e) => patchItem(idx, { precioUnitario: e.target.value })}
-                    aria-invalid={!decimalOk(item.precioUnitario)}
+                    onChange={(precioUnitario) => patchItem(idx, { precioUnitario })}
                     className={`${field} tabular-nums`}
                   />
                 </div>
@@ -194,13 +197,11 @@ export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions, le
         {value.monId !== 'PES' && (
           <div>
             <label htmlFor="monCotiz" className="block text-xs font-medium text-slate-500 mb-1">{t('monCotiz')} *</label>
-            <input
+            <AmountInput
               id="monCotiz"
-              type="text"
-              inputMode="decimal"
+              spec={EXCHANGE_RATE}
               value={value.monCotiz}
-              onChange={(e) => onChange({ ...value, monCotiz: e.target.value })}
-              aria-invalid={!cotizOk}
+              onChange={(monCotiz) => onChange({ ...value, monCotiz })}
               className={`${field} tabular-nums`}
             />
           </div>

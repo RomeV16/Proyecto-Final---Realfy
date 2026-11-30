@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@/i18n/navigation';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount, today } from '@/lib/cash';
+import { today } from '@/lib/cash';
 import { useCan } from '@/lib/permissions';
 import { orderedTransitions, partiesOf, placeOf, type SalesOperation } from '@/lib/sales';
 import { Button } from '@/components/ui/button';
@@ -131,7 +131,7 @@ export function SalesDetail({ id }: { id: string }) {
                 reason: v.reason || undefined,
                 boletoDate: v.boletoDate || undefined,
                 escrituraDate: v.escrituraDate || undefined,
-                agreedPrice: v.agreedPrice ? parsePositiveAmount(v.agreedPrice) : undefined,
+                agreedPrice: v.agreedPrice || undefined,
                 docsOverrideReason: v.docsOverrideReason || undefined,
               }),
             })
@@ -160,7 +160,7 @@ type T = ReturnType<typeof useTranslations>;
 
 /** Datos que cada cambio de etapa pide. */
 function transitionFields(t: T, to: string, op: SalesOperation): FieldDef[] {
-  const agreedPrice: FieldDef = { name: 'agreedPrice', label: t('transitionDialog.agreedPrice'), kind: 'amount' };
+  const agreedPrice: FieldDef = { name: 'agreedPrice', label: t('transitionDialog.agreedPrice'), kind: 'amount', currency: op.currency };
   if (to === 'Reservada') return [agreedPrice];
   if (to === 'Boleto') {
     const missing = op.docProgress.requiredDone < op.docProgress.requiredTotal;

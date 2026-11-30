@@ -136,7 +136,7 @@ describe('Boletas del mes: consumo por unidad', () => {
     expect(body).toEqual({
       serviceId: 's1',
       period: expect.stringMatching(/^\d{4}-\d{2}$/),
-      amount: '900',
+      amount: '900.00',
       consumption: null,
       unitConsumptions: [
         { propertyId: UNIT_A, consumption: '100' },
@@ -196,7 +196,7 @@ describe('Boletas del mes: consumo por unidad', () => {
     await waitFor(() => expect(callsTo('/service-bills/bulk')).toHaveLength(1));
     expect(JSON.parse(callsTo('/service-bills/bulk')[0][1].body)[0]).toMatchObject({
       serviceId: 's1',
-      amount: '900',
+      amount: '900.00',
       unitConsumptions: [
         { propertyId: UNIT_A, consumption: '100' },
         { propertyId: UNIT_B, consumption: '200' },

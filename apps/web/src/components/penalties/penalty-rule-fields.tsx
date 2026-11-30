@@ -3,10 +3,13 @@
 import { useTranslations } from 'next-intl';
 import type { PenaltyMode } from '@realfy/shared';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
+import { AmountInput } from '@/components/ui/amount-input';
+import { WHOLE } from '@/lib/amount-input';
 import { Select } from '@/components/ui/select';
 import {
   BNA_OPTION_FIELDS,
+  MULTIPLIER,
+  ruleValueSpec,
   PENALTY_RULE_MODES,
   PENALTY_RULE_OPTIONS,
   isPercentMode,
@@ -49,34 +52,34 @@ export function PenaltyRuleFields({ values, onChange, errors = {}, disabled }: P
       </FormField>
       <FormField label={values.mode === 'daily_fixed' ? t('valueFixed') : values.mode === 'max_bna_or_daily' ? t('valueFloor') : t('valuePercent')} error={error('value')} required>
         {(c) => (
-          <Input
+          <AmountInput
             {...c}
-            inputMode="decimal"
+            spec={ruleValueSpec(values.mode)}
             value={values.value}
             disabled={disabled}
-            onChange={(e) => set('value', e.target.value)}
+            onChange={(v) => set('value', v)}
           />
         )}
       </FormField>
       <FormField label={t('graceDays')} error={error('graceDays')} required>
         {(c) => (
-          <Input
+          <AmountInput
             {...c}
-            inputMode="numeric"
+            spec={WHOLE}
             value={values.graceDays}
             disabled={disabled}
-            onChange={(e) => set('graceDays', e.target.value)}
+            onChange={(v) => set('graceDays', v)}
           />
         )}
       </FormField>
       <FormField label={t('maxMultiplier')} hint={t('maxMultiplierHint')} error={error('maxMultiplier')} required>
         {(c) => (
-          <Input
+          <AmountInput
             {...c}
-            inputMode="decimal"
+            spec={MULTIPLIER}
             value={values.maxMultiplier}
             disabled={disabled}
-            onChange={(e) => set('maxMultiplier', e.target.value)}
+            onChange={(v) => set('maxMultiplier', v)}
           />
         )}
       </FormField>
@@ -84,12 +87,12 @@ export function PenaltyRuleFields({ values, onChange, errors = {}, disabled }: P
         <>
           <FormField label={t('bnaMultiplier')} error={error('bnaMultiplier')} required>
             {(c) => (
-              <Input
+              <AmountInput
                 {...c}
-                inputMode="decimal"
+                spec={MULTIPLIER}
                 value={values.bnaMultiplier}
                 disabled={disabled}
-                onChange={(e) => set('bnaMultiplier', e.target.value)}
+                onChange={(v) => set('bnaMultiplier', v)}
               />
             )}
           </FormField>

@@ -41,13 +41,16 @@ describe('lectura del saldo del locador', () => {
     expect(periodOf('2026-10-01T00:00:00.000Z')).toBe('2026-10');
   });
 
-  it('importe con signo: acepta coma decimal, cero y negativo', () => {
-    expect(parseSignedAmount('-1500,5')).toBe('-1500.5');
-    expect(parseSignedAmount('0')).toBe('0');
-    expect(parseSignedAmount('-0')).toBe('0');
-    expect(parseSignedAmount(' 12.34 ')).toBe('12.34');
-    expect(parseSignedAmount('12.345')).toBeNull();
-    expect(parseSignedAmount('abc')).toBeNull();
+  it('CP-2931 — importe con signo: se lee según el idioma, con cero y negativo', () => {
+    expect(parseSignedAmount('-1500,5', 'es')).toBe('-1500.50');
+    expect(parseSignedAmount('-1.500', 'es')).toBe('-1500.00');
+    expect(parseSignedAmount('0', 'es')).toBe('0.00');
+    expect(parseSignedAmount('-0', 'es')).toBe('0.00');
+    expect(parseSignedAmount(' 12.34 ', 'en')).toBe('12.34');
+    expect(parseSignedAmount('-1,500.25', 'en')).toBe('-1500.25');
+    expect(parseSignedAmount('12.34', 'es')).toBeNull();
+    expect(parseSignedAmount('12,345', 'es')).toBeNull();
+    expect(parseSignedAmount('abc', 'es')).toBeNull();
   });
 });
 
@@ -73,7 +76,7 @@ describe('formularios de la cuenta corriente', () => {
     const base = { accountId: ACC, method: 'Transferencia', amount: '1.000,5', date: '2026-11-02', note: ' ' };
     expect(payoutFormSchema.safeParse({ ...base, amount: '1000,5' })).toEqual({
       success: true,
-      data: { accountId: ACC, method: 'Transferencia', amount: '1000.5', date: '2026-11-02', note: null },
+      data: { accountId: ACC, method: 'Transferencia', amount: '1000.50', date: '2026-11-02', note: null },
     });
     const bad = payoutFormSchema.safeParse({ ...base, accountId: '', amount: '0' });
     expect(bad.success).toBe(false);

@@ -130,14 +130,14 @@ describe('ContractDeposit', () => {
     setup(null, { write });
     await userEvent.click(await screen.findByRole('button', { name: 'Cargar el depósito' }));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/Importe/), '150000');
+    await userEvent.type(within(dialog).getByLabelText(/Importe/), '150.000');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Depósito guardado'));
     const [path, init] = write.mock.calls[0];
     expect(path).toBe('/contracts/c1/deposit');
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toMatchObject({
-      amount: '150000',
+      amount: '150000.00',
       currency: 'ARS',
       heldBy: 'Locador',
       heldByPersonId: 'l1',

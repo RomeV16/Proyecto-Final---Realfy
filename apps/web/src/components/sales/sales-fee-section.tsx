@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
+import { PERCENT_4 } from '@/lib/amount-input';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount } from '@/lib/cash';
 import type { FeeProposal, SalesOperation } from '@/lib/sales';
 import { Button } from '@/components/ui/button';
 import { FieldsDialog } from '@/components/ui/fields-dialog';
@@ -67,8 +67,8 @@ export function SalesFeeSection({ op, canManage, onChanged }: Props) {
             asset: t(`assets.${proposal.data.saleAsset}`),
           })}
           fields={[
-            { name: 'pct', label: t('dialog.pct'), kind: 'amount', required: true },
-            { name: 'baseAmount', label: t('dialog.base', { currency: proposal.data.currency }), kind: 'amount', required: true },
+            { name: 'pct', label: t('dialog.pct'), kind: 'amount', spec: { ...PERCENT_4, positive: true }, required: true },
+            { name: 'baseAmount', label: t('dialog.base', { currency: proposal.data.currency }), kind: 'amount', required: true, currency: proposal.data.currency },
             { name: 'installments', label: t('dialog.installments'), kind: 'number', required: true },
             { name: 'firstDueDate', label: t('dialog.firstDue'), kind: 'date', required: true },
           ]}
@@ -85,8 +85,8 @@ export function SalesFeeSection({ op, canManage, onChanged }: Props) {
             apiClient(`/sales-operations/${op.id}/fee`, {
               method: 'POST',
               body: JSON.stringify({
-                pct: parsePositiveAmount(v.pct),
-                baseAmount: parsePositiveAmount(v.baseAmount),
+                pct: v.pct,
+                baseAmount: v.baseAmount,
                 installments: Number(v.installments),
                 firstDueDate: v.firstDueDate,
               }),

@@ -14,7 +14,7 @@ import {
 } from '@realfy/shared';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
 import { toDecimalString } from './index-values';
-import { parseSignedAmount } from './owner-accounts';
+import { MONEY_POSITIVE, MONEY_SIGNED, RATE, readAmount, withCurrency, type AmountSpec, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -140,22 +140,35 @@ export function signedAmount(row: Pick<CashMovementRow, 'direction' | 'amount'>)
   return row.direction === CashDirection.Out ? `-${row.amount}` : row.amount;
 }
 
-/** Importe positivo con hasta 2 decimales (acepta coma decimal), o null. */
+/** Importe positivo con hasta 2 decimales, leído como se escribe en el idioma (`1.500,25` en español), o null. */
+export function readPositiveAmount(raw: string, locale: NumberLocale, currency?: string): string | null {
+  return readAmount(raw, locale, withCurrency(MONEY_POSITIVE, currency));
+}
+
+/**
+ * @deprecated No sabe de idioma: en español lee «1.50» como 1,5 y rechaza «1.500». Usar `readPositiveAmount`.
+ * Solo la usa el formulario de cobro de liquidaciones (zona reservada, pendiente de migrar).
+ */
 export function parsePositiveAmount(raw: string): string | null {
   const text = toDecimalString(raw ?? '');
   return text !== null && /^\d+(\.\d{1,2})?$/.test(text) && Number(text) > 0 ? text : null;
 }
 
-/** Tipo de cambio positivo con hasta 6 decimales (acepta coma decimal), o null. */
-export function parseRate(raw: string): string | null {
+/**
+ * Tipo de cambio positivo con hasta 6 decimales, o null. Con `locale` se lee como se escribe en el idioma («1.250,5»
+ * en español); sin `locale` conserva la lectura de siempre (`toDecimalString`) para quien todavía no la migró (la rama
+ * de alquileres y las zonas reservadas).
+ */
+export function parseRate(raw: string, locale?: NumberLocale): string | null {
+  if (locale) return readAmount(raw, locale, RATE);
   const text = toDecimalString(raw ?? '');
   return text !== null && /^\d+(\.\d{1,6})?$/.test(text) && Number(text) > 0 ? text : null;
 }
 
-/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos. */
-export function convertedAmount(amount: string, rate: string): string | null {
-  const a = parsePositiveAmount(amount);
-  const r = parseRate(rate);
+/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos (`locale` como en `parseRate`). */
+export function convertedAmount(amount: string, rate: string, locale?: NumberLocale, currency?: string): string | null {
+  const a = locale ? readPositiveAmount(amount, locale, currency) : parsePositiveAmount(amount);
+  const r = parseRate(rate, locale);
   if (a === null || r === null) return null;
   return convertAmount(a, r).toFixed(2);
 }
@@ -165,9 +178,10 @@ const orNull = (value: string | undefined): string | null => (value ?? '').trim(
 /** Esquema de formulario a partir de uno compartido: cada error va a su campo con la clave `cash.errors.<campo>`. */
 const formSchema = (
   shared: SharedSchema,
-  body: (values: Record<string, string>) => Record<string, unknown>,
+  body: (values: Record<string, string>, locale: NumberLocale, currency?: string) => Record<string, unknown>,
   fallbackField: string,
-) => sharedFormSchema('cash', shared, body, fallbackField);
+  numbers: Record<string, AmountSpec> = {},
+) => sharedFormSchema('cash', shared, body, fallbackField, {}, numbers);
 
 /* ──────────── Formularios ──────────── */
 
@@ -202,17 +216,18 @@ export interface MovementFormValues {
 
 export const movementFormSchema = formSchema(
   CreateCashMovementSchema,
-  (v) => ({
+  (v, locale, currency) => ({
     accountId: v.accountId,
     date: v.date,
     direction: v.direction,
-    amount: parsePositiveAmount(v.amount) ?? '',
+    amount: readPositiveAmount(v.amount, locale, currency) ?? '',
     category: v.category,
     counterpartyId: orNull(v.counterpartyId),
     contractId: orNull(v.contractId),
     note: orNull(v.note),
   }),
   'accountId',
+  { amount: MONEY_POSITIVE },
 );
 
 export interface ConversionFormValues {
@@ -226,15 +241,16 @@ export interface ConversionFormValues {
 
 export const conversionFormSchema = formSchema(
   CreateConversionSchema,
-  (v) => ({
+  (v, locale, currency) => ({
     fromAccountId: v.fromAccountId,
     toAccountId: v.toAccountId,
     date: v.date,
-    amount: parsePositiveAmount(v.amount) ?? '',
-    rate: parseRate(v.rate) ?? '',
+    amount: readPositiveAmount(v.amount, locale, currency) ?? '',
+    rate: parseRate(v.rate, locale) ?? '',
     note: orNull(v.note),
   }),
   'fromAccountId',
+  { amount: MONEY_POSITIVE, rate: RATE },
 );
 
 export interface AccountOpeningFormValues {
@@ -247,12 +263,14 @@ export interface AccountOpeningFormValues {
 export const accountOpeningFormSchema = sharedFormSchema(
   'cash.opening',
   AccountOpeningBalanceSchema,
-  (v) => ({
-    amount: parseSignedAmount(v.amount) ?? (v.amount || 'x'),
+  (v, locale, currency) => ({
+    amount: readAmount(v.amount, locale, withCurrency(MONEY_SIGNED, currency)) ?? (v.amount || 'x'),
     ...((v.date ?? '').trim() ? { date: v.date } : {}),
     reason: (v.reason ?? '').trim(),
   }),
   'amount',
+  {},
+  { amount: MONEY_SIGNED },
 );
 
 export interface DeliverFormValues {
@@ -263,13 +281,14 @@ export interface DeliverFormValues {
 
 export const deliverFormSchema = formSchema(
   DeliverCustodySchema,
-  (v) => ({
+  (v, locale, currency) => ({
     // Vacío entrega todo el saldo; un texto inválido se manda tal cual para que el esquema lo marque.
-    ...((v.amount ?? '').trim() === '' ? {} : { amount: parsePositiveAmount(v.amount) ?? v.amount }),
+    ...((v.amount ?? '').trim() === '' ? {} : { amount: readPositiveAmount(v.amount, locale, currency) ?? v.amount }),
     date: v.date,
     note: orNull(v.note),
   }),
   'amount',
+  { amount: MONEY_POSITIVE },
 );
 
 export interface CompensationFormValues {
@@ -279,7 +298,11 @@ export interface CompensationFormValues {
   note: string;
 }
 
-/** Compensación de un cobro que recibió otro locador; sin importe, la parte del locador compensado en ese cobro. */
+/**
+ * Compensación de un cobro que recibió otro locador; sin importe, la parte del locador compensado en ese cobro.
+ * Todavía lee el importe con `parsePositiveAmount` (sin idioma): la usa solo el diálogo de compensaciones de
+ * liquidaciones (zona reservada, pendiente de migrar a `readPositiveAmount`).
+ */
 export function compensationFormSchema(paymentId: string, fromCustody: boolean) {
   return formSchema(
     CreateCompensationSchema,

@@ -56,14 +56,14 @@ describe('formulario de renovación', () => {
   it('arma el cuerpo mínimo: fechas y alquiler', () => {
     expect(renewFormSchema.safeParse(base)).toEqual({
       success: true,
-      data: { start: '2027-01-01', end: '2028-12-31', rent: '200000' },
+      data: { start: '2027-01-01', end: '2028-12-31', rent: '200000.00' },
     });
   });
 
   it('suma la regla, los garantes, los honorarios y las notas cuando se completan', () => {
     const result = renewFormSchema.safeParse({
       ...base,
-      rent: '200.000,50'.replace(/\./g, '').replace(',', '.'),
+      rent: '200.000,50',
       adjustmentType: 'FixedPercent',
       adjustmentPeriod: 'Semestral',
       customPct: '12',
@@ -81,7 +81,7 @@ describe('formulario de renovación', () => {
         rent: '200000.50',
         adjustment: { adjustmentType: 'FixedPercent', adjustmentPeriod: 'Semestral', customPct: '12' },
         guarantorPersonIds: ['0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11'],
-        fee: { amount: '96000', currency: 'USD' },
+        fee: { amount: '96000.00', currency: 'USD' },
         signedAt: '2026-12-20',
         notes: 'Dos años',
       },
@@ -95,7 +95,7 @@ describe('formulario de renovación', () => {
   });
 
   it('manda cada error al campo del formulario que corresponde', () => {
-    const bad = renewFormSchema.safeParse({ ...base, rent: 'abc', end: '2027-01-01', adjustmentType: 'FixedPercent', customPct: '' });
+    const bad = renewFormSchema.safeParse({ ...base, rent: '', end: '2027-01-01', adjustmentType: 'FixedPercent', customPct: '' });
     expect(bad.success).toBe(false);
     if (!bad.success) {
       const keys = bad.error.issues.map((i) => i.message);
@@ -104,20 +104,27 @@ describe('formulario de renovación', () => {
       expect(keys.every((k) => k.startsWith('followUps.errors.'))).toBe(true);
     }
   });
+
+  it('CP-2944 — un alquiler que no se lee en el idioma se explica y no se manda', () => {
+    const ambiguous = renewFormSchema.safeParse({ ...base, rent: '65.5' }, { locale: 'es' });
+    expect(ambiguous).toEqual({ success: false, error: { issues: [{ path: ['rent'], message: 'validation.numberSeparator' }] } });
+    expect(renewFormSchema.safeParse({ ...base, rent: '1.500' }, { locale: 'es' })).toMatchObject({ success: true, data: { rent: '1500.00' } });
+    expect(renewFormSchema.safeParse({ ...base, rent: '1,500' }, { locale: 'en' })).toMatchObject({ success: true, data: { rent: '1500.00' } });
+  });
 });
 
 describe('suggestedRenewalFee', () => {
   it('es el porcentaje del alquiler por los meses del período, con dos decimales', () => {
-    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', 5)).toBe('180000.00');
-    expect(suggestedRenewalFee('123456.78', '2027-01-01', '2027-12-31', 5)).toBe('74074.07');
+    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', 5, 'es')).toBe('180000.00');
+    expect(suggestedRenewalFee('123.456,78', '2027-01-01', '2027-12-31', 5, 'es')).toBe('74074.07');
   });
 
   it('sin porcentaje, alquiler válido o fechas válidas no hay sugerencia', () => {
-    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', null)).toBeNull();
-    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', 0)).toBeNull();
-    expect(suggestedRenewalFee('', '2027-01-01', '2028-12-31', 5)).toBeNull();
-    expect(suggestedRenewalFee('150000', '', '2028-12-31', 5)).toBeNull();
-    expect(suggestedRenewalFee('150000', '2027-01-01', 'x', 5)).toBeNull();
-    expect(suggestedRenewalFee('150000', '2027-01-01', '2027-01-05', 5)).toBeNull();
+    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', null, 'es')).toBeNull();
+    expect(suggestedRenewalFee('150000', '2027-01-01', '2028-12-31', 0, 'es')).toBeNull();
+    expect(suggestedRenewalFee('', '2027-01-01', '2028-12-31', 5, 'es')).toBeNull();
+    expect(suggestedRenewalFee('150000', '', '2028-12-31', 5, 'es')).toBeNull();
+    expect(suggestedRenewalFee('150000', '2027-01-01', 'x', 5, 'es')).toBeNull();
+    expect(suggestedRenewalFee('150000', '2027-01-01', '2027-01-05', 5, 'es')).toBeNull();
   });
 });

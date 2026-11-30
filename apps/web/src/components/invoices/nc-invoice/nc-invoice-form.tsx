@@ -1,12 +1,14 @@
 'use client';
 
 import { newRequestId } from '@/lib/money';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { isDefiniteRejection } from '@/lib/idempotency';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { parseDecimal } from '@realfy/shared';
+import { AmountInput } from '@/components/ui/amount-input';
+import { editableAmount, MONEY_POSITIVE, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import type { EmitResult } from '@/lib/schemas/invoices';
 import { formatMoneyFixed, formatLocalDate } from '@/lib/format';
@@ -24,6 +26,7 @@ interface NcInvoiceFormProps {
 
 export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const t = useTranslations('invoices.nc');
+  const locale = useLocale() as NumberLocale;
   const tTypes = useTranslations('invoices.typesLong');
   const environment = useBillingEnvironment();
   const router = useRouter();
@@ -66,13 +69,13 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
     try {
       const res = await apiClient<OriginalVoucher>(`/invoices/${originalInvoiceId}`);
       setOriginal(res);
-      setAmount(creditableAmount(res));
+      setAmount(editableAmount(creditableAmount(res), locale));
     } catch (err) {
       setLoadError(err);
     } finally {
       setLoading(false);
     }
-  }, [originalInvoiceId]);
+  }, [originalInvoiceId, locale]);
 
   useEffect(() => {
     void fetchOriginal();
@@ -81,7 +84,11 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const maxAmount = original ? creditableAmount(original) : '0.00';
   const max = parseDecimal(maxAmount);
   const alreadyCredited = original ? (parseDecimal(String(original.impTotal))?.minus(maxAmount) ?? null) : null;
-  const parsedAmount = parseDecimal(amount);
+  // Lo escrito se lee según el idioma; el payload lleva el decimal con punto.
+  const currency = original?.monId === 'DOL' ? 'USD' : 'ARS';
+  const moneySpec = { ...MONEY_POSITIVE, currency };
+  const canonicalAmount = readAmount(amount, locale, moneySpec);
+  const parsedAmount = canonicalAmount === null ? null : parseDecimal(canonicalAmount);
   const amountOk = parsedAmount !== null && max !== null && parsedAmount.greaterThan(0) && parsedAmount.lessThanOrEqualTo(max);
   const isValid = descripcion.trim() !== '' && amountOk;
 
@@ -97,7 +104,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
         method: 'POST',
         body: JSON.stringify(
           buildCreditNotePayload(original, {
-            amount,
+            amount: canonicalAmount ?? amount,
             description: descripcion.trim(),
             serviceFrom: fchServDesde,
             serviceTo: fchServHasta,
@@ -227,12 +234,11 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
             <label htmlFor="ncAmount" className={label}>
               {t('amount')} *
             </label>
-            <input
+            <AmountInput
               id="ncAmount"
-              type="text"
-              inputMode="decimal"
+              spec={moneySpec}
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={setAmount}
               required
               aria-invalid={amount !== '' && !amountOk}
               aria-describedby="ncAmountHint"

@@ -119,10 +119,10 @@ describe('lectura', () => {
 });
 
 describe('alta', () => {
-  const draft = (o: Partial<FeeDraft> = {}): FeeDraft => ({ ...draftFromPreview(preview()), ...o });
+  const draft = (o: Partial<FeeDraft> = {}): FeeDraft => ({ ...draftFromPreview(preview(), 'es'), ...o });
 
   it('arma el formulario con la propuesta y conserva lo indicado', () => {
-    const d = draftFromPreview(preview(), { notes: 'Pactado' });
+    const d = draftFromPreview(preview(), 'es', { notes: 'Pactado' });
     expect(d).toMatchObject({
       kind: 'AltaAlquiler',
       contractId: CONTRACT,
@@ -135,7 +135,7 @@ describe('alta', () => {
       staff: [],
       notes: 'Pactado',
     });
-    expect(draftFromPreview(preview({ pct: null, basis: 'MontoFijo' })).pct).toBe('');
+    expect(draftFromPreview(preview({ pct: null, basis: 'MontoFijo' }), 'es').pct).toBe('');
     expect(newRowKey()).not.toBe(newRowKey());
   });
 
@@ -151,6 +151,7 @@ describe('alta', () => {
         staff: [{ key: 'b', userId: USER, pct: '10,5' }],
         notes: '  ',
       }),
+      'es',
     );
     expect(body).toMatchObject({
       contractId: CONTRACT,
@@ -169,7 +170,7 @@ describe('alta', () => {
       staff: [{ userId: USER, pct: '10.5' }],
       notes: null,
     });
-    expect(checkDraft(draft()).ok).toBe(true);
+    expect(checkDraft(draft(), 'es').ok).toBe(true);
   });
 
   it('monto fijo sin porcentaje; una venta no ajusta cuotas; cada parte no lleva su parte', () => {
@@ -187,15 +188,32 @@ describe('alta', () => {
           { role: 'Vendedor', personId: LESSOR, name: 'V', sharePct: '' },
         ],
       }),
+      'es',
     );
     expect(body).toMatchObject({ pct: null, adjustInstallments: false, vatPct: '21', contractId: null });
     expect((body.payers as object[])[0]).toEqual({ role: 'Comprador', personId: TENANT });
   });
 
   it('valida con el esquema compartido y devuelve el primer campo con error', () => {
-    expect(checkDraft(draft({ payers: [] }))).toEqual({ ok: false, field: 'payers' });
-    expect(checkDraft(draft({ installments: '0' }))).toEqual({ ok: false, field: 'installments' });
-    expect(checkDraft(draft({ baseAmount: 'abc' }))).toEqual({ ok: false, field: 'baseAmount' });
+    expect(checkDraft(draft({ payers: [] }), 'es')).toEqual({ ok: false, field: 'payers' });
+    expect(checkDraft(draft({ installments: '0' }), 'es')).toEqual({ ok: false, field: 'installments' });
+    expect(checkDraft(draft({ baseAmount: 'abc' }), 'es')).toEqual({ ok: false, field: 'baseAmount', message: 'validation.numberFormat' });
+  });
+
+  it('CP-2952 — los importes y porcentajes del honorario se leen según el idioma', () => {
+    // Lo que propone la API (`1200000.00`) se muestra en el idioma y vuelve igual.
+    const es = draftFromPreview(preview({ baseAmount: '1200000.00', pct: '5.50', vatPct: '10.5', vatMode: 'Adicional' }), 'es');
+    expect(es).toMatchObject({ baseAmount: '1200000', pct: '5,5', vatPct: '10,5' });
+    const en = draftFromPreview(preview({ baseAmount: '1200000.00', pct: '5.50', vatPct: '10.5', vatMode: 'Adicional' }), 'en');
+    expect(en).toMatchObject({ baseAmount: '1200000', pct: '5.5', vatPct: '10.5' });
+    expect(feeBody(es, 'es')).toMatchObject({ baseAmount: '1200000.00', pct: '5.5', vatPct: '10.5' });
+    expect(feeBody(en, 'en')).toMatchObject({ baseAmount: '1200000.00', pct: '5.5', vatPct: '10.5' });
+    // «1.500» son mil quinientos en español; «65.5» es ambiguo y no se envía.
+    expect(feeBody(draft({ baseAmount: '1.500' }), 'es')).toMatchObject({ baseAmount: '1500.00' });
+    expect(feeBody(draft({ baseAmount: '1,500' }), 'en')).toMatchObject({ baseAmount: '1500.00' });
+    expect(checkDraft(draft({ pct: '65.5' }), 'es')).toEqual({ ok: false, field: 'pct', message: 'validation.numberSeparator' });
+    expect(checkDraft(draft({ pct: '65.5' }), 'en').ok).toBe(true);
+    expect(checkDraft(draft({ pct: '65,5' }), 'en')).toEqual({ ok: false, field: 'pct', message: 'validation.numberSeparator' });
   });
 
   it('estima lo que paga cada uno, las cuotas, el coorretaje y la comisión del personal', () => {
@@ -210,6 +228,7 @@ describe('alta', () => {
         shares: [{ key: 'a', counterparty: 'Otra', pct: '20' }],
         staff: [{ key: 'b', userId: USER, pct: '10' }],
       }),
+      'es',
     );
     // 5 % de 1.200.000 = 60.000, mitad cada uno, más 21 % de IVA.
     expect(estimate).toEqual({
@@ -233,20 +252,21 @@ describe('alta', () => {
         ],
         installments: '1',
       }),
+      'es',
     );
     expect(sale?.payers).toEqual([
       { total: '60000.00', installment: '60000.00' },
       { total: '60000.00', installment: '60000.00' },
     ]);
-    expect(draftEstimate(draft({ basis: 'MontoFijo', baseAmount: '100', pct: '', payers: [] }))?.payers).toEqual([
+    expect(draftEstimate(draft({ basis: 'MontoFijo', baseAmount: '100', pct: '', payers: [] }), 'es')?.payers).toEqual([
       { total: '100.00', installment: '50.00' },
     ]);
   });
 
   it('sin estimación mientras falte un número o no cierre el reparto', () => {
-    expect(draftEstimate(draft({ baseAmount: '' }))).toBeNull();
-    expect(draftEstimate(draft({ pct: 'x' }))).toBeNull();
-    expect(draftEstimate(draft({ installments: '61' }))).toBeNull();
+    expect(draftEstimate(draft({ baseAmount: '' }), 'es')).toBeNull();
+    expect(draftEstimate(draft({ pct: 'x' }), 'es')).toBeNull();
+    expect(draftEstimate(draft({ installments: '61' }), 'es')).toBeNull();
     expect(
       draftEstimate(
         draft({
@@ -255,6 +275,7 @@ describe('alta', () => {
             { role: 'Locador', personId: LESSOR, name: 'Luis', sharePct: '10' },
           ],
         }),
+        'es',
       ),
     ).toBeNull();
   });
@@ -267,12 +288,12 @@ describe('cobro y pago', () => {
       accountId: ACCOUNT,
       method: 'Transferencia',
       date: '2026-11-02',
-      amount: '30000,5',
+      amount: '30.000,5',
       note: '',
-    });
+    }, { locale: 'es' });
     expect(cash).toEqual({
       success: true,
-      data: { settlement: 'Caja', accountId: ACCOUNT, method: 'Transferencia', date: '2026-11-02', amount: '30000.5', note: null },
+      data: { settlement: 'Caja', accountId: ACCOUNT, method: 'Transferencia', date: '2026-11-02', amount: '30000.50', note: null },
     });
     const lessor = payInstallmentFormSchema.safeParse({
       settlement: 'CuentaLocador',
@@ -281,15 +302,17 @@ describe('cobro y pago', () => {
       date: '2026-11-02',
       amount: '',
       note: 'x',
-    });
+    }, { locale: 'es' });
     expect(lessor.success && lessor.data).toMatchObject({ settlement: 'CuentaLocador', accountId: null, note: 'x' });
     expect(lessor.success && 'amount' in lessor.data).toBe(false);
   });
 
   it('un importe inválido o una comisión sin cuenta quedan marcados en su campo', () => {
-    const bad = payInstallmentFormSchema.safeParse({ settlement: 'Caja', accountId: '', method: 'Efectivo', date: '2026-11-02', amount: '-3', note: '' });
+    const bad = payInstallmentFormSchema.safeParse({ settlement: 'Caja', accountId: '', method: 'Efectivo', date: '2026-11-02', amount: '-3', note: '' }, { locale: 'es' });
     expect(bad.success).toBe(false);
-    expect(!bad.success && bad.error.issues[0]).toEqual({ path: ['amount'], message: 'fees.errors.amount' });
+    expect(!bad.success && bad.error.issues[0]).toEqual({ path: ['amount'], message: 'validation.numberNegative' });
+    const ambiguous = payInstallmentFormSchema.safeParse({ settlement: 'Caja', accountId: '', method: 'Efectivo', date: '2026-11-02', amount: '65.5', note: '' }, { locale: 'es' });
+    expect(!ambiguous.success && ambiguous.error.issues[0]).toEqual({ path: ['amount'], message: 'validation.numberSeparator' });
     const commission = payCommissionFormSchema.safeParse({ accountId: '', date: '2026-11-02', note: '' });
     expect(!commission.success && commission.error.issues[0].path).toEqual(['accountId']);
     expect(payCommissionFormSchema.safeParse({ accountId: ACCOUNT, date: '2026-11-02', note: ' ok ' })).toEqual({

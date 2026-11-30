@@ -1,4 +1,5 @@
 import { IndexType } from '@realfy/shared';
+import { INDEX_VALUE, readAmount, type NumberLocale } from './amount-input';
 
 /**
  * Reglas de carga de índices que comparten el formulario y el pegado masivo.
@@ -124,9 +125,16 @@ export function toPeriodIso(raw: string, granularity: Granularity): string | nul
 }
 
 /**
- * Valor escrito por la persona → decimal con punto y hasta seis decimales,
- * como lo pide la API. Acepta coma decimal (`1,9`) y un `%` al final.
- * No acepta separador de miles: `2.176,21` es ambiguo y se rechaza.
+ * Valor de un índice escrito por la persona como en el idioma de la interfaz (`1,9` en español, `1.9` en inglés,
+ * con un `%` al final si quiere) → decimal con punto y hasta seis decimales, como lo pide la API.
+ */
+export function readIndexValue(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
+}
+
+/**
+ * @deprecated No sabe de idioma: en español lee «1.500» como 1,5. Usar `readIndexValue` (índices) o
+ * `readAmount` de `lib/amount-input`. Solo la usan la liquidación y los cargos (zonas reservadas, pendientes de migrar).
  */
 export function toDecimalString(raw: string): string | null {
   const text = raw.trim().replace(/%$/, '').trim().replace(',', '.');
@@ -146,10 +154,10 @@ export interface BulkParseResult {
  * valor. El valor puede usar coma decimal aunque el separador sea coma:
  * `2026-09,1,9` se lee como septiembre de 2026 con 1,9 %.
  */
-const LINE = /^\s*([^\s,;]+)\s*(?:[;\t]|,|\s)\s*(-?\d+(?:[.,]\d+)?\s*%?)\s*$/;
+const LINE = /^\s*([^\s,;]+)\s*(?:[;\t]|,|\s)\s*(-?\d[\d.,]*\s*%?)\s*$/;
 
 /** Lee el texto pegado, una línea por período. Las líneas vacías se ignoran. */
-export function parseBulk(text: string, type: IndexType): BulkParseResult {
+export function parseBulk(text: string, type: IndexType, locale: NumberLocale): BulkParseResult {
   const granularity = granularityOf(type);
   const rows: IndexValueInput[] = [];
   const errors: BulkParseResult['errors'] = [];
@@ -168,7 +176,7 @@ export function parseBulk(text: string, type: IndexType): BulkParseResult {
       errors.push({ line, text: original, reason: 'period' });
       return;
     }
-    const value = toDecimalString(match[2]);
+    const value = readIndexValue(match[2], locale);
     if (value === null) {
       errors.push({ line, text: original, reason: 'value' });
       return;

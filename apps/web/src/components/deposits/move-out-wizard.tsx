@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { MoveOutItem } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { parseRate } from '@/lib/cash';
+import { editableAmount, MONEY_SIGNED, RATE, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import {
   ITEM_KINDS,
   moveOutTotals,
@@ -21,7 +23,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
+import { Input, inputStyles } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Textarea } from '@/components/ui/textarea';
 import { today } from '@/lib/today';
@@ -44,11 +46,12 @@ type Step = 'loading' | 'date' | 'items' | 'done';
 export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
   const t = useTranslations('deposits.moveOut');
   const tCommon = useTranslations('common');
-  const locale = useLocale();
+  const locale = useLocale() as NumberLocale;
   const confirm = useConfirm();
   const [step, setStep] = useState<Step>('loading');
   const [date, setDate] = useState(today());
   const [rate, setRate] = useState('');
+  const [rateError, setRateError] = useState('');
   const [preview, setPreview] = useState<MoveOutPreview | null>(null);
   const [items, setItems] = useState<MoveOutItem[]>([]);
   const [notes, setNotes] = useState('');
@@ -80,11 +83,12 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
   }, [contractId]);
 
   async function load() {
-    const parsedRate = rate.trim() ? parseRate(rate) : null;
+    const parsedRate = rate.trim() ? readRate(rate) : null;
     if (rate.trim() && !parsedRate) {
-      setError(new Error(t('rateInvalid')));
+      setRateError(t('rateInvalid'));
       return;
     }
+    setRateError('');
     setBusy(true);
     setError(null);
     try {
@@ -92,7 +96,8 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
       const res = await apiClient<MoveOutPreview>(`/contracts/${contractId}/move-out/preview?${qs.toString()}`, { method: 'POST' });
       setPreview(res);
       // Un borrador de la misma fecha conserva lo que el equipo editó.
-      setItems(settlement?.status === 'Borrador' && settlement.date.slice(0, 10) === date ? settlement.items : res.items);
+      const loaded = settlement?.status === 'Borrador' && settlement.date.slice(0, 10) === date ? settlement.items : res.items;
+      setItems(loaded.map((i) => ({ ...i, amount: editableAmount(i.amount, locale) })));
       setStep('items');
     } catch (err) {
       setError(err);
@@ -101,12 +106,15 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
     }
   }
 
+  /** El tipo de cambio escrito, como decimal con punto (o null si no se entiende). */
+  const readRate = (raw: string) => parseRate(raw, locale);
+
   function edit(index: number, patch: Partial<MoveOutItem>) {
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   }
 
-  const invalid = items.some((i) => parseSigned(i.amount) === null || !i.description.trim());
-  const totals = moveOutTotals(items, preview?.deposit ?? null);
+  const invalid = items.some((i) => parseSigned(i.amount, locale) === null || !i.description.trim());
+  const totals = moveOutTotals(items, preview?.deposit ?? null, locale);
   const currency = preview?.currency ?? 'ARS';
 
   async function saveDraft() {
@@ -114,9 +122,9 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
       method: 'POST',
       body: JSON.stringify({
         date,
-        rate: rate.trim() ? parseRate(rate) : undefined,
+        rate: rate.trim() ? readRate(rate) : undefined,
         notes: notes.trim() || null,
-        items: items.map((i) => ({ ...i, amount: parseSigned(i.amount) })),
+        items: items.map((i) => ({ ...i, amount: parseSigned(i.amount, locale) })),
       }),
     });
     setSettlement(saved);
@@ -192,8 +200,8 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
             <FormField label={t('date')} hint={t('dateHint')} required>
               {(c) => <Input {...c} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}
             </FormField>
-            <FormField label={t('rate')} hint={t('rateHint')}>
-              {(c) => <Input {...c} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />}
+            <FormField label={t('rate')} hint={t('rateHint')} error={rateError || undefined}>
+              {(c) => <AmountInput {...c} spec={RATE} value={rate} onChange={(next) => { setRate(next); setRateError(''); }} />}
             </FormField>
           </div>
         )}
@@ -250,13 +258,12 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
                         )}
                       </td>
                       <td>
-                        <Input
+                        <AmountInput
                           aria-label={`${t('amount')}: ${item.description}`}
-                          inputMode="decimal"
-                          className="text-right tabular-nums"
+                          spec={MONEY_SIGNED}
+                          className={inputStyles({ className: 'text-right tabular-nums' })}
                           value={item.amount}
-                          aria-invalid={parseSigned(item.amount) === null ? true : undefined}
-                          onChange={(e) => edit(index, { amount: e.target.value })}
+                          onChange={(amount) => edit(index, { amount })}
                         />
                       </td>
                     </tr>

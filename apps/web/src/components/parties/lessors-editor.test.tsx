@@ -119,18 +119,18 @@ describe('LessorsEditor', () => {
   it('muestra la suma de los locadores vigentes y habilita guardar cuando es exactamente 100', async () => {
     renderEditor();
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Suma de los locadores vigentes: 100,0000 %');
+    expect(status).toHaveTextContent('Suma de los locadores vigentes: 100 %');
     expect(status).toHaveTextContent('El reparto suma 100 %.');
     expect(saveButton()).toBeEnabled();
-    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['60.0000', '40.0000']);
+    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['60', '40']);
   });
 
   it('deshabilita guardar y muestra cuánto falta cuando no llega a 100', async () => {
     const user = userEvent.setup();
     renderEditor();
     await setPct(user, 0, '50');
-    expect(screen.getByRole('status')).toHaveTextContent('Suma de los locadores vigentes: 90,0000 %');
-    expect(screen.getByRole('status')).toHaveTextContent('Falta 10,0000 % para llegar a 100 %.');
+    expect(screen.getByRole('status')).toHaveTextContent('Suma de los locadores vigentes: 90 %');
+    expect(screen.getByRole('status')).toHaveTextContent('Falta 10 % para llegar a 100 %.');
     expect(saveButton()).toBeDisabled();
   });
 
@@ -138,7 +138,7 @@ describe('LessorsEditor', () => {
     const user = userEvent.setup();
     renderEditor();
     await setPct(user, 0, '70,5');
-    expect(screen.getByRole('status')).toHaveTextContent('Sobran 10,5000 % sobre el 100 %.');
+    expect(screen.getByRole('status')).toHaveTextContent('Sobran 10,5 % sobre el 100 %.');
     expect(saveButton()).toBeDisabled();
   });
 
@@ -147,9 +147,34 @@ describe('LessorsEditor', () => {
     renderEditor();
     await setPct(user, 0, '33,33333');
     expect(saveButton()).toBeDisabled();
-    expect(screen.getByText(/Ingresá un porcentaje mayor que 0/)).toBeInTheDocument();
+    expect(screen.getByText(/Tiene demasiados decimales/)).toBeInTheDocument();
     await setPct(user, 0, '60');
     expect(saveButton()).toBeEnabled();
+  });
+
+  it('CP-3046 — locadores: «60,5» y «39,5» llegan como 60.5 y 39.5; «1.000» y «60.5» se rechazan', async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await setPct(user, 0, '60,5');
+    await setPct(user, 1, '39,5');
+    expect(saveButton()).toBeEnabled();
+    await user.click(saveButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const call = apiClient.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(JSON.parse(call[1].body).lessors.map((l: { payoutPct: string }) => l.payoutPct)).toEqual(['60.5', '39.5']);
+  });
+
+  it('CP-3046 — locadores: «1.000» (ambiguo) y «60.5» no se leen y bloquean guardar', async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await setPct(user, 0, '1.000');
+    await user.tab();
+    expect(saveButton()).toBeDisabled();
+    expect((await screen.findAllByText(/Es ambiguo/)).length).toBeGreaterThan(0);
+    await setPct(user, 0, '60.5');
+    await user.tab();
+    expect(saveButton()).toBeDisabled();
+    expect((await screen.findAllByText(/Usá coma para los decimales y punto para los miles/)).length).toBeGreaterThan(0);
   });
 
   it('guarda el conjunto completo con PUT: filas existentes con id y la nueva sin id', async () => {
@@ -172,7 +197,7 @@ describe('LessorsEditor', () => {
     expect(call[0]).toBe('/contracts/c-1/lessors');
     expect(JSON.parse(call[1].body)).toEqual({
       lessors: [
-        { id: '00000000-0000-4000-8000-0000000000a1', personId: '00000000-0000-4000-8000-000000000001', capacity: 'Propietario', payoutPct: '60.0000', payeePersonId: null, bankAccountId: null, validFrom: '2026-01-01', validTo: null },
+        { id: '00000000-0000-4000-8000-0000000000a1', personId: '00000000-0000-4000-8000-000000000001', capacity: 'Propietario', payoutPct: '60', payeePersonId: null, bankAccountId: null, validFrom: '2026-01-01', validTo: null },
         { id: '00000000-0000-4000-8000-0000000000a2', personId: '00000000-0000-4000-8000-000000000002', capacity: 'Propietario', payoutPct: '30', payeePersonId: null, bankAccountId: null, validFrom: '2026-01-01', validTo: null },
         { personId: '00000000-0000-4000-8000-000000000003', capacity: 'Propietario', payoutPct: '10', payeePersonId: null, bankAccountId: null, validTo: null },
       ],
@@ -239,7 +264,7 @@ describe('LessorsEditor', () => {
 
   it('parte de los propietarios viejos del contrato con reparto en partes iguales', async () => {
     renderEditor([], [ANA, BETO, CARLA]);
-    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['33.3333', '33.3333', '33.3334']);
+    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['33,3333', '33,3333', '33,3334']);
     expect(saveButton()).toBeEnabled();
     // Sin id: se crean al guardar.
     const user = userEvent.setup();
@@ -262,7 +287,7 @@ describe('LessorsEditor', () => {
     renderEditor([...LESSORS, lessor('00000000-0000-4000-8000-0000000000a3', CARLA, '0.0001')]);
     expect(saveButton()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Repartir en partes iguales' }));
-    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['33.3333', '33.3333', '33.3334']);
+    expect(pctInputs().map((i) => (i as HTMLInputElement).value)).toEqual(['33,3333', '33,3333', '33,3334']);
     expect(saveButton()).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: 'Quitar a Carla Apoderada' }));

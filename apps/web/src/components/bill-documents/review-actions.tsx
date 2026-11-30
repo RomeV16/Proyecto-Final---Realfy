@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl';
 import type { ParsedBillLine } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { BILL_DOCUMENTS_PATH, periodMonth, type BillDocumentDetail } from '@/lib/bill-documents';
-import { parseAmountInput } from '@/lib/service-bills';
 import { Button } from '@/components/ui/button';
 import { FieldsDialog, type FieldDef, type FieldValues } from '@/components/ui/fields-dialog';
 import { ServicePicker } from './service-picker';
@@ -25,7 +24,7 @@ export function acceptBody(
   const body: Record<string, unknown> = { serviceId };
   if (lines.length > 1) return body;
   const read = lines[0];
-  const amount = parseAmountInput(values.amount ?? '') ?? '';
+  const amount = values.amount ?? '';
   const differs = (value: string, original: string | null | undefined) => value !== '' && value !== (original ?? '');
   if (!read || differs(values.period, periodMonth(read.period))) body.period = values.period;
   if (differs(values.installmentLabel, read?.installmentLabel)) body.installmentLabel = values.installmentLabel;

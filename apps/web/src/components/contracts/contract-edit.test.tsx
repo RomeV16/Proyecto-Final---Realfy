@@ -120,13 +120,24 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
       method: 'PATCH',
       body: {
         startDate: '2026-03-01',
-        rentAmount: '250000.5',
+        rentAmount: '250000.50',
         rentCurrency: 'USD',
         endDate: '2027-03-01',
         adjustmentPeriod: 'Semestral',
       },
     });
     expect(toast.success).toHaveBeenCalledWith('Cambios guardados');
+  });
+
+  it('CP-3038 — «1.500» de alquiler en español se manda como 1500.00 y lo guardado se muestra en el idioma', async () => {
+    const user = await renderEdit();
+    const rent = screen.getByLabelText(/^Alquiler mensual/);
+    expect(rent).toHaveValue('100000');
+    await user.clear(rent);
+    await user.type(rent, '1.500');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ rentAmount: '1500.00' });
   });
 
   it('CP-1998 — cambia la propiedad con el selector y la manda por su id', async () => {
@@ -144,11 +155,11 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
     const user = await renderEdit();
     fireEvent.change(screen.getByLabelText(/^Fecha de fin/), { target: { value: '2025-01-01' } });
     await user.clear(screen.getByLabelText(/^Alquiler mensual/));
-    await user.type(screen.getByLabelText(/^Alquiler mensual/), '12.345');
+    await user.type(screen.getByLabelText(/^Alquiler mensual/), '12,345');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     expect(screen.getByText('La fecha de fin tiene que ser posterior a la de inicio.')).toBeInTheDocument();
-    expect(screen.getByText('Ingresá el alquiler mensual, mayor que cero.')).toBeInTheDocument();
+    expect(screen.getAllByText('Tiene demasiados decimales.').length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
   });
 
@@ -199,7 +210,7 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
       expect(writes).toContainEqual({
         path: '/contracts/c-1/guarantees/gu-1',
         method: 'PATCH',
-        body: expect.objectContaining({ type: 'Seguro_de_caucion', issuer: 'Otra aseguradora', amount: '5000', currency: 'ARS' }),
+        body: expect.objectContaining({ type: 'Seguro_de_caucion', issuer: 'Otra aseguradora', amount: '5000.00', currency: 'ARS' }),
       }),
     );
 
@@ -213,6 +224,18 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
     await waitFor(() =>
       expect(writes).toContainEqual({ path: '/contracts/c-1/guarantees/gu-1', method: 'DELETE', body: undefined }),
     );
+  });
+
+  it('CP-3030 — una garantía nueva con «1.500,50» en español se envía como 1500.50', async () => {
+    const user = await renderEdit();
+    await user.click(screen.getByRole('button', { name: /Agregar garantía/ }));
+    const types = screen.getAllByRole('combobox').filter((el) => el.textContent?.includes('Elegí el tipo'));
+    await user.selectOptions(types[types.length - 1], 'Seguro_de_caucion');
+    const amounts = screen.getAllByPlaceholderText('0.00');
+    await user.type(amounts[amounts.length - 1], '1.500,50');
+    await user.click(screen.getAllByRole('button', { name: 'Agregar garantía' }).at(-1)!);
+    await waitFor(() => expect(writes.filter((w) => w.method === 'POST' && w.path.endsWith('/guarantees'))).toHaveLength(1));
+    expect(writes.find((w) => w.method === 'POST' && w.path.endsWith('/guarantees'))!.body).toMatchObject({ amount: '1500.50' });
   });
 
   it('CP-2004 — una lectura que falla se avisa con reintento y no como "no existe"', async () => {

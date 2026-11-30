@@ -129,7 +129,7 @@ describe('Ventas: embudo', () => {
     await waitFor(() => {
       const post = apiClient.mock.calls.find(([, init]) => init?.method === 'POST');
       expect(post?.[0]).toBe('/sales-operations');
-      expect(JSON.parse(post![1].body)).toMatchObject({ propertyId: PROPERTY_ID, status: 'Captacion', price: '120000', currency: 'USD', exclusive: true });
+      expect(JSON.parse(post![1].body)).toMatchObject({ propertyId: PROPERTY_ID, status: 'Captacion', price: '120000.00', currency: 'USD', exclusive: true });
     });
   });
 

@@ -238,12 +238,12 @@ describe('Renovar', () => {
     const { user, dialog, onChanged } = await openRenew();
     const rent = dialog.getByLabelText(/Alquiler nuevo/);
     await user.clear(rent);
-    await user.type(rent, '200000');
+    await user.type(rent, '200.000');
     await user.selectOptions(dialog.getByLabelText('Regla de ajuste'), 'FixedPercent');
     await user.selectOptions(dialog.getByLabelText('Cada cuánto'), 'Semestral');
     await user.type(dialog.getByLabelText(/Porcentaje por ajuste/), '12');
     await user.click(dialog.getByLabelText('Gabriel Garante'));
-    await user.type(dialog.getByLabelText('Honorarios de renovación'), '96000');
+    await user.type(dialog.getByLabelText('Honorarios de renovación'), '96.000');
     await user.selectOptions(dialog.getByLabelText('Moneda'), 'USD');
     await user.type(dialog.getByLabelText('Notas'), 'Dos años');
     await user.click(dialog.getByRole('button', { name: 'Renovar' }));
@@ -253,10 +253,10 @@ describe('Renovar', () => {
     expect(JSON.parse(writes()[0][1].body)).toEqual({
       start: '2026-12-16',
       end: '2028-12-15',
-      rent: '200000',
+      rent: '200000.00',
       adjustment: { adjustmentType: 'FixedPercent', adjustmentPeriod: 'Semestral', customPct: '12' },
       guarantorPersonIds: [GARANTE],
-      fee: { amount: '96000', currency: 'USD' },
+      fee: { amount: '96000.00', currency: 'USD' },
       notes: 'Dos años',
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -270,7 +270,7 @@ describe('Renovar', () => {
     expect(dialog.queryByLabelText('Cada cuánto')).not.toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Renovar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(JSON.parse(writes()[0][1].body)).toEqual({ start: '2026-12-16', end: '2028-12-15', rent: '150000' });
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ start: '2026-12-16', end: '2028-12-15', rent: '150000.00' });
   });
 
   it('marca los campos inválidos y no envía', async () => {
@@ -290,13 +290,13 @@ describe('Renovar', () => {
     await user.click(await screen.findByRole('button', { name: 'Renovar' }));
     const dialog = within(await screen.findByRole('dialog'));
     // 150.000 x 24 meses x 5 %
-    await waitFor(() => expect(dialog.getByLabelText('Honorarios de renovación')).toHaveValue('180000.00'));
+    await waitFor(() => expect(dialog.getByLabelText('Honorarios de renovación')).toHaveValue('180000'));
     expect(dialog.getByText(/Sugerido: 5 %/)).toBeInTheDocument();
 
     const rent = dialog.getByLabelText(/Alquiler nuevo/);
     await user.clear(rent);
     await user.type(rent, '200000');
-    await waitFor(() => expect(dialog.getByLabelText('Honorarios de renovación')).toHaveValue('240000.00'));
+    await waitFor(() => expect(dialog.getByLabelText('Honorarios de renovación')).toHaveValue('240000'));
 
     const fee = dialog.getByLabelText('Honorarios de renovación');
     await user.clear(fee);
@@ -308,7 +308,7 @@ describe('Renovar', () => {
 
     await user.click(dialog.getByRole('button', { name: 'Renovar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(JSON.parse(writes()[0][1].body).fee).toEqual({ amount: '100000', currency: 'ARS' });
+    expect(JSON.parse(writes()[0][1].body).fee).toEqual({ amount: '100000.00', currency: 'ARS' });
   });
 
   it('cancela sin escribir', async () => {

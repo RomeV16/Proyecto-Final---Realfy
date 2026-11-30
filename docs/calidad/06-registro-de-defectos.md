@@ -5600,3 +5600,65 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** un mes ya emitido se arma con el fin que tenía al aprobarlo: si la entrega (fin real dentro de ese mes) se registró después de aprobarlo, por el mes entero; si se registró antes, prorrateado con esa fecha. Vale para la cuenta, la lista a revisar y el cargo de un ajuste tardío.
 - **Prueba de regresión:** CP-2817 a CP-2820.
 - **Evidencia rojo/verde:** los e2e de la entrega posterior fallaron contra la versión anterior (−70.659,68 y −71.169,68; sugerencia prorrateada) y pasan con la corrección; el de la entrega anterior (CP-2819) ya pasaba y queda como guarda (29 nov).
+
+
+## DEF-545 — Un importe escrito con punto de miles en español se leía como decimal
+
+- **Requisito afectado:** que lo escrito en un campo de importe sea lo que se guarda.
+- **Origen:** revisión de las fichas de propiedad, persona y proveedor.
+- **Caso que lo detecta:** CP-2930.
+- **Severidad:** alta.
+- **Resultado obtenido:** según la familia de formularios. Los índices (formulario y pegado), los honorarios, las partes de locadores y de ventas, los porcentajes de titularidad y los valores por defecto leían «1.500» como 1,5 sin aviso. La caja, las cuentas de locadores, las boletas, los depósitos, las renovaciones y el alquiler de un contrato rechazaban «1.500» (más de 2 decimales), leían «1.50» como 1,5 y no aceptaban separador de miles.
+- **Causa raíz:** `toDecimalString` reemplaza la primera coma por punto y no distingue el idioma.
+- **Corrección:** todos esos formularios usan `readUserNumber` (vía `lib/amount-input`); el envío es siempre un decimal en texto con punto. En los campos que no son dinero un único grupo de tres cifras («25.123» en español) se rechaza por ambiguo, y cada perfil se prueba contra el esquema de la API.
+- **Prueba de regresión:** CP-2930, CP-2931, CP-2932, CP-2933, CP-2952, CP-3032, CP-3033.
+- **Evidencia:** vitest de la web en local.
+
+## DEF-546 — «65.5» en español se aceptaba como 65,5 en porcentajes y honorarios
+
+- **Requisito afectado:** rechazar lo ambiguo en vez de adivinar.
+- **Origen:** revisión de las fichas.
+- **Caso que lo detecta:** CP-2940.
+- **Severidad:** media.
+- **Resultado obtenido:** porcentajes de comisión, de locadores, de honorarios y reglas de punitorios aceptaban «65.5» en español; algunos campos de número lo leían como 655.
+- **Causa raíz:** cada formulario normalizaba con su propio `replace(',', '.')`.
+- **Corrección:** el lector rechaza el valor ambiguo con un mensaje que trae el ejemplo del idioma activo.
+- **Prueba de regresión:** CP-2940, CP-2941, CP-2942, CP-2944.
+- **Evidencia:** vitest de la web en local.
+
+## DEF-547 — Los campos numéricos del navegador leían «1.500» como 1,5
+
+- **Requisito afectado:** igual al anterior, en los campos `type="number"`.
+- **Origen:** revisión de las fichas.
+- **Caso que lo detecta:** CP-2940, CP-2960.
+- **Severidad:** media.
+- **Resultado obtenido:** comisión del contrato, depósito (cuotas y días), porcentaje de ajuste, garantías y el filtro de precios del sitio público dependían de cómo el navegador interpreta un campo de número.
+- **Causa raíz:** `<input type="number">` para dinero y porcentajes.
+- **Corrección:** campo de texto con el lector de números; la prueba CP-2960 impide volver a ponerlos.
+- **Prueba de regresión:** CP-2940, CP-2960.
+- **Evidencia:** vitest de la web en local.
+
+## DEF-548 — Importes enviados a la API como número de coma flotante
+
+- **Requisito afectado:** importes sin pérdida de precisión.
+- **Origen:** revisión de las fichas.
+- **Caso que lo detecta:** CP-2940.
+- **Severidad:** baja.
+- **Resultado obtenido:** el monto fijo y los gastos de administración de la comisión, el reparto de partes de una venta (suma con `Math.round(Number(...) * 10000)`) y los centavos del arqueo pasaban por `Number`.
+- **Causa raíz:** conversiones a número en el formulario.
+- **Corrección:** texto decimal exacto de punta a punta; los centavos salen de las cifras. El alta de un servicio de la propiedad sigue mandando un número porque su esquema en la API lo exige (anotado, no cambiado en esta rama).
+- **Prueba de regresión:** CP-2933, CP-2940.
+- **Evidencia:** vitest de la web en local.
+
+## DEF-549 — Un valor guardado se mostraba en un formato que el lector rechaza
+
+- **Requisito afectado:** ida y vuelta exacta al editar.
+- **Origen:** pruebas de esta corrección.
+- **Caso que lo detecta:** CP-2962, CP-2952.
+- **Severidad:** media.
+- **Resultado obtenido:** el pago propuesto al locador, la entrega de custodia y la propuesta de honorarios cargaban `46000.00` en el campo; en español el lector lo rechaza y no se podía enviar sin retocarlo.
+- **Causa raíz:** el valor de la API se ponía tal cual en el campo.
+- **Corrección:** `editableAmount` muestra el valor guardado en el idioma y se lee igual; guardar sin tocar no cambia el valor.
+- **Prueba de regresión:** CP-2952, CP-2962.
+- **Evidencia:** vitest de la web en local.
+

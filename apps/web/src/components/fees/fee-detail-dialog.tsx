@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { amountIssue, PERCENT_4, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { FeeStatus } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { canCancelFee, feePlace, type Fee, type FeeInstallment } from '@/lib/fees';
@@ -55,6 +56,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function FeeDetailDialog({ feeId, onClose, onChanged }: Props) {
   const t = useTranslations('fees');
   const tCommon = useTranslations('common');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const confirm = useConfirm();
   const errorText = useErrorText();
   const canManage = useCan('fees.manage');
@@ -113,13 +116,24 @@ export function FeeDetailDialog({ feeId, onClose, onChanged }: Props) {
 
   const post = (body: object): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
+  /** El porcentaje escrito, como decimal con punto; si no se entiende en el idioma, se avisa y no se manda. */
+  function readPct(raw: string): string | null {
+    const pct = readAmount(raw, locale, PERCENT_4);
+    if (pct === null) toast.error(tAll(amountIssue(raw, locale, PERCENT_4) ?? 'validation.numberFormat'));
+    return pct;
+  }
+
   async function addShare() {
-    const ok = await act(`/fees/${feeId}/shares`, post({ counterparty: share.counterparty.trim(), pct: share.pct.replace(',', '.') }), t('detail.shareAdded'));
+    const pct = readPct(share.pct);
+    if (pct === null) return;
+    const ok = await act(`/fees/${feeId}/shares`, post({ counterparty: share.counterparty.trim(), pct }), t('detail.shareAdded'));
     if (ok) setShare({ counterparty: '', pct: '' });
   }
 
   async function addStaff() {
-    const ok = await act(`/fees/${feeId}/staff-commissions`, post({ userId: staff.userId, pct: staff.pct.replace(',', '.') }), t('detail.staffAdded'));
+    const pct = readPct(staff.pct);
+    if (pct === null) return;
+    const ok = await act(`/fees/${feeId}/staff-commissions`, post({ userId: staff.userId, pct }), t('detail.staffAdded'));
     if (ok) setStaff({ userId: '', pct: '' });
   }
 

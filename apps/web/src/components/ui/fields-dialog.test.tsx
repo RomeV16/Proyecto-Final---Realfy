@@ -44,14 +44,14 @@ describe('FieldsDialog', () => {
     await userEvent.type(screen.getByLabelText(/Importe/), '12,3,4');
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar acción' }));
     expect(await screen.findByText('Este dato es obligatorio.')).toBeInTheDocument();
-    expect(screen.getByText(/Ingresá un importe mayor a cero/)).toBeInTheDocument();
+    expect(screen.getByText(/Usá coma para los decimales/)).toBeInTheDocument();
     expect(props.request).not.toHaveBeenCalled();
   });
 
   it('envía los valores limpios, avisa y cierra; los campos ocultos no viajan ni se validan', async () => {
     const props = setup();
     await userEvent.type(screen.getByLabelText(/Fecha/), '2026-11-10');
-    await userEvent.type(screen.getByLabelText(/Importe/), '1500.50');
+    await userEvent.type(screen.getByLabelText(/Importe/), '1500,50');
     await userEvent.type(screen.getByLabelText(/Cantidad/), '3');
     await userEvent.type(screen.getByLabelText('Nota'), '  una nota  ');
     await userEvent.selectOptions(screen.getByLabelText('Extra'), 'x');

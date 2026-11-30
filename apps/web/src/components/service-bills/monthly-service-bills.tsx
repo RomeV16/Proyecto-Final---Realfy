@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { editableAmount, MONEY, QUANTITY_3, type NumberLocale } from '@/lib/amount-input';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { useCan } from '@/lib/permissions';
@@ -53,7 +54,7 @@ function payerSummary(row: SheetRow, t: Translate, currency: string): string {
 }
 
 /** Una fila por servicio y boleta del período; el servicio sin boleta es una fila para cargar. */
-function buildRows(sheet: SheetResponse, t: Translate, tTypes: Translate) {
+function buildRows(sheet: SheetResponse, t: Translate, tTypes: Translate, locale: NumberLocale) {
   const period = sheet.period.slice(0, 7);
   return sheet.rows.flatMap((row) => {
     const { service } = row;
@@ -83,9 +84,9 @@ function buildRows(sheet: SheetResponse, t: Translate, tTypes: Translate) {
         loadedLabel: bill.installmentLabel,
         status: t(`status.${bill.status}`),
         installment: bill.installmentLabel,
-        amount: String(Number(bill.amount)),
+        amount: editableAmount(bill.amount, locale),
         dueDate: bill.dueDate ? bill.dueDate.slice(0, 10) : '',
-        consumption: bill.consumption != null ? String(Number(bill.consumption)) : '',
+        consumption: bill.consumption != null ? editableAmount(bill.consumption, locale) : '',
       };
       return { id: `bill:${bill.id}`, values };
     });
@@ -112,11 +113,12 @@ function BillsGrid({
   const t = useTranslations('serviceBills');
   const tTypes = useTranslations('services.serviceTypes');
   const tErrors = useTranslations('errors');
+  const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState<RowFailure[]>([]);
   const [submitted, setSubmitted] = useState(false);
 
-  const initialRows = useMemo(() => buildRows(sheet, t, tTypes), [sheet, t, tTypes]);
+  const initialRows = useMemo(() => buildRows(sheet, t, tTypes, locale), [sheet, t, tTypes, locale]);
   const sheetRows = useMemo(() => new Map(sheet.rows.map((r) => [r.service.id, r])), [sheet]);
   /** La boleta ya cargada de cada fila: de ella se reenvía lo que la planilla no edita. */
   const loadedBills = useMemo(
@@ -125,7 +127,7 @@ function BillsGrid({
   );
   /** Consumo por unidad de cada fila, texto editable; arranca con lo que la boleta ya trae. */
   const [unitValues, setUnitValues] = useState<Record<string, UnitValues>>(() =>
-    Object.fromEntries(initialRows.map((r) => [r.id, initialUnitValues(loadedBills.get(r.id))])),
+    Object.fromEntries(initialRows.map((r) => [r.id, initialUnitValues(loadedBills.get(r.id), locale)])),
   );
   const [unitDirty, setUnitDirty] = useState<Set<string>>(new Set());
 
@@ -146,7 +148,8 @@ function BillsGrid({
         header: t('columns.amount'),
         type: 'decimal',
         className: 'w-32',
-        validate: (value) => (parseAmountInput(value) === null ? 'serviceBills.validation.amount' : null),
+        spec: MONEY,
+        validate: (value) => (parseAmountInput(value, locale) === null ? 'serviceBills.validation.amount' : null),
       },
       {
         key: 'dueDate',
@@ -160,12 +163,13 @@ function BillsGrid({
         header: t('columns.consumption'),
         type: 'decimal',
         className: 'w-28',
+        spec: QUANTITY_3,
         validate: (value) =>
-          parseConsumptionInput(value) === null ? 'serviceBills.validation.consumption' : null,
+          parseConsumptionInput(value, locale) === null ? 'serviceBills.validation.consumption' : null,
       },
       { key: 'status', header: t('columns.status'), readOnly: true, className: 'w-28 text-xs' },
     ],
-    [t],
+    [t, locale],
   );
 
   const grid = useEditableGrid({ columns, initialRows, allowAddRows: false });
@@ -179,7 +183,7 @@ function BillsGrid({
 
   const checkOf = (rowId: string, values: GridValues) => {
     const sheetRow = sheetRows.get(values.serviceId);
-    return sheetRow ? checkUnitConsumptions(sheetRow, unitValues[rowId] ?? {}, values.consumption ?? '') : null;
+    return sheetRow ? checkUnitConsumptions(sheetRow, unitValues[rowId] ?? {}, values.consumption ?? '', locale) : null;
   };
   /** Filas con consumo por unidad (panel), con su estado. */
   const unitPanels = grid.rows.flatMap((row) => {
@@ -211,9 +215,9 @@ function BillsGrid({
           serviceId: v.serviceId,
           period: sheet.period.slice(0, 7),
           installmentLabel: v.loadedLabel || (v.installment ?? '').trim() || undefined,
-          amount: parseAmountInput(v.amount),
+          amount: parseAmountInput(v.amount, locale),
           dueDate: dueDate ? parseDateInput(dueDate) : null,
-          consumption: consumption ? parseConsumptionInput(consumption) : null,
+          consumption: consumption ? parseConsumptionInput(consumption, locale) : null,
           unitConsumptions: units.length > 0 ? units : null,
           ...(loaded && { nominalAmount: loaded.nominalAmount ?? null, notes: loaded.notes ?? null }),
         };

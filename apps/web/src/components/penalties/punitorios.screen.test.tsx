@@ -195,7 +195,7 @@ describe('PenaltyConfigForm', () => {
           mode: 'daily_fixed',
           value: '50',
           graceDays: 0,
-          maxMultiplier: '2.0',
+          maxMultiplier: '2',
           partialPaymentAllocation: 'PunitorioPrimero',
           roundingMode: 'Total',
           capBase: 'SaldoInicioMora',
@@ -297,14 +297,14 @@ describe('ContractPenaltyRule', () => {
     await user.selectOptions(within(dialog).getByLabelText('Cálculo'), 'daily_percent');
     const value = within(dialog).getByLabelText(/Porcentaje por día/);
     await user.clear(value);
-    await user.type(value, '0.5');
+    await user.type(value, '0,5');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     const call = apiClient.mock.calls.find(([, init]) => init?.method === 'POST')!;
     expect(call[0]).toBe('/contracts/c-1/agreements');
     const body = JSON.parse(call[1].body);
     expect(body.kind).toBe('CambioRegla');
-    expect(body.termsPatch.penaltyConfig).toMatchObject({ mode: 'daily_percent', value: '0.005', graceDays: 0, maxMultiplier: '2.0', roundingMode: 'Total', capBase: 'SaldoInicioMora' });
+    expect(body.termsPatch.penaltyConfig).toMatchObject({ mode: 'daily_percent', value: '0.005', graceDays: 0, maxMultiplier: '2', roundingMode: 'Total', capBase: 'SaldoInicioMora' });
   });
 
   it('volver a la regla de la inmobiliaria manda penaltyConfig nulo; valida fecha y regla; informa el error', async () => {

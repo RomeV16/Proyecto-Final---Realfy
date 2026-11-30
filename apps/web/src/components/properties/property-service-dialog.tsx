@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { BILL_PROVIDER_KEYS, BillingFrequency, Currency, ServiceType } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { parseAmountInput } from '@/lib/service-bills';
 import { FieldsDialog, type FieldDef, type FieldValues } from '@/components/ui/fields-dialog';
 
 export interface PropertyService {
@@ -34,7 +33,8 @@ export function buildServicePayload(values: FieldValues, providerLabel: (key: st
     providerKey: key,
     providerName: named,
     accountNumber: values.accountNumber || null,
-    amount: Number(parseAmountInput(values.amount)),
+    // La API pide el importe como número (no como texto decimal).
+    amount: Number(values.amount),
     currency: values.currency,
     dueDay: Number(values.dueDay),
     billingFrequency: values.billingFrequency,
@@ -77,7 +77,7 @@ export function PropertyServiceDialog({ propertyId, service, onClose, onDone }: 
       visible: (v) => !v.providerKey || v.providerKey === 'generico',
     },
     { name: 'accountNumber', label: t('fields.accountNumber'), hint: t('fields.accountNumberHint') },
-    { name: 'amount', label: t('fields.amount'), kind: 'amount', required: true },
+    { name: 'amount', label: t('fields.amount'), kind: 'amount', required: true, currencyField: 'currency' },
     {
       name: 'currency',
       label: t('fields.currency'),
@@ -118,7 +118,7 @@ export function PropertyServiceDialog({ propertyId, service, onClose, onDone }: 
         providerKey: service.providerKey ?? '',
         providerName: service.providerName ?? '',
         accountNumber: service.accountNumber ?? '',
-        amount: String(service.amount).replace('.', ','),
+        amount: String(service.amount),
         currency: service.currency,
         dueDay: String(service.dueDay),
         billingFrequency: service.billingFrequency,

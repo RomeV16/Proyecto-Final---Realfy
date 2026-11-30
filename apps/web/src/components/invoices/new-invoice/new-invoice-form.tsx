@@ -1,7 +1,7 @@
 'use client';
 
 import { newRequestId } from '@/lib/money';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import { loadCatalog, localToday, monthBounds, type CatalogItem } from '@/lib/in
 import type { EmitResult, PreviewResult } from '@/lib/schemas/invoices';
 import { requiresAssociatedVoucher, voucherTypeInfo } from '@realfy/shared';
 import { formatMoneyFixed } from '@/lib/format';
+import type { NumberLocale } from '@/lib/amount-input';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { SimulatedNotice, TestingNotice, useBillingEnvironment } from '../arca-environment';
@@ -143,6 +144,7 @@ function PreviewDialog({ preview, onClose, onEmit, emitting, error }: PreviewDia
 
 export function NewInvoiceForm() {
   const t = useTranslations('invoices.newInvoice');
+  const locale = useLocale() as NumberLocale;
   const router = useRouter();
   const searchParams = useSearchParams();
   const paymentId = searchParams.get('paymentId') ?? undefined;
@@ -248,7 +250,7 @@ export function NewInvoiceForm() {
     setPreviewing(true);
     setError(null);
     try {
-      const built = buildInvoiceBody(state);
+      const built = buildInvoiceBody(state, locale);
       // La vista previa recibe el mismo cuerpo que la emisión.
       const res = await apiClient<PreviewResult>('/invoices/preview', {
         method: 'POST',
@@ -258,7 +260,7 @@ export function NewInvoiceForm() {
         puntoDeVenta: res.payload.puntoDeVenta,
         nextNumero: res.nextNumero,
         receptor: receptorData.razonSocial.trim(),
-        total: amountsOf(state).impTotal,
+        total: amountsOf(state, locale).impTotal,
         warnings: res.warnings,
       });
     } catch (err) {
@@ -277,7 +279,7 @@ export function NewInvoiceForm() {
     setEmitting(true);
     setError(null);
     try {
-      const built = buildInvoiceBody(state);
+      const built = buildInvoiceBody(state, locale);
       const res = await apiClient<EmitResult>(built.path, {
         method: 'POST',
         body: JSON.stringify(built.body),
@@ -346,7 +348,7 @@ export function NewInvoiceForm() {
             onBack={() => setStep(1)}
             alicuotaOptions={alicuotaOptions}
             letra={letra}
-            impTrib={tributosTotal(advancedData.tributos)}
+            impTrib={tributosTotal(advancedData.tributos, locale)}
           />
         )}
         {step === 3 && (

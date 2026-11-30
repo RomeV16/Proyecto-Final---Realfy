@@ -39,7 +39,7 @@ import OwnerStatementPage from '@/app/[locale]/(app)/estados-de-cuenta/[id]/page
 
 const ANA = '66666666-6666-4666-8666-666666666666';
 const CAJA = '11111111-1111-4111-8111-111111111111';
-const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
+const nb = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
 const summary = (id: string, o: Record<string, unknown> = {}) => ({
   id,
@@ -357,7 +357,7 @@ describe('Estado de cuenta: detalle (CP-476)', () => {
     await screen.findByRole('heading', { name: 'Ana Locadora — Octubre de 2026' });
     await user.click(screen.getByRole('button', { name: 'Registrar pago al locador' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('78000.00');
+    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('78000');
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

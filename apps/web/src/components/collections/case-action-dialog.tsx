@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { amountIssue, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Dialog, DialogBody, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormDialogFooter } from '@/components/ui/form-dialog-footer';
@@ -12,7 +14,8 @@ import { Textarea } from '@/components/ui/textarea';
 export interface ActionField {
   name: string;
   label: string;
-  kind: 'text' | 'textarea' | 'date' | 'number';
+  /** `amount`: importe; `number`: entero mayor que cero. Los dos se escriben como en el idioma y `onSubmit` recibe el decimal con punto. */
+  kind: 'text' | 'textarea' | 'date' | 'amount' | 'number';
   required?: boolean;
   hint?: string;
   maxLength?: number;
@@ -33,10 +36,15 @@ interface Props {
  * Diálogo de una acción del caso de cobranza: un puñado de campos de texto, fecha o importe y la llamada a la
  * API. Valida lo obligatorio antes de enviar y muestra el error de la API sin cerrarse.
  */
+const specOf = (f: ActionField): AmountSpec | null =>
+  f.kind === 'amount' ? MONEY_POSITIVE : f.kind === 'number' ? { ...WHOLE, positive: true } : null;
+
 export function CaseActionDialog({ title, description, submitLabel, fields, initial = {}, onSubmit, onClose }: Props) {
   const tv = useTranslations('validation');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, initial[f.name] ?? ''])),
+    Object.fromEntries(fields.map((f) => [f.name, specOf(f) ? editableAmount(initial[f.name], locale) : (initial[f.name] ?? '')])),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<unknown>(null);
@@ -47,12 +55,27 @@ export function CaseActionDialog({ title, description, submitLabel, fields, init
     const missing = Object.fromEntries(
       fields.filter((f) => f.required && !values[f.name]?.trim()).map((f) => [f.name, tv('required')]),
     );
-    setErrors(missing);
-    if (Object.keys(missing).length > 0) return;
+    const unreadable = Object.fromEntries(
+      fields.flatMap((f) => {
+        const spec = specOf(f);
+        const key = spec ? amountIssue(values[f.name], locale, spec) : null;
+        return key ? [[f.name, tAll(key)]] : [];
+      }),
+    );
+    const found = { ...missing, ...unreadable };
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
     setBusy(true);
     setFailure(null);
     try {
-      await onSubmit(values);
+      const clean = Object.fromEntries(
+        fields.map((f) => {
+          const spec = specOf(f);
+          const text = values[f.name] ?? '';
+          return [f.name, spec && text.trim() ? (readAmount(text, locale, spec) ?? text) : text];
+        }),
+      );
+      await onSubmit(clean);
       onClose();
     } catch (err) {
       setFailure(err);
@@ -83,11 +106,17 @@ export function CaseActionDialog({ title, description, submitLabel, fields, init
                     value={values[f.name]}
                     onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
                   />
+                ) : specOf(f) ? (
+                  <AmountInput
+                    {...c}
+                    spec={specOf(f)!}
+                    value={values[f.name]}
+                    onChange={(next) => setValues((v) => ({ ...v, [f.name]: next }))}
+                  />
                 ) : (
                   <Input
                     {...c}
                     type={f.kind === 'date' ? 'date' : 'text'}
-                    inputMode={f.kind === 'number' ? 'decimal' : undefined}
                     maxLength={f.maxLength}
                     value={values[f.name]}
                     onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}

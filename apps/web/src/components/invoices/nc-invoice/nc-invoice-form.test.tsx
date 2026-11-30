@@ -66,7 +66,7 @@ describe('NcInvoiceForm', () => {
   it('muestra el comprobante que se acredita y propone el total', async () => {
     mockApi(undefined, { isProduction: false });
     const { container } = renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
-    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047.39');
+    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047,39');
     const text = (container.textContent ?? '').replaceAll('\u00A0', ' ');
     expect(text).toContain('Factura C 0001-00000002');
     expect(text).toContain('Cliente de Prueba · 30-00000001-5');
@@ -83,7 +83,7 @@ describe('NcInvoiceForm', () => {
     await user.type(await screen.findByLabelText(/Motivo/), 'Error en el importe');
     const amount = screen.getByLabelText(/Importe a acreditar/);
     await user.clear(amount);
-    await user.type(amount, '1000.50');
+    await user.type(amount, '1.000,50');
     await user.click(screen.getByRole('button', { name: 'Emitir nota de crédito' }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/es/invoices/nc-9'));
@@ -118,7 +118,7 @@ describe('NcInvoiceForm', () => {
     mockApi(undefined, null, { ...ORIGINAL, creditNotes });
     const { container } = renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
     const amount = await screen.findByLabelText(/Importe a acreditar/);
-    expect(amount).toHaveValue('500000.00');
+    expect(amount).toHaveValue('500000');
     const text = (container.textContent ?? '').replaceAll('\u00a0', ' ');
     expect(text).toContain('Hasta $ 500.000,00');
     expect(text).toContain('Ya tiene notas de crédito por $ 134.047,39.');
@@ -185,7 +185,7 @@ describe('NcInvoiceForm', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText(/No encontramos/)).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047.39');
+    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047,39');
   });
 
   it('CP-1916: un doble clic emite una sola nota y el reintento tras un error usa la misma clave', async () => {

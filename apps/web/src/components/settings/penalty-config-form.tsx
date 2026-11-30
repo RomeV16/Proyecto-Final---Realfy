@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@/lib/amount-input';
 import { PenaltyConfigSchema, type PenaltyConfig } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useCan } from '@/lib/permissions';
@@ -19,6 +20,7 @@ import { usePenaltyRuleText } from '@/components/penalties/penalty-rule-summary'
  */
 export function PenaltyConfigForm() {
   const t = useTranslations('punitorios.settings');
+  const locale = useLocale() as NumberLocale;
   const canEdit = useCan('penaltyConfig.manage');
   const describe = usePenaltyRuleText();
   const [saved, setSaved] = useState<PenaltyConfig | null>(null);
@@ -39,7 +41,7 @@ export function PenaltyConfigForm() {
           return;
         }
         setSaved(parsed.data);
-        setForm(ruleToForm(parsed.data));
+        setForm(ruleToForm(parsed.data, locale));
       })
       .catch((err) => {
         if (!cancelled) setLoadError(err);
@@ -47,12 +49,12 @@ export function PenaltyConfigForm() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [locale]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!form) return;
-    const result = formToRule(form);
+    const result = formToRule(form, locale);
     if (!result.ok) {
       setErrors(result.errors);
       return;

@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+
+// Los hooks leen el idioma de la interfaz; acá no hay proveedor.
+vi.mock('next-intl', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next-intl')>()),
+  useLocale: () => 'es',
+}));
+import { MONEY } from '@/lib/amount-input';
 import { cellKey, useEditableGrid, type GridColumn } from './use-editable-grid';
 
 const columns: GridColumn[] = [
@@ -60,6 +67,22 @@ describe('useEditableGrid', () => {
       result.current.setCell('r2', 'amount', '-2%');
     });
     expect(result.current.isValid).toBe(true);
+  });
+
+  it('CP-3034 — con `spec` la columna decimal se lee según el idioma; sin `spec` conserva la lectura de siempre', () => {
+    const withSpec: GridColumn[] = [{ key: 'amount', header: 'Importe', type: 'decimal', spec: MONEY }];
+    const { result } = renderHook(() => useEditableGrid({ columns: withSpec, initialRows: [{ id: 'r1', values: { amount: '' } }] }));
+    act(() => result.current.setCell('r1', 'amount', '1.5'));
+    expect(result.current.errors[cellKey('r1', 'amount')]).toBe('validation.numberSeparator');
+    act(() => result.current.setCell('r1', 'amount', '1.500'));
+    expect(result.current.errors[cellKey('r1', 'amount')]).toBeUndefined();
+    // Sin spec: «1.5» sigue valiendo y «1.500» también (tres decimales), como en main.
+    const plain = setup();
+    act(() => {
+      plain.result.current.setCell('r1', 'amount', '1.5');
+      plain.result.current.setCell('r2', 'amount', '1.500');
+    });
+    expect(plain.result.current.isValid).toBe(true);
   });
 
   it('los errores se muestran en celdas tocadas y en todas tras validateAll', () => {

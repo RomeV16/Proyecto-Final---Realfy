@@ -75,6 +75,18 @@ describe('readUserNumber', () => {
   it.each(ES)('CP-2450 — español: «%s» → %s', (...c) => check('es', c as unknown as Case));
   it.each(EN)('CP-2450 — inglés: «%s» → %s', (...c) => check('en', c as unknown as Case));
 
+  it('CP-3042 — strictGroup: un solo grupo de tres cifras es ambiguo; varios grupos o un decimal, no', () => {
+    const strict = { strictGroup: true };
+    expect(readUserNumber('25.123', 'es', strict)).toEqual({ ok: false, reason: 'ambiguousGroup' });
+    expect(readUserNumber('1.000', 'es', strict)).toEqual({ ok: false, reason: 'ambiguousGroup' });
+    expect(readUserNumber('25,123', 'en', strict)).toEqual({ ok: false, reason: 'ambiguousGroup' });
+    expect(readUserNumber('1.234.567', 'es', strict)).toEqual({ ok: true, value: '1234567' });
+    expect(readUserNumber('1.234,5', 'es', strict)).toEqual({ ok: true, value: '1234.5' });
+    expect(readUserNumber('25,123', 'es', strict)).toEqual({ ok: true, value: '25.123' });
+    expect(readUserNumber('25.123', 'en', strict)).toEqual({ ok: true, value: '25.123' });
+    expect(readUserNumber('1.500', 'es')).toEqual({ ok: true, value: '1500' });
+  });
+
   it('CP-2450 — nunca usa coma flotante: conserva todos los dígitos', () => {
     expect(readUserNumber('12345678901234567,123456', 'es')).toEqual({ ok: true, value: '12345678901234567.123456' });
     expect(readUserNumber('0,1', 'es')).toEqual({ ok: true, value: '0.1' });

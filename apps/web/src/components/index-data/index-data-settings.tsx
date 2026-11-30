@@ -161,7 +161,7 @@ export function IndexDataSettings() {
     setDraft({
       indexType: row.indexType,
       period: toInputPeriod(row.period, row.indexType),
-      value: String(Number(row.value)),
+      value: String(row.value),
       editing: true,
     });
   }
