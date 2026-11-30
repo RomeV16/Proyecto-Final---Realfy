@@ -1,7 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { parseSignedAmount } from '@/lib/owner-accounts';
@@ -14,6 +15,8 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_SIGNED } from '@/lib/amount-input';
 
 export interface OpeningFormValues {
   currency?: string;
@@ -44,6 +47,7 @@ interface Props {
  */
 export function OpeningBalanceDialogBase({ namespace, schema, initialValues, endpoint, name, currency, currencyField, onClose, onDone }: Props) {
   const t = useTranslations(namespace);
+  const locale = useLocale() as NumberLocale;
   const tCommon = useTranslations('common');
   const confirm = useConfirm();
   const { values, set, errors, formError, submitting, submit } = useZodForm({
@@ -54,7 +58,7 @@ export function OpeningBalanceDialogBase({ namespace, schema, initialValues, end
   const code = currency ?? values.currency ?? '';
 
   const save = submit(async (body) => {
-    const amount = formatMoney(parseSignedAmount(values.amount) ?? '0', code, { decimals: 2 });
+    const amount = formatMoney(parseSignedAmount(values.amount, locale) ?? '0', code, { decimals: 2 });
     const ok = await confirm({
       title: t('confirmTitle'),
       body: (
@@ -84,7 +88,7 @@ export function OpeningBalanceDialogBase({ namespace, schema, initialValues, end
           <div className={`grid grid-cols-1 gap-3 ${currencyField ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             {currencyField?.(values as OpeningFormValues, set as (f: string, v: string) => void, errors.currency)}
             <FormField label={t('amount', { currency: code })} hint={t('amountHint')} error={errors.amount} required>
-              {(c) => <Input {...c} inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={MONEY_SIGNED} value={values.amount} onChange={(v) => set('amount', v)} />}
             </FormField>
             <FormField label={t('date')} hint={t('dateHint')} error={errors.date}>
               {(c) => <Input {...c} type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />}

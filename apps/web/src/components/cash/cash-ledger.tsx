@@ -1,7 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@realfy/shared';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY } from '@/lib/amount-input';
 import { CashDirection } from '@realfy/shared';
 import { personLabel, type CashMovementRow, type FinancialAccount } from '@/lib/cash';
 import { cn } from '@/lib/cn';
@@ -172,7 +175,8 @@ export function CashLedger({ rows, singleAccount, balances }: LedgerProps) {
 export function CashCount({ account }: { account: FinancialAccount }) {
   const t = useTranslations('cash');
   const [counted, setCounted] = useState('');
-  const result = compareCount(counted, account.balance);
+  const locale = useLocale() as NumberLocale;
+  const result = compareCount(counted, account.balance, locale);
   const id = `cash-count-${account.id}`;
 
   return (
@@ -192,14 +196,12 @@ export function CashCount({ account }: { account: FinancialAccount }) {
           </label>
         </dt>
         <dd className="w-28">
-          <input
+          <AmountInput
             id={id}
-            inputMode="decimal"
-            autoComplete="off"
+            spec={MONEY}
             value={counted}
-            onChange={(e) => setCounted(e.target.value)}
-            placeholder="0,00"
-            aria-invalid={result.state === 'invalid'}
+            onChange={setCounted}
+            placeholder={locale === 'es' ? '0,00' : '0.00'}
             className={inputStyles({ className: 'px-2.5 text-right font-mono text-[13px] tabular-nums' })}
           />
         </dd>

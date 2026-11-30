@@ -5,6 +5,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE } from '@/lib/amount-input';
 
 export type PaymentField = 'accountId' | 'method' | 'amount' | 'date' | 'note';
 
@@ -68,7 +70,7 @@ export function PaymentFields({ values, errors, onField, labels, accounts, accou
         )}
         {labels.amount && (
           <FormField label={labels.amount} error={errors.amount} required>
-            {(c) => <Input {...c} inputMode="decimal" value={values.amount ?? ''} onChange={(e) => onField('amount', e.target.value)} />}
+            {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={values.amount ?? ''} onChange={(v) => onField('amount', v)} />}
           </FormField>
         )}
         <FormField label={labels.date} error={errors.date} required>

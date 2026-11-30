@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@realfy/shared';
 import { CashCategory, defaultDirectionFor } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -25,6 +26,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { PersonPicker } from '@/components/parties/person-picker';
 import type { PartyPerson } from '@/components/parties/parties';
 import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE } from '@/lib/amount-input';
 
 interface Props {
   accounts: FinancialAccount[];
@@ -40,6 +43,7 @@ export function MovementForm({ accounts, onClose, onSaved }: Props) {
   // El contrato se elige con búsqueda en el servidor: sin tope de 100 (DEF-259).
   const [contract, setContract] = useState<PickerContract | null>(null);
   const t = useTranslations('cash');
+  const locale = useLocale() as NumberLocale;
   const tCommon = useTranslations('common');
   const options = agencyAccounts(accounts);
   const [counterparty, setCounterparty] = useState<PartyPerson | null>(null);
@@ -128,7 +132,7 @@ export function MovementForm({ accounts, onClose, onSaved }: Props) {
               required
             >
               {(c) => (
-                <Input {...c} inputMode="decimal" placeholder="15000,50" value={values.amount} onChange={(e) => set('amount', e.target.value)} />
+                <AmountInput {...c} placeholder={locale === 'es' ? '15000,50' : '15000.50'} spec={MONEY_POSITIVE} value={values.amount} onChange={(v) => set('amount', v)} />
               )}
             </FormField>
           </div>

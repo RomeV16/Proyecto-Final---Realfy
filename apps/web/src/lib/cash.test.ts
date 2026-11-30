@@ -8,6 +8,7 @@ import {
   deliverFormSchema,
   movementFormSchema,
   parsePositiveAmount,
+  readPositiveAmount,
   parseRate,
   personLabel,
   signedAmount,
@@ -32,26 +33,42 @@ const account = (o: Partial<FinancialAccount>): FinancialAccount => ({
 });
 
 describe('importes y tipo de cambio', () => {
-  it('acepta coma decimal y hasta 2 decimales en un importe positivo', () => {
-    expect(parsePositiveAmount('8000,50')).toBe('8000.50');
-    expect(parsePositiveAmount(' 12 ')).toBe('12');
-    expect(parsePositiveAmount('0')).toBeNull();
-    expect(parsePositiveAmount('-5')).toBeNull();
-    expect(parsePositiveAmount('1.234')).toBeNull();
-    expect(parsePositiveAmount('abc')).toBeNull();
+  it('CP-2930 — lee un importe positivo como se escribe en cada idioma, con 2 decimales', () => {
+    expect(readPositiveAmount('8000,50', 'es')).toBe('8000.50');
+    expect(readPositiveAmount('1.500', 'es')).toBe('1500.00');
+    expect(readPositiveAmount('1.234,56', 'es')).toBe('1234.56');
+    expect(readPositiveAmount('65.5', 'es')).toBeNull();
+    expect(readPositiveAmount('1,500', 'en')).toBe('1500.00');
+    expect(readPositiveAmount('65.5', 'en')).toBe('65.50');
+    expect(readPositiveAmount('65,5', 'en')).toBeNull();
+    expect(readPositiveAmount(' 12 ', 'es')).toBe('12.00');
+    expect(readPositiveAmount('0', 'es')).toBeNull();
+    expect(readPositiveAmount('-5', 'es')).toBeNull();
+    expect(readPositiveAmount('1,234', 'es')).toBeNull();
+    expect(readPositiveAmount('abc', 'es')).toBeNull();
+    expect(readPositiveAmount('10.000.000.000.000', 'es')).toBeNull();
   });
 
-  it('acepta hasta 6 decimales en el tipo de cambio', () => {
-    expect(parseRate('1250,123456')).toBe('1250.123456');
-    expect(parseRate('0')).toBeNull();
-    expect(parseRate('')).toBeNull();
+  it('la función vieja sin idioma sigue igual hasta que se migre la liquidación', () => {
+    expect(parsePositiveAmount('8000,50')).toBe('8000.50');
+    expect(parsePositiveAmount('0')).toBeNull();
+  });
+
+  it('CP-2930 — acepta hasta 6 decimales en el tipo de cambio, en el idioma de la interfaz', () => {
+    expect(parseRate('1250,123456', 'es')).toBe('1250.123456');
+    expect(parseRate('1.250,5', 'es')).toBe('1250.5');
+    expect(parseRate('1,250.5', 'en')).toBe('1250.5');
+    expect(parseRate('1250.5', 'es')).toBeNull();
+    expect(parseRate('0', 'es')).toBeNull();
+    expect(parseRate('', 'es')).toBeNull();
   });
 
   it('calcula el importe de destino de una conversión redondeado al centavo', () => {
-    expect(convertedAmount('100', '1250,5')).toBe('125050.00');
-    expect(convertedAmount('10,01', '0.333333')).toBe('3.34');
-    expect(convertedAmount('', '1000')).toBeNull();
-    expect(convertedAmount('100', 'x')).toBeNull();
+    expect(convertedAmount('100', '1250,5', 'es')).toBe('125050.00');
+    expect(convertedAmount('10,01', '0,333333', 'es')).toBe('3.34');
+    expect(convertedAmount('10.01', '0.333333', 'en')).toBe('3.34');
+    expect(convertedAmount('', '1000', 'es')).toBeNull();
+    expect(convertedAmount('100', 'x', 'es')).toBeNull();
   });
 });
 
@@ -110,7 +127,7 @@ describe('esquemas de los formularios', () => {
         accountId: ACC,
         date: '2026-11-02',
         direction: 'Out',
-        amount: '1500.5',
+        amount: '1500.50',
         category: 'Gasto',
         counterpartyId: null,
         contractId: null,
@@ -139,7 +156,7 @@ describe('esquemas de los formularios', () => {
     });
     expect(deliverFormSchema.safeParse({ amount: '65,5', date: '2026-11-02', note: 'en mano' })).toEqual({
       success: true,
-      data: { amount: '65.5', date: '2026-11-02', note: 'en mano' },
+      data: { amount: '65.50', date: '2026-11-02', note: 'en mano' },
     });
     const bad = deliverFormSchema.safeParse({ amount: 'mucho', date: '2026-11-02', note: '' });
     expect(bad.success).toBe(false);

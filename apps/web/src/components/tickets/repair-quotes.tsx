@@ -28,6 +28,8 @@ import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE } from '@/lib/amount-input';
 
 const QUOTE_TONE: Record<string, BadgeVariant> = { Pendiente: 'warning', Aprobado: 'success', Rechazado: 'neutral' };
 
@@ -168,7 +170,7 @@ export function RepairQuotes({ ticket, providers, people, canManage, onChanged }
               )}
             </FormField>
             <FormField label={t('quotes.columns.amount')} error={form.errors.amount} required>
-              {(c) => <Input {...c} inputMode="decimal" value={form.values.amount} onChange={(e) => form.set('amount', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={form.values.amount} onChange={(v) => form.set('amount', v)} />}
             </FormField>
             <FormField label={t('note')} error={form.errors.notes}>
               {(c) => <Input {...c} value={form.values.notes} onChange={(e) => form.set('notes', e.target.value)} />}

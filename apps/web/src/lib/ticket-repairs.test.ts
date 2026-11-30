@@ -55,10 +55,10 @@ const issues = (result: ReturnType<typeof estimateFormSchema.safeParse>) =>
 
 describe('formularios de la reparación', () => {
   it('estimado: acepta coma decimal y rechaza vacío, cero y tres decimales', () => {
-    expect(estimateFormSchema.safeParse({ amount: '1500,5', currency: 'ARS' })).toMatchObject({ success: true, data: { amount: '1500.5' } });
+    expect(estimateFormSchema.safeParse({ amount: '1500,5', currency: 'ARS' })).toMatchObject({ success: true, data: { amount: '1500.50' } });
     expect(issues(estimateFormSchema.safeParse({ amount: '' }))[0]).toEqual(['amount', 'tickets.repair.errors.amount']);
     expect(estimateFormSchema.safeParse({ amount: '0' }).success).toBe(false);
-    expect(estimateFormSchema.safeParse({ amount: '1.234' }).success).toBe(false);
+    expect(estimateFormSchema.safeParse({ amount: '1,234' }).success).toBe(false);
   });
 
   it('preautorización: pide tope, quién y canal', () => {

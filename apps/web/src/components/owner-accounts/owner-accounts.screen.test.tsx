@@ -405,7 +405,7 @@ describe('Locadores: cuenta corriente', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Guardar saldo inicial' }));
     await user.click(await screen.findByRole('button', { name: 'Sí, guardar' }));
     expect(await within(dialog).findByText(/ya está en un estado de cuenta emitido/)).toBeInTheDocument();
-    expect(bodyOf(0)).toEqual({ currency: 'USD', amount: '0', date: '2026-10-31', reason: 'corrección' });
+    expect(bodyOf(0)).toEqual({ currency: 'USD', amount: '0.00', date: '2026-10-31', reason: 'corrección' });
   });
 
   it('pago al locador: propone lo pendiente fuera de custodia, ofrece solo cuentas de la moneda y registra (CP-474)', async () => {
@@ -415,7 +415,7 @@ describe('Locadores: cuenta corriente', () => {
     await screen.findByRole('heading', { name: 'Cuenta corriente de Ana Locadora' });
     await user.click(screen.getByRole('button', { name: 'Registrar pago al locador' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('46000.00');
+    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('46000');
     const account = within(dialog).getByLabelText(/Cuenta/);
     await waitFor(() => expect(within(account).getAllByRole('option')).toHaveLength(2));
     expect(within(account).queryByRole('option', { name: 'Custodia Ana' })).not.toBeInTheDocument();

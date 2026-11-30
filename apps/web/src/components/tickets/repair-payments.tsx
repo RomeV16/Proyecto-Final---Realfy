@@ -29,6 +29,8 @@ import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE, PERCENT } from '@/lib/amount-input';
 
 interface Props {
   ticket: RepairTicket;
@@ -169,7 +171,7 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
               )}
             </FormField>
             <FormField label={t('payments.columns.amount')} error={pay.errors.amount} required>
-              {(c) => <Input {...c} inputMode="decimal" value={pay.values.amount} onChange={(e) => pay.set('amount', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={pay.values.amount} onChange={(v) => pay.set('amount', v)} />}
             </FormField>
             <FormField label={t('payments.columns.date')} error={pay.errors.date}>
               {(c) => <Input {...c} type="date" value={pay.values.date} onChange={(e) => pay.set('date', e.target.value)} />}
@@ -222,13 +224,13 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
               )}
               {impute.values.chargedTo !== 'Inmobiliaria' && impute.values.feeMode === 'Percent' && (
                 <FormField label={t('impute.fee.pct')} hint={t('impute.fee.pctHint')}>
-                  {(c) => <Input {...c} inputMode="decimal" value={impute.values.feePct} onChange={(e) => impute.set('feePct', e.target.value)} />}
+                  {(c) => <AmountInput {...c} spec={PERCENT} value={impute.values.feePct} onChange={(v) => impute.set('feePct', v)} />}
                 </FormField>
               )}
               {impute.values.chargedTo !== 'Inmobiliaria' && impute.values.feeMode === 'Fixed' && (
                 <FormField label={t('impute.fee.amount')}>
                   {(c) => (
-                    <Input {...c} inputMode="decimal" value={impute.values.feeAmount} onChange={(e) => impute.set('feeAmount', e.target.value)} />
+                    <AmountInput {...c} spec={MONEY_POSITIVE} value={impute.values.feeAmount} onChange={(v) => impute.set('feeAmount', v)} />
                   )}
                 </FormField>
               )}

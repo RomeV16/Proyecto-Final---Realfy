@@ -1,9 +1,17 @@
-import { CashDirection } from '@realfy/shared';
+import { CashDirection, readUserNumber, type NumberLocale } from '@realfy/shared';
+import { MONEY } from '@/lib/amount-input';
 import type { CashMovementRow } from '@/lib/cash';
 
 /** Centavos de un importe de la API: los saldos se arrastran en enteros. */
 export function toCents(amount: string | number | null | undefined): number {
-  const value = Number(amount ?? 0);
+  const text = String(amount ?? 0).trim();
+  // Un importe de 2 decimales (lo normal) se pasa a centavos por sus cifras, sin multiplicar en coma flotante.
+  const exact = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (exact) {
+    const cents = Number(exact[2]) * 100 + Number((exact[3] ?? '').padEnd(2, '0'));
+    return exact[1] ? -cents : cents;
+  }
+  const value = Number(text);
   return Number.isFinite(value) ? Math.round(value * 100) : 0;
 }
 
@@ -58,14 +66,12 @@ export function ledgerTotals(rows: readonly Pick<CashMovementRow, 'direction' | 
 
 export type CountResult = { state: 'empty' } | { state: 'invalid' } | { state: 'match' | 'over' | 'short'; difference: string };
 
-/** Arqueo: compara lo contado (texto del campo, con coma o punto) con el saldo del sistema. */
-export function compareCount(counted: string, systemBalance: string): CountResult {
-  const text = counted.trim().replace(/\s/g, '');
-  if (text === '') return { state: 'empty' };
-  // "150.000,50" y "150.000" llevan el punto como separador de miles; "150000.5" lo lleva como decimal.
-  const thousands = text.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(text);
-  const normalized = thousands ? text.replace(/\./g, '').replace(',', '.') : text;
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return { state: 'invalid' };
+/** Arqueo: compara lo contado (escrito como en el idioma de la interfaz) con el saldo del sistema. */
+export function compareCount(counted: string, systemBalance: string, locale: NumberLocale): CountResult {
+  const read = readUserNumber(counted, locale, MONEY);
+  if (read.ok === 'empty') return { state: 'empty' };
+  if (read.ok !== true) return { state: 'invalid' };
+  const normalized = read.value;
   const difference = toCents(normalized) - toCents(systemBalance);
   if (difference === 0) return { state: 'match', difference: '0.00' };
   return { state: difference > 0 ? 'over' : 'short', difference: fromCents(Math.abs(difference)) };

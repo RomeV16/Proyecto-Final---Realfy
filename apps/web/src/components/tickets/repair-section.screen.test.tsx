@@ -150,7 +150,7 @@ describe('Reparación: autorización', () => {
     await user.click(screen.getByRole('button', { name: 'Anotar estimado' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/tickets/${TICKET_ID}/estimate`);
-    expect(body()).toEqual({ amount: '250000', currency: 'ARS' });
+    expect(body()).toEqual({ amount: '250000.00', currency: 'ARS' });
     await waitFor(() => expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('espera la autorización')));
     expect(onChanged).toHaveBeenCalled();
   });
@@ -201,7 +201,7 @@ describe('Reparación: autorización', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar autorización' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/tickets/${TICKET_ID}/preauthorize`);
-    expect(body()).toEqual({ amount: '300000', approvedByPersonId: LESSOR_ID, channel: 'WhatsApp' });
+    expect(body()).toEqual({ amount: '300000.00', approvedByPersonId: LESSOR_ID, channel: 'WhatsApp' });
     expect(onChanged).toHaveBeenCalled();
   });
 
@@ -271,7 +271,7 @@ describe('Reparación: presupuestos', () => {
     await user.click(screen.getByRole('button', { name: 'Cargar presupuesto' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/tickets/${TICKET_ID}/quotes`);
-    expect(body()).toEqual({ providerId: PROVIDER_ID, amount: '80000', currency: 'ARS' });
+    expect(body()).toEqual({ providerId: PROVIDER_ID, amount: '80000.00', currency: 'ARS' });
     expect(onChanged).toHaveBeenCalled();
   });
 
@@ -376,7 +376,7 @@ describe('Reparación: pago e imputación', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/tickets/${TICKET_ID}/provider-payments`);
-    expect(body()).toMatchObject({ accountId: CAJA_ID, amount: '30000' });
+    expect(body()).toMatchObject({ accountId: CAJA_ID, amount: '30000.00' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Pago registrado en la caja.'));
     expect(onChanged).toHaveBeenCalled();
   });

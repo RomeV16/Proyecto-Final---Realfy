@@ -7,8 +7,8 @@ import {
   PAYOUT_ENTRY_TYPES,
 } from '@realfy/shared';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
-import { toDecimalString } from './index-values';
-import { parsePositiveAmount } from './cash';
+import { MONEY_POSITIVE, MONEY_SIGNED, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { readPositiveAmount } from './cash';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -165,13 +165,9 @@ export function periodOf(value: string): string {
   return value.slice(0, 7);
 }
 
-/** Importe con signo y hasta 2 decimales (acepta coma decimal y cero), o null. */
-export function parseSignedAmount(raw: string): string | null {
-  const trimmed = (raw ?? '').trim();
-  const negative = trimmed.startsWith('-');
-  const text = toDecimalString(negative ? trimmed.slice(1) : trimmed);
-  if (text === null || !/^\d+(\.\d{1,2})?$/.test(text)) return null;
-  return negative && Number(text) !== 0 ? `-${text}` : text;
+/** Importe con signo y hasta 2 decimales (admite cero), escrito como en el idioma de la interfaz, o null. */
+export function parseSignedAmount(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, MONEY_SIGNED);
 }
 
 /* ──────────── Formularios ──────────── */
@@ -179,9 +175,10 @@ export function parseSignedAmount(raw: string): string | null {
 /** Esquema de formulario a partir de uno compartido: cada error va a su campo con la clave `ownerAccounts.errors.<campo>`. */
 const formSchema = (
   shared: SharedSchema,
-  body: (values: Record<string, string>) => Record<string, unknown>,
+  body: (values: Record<string, string>, locale: NumberLocale) => Record<string, unknown>,
   fallbackField: string,
-) => sharedFormSchema('ownerAccounts', shared, body, fallbackField);
+  numbers: Record<string, AmountSpec> = {},
+) => sharedFormSchema('ownerAccounts', shared, body, fallbackField, {}, numbers);
 
 const orNull = (value: string | undefined): string | null => (value ?? '').trim() || null;
 
@@ -194,13 +191,14 @@ export interface OpeningBalanceFormValues {
 
 export const openingBalanceFormSchema = formSchema(
   OpeningBalanceSchema,
-  (v) => ({
+  (v, locale) => ({
     currency: v.currency,
-    amount: parseSignedAmount(v.amount) ?? (v.amount || 'x'),
+    amount: parseSignedAmount(v.amount, locale) ?? (v.amount || 'x'),
     ...((v.date ?? '').trim() ? { date: v.date } : {}),
     reason: (v.reason ?? '').trim(),
   }),
   'amount',
+  { amount: MONEY_SIGNED },
 );
 
 export interface PayoutFormValues {
@@ -213,12 +211,13 @@ export interface PayoutFormValues {
 
 export const payoutFormSchema = formSchema(
   OwnerPayoutSchema,
-  (v) => ({
+  (v, locale) => ({
     accountId: v.accountId,
     method: v.method,
-    amount: parsePositiveAmount(v.amount) ?? '',
+    amount: readPositiveAmount(v.amount, locale) ?? '',
     date: v.date,
     note: orNull(v.note),
   }),
   'accountId',
+  { amount: MONEY_POSITIVE },
 );

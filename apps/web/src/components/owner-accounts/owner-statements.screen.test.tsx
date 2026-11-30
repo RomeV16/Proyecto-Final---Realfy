@@ -357,7 +357,7 @@ describe('Estado de cuenta: detalle (CP-476)', () => {
     await screen.findByRole('heading', { name: 'Ana Locadora — Octubre de 2026' });
     await user.click(screen.getByRole('button', { name: 'Registrar pago al locador' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('78000.00');
+    expect(within(dialog).getByLabelText(/Importe/)).toHaveValue('78000');
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

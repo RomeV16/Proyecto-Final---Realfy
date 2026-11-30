@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { editableAmount, type NumberLocale } from '@/lib/amount-input';
 import { apiClient } from '@/lib/api-client';
 import { agencyAccounts, today } from '@/lib/cash';
 import { PAYOUT_METHODS, payoutFormSchema, type PayoutFormValues } from '@/lib/owner-accounts';
@@ -29,11 +30,12 @@ interface Props {
  */
 export function PayoutDialog({ personId, personName, currency, suggested, onClose, onDone }: Props) {
   const t = useTranslations('ownerAccounts.payout');
+  const locale = useLocale() as NumberLocale;
   const accounts = useCashAccounts(true);
   const options = agencyAccounts(accounts.data?.items ?? [], currency);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: payoutFormSchema,
-    initialValues: { accountId: '', method: PAYOUT_METHODS[0], amount: suggested, date: today(), note: '' } satisfies PayoutFormValues,
+    initialValues: { accountId: '', method: PAYOUT_METHODS[0], amount: editableAmount(suggested, locale), date: today(), note: '' } satisfies PayoutFormValues,
     translate: useSchemaMessages(),
   });
 

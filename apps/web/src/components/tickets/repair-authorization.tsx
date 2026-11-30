@@ -22,6 +22,8 @@ import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE } from '@/lib/amount-input';
 
 interface Props {
   ticket: RepairTicket;
@@ -114,7 +116,7 @@ export function RepairAuthorization({ ticket, people, canManage, onChanged }: Pr
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <FormField label={t('estimate.amount')} hint={t('estimate.hint')} error={estimate.errors.amount} className="flex-1">
               {(c) => (
-                <Input {...c} inputMode="decimal" value={estimate.values.amount} onChange={(e) => estimate.set('amount', e.target.value)} />
+                <AmountInput {...c} spec={MONEY_POSITIVE} value={estimate.values.amount} onChange={(v) => estimate.set('amount', v)} />
               )}
             </FormField>
             <Button type="submit" variant="secondary" disabled={estimate.submitting}>
@@ -131,7 +133,7 @@ export function RepairAuthorization({ ticket, people, canManage, onChanged }: Pr
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label={t('preauth.amount')} hint={t('preauth.amountHint')} error={preauth.errors.amount} required>
               {(c) => (
-                <Input {...c} inputMode="decimal" value={preauth.values.amount} onChange={(e) => preauth.set('amount', e.target.value)} />
+                <AmountInput {...c} spec={MONEY_POSITIVE} value={preauth.values.amount} onChange={(v) => preauth.set('amount', v)} />
               )}
             </FormField>
             <FormField label={t('approver')} error={preauth.errors.approvedByPersonId} required>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import {
   agencyAccounts,
@@ -20,6 +21,8 @@ import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE, RATE } from '@/lib/amount-input';
 
 interface Props {
   accounts: FinancialAccount[];
@@ -30,6 +33,7 @@ interface Props {
 /** Conversión de moneda entre dos cuentas de la inmobiliaria con un tipo de cambio explícito. */
 export function ConversionForm({ accounts, onClose, onSaved }: Props) {
   const t = useTranslations('cash');
+  const locale = useLocale() as NumberLocale;
   const tCommon = useTranslations('common');
   const options = agencyAccounts(accounts);
   const { values, set, setValues, errors, formError, submitting, submit } = useZodForm({
@@ -49,7 +53,7 @@ export function ConversionForm({ accounts, onClose, onSaved }: Props) {
   // Solo se convierte a una cuenta de otra moneda.
   const targets = options.filter((a) => a.currency !== source?.currency);
   const target = targets.find((a) => a.id === values.toAccountId);
-  const result = convertedAmount(values.amount, values.rate);
+  const result = convertedAmount(values.amount, values.rate, locale);
 
   const save = submit(async (body) => {
     await apiClient('/cash-movements/conversion', { method: 'POST', body: JSON.stringify(body) });
@@ -99,11 +103,11 @@ export function ConversionForm({ accounts, onClose, onSaved }: Props) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label={t('conversion.amount', { currency: source?.currency ?? '' })} error={errors.amount} required>
               {(c) => (
-                <Input {...c} inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} />
+                <AmountInput {...c} spec={MONEY_POSITIVE} value={values.amount} onChange={(v) => set('amount', v)} />
               )}
             </FormField>
             <FormField label={t('conversion.rate')} hint={t('conversion.rateHint')} error={errors.rate} required>
-              {(c) => <Input {...c} inputMode="decimal" value={values.rate} onChange={(e) => set('rate', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={RATE} value={values.rate} onChange={(v) => set('rate', v)} />}
             </FormField>
             <FormField label={t('conversion.date')} error={errors.date} required>
               {(c) => <Input {...c} type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />}
