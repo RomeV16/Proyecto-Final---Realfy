@@ -6636,7 +6636,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** los dos modelos no estaban en la lista de eliminación lógica ni tenían columnas.
 - **Corrección:** `deletedAt` y `deletedById` en las dos tablas, `deletedVia` en las etapas (migración `20261130222923_eliminacion_logica_embudos_y_etapas`); los únicos de tipo y de orden pasan a parciales con el mismo nombre. La etapa se marca después de mover a sus interesados; el embudo arrastra a sus etapas vivas con `deletedVia` y deja su auditoría con `stageIds`. Como la clave foránea de un interesado ya no frena un alta o un cambio de etapa simultáneo, la eliminación toma el embudo con `FOR UPDATE` y el alta, el cambio de etapa, la restauración y la consulta del micrositio lo toman vivo con `FOR SHARE` (`pipeline-lock.ts`); la eliminación vuelve a contar a los interesados con el embudo tomado.
 - **Prueba de regresión:** CP-3588 a CP-3598.
-- **Evidencia rojo/verde:** los 6 casos e2e fallaron contra la rama anterior (la fila no existía después del `DELETE`; las columnas no existían) y pasan con la corrección; el ensayo de migraciones pasa con la verificación 60. Ejecutado en local (30 nov).
+- **Evidencia rojo/verde:** los 6 casos e2e fallaron contra la rama anterior (la fila no existía después del `DELETE`; las columnas no existían) y pasan con la corrección; el ensayo de migraciones pasa con la verificación 64. Ejecutado en local (30 nov).
 
 ## DEF-649 — Un embudo con un interesado eliminado no se puede eliminar nunca
 

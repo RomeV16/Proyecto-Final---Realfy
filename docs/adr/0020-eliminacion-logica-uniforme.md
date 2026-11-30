@@ -203,7 +203,7 @@ que el código que traduce P2002 a 400 `TEMPLATE_NAME_EXISTS` no cambia. Prisma 
 índices parciales: el `@@unique` sale del esquema, un comentario `///` en el modelo
 apunta a la migración que lo crea, y el control de deriva del CI no lo ve (la consulta de
 índices del motor de Prisma descarta los parciales), así que no aparece como diferencia.
-Las verificaciones 59 y 60 del ensayo de migraciones comprueban que cada índice exista
+Las verificaciones 59 y 64 del ensayo de migraciones comprueban que cada índice exista
 con su predicado y que no quede un único completo.
 
 **Restauración.** Personas, propiedades, interesados y proveedores se restauran

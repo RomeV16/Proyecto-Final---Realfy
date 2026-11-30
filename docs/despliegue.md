@@ -1484,7 +1484,7 @@ primero (`DELETE … WHERE "deletedAt" IS NOT NULL`, después de guardarlas con 
 
 La migración `20261130222923_eliminacion_logica_embudos_y_etapas` agrega `deletedAt` y `deletedById` a `pipelines` y
 `pipeline_stages` (más `deletedVia` en las etapas) y cambia los únicos `pipelines_tenantId_type_key` y
-`pipeline_stages_pipelineId_sortOrder_key` por parciales con el mismo nombre. No transforma datos (verificación 60). No
+`pipeline_stages_pipelineId_sortOrder_key` por parciales con el mismo nombre. No transforma datos (verificación 64). No
 hace falta revisar nada antes.
 
 **Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: los embudos y las etapas eliminados vuelven a

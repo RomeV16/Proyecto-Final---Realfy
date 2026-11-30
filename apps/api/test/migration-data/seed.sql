@@ -277,7 +277,7 @@ INSERT INTO "report_schedules" ("id", "tenantId", "reportType", "frequency", "re
   ('rs-a1', 'tenant-a', 'cashFlow', 'daily', ARRAY['caja@ficticia.test'], 'excel', true, '2026-09-01 12:00:00', '2026-08-20 10:00:00'),
   ('rs-a2', 'tenant-a', 'cashFlow', 'weekly', ARRAY['pausa@ficticia.test'], 'pdf', false, '2026-09-07 12:00:00', '2026-08-21 10:00:00');
 
--- Embudos y etapas, para su eliminación lógica (verificación 60): un embudo pausado en la otra inmobiliaria, con dos
+-- Embudos y etapas, para su eliminación lógica (verificación 64): un embudo pausado en la otra inmobiliaria, con dos
 -- etapas, y una segunda etapa en el de tenant-a.
 INSERT INTO "pipelines" ("id", "tenantId", "type", "name", "isActive", "updatedAt") VALUES
   ('pl-b', 'tenant-b', 'Venta', 'Embudo de venta', false, '2026-07-15 10:00:00');
