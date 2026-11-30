@@ -6570,7 +6570,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Casos que lo detectan:** CP-3348, CP-3451.
 - **Severidad:** media (producto: quedaba «abierto» a la vista y la acción natural, rescindir, llevaba a DEF-620).
 - **Resultado obtenido:** ningún proceso pasaba a Vencido a un activo cuyo fin real (una prórroga terminada o el fin fijado) ya había pasado.
-- **Corrección:** el proceso diario de vencimientos lo pasa a Vencido, inactivo y sin fecha de cierre (su final está decidido), sin cambiar lo que se factura ni lo que ocupa, con auditoría; una prórroga vigente no cambia. Ya no se rescinde; «Registrar entrega» propone su fin real, guarda la entrega y lo cierra sin mover el fin ni tocar liquidaciones, y una entrega posterior al inicio del siguiente se registra en ese fin con la fecha real informada.
+- **Corrección:** el proceso diario de vencimientos lo pasa a Vencido (solo si tiene en la propiedad un contrato posterior ya vigente, CP-3456; DEF-624 y DEF-630), inactivo y sin fecha de cierre (su final está decidido), sin cambiar lo que se factura ni lo que ocupa, con auditoría; una prórroga vigente no cambia. Ya no se rescinde; «Registrar entrega» propone su fin real, guarda la entrega y lo cierra sin mover el fin ni tocar liquidaciones, y una entrega posterior al inicio del siguiente se registra en ese fin con la fecha real informada.
 - **Prueba de regresión:** CP-3348, CP-3451, CP-3454.
 - **Evidencia rojo/verde:** CP-3348 y CP-3451 fallaron contra el código anterior (el contrato seguía Activo) y pasan con la corrección. Ejecutado en local (30 nov).
 
@@ -6584,3 +6584,39 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** al fijar el fin se quitan los ajustes calculados y programados posteriores (el mismo criterio que acortar el fin), y la auditoría guarda cuáles.
 - **Prueba de regresión:** CP-3349.
 - **Evidencia rojo/verde:** CP-3349 falló contra el código anterior (el ajuste seguía) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-624 — El paso a Vencido salteaba el ajuste atrasado de un mes ya facturado
+
+- **Requisito afectado:** RF-12 (ajustes de alquiler), dinero.
+- **Origen:** tercera revisión independiente de la ocupación (DEF-622).
+- **Casos que lo detectan:** CP-3457, CP-3458.
+- **Severidad:** alta (corría solo y a todos los contratos con el fin real pasado en la primera corrida).
+- **Resultado obtenido:** con una prórroga hasta el 31/10 y el ajuste del 01/10 esperando el índice, el proceso diario lo pasaba a Vencido y marcaba ese ajuste como salteado: cuando llegaba el índice, el barrido no lo calculaba nunca y la diferencia de octubre no aparecía en ningún lado.
+- **Causa raíz:** el paso a Vencido salteaba todos los cronogramas pendientes; además, el barrido de ajustes, el ajuste en lote y el aviso de ajuste pendiente solo miran contratos activos.
+- **Corrección:** el paso a Vencido saltea solo los ajustes fechados después del fin real; con un ajuste hasta el fin real pendiente o calculado sin aplicar, el contrato espera Activo (el barrido lo calcula, la generación recalcula el borrador) y pasa en una corrida siguiente. No se abrió el barrido a los vencidos: tocaría los vencidos importados con ajustes atrasados. Fijar el fin del anterior (`dropAdjustmentsBeyond`) ya quitaba solo lo posterior al fin: queda probado.
+- **Prueba de regresión:** CP-3457, CP-3458.
+- **Evidencia rojo/verde:** CP-3457 falló contra el código anterior (el contrato pasaba a Vencido con el ajuste salteado) y pasa con la corrección; CP-3458 pasaba ya (guarda). Ejecutado en local (30 nov).
+
+## DEF-629 — Una fila importada Vencida o Rescindida con fin real no pasaba por el control de ocupación
+
+- **Requisito afectado:** importación de la cartera, ocupación y facturación (dinero).
+- **Origen:** tercera revisión independiente de la ocupación (inventario de escrituras).
+- **Casos que lo detectan:** CP-3459.
+- **Severidad:** media (doble cobro de los meses superpuestos).
+- **Resultado obtenido:** con C2 Activo desde el 01/01/2025, una fila nueva Vencida de la misma propiedad con fin real el 31/03/2025 entraba sin error y se facturaba encima de C2; también entraba un Vencido con fin real futuro.
+- **Causa raíz:** el control de superposición del importador solo miraba filas Activas.
+- **Corrección:** una fila nueva Vencida o Rescindida con fin real o entrega pasa por el mismo control con su ocupación según `occupiedUntil`, y un Vencido o Rescindido no acepta un fin real ni una entrega futuros (`INVALID_DATES`).
+- **Prueba de regresión:** CP-3459.
+- **Evidencia rojo/verde:** CP-3459 falló contra el código anterior (la fila entraba sin error) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-630 — El paso a Vencido cambiaba contratos sin posterior y les quitaba dos correcciones
+
+- **Requisito afectado:** vencimientos, entrega y prórroga de palabra.
+- **Origen:** tercera revisión independiente de la ocupación (DEF-622).
+- **Casos que lo detectan:** CP-3456, CP-3460 a CP-3463.
+- **Severidad:** media.
+- **Resultado obtenido:** (1) toda prórroga vencida pasaba a Vencido en la primera corrida, aunque ningún contrato posterior lo motivara; (2) ya Vencido, la entrega con fecha anterior al fin real no prorrateaba el último mes (octubre quedaba en 100.000 y no en 48.387,10) y la prórroga cargada por error ya no se podía deshacer; (3) sus seguimientos abiertos quedaban abiertos sin que nada los administrara.
+- **Causa raíz:** el alcance del paso a Vencido no exigía un contrato posterior; la entrega y deshacer la prórroga solo aceptaban un activo o lo trataban como cerrado.
+- **Corrección:** solo pasa a Vencido con un contrato posterior ya vigente que empezó después del fin real; la entrega anterior a su fin real sigue las reglas de la entrega de un activo (con su deshacer) y deshacer la prórroga lo acepta (sigue Vencido con el fin anterior); al pasar se cierran sus seguimientos abiertos sin resultado, como en la rescisión. El portal lo muestra con el criterio de cualquier contrato inactivo (liquidaciones impagas o de los últimos 60 días).
+- **Prueba de regresión:** CP-3456, CP-3460 a CP-3463.
+- **Evidencia rojo/verde:** CP-3456, CP-3460, CP-3461, CP-3462 y CP-3463 fallaron contra el código anterior y pasan con la corrección. Ejecutado en local (30 nov).

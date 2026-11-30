@@ -659,11 +659,15 @@ ya activo (o al activarlo) la pantalla avisa «El contrato vigente de esta propi
 y no tiene decidido su final: confirmá que termina ese día para cargar el siguiente», con la fecha
 sugerida (su fin pactado, o el día anterior al inicio del nuevo) que se puede cambiar; con la
 casilla de confirmación fija ese fin y crea o activa el nuevo en el mismo paso (Admin y Gerente).
-Desde el día siguiente el contrato anterior deja de liquidarse. Cuando pasa ese día, el proceso
-diario lo pasa a *Vencido* (su final ya está decidido, igual que el de una prórroga de palabra que
-terminó): ya no se puede rescindir, y en *Vencimientos* queda *Registrar entrega*, que propone su
-fin real. Si las llaves volvieron después de que empezó el contrato siguiente, la entrega se
-registra en ese fin real y la fecha real queda guardada como informada. Rescindir un contrato con
+Desde el día siguiente el contrato anterior deja de liquidarse. Cuando pasa ese día y ya empezó el
+contrato siguiente, el proceso diario lo pasa a *Vencido* (su final ya está decidido) y cierra sus
+seguimientos abiertos; si todavía espera el índice de un ajuste de un mes que se le facturó, sigue
+*Activo* hasta que el ajuste se calcula. Una prórroga de palabra que terminó sin un contrato
+siguiente queda *Activa*, como siempre. Ya vencido no se puede rescindir, y en *Vencimientos* quedan
+*Registrar entrega*, que propone su fin real, y *Deshacer la prórroga*, si se cargó por error. Si
+las llaves volvieron antes de su fin real, la entrega prorratea el último mes, como la de un
+contrato activo; si volvieron después de que empezó el contrato siguiente, se registra en ese fin
+real y la fecha real queda guardada como informada. Rescindir un contrato con
 el fin real ya decidido propone ese día (no hoy), y no puede dejarlo ocupando la propiedad encima
 del contrato siguiente: la pantalla avisa la última fecha posible, con las llaves devueltas. Si ya tiene liquidaciones que cubren días posteriores a esa fecha, la pantalla dice
 cuáles: hay que anularlas antes o elegir un fin posterior. Con el

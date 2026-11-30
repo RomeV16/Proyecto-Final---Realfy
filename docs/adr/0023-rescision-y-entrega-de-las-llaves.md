@@ -66,7 +66,7 @@ esa regla (DEF-556):
    | Rescindido con la rescisión nueva, entregado | la posterior entre su fin real (la fecha de la rescisión) y la entrega |
    | Rescindido con la rescisión anterior, sin fecha de rescisión | el fin que se le factura: el menor entre su fin real y el día de su cierre |
    | Vencido cerrado por la entrega, o con fin real | la posterior entre su fin real y su entrega; la entrega deja el fin real en ese día |
-   | Vencido al llegar su fin real (un activo con el fin real ya pasado; el proceso diario lo pasa, todavía sin la entrega) | su fin real: no se factura más; «Registrar entrega» propone ese día y lo cierra |
+   | Vencido al llegar su fin real (un activo con el fin real ya pasado y un contrato posterior ya vigente en la propiedad; el proceso diario lo pasa, todavía sin la entrega) | su fin real: no se factura más; «Registrar entrega» propone ese día y lo cierra |
    | Vencido «sin decisión» (sigue activo, sin cierre, sin fin real ni entrega; así entran los vencidos importados) | sin fin, hasta «Registrar entrega», la prórroga o la renovación: el inquilino puede seguir adentro |
 
    La equivalencia vale en un sentido, sin excepciones: nunca hay un día facturable sin ocupar. Se ocupa de más en un
@@ -122,11 +122,14 @@ esa regla (DEF-556):
    | Deshacer una prórroga | con un contrato posterior, el fin real vuelve al fin pactado (nunca nulo) o 409 | CP-3347 |
    | Rescindir | lo que agrega la fecha y, sin las llaves, la ocupación sin fin: 409 `TERMINATION_OVERLAPS_CONTRACT` | CP-3346 |
    | Registrar la entrega (también la de un rescindido o de un vencido por su fin real) | los días que agrega: 409 `HANDOVER_OVERLAPS_CONTRACT` con la última fecha posible | CP-3298, CP-3315, CP-3348 |
-   | Deshacer una entrega | vuelve a ocupar: superposición (409 `PROPERTY_TAKEN` o 400) | CP-3002, CP-3452 |
+   | Deshacer una entrega | vuelve a ocupar: superposición (la de un activo o vencido, 400 `OVERLAPPING_CONTRACT`; la de un rescindido, 409 `PROPERTY_TAKEN`) | CP-3002, CP-3452, CP-3460 |
+   | Deshacer la prórroga de un vencido por su fin real | igual que la de un activo; sigue Vencido con el fin anterior | CP-3461 |
    | Cargo por la ocupación posterior | sus días, con la propiedad bloqueada | CP-3299, CP-3316, CP-3322 |
    | Fijar el fin del anterior (`closePrevious.endsOn`) | solo achica; liquidaciones posteriores, 409; quita los ajustes posteriores | CP-3339, CP-3349 |
-   | Paso a Vencido al llegar el fin real | no cambia lo que se factura ni lo que ocupa | CP-3348 |
-   | Importador (alta y actualización) | la misma regla; nunca deduce el final de un activo | CP-3296, CP-3323, CP-3343, CP-3453 |
+   | Paso a Vencido al llegar el fin real | no cambia lo que se factura ni lo que ocupa; solo con un posterior ya vigente; espera el ajuste de un mes facturado | CP-3348, CP-3456, CP-3457 |
+   | Importador (alta y actualización de una fila activa) | la misma regla; nunca deduce el final de un activo | CP-3296, CP-3323, CP-3343, CP-3453 |
+   | Importador, fila nueva Vencida o Rescindida con fin real o entrega | la misma regla con su ocupación (`occupiedUntil`); sin fin real ni entrega futuros | CP-3459 |
+   | Archivar, PATCH del fin pactado de un activo con fin real, ajustes, convenios, depósito | no agrandan la ocupación ni lo facturado | — |
    | Cambiar la propiedad, restaurar un eliminado | solo en borrador (la activación controla); los contratos no tienen baja lógica | — |
 
 5. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
@@ -142,9 +145,17 @@ esa regla (DEF-556):
   pierde en silencio (se informan y se ofrecen como cargo).
 - Un contrato activo sin fin real bloquea la propiedad hasta que se decide su final: para cargar al inquilino
   siguiente, el mismo pedido fija su fin real (o registra la entrega del vencido sin decisión).
-- Un activo cuyo fin real ya pasó (una prórroga terminada o el fin fijado al cargar el siguiente) pasa a Vencido en el
-  proceso diario de vencimientos: su final está decidido, no se factura ni ocupa más allá, ya no se rescinde y falta
-  registrar la entrega, que propone su fin real.
+- Un activo cuyo fin real ya pasó y que tiene en la misma propiedad un contrato posterior ya vigente (su fin se fijó al
+  cargar el siguiente, o quedó un posterior activo) pasa a Vencido en el proceso diario de vencimientos: su final está
+  decidido, no se factura ni ocupa más allá, ya no se rescinde y falta registrar la entrega, que propone su fin real.
+  Una prórroga vencida sin un posterior ya vigente queda como estaba (Activa), así la primera corrida no cambia el
+  estado de contratos que ninguna inmobiliaria espera ver cambiar. Mientras tenga un ajuste de un mes facturado sin
+  calcular (esperando el índice) o sin aplicar, espera Activo: el barrido de ajustes y el aviso de ajuste pendiente
+  solo miran activos, y abrirlos a los vencidos tocaría los vencidos importados con ajustes atrasados. Los ajustes
+  posteriores al fin real se saltean y sus seguimientos abiertos se cierran sin resultado, como en la rescisión. La
+  entrega anterior a su fin real prorratea el último mes como la de un activo, y una prórroga cargada por error se
+  deshace. En el portal del inquilino se ve como cualquier contrato cerrado o inactivo: solo con liquidaciones impagas o
+  emitidas en los últimos 60 días.
 - Una rescisión nunca deja una liquidación aprobable posterior al fin real: con borradores posteriores no
   termina, la generación relee el fin con el contrato bloqueado y una liquidación posterior al fin de un contrato
   cerrado no pasa a revisión, aprobada ni enviada.

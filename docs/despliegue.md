@@ -739,17 +739,29 @@ WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDat
 ORDER BY a."tenantId", a."propertyId", b."startDate";
 ```
 
-**Activos con el fin real ya pasado** (sin migración). Desde este cambio el proceso diario de vencimientos (05:30 de Buenos
-Aires) pasa a `Vencido` a cada activo cuyo fin real ya pasó (una prórroga de palabra terminada o el fin fijado al cargar
-el contrato siguiente), inactivo y todavía sin fecha de cierre: no cambia lo que se factura ni lo que ocupa, deja una fila
-`expired-at-real-end` en la auditoría y la entrega queda por registrar. La primera corrida después de desplegar los pasa
-a todos. Consulta de solo lectura para saber cuántos son por inmobiliaria (y avisarle que van a aparecer como vencidos
-con la entrega pendiente):
+**Activos con el fin real ya pasado y un contrato posterior** (sin migración). Desde este cambio el proceso diario de
+vencimientos (05:30 de Buenos Aires) pasa a `Vencido` al activo cuyo fin real ya pasó y que tiene en la misma propiedad
+otro contrato ya vigente que empezó después de ese fin, inactivo y todavía sin fecha de cierre: no cambia lo que se
+factura ni lo que ocupa, cierra sus seguimientos abiertos, deja una fila `expired-at-real-end` en la auditoría y la
+entrega queda por registrar. Una prórroga vencida sin un contrato posterior queda Activa, como hasta ahora; uno con un
+ajuste de un mes facturado todavía sin calcular espera Activo y pasa cuando se calcula. Consulta de solo lectura para
+saber cuántos pasa la primera corrida por inmobiliaria (y avisarle que van a aparecer como vencidos con la entrega
+pendiente):
 
 ```sql
-SELECT c."tenantId", count(*) AS activos_con_fin_real_pasado
+SELECT c."tenantId", count(*) AS pasan_a_vencido
 FROM contracts c
-WHERE c.status = 'Activo' AND c."actualEndDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+WHERE c.status = 'Activo'
+  AND c."actualEndDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+  AND EXISTS (
+    SELECT 1 FROM contracts o
+    WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o.id <> c.id
+      AND o.status IN ('Activo', 'Vencido', 'Rescindido', 'Renovado')
+      AND o."startDate" > c."actualEndDate"
+      AND o."startDate" <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+  AND NOT EXISTS (
+    SELECT 1 FROM adjustment_schedules s
+    WHERE s."contractId" = c.id AND s.status IN ('Pending', 'Calculated') AND s."nextAdjustmentDate" <= c."actualEndDate")
 GROUP BY c."tenantId"
 ORDER BY c."tenantId";
 ```
