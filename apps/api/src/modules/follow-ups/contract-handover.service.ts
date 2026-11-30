@@ -15,7 +15,16 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
-import { EDITABLE_SETTLEMENT, assertEndAllowed, assessContractEnd, billingEndDate, dayIso, monthStart, occupancyAfterEnd } from '../contracts/contract-end';
+import {
+  EDITABLE_SETTLEMENT,
+  assertEndAllowed,
+  assessContractEnd,
+  billingEndDate,
+  dayIso,
+  monthStart,
+  occupancyAfterEnd,
+  rentalOccupyingBetween,
+} from '../contracts/contract-end';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import { ContractsService } from '../contracts/contracts.service';
 import { occupiesRentalOperation, occupyRentalOperation } from '../contracts/property-occupancy';
@@ -89,6 +98,9 @@ export class ContractHandoverService {
       if (deliveredAt.getTime() < contract.startDate.getTime()) {
         throw badRequest('HANDOVER_BEFORE_START', 'The handover cannot be before the contract starts');
       }
+      // Lo que ocupaba hasta hoy: el fin efectivo, o el fin de la facturación de un rescindido (pendiente de entrega, la
+      // propiedad seguía ocupada). Una entrega posterior no puede pisar a otro alquiler que ya empezó.
+      await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
       if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, input.note ?? null);
 
       // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
@@ -156,6 +168,25 @@ export class ContractHandoverService {
     this.contracts.summarizeClosure(tenantId, contractId);
     this.logger.log('Handover recorded', { contractId, tenantId, deliveredAt: input.deliveredAt });
     return { ...(await this.contracts.findOne(contractId)), handover: report };
+  }
+
+  /**
+   * Una entrega posterior a lo que el contrato ocupaba (`from`) le agrega días que se le facturan o se le cobran al
+   * inquilino: no puede pisar a otro alquiler que ya ocupa la propiedad en esos días. Responde 409 con ese contrato y
+   * la última fecha de entrega posible. Orden de bloqueos: contrato (ya tomado) → propiedad.
+   */
+  private async assertDeliveryFree(tx: any, contract: any, from: Date | null, deliveredAt: Date): Promise<void> {
+    if (!from || !occupiesRentalOperation(contract.contractType)) return;
+    await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+    const other = await rentalOccupyingBetween(tx, contract, from, deliveredAt);
+    if (!other) return;
+    const start = new Date(other.startDate);
+    throw new ConflictException({
+      error: 'HANDOVER_OVERLAPS_CONTRACT',
+      message: `Another rental occupies the property since ${dayIso(start)}: the handover cannot be after that day`,
+      contract: { id: other.id, startDate: dayIso(start) },
+      latestHandover: dayIso(start.getTime() > from.getTime() ? start : from),
+    });
   }
 
   /**

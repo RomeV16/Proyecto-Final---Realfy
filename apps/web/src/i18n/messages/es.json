@@ -240,6 +240,8 @@
    "POST_TERMINATION_MOVE_OUT_CONFIRMED": "El egreso ya está confirmado y el contrato no tiene otra liquidación: cobralo por fuera y registrá el cobro. No se deja un cargo que nadie cobraría.",
    "NO_POST_TERMINATION_OCCUPANCY": "Las llaves no volvieron después de la fecha de la rescisión: no hay ocupación posterior que cobrar.",
    "PROPERTY_TAKEN": "Otro alquiler ocupa la propiedad desde la entrega: no se puede deshacer.",
+   "HANDOVER_OVERLAPS_CONTRACT": "Otro alquiler ya ocupa la propiedad desde antes de esa fecha: la entrega no puede ser posterior al día en que empieza ese contrato. Revisá la fecha o el inicio del otro contrato.",
+   "POST_TERMINATION_OVERLAPS_CONTRACT": "Otro alquiler ocupa la propiedad en esos días: no se le pueden cobrar también al inquilino anterior. Revisá la entrega o el inicio del otro contrato.",
    "SETTLEMENT_AFTER_CONTRACT_END": "La liquidación es de un mes posterior al fin del contrato: no se emite. Anulala.",
    "HOLDER_NOT_FOUND": "No se encontró a quien guarda el depósito.",
    "INSTALLMENT_ALREADY_COLLECTED": "Esa cuota ya está cobrada.",

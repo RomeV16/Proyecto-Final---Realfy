@@ -120,7 +120,19 @@ export class ContractRenewalService {
               firstDueDate: start,
             })
           : [];
-        if (wasExpiredNow) await this.contracts.reactivateExpired(tx, locked, end);
+        if (wasExpiredNow) {
+          await this.contracts.reactivateExpired(tx, locked, end);
+        } else {
+          // Un activo que se renueva extiende su ocupación: no puede pisar a otro alquiler de la propiedad (la misma
+          // regla que la prórroga; el vencido la controla al reactivarse).
+          await this.contracts.assertNoOverlap(tx, {
+            id: contractId,
+            propertyId: locked.propertyId,
+            contractType: locked.contractType,
+            startDate: locked.startDate,
+            endDate: end,
+          });
+        }
         // El fin pactado pasa a ser el del período; la prórroga de palabra queda absorbida.
         await tx.contract.update({
           where: { id: contractId },

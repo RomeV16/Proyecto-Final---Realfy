@@ -240,6 +240,8 @@
    "POST_TERMINATION_MOVE_OUT_CONFIRMED": "The move-out is already confirmed and the contract has no other settlement: collect it outside and record the payment. A charge nobody would collect is not left.",
    "NO_POST_TERMINATION_OCCUPANCY": "The keys were not returned after the termination date: there is no later occupancy to charge.",
    "PROPERTY_TAKEN": "Another rental occupies the property since the handover: it cannot be undone.",
+   "HANDOVER_OVERLAPS_CONTRACT": "Another rental already occupies the property before that date: the handover cannot be after the day that contract starts. Check the date or the start of the other contract.",
+   "POST_TERMINATION_OVERLAPS_CONTRACT": "Another rental occupies the property on those days: they cannot also be charged to the previous tenant. Check the handover or the start of the other contract.",
    "SETTLEMENT_AFTER_CONTRACT_END": "The settlement is for a month after the end of the contract: it is not issued. Void it.",
    "HOLDER_NOT_FOUND": "The person holding the deposit was not found.",
    "INSTALLMENT_ALREADY_COLLECTED": "That installment is already collected.",

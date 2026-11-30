@@ -114,8 +114,8 @@ async function assertNoOverlap(
   selfId: string | null,
 ) {
   if (row.status !== ContractStatus.Activo || row.contractType !== ContractType.Alquiler) return;
-  // La misma regla que activar o crear por la API: los activos en esas fechas y los rescindidos cuyas llaves no
-  // volvieron (siguen ocupando la propiedad hasta «Registrar entrega»).
+  // La misma regla que activar o crear por la API: los activos en esas fechas, los rescindidos cuyas llaves no volvieron
+  // (siguen ocupando la propiedad hasta «Registrar entrega») y los cerrados hasta su entrega.
   const clash = await db.contract.findFirst({
     where: {
       tenantId: ctx.tenantId,
@@ -133,7 +133,7 @@ async function assertNoOverlap(
   if (clash) {
     throw new ImportRowError(
       'OVERLAPPING_ACTIVE_CONTRACT',
-      `The property already has an active contract in those dates, or a terminated one whose keys were not returned${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
+      `The property is already occupied in those dates by an active contract, a terminated one whose keys were not returned or a closed one until its handover${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
       'propertyExternalRef',
     );
   }

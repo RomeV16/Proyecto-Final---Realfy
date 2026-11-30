@@ -38,6 +38,7 @@ function build(over: { contract?: any; last?: any; laterTerms?: number; guaranto
     findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
     reactivateExpired: jest.fn(),
     lockRentalProperty: jest.fn(),
+    assertNoOverlap: jest.fn(),
   };
   const followUps = { closeOpenForContract: jest.fn().mockResolvedValue(1) };
   const audit = { record: jest.fn() };
@@ -144,6 +145,20 @@ describe('ContractRenewalService', () => {
     expect(entry.before.status).toBe('Vencido');
     expect(entry.after.status).toBe('Activo');
     expect(entry.metadata.reactivated).toBe(true);
+    // El vencido controla la superposición al reactivarse.
+    expect(contracts.assertNoOverlap).not.toHaveBeenCalled();
+  });
+
+  it('CP-3295 — renovar un activo controla que el fin nuevo no pise a otro alquiler de la propiedad, y si lo pisa no guarda nada', async () => {
+    const active = { id: 'c1', status: 'Activo', endDate: utc(2026, 12, 31), actualEndDate: null, rentAmount: '100000', propertyId: 'p1', contractType: 'Alquiler', startDate: utc(2025, 1, 1) };
+    const ok = build({ contract: active });
+    await ok.service.renew('c1', input);
+    expect(ok.contracts.assertNoOverlap).toHaveBeenCalledWith(ok.tx, { id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: utc(2025, 1, 1), endDate: utc(2028, 12, 31) });
+
+    const taken = build({ contract: active });
+    taken.contracts.assertNoOverlap.mockRejectedValue(Object.assign(new Error('overlap'), { response: { error: 'CONTRACT_NOT_ACTIVATABLE' } }));
+    await expect(taken.service.renew('c1', input)).rejects.toMatchObject({ response: { error: 'CONTRACT_NOT_ACTIVATABLE' } });
+    expect(taken.tx.contract.update).not.toHaveBeenCalled();
   });
 
   it('valida el cuerpo', async () => {
