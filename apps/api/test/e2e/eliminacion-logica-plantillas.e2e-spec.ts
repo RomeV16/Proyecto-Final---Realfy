@@ -227,7 +227,8 @@ describe('Eliminación lógica de plantillas y envíos programados (e2e)', () =>
     // Los dos vencidos: el proceso diario intenta el vivo y no toca el eliminado.
     const vencido = new Date(Date.now() - 60_000);
     await rawPrisma().reportSchedule.updateMany({ where: { id: { in: [vivo.id, eliminado.id] } }, data: { nextRunAt: vencido } });
-    await app.get(ReportSchedulerService).handleScheduledReports();
+    // El disparador programado no corre con NODE_ENV=test: se llama al proceso que envuelve.
+    await (app.get(ReportSchedulerService) as any).sendDueReports();
     const [despuesVivo, despuesEliminado] = await Promise.all([
       rawPrisma().reportSchedule.findUniqueOrThrow({ where: { id: vivo.id } }),
       rawPrisma().reportSchedule.findUniqueOrThrow({ where: { id: eliminado.id } }),

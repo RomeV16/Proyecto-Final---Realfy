@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { softDeleteData } from '../../common/prisma/soft-delete';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { maskResources, unreadableForCurrentUser } from '../../common/read-policy/current-reader';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -240,6 +241,11 @@ export class ContractTemplatesService {
 
   // ─── Delete Template ──────────────────────────────────
 
+  /**
+   * Eliminación lógica (ADR-0020): la fila queda con `deletedAt` y `deletedById`, deja de listarse y de generar
+   * documentos, y su nombre queda libre (el único de nombre es parcial, solo entre las vivas). No se restaura desde
+   * la interfaz. Los documentos ya generados no cambian: no guardan referencia a la plantilla.
+   */
   async remove(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
     const existing = await this.prisma.client.contractTemplate.findFirst({
@@ -253,8 +259,9 @@ export class ContractTemplatesService {
       });
     }
 
-    await this.prisma.client.contractTemplate.delete({
+    await this.prisma.client.contractTemplate.update({
       where: { id },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log('Contract template deleted', {

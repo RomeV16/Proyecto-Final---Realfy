@@ -11,7 +11,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import {
@@ -195,7 +195,8 @@ export class ReportScheduleController {
   }
 
   /**
-   * DELETE /report-schedules/:id — hard delete a schedule.
+   * DELETE /report-schedules/:id — eliminación lógica (ADR-0020): la fila queda con `deletedAt` y `deletedById`,
+   * sale del listado y el proceso diario no la toma. `isActive` sigue diciendo solo si estaba pausado.
    */
   @Roles(...MANAGEMENT_ROLES)
   @Delete(':id')
@@ -209,7 +210,10 @@ export class ReportScheduleController {
       throw new NotFoundException('Report schedule not found');
     }
 
-    await this.prisma.client.reportSchedule.delete({ where: { id } });
+    await this.prisma.client.reportSchedule.update({
+      where: { id },
+      data: softDeleteData(this.tenantContext.getUserId()),
+    });
 
     this.logger.log('Report schedule deleted', {
       tenantId,

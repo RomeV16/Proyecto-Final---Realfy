@@ -7,7 +7,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
@@ -220,8 +220,10 @@ export class EmailTemplatesService {
       });
     }
 
-    await this.prisma.client.emailTemplate.delete({
+    // Eliminación lógica (ADR-0020): deja de listarse y de enviarse, y su nombre queda libre (único parcial).
+    await this.prisma.client.emailTemplate.update({
       where: { id },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log('Email template deleted', {
