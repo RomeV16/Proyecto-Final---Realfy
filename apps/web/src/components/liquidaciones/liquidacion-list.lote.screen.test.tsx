@@ -105,6 +105,23 @@ describe('LiquidacionList: acciones en lote, generación y totales', () => {
     expect(nb(box.textContent)).toMatch(/ajuste/i);
   });
 
+  it('CP-1798 — un borrador cuyo alquiler no coincide con el contrato vuelve en el resultado con su motivo y su enlace', async () => {
+    const user = mount(() => ({
+      processed: 1,
+      failed: 1,
+      total: 2,
+      failures: [{ id: 'l-1', error: 'RENT_LINES_NOT_CONFORMING', message: 'El alquiler o las bonificaciones del borrador no son los que corresponden por contrato.' }],
+    }));
+    await screen.findByText('Unidad uno');
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todas' }));
+    await user.click(screen.getByRole('button', { name: 'Aprobar 2 liquidaciones' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
+    const outcome = await screen.findByText(/1 liquidación aprobada/);
+    const box = outcome.closest('[role="status"],[role="alert"]') as HTMLElement;
+    expect(within(box).getByRole('link', { name: 'Unidad uno' })).toHaveAttribute('href', '/es/liquidaciones/l-1');
+    expect(nb(box.textContent)).toContain('no coinciden con el contrato: abrila para restablecer lo calculado');
+  });
+
   it('CP-1832 (DEF-252) — sin filas aptas el botón queda deshabilitado y no se llama a la API', async () => {
     const user = mount(() => ({}));
     await screen.findByText('Unidad cuatro');

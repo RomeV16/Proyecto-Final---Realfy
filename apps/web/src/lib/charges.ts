@@ -3,6 +3,7 @@ import {
   CreatePendingChargeSchema,
   LineBeneficiary,
   PendingChargeKind,
+  SYSTEM_ONLY_CHARGE_KINDS,
   PendingChargeStatus,
 } from '@realfy/shared';
 import type { FormSchema } from '@/hooks/use-zod-form';
@@ -28,6 +29,10 @@ export interface PendingChargeRow {
   installmentNo: number;
   installmentOf: number;
   imputedLiquidacionId: string | null;
+  /** Origen que puso el sistema (por ejemplo, `ContractAdjustment` en la diferencia de un ajuste). */
+  sourceType?: string | null;
+  /** Mes cuya diferencia de alquiler cobra el cargo, si es una. */
+  forPeriod?: string | null;
   property?: { id: string; title: string } | null;
   lessor?: { id: string; firstName: string; lastName: string } | null;
 }
@@ -55,6 +60,11 @@ export interface BulkChargesResponse {
 
 export const CHARGE_TARGETS = Object.values(ChargeTarget);
 export const CHARGE_KINDS = Object.values(PendingChargeKind);
+/**
+ * Las clases que se pueden cargar a mano: el ajuste retroactivo termina como renglón de alquiler y
+ * solo lo crea el sistema (la diferencia de un ajuste aplicado tarde). El filtro del listado sí lo ofrece.
+ */
+export const MANUAL_CHARGE_KINDS = CHARGE_KINDS.filter((kind) => !SYSTEM_ONLY_CHARGE_KINDS.includes(kind));
 export const CHARGE_STATUSES = Object.values(PendingChargeStatus);
 export const CHARGE_BENEFICIARIES = [LineBeneficiary.Locador, LineBeneficiary.Inmobiliaria] as const;
 
@@ -80,6 +90,14 @@ export interface ChargeFormValues {
   targetPeriod: string;
   installments: string;
   notes: string;
+  /** Motivo de un crédito al inquilino fuera de una devolución (una nota de crédito: Admin o Gerente). */
+  creditReason?: string;
+}
+
+/** Un importe negativo al inquilino fuera de una devolución: es una nota de crédito y pide motivo. */
+export function isCreditNote(values: Pick<ChargeFormValues, 'chargedTo' | 'kind' | 'amount'>): boolean {
+  const amount = parseChargeAmount(values.amount ?? '');
+  return values.chargedTo === 'Inquilino' && values.kind !== 'Devolucion' && !!amount && amount.startsWith('-');
 }
 
 /** Un cargo a partir de los valores de un formulario o de una fila de planilla. */
@@ -100,6 +118,7 @@ export function chargeBody(values: Record<string, string>): Record<string, unkno
     targetPeriod: orNull(values.targetPeriod ?? ''),
     installments: installments === '' ? undefined : Number(installments),
     notes: orNull(values.notes ?? ''),
+    ...(orNull(values.creditReason ?? '') ? { creditReason: (values.creditReason ?? '').trim() } : {}),
   };
 }
 
@@ -125,8 +144,16 @@ export const chargeFormSchema: FormSchema<Record<string, unknown>> = {
 
 export type ChargeAction = 'forceImpute' | 'markPaidUpfront' | 'agencyExpense' | 'cancel' | 'release';
 
-/** Lo que se puede hacer con un cargo según su estado. */
-export function chargeActions(row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'>): ChargeAction[] {
+/** Un cargo de diferencia de alquiler (con su mes): anularlo deja el mes saldado; lo hace Admin o Gerente con motivo. */
+export function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
+  return row.kind === 'AjusteRetroactivo' && row.sourceType === 'ContractAdjustment' && !!row.forPeriod;
+}
+
+/** Lo que se puede hacer con un cargo según su estado (`canCancelDifference`: Admin o Gerente). */
+export function chargeActions(
+  row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'> & Partial<Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>>,
+  canCancelDifference = true,
+): ChargeAction[] {
   if (row.status === PendingChargeStatus.Imputado) return ['release'];
   if (row.status !== PendingChargeStatus.Pendiente) return [];
   const actions: ChargeAction[] = [];
@@ -136,7 +163,7 @@ export function chargeActions(row: Pick<PendingChargeRow, 'status' | 'chargedTo'
   }
   // Un gasto de la inmobiliaria se cierra como egreso de una de sus cuentas.
   if (row.chargedTo === ChargeTarget.Inmobiliaria) actions.push('agencyExpense');
-  actions.push('cancel');
+  if (canCancelDifference || !isDifferenceCharge({ kind: row.kind ?? '', sourceType: row.sourceType, forPeriod: row.forPeriod })) actions.push('cancel');
   return actions;
 }
 

@@ -31,6 +31,8 @@ export interface GenerationSummary {
   withWarnings?: number;
   failures?: { contractId: string; property: string | null; reason: string }[];
   adjustments?: { pending?: { contractId?: string }[] };
+  /** Meses aprobados antes del cambio que los ajustes de la generación dejaron para revisar a mano. */
+  legacyToReview?: { count: number; contracts: { contractId: string; periods: string[] }[] };
 }
 
 /** Años que ofrecen el filtro del libro y el diálogo de generar: dos para atrás y el próximo. */

@@ -1,7 +1,7 @@
 -- Ninguna migración nueva debe perder, duplicar ni tocar datos que no le
 -- corresponden. Devuelve filas SOLO si algo salió mal.
 
--- Los conteos son los de seed.sql.
+-- Los conteos son los de seed.sql y las semillas posteriores (seed-*.sql).
 SELECT 'conteo inesperado' AS problema, c.tabla || ': esperado ' || c.esperado || ', hay ' || c.hay AS detalle
 FROM (
   SELECT 'tenants' AS tabla, 2 AS esperado, (SELECT count(*) FROM "tenants") AS hay
@@ -11,8 +11,8 @@ FROM (
   UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties")
   UNION ALL SELECT 'contracts', 5, (SELECT count(*) FROM "contracts")
   UNION ALL SELECT 'contract_persons', 13, (SELECT count(*) FROM "contract_persons")
-  UNION ALL SELECT 'liquidaciones', 3, (SELECT count(*) FROM "liquidaciones")
-  UNION ALL SELECT 'liquidacion_line_items', 7, (SELECT count(*) FROM "liquidacion_line_items")
+  UNION ALL SELECT 'liquidaciones', 7, (SELECT count(*) FROM "liquidaciones")
+  UNION ALL SELECT 'liquidacion_line_items', 12, (SELECT count(*) FROM "liquidacion_line_items")
   UNION ALL SELECT 'payments', 2, (SELECT count(*) FROM "payments")
   UNION ALL SELECT 'comprobantes', 11, (SELECT count(*) FROM "comprobantes")
   UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")

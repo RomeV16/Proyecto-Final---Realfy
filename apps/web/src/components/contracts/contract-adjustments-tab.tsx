@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate, formatMoneyFixed, formatNumber, formatPercent } from '@/lib/format';
+import { RentDifferences } from './rent-differences';
 
 interface PreviewAdjustment {
   period: string;
@@ -331,6 +332,9 @@ export function ContractAdjustmentsTab({
           </div>
         )}
       </div>
+
+      {/* ── Correcciones de ajustes provisorios, mes por mes ── */}
+      <RentDifferences contractId={contractId} currency={currency} />
     </div>
   );
 }

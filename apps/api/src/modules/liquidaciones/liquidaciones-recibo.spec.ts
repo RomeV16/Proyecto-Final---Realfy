@@ -45,7 +45,7 @@ function build(liq: any, nextSeq = 6) {
   const outbox = { enqueue: jest.fn().mockResolvedValue({ id: 'msg-1', status: 'Pending', statusReason: null, created: true }) };
   const tx: any = {
     $queryRaw: jest.fn().mockResolvedValue([{ next: nextSeq + 1 }]),
-    liquidacion: { update: jest.fn().mockResolvedValue({}) },
+    liquidacion: { update: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(liq) },
   };
   const client: any = {
     liquidacion: {
@@ -79,6 +79,11 @@ function build(liq: any, nextSeq = 6) {
     { pendingLines: jest.fn().mockResolvedValue([]), markImputed: jest.fn().mockResolvedValue(0), releaseFromLiquidation: jest.fn() } as any,
     { record: jest.fn(async (_tx: any, ctx: any) => ctx.payment) } as any,
   );
+  // Los renglones se cambian en la transacción; la comprobación del alquiler frente al contrato
+  // tiene sus propias pruebas (liquidaciones-alquiler.spec.ts).
+  tx.liquidacionLineItem = client.liquidacionLineItem;
+  jest.spyOn(service as any, 'rentChecksFor').mockImplementation(async (rows: any) => rows.map(() => null));
+  jest.spyOn(service as any, 'assertRentLinesForTransition').mockResolvedValue({});
   return { service, client, tx, outbox };
 }
 
@@ -99,7 +104,7 @@ describe('recibo: numeración al aprobar', () => {
   });
 
   it('el número no se reasigna si ya lo tiene', async () => {
-    const { service, tx, client } = build(liquidacion({ status: 'Aprobada', receiptSeq: 3 }));
+    const { service, tx } = build(liquidacion({ status: 'Aprobada', receiptSeq: 3 }));
     await service.transition('liq-1', { status: 'Anulada' }).catch(() => undefined);
     await service.transition('liq-1', { status: 'Enviada' });
 

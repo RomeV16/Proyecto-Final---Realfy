@@ -333,6 +333,18 @@ describe('LiquidacionList', () => {
     ).toBeInTheDocument();
   });
 
+  it('CP-2813 — avisa los meses anteriores al cambio que la generación dejó para revisar a mano', async () => {
+    mockList(
+      () => page([item('l-1')]),
+      () => Promise.resolve({ created: 1, skipped: 0, legacyToReview: { count: 1, contracts: [{ contractId: 'c-9', periods: ['2026-12'] }] } }),
+    );
+    const user = await mount();
+    await user.click(screen.getByRole('button', { name: 'Generar mes' }));
+    await user.click(screen.getByRole('button', { name: 'Generar' }));
+    expect(await screen.findByText('1 mes anterior al cambio quedó para revisar a mano (no se cobran solos):')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contrato' }).getAttribute('href')).toContain('/contracts/c-9?tab=ajustes');
+  });
+
   it('CP-1263 — informa las liquidaciones bloqueadas por un ajuste pendiente al generar', async () => {
     mockList(() => page([item('l-1')]), () => Promise.resolve({ created: 3, skipped: 0, adjustmentPending: 2 }));
     const user = await mount();
@@ -362,6 +374,22 @@ describe('LiquidacionList', () => {
     await mount();
     expect(await screen.findAllByText('Pago a cuenta')).toHaveLength(1);
     expect(screen.getAllByText('Provisional')).toHaveLength(1);
+  });
+
+  it('CP-1798 — marca los borradores cuyo alquiler no coincide con el contrato, o que tienen los importes confirmados', async () => {
+    mockList(() =>
+      page([
+        item('l-1', { status: 'Borrador', rentCheck: { conforming: false, approvable: false } }),
+        item('l-2', { status: 'Revision', rentCheck: { conforming: false, approvable: true } }),
+        item('l-3', { status: 'Borrador', rentCheck: { conforming: true, approvable: true } }),
+        item('l-4', { status: 'Aprobada', rentCheck: null }),
+        item('l-5', { status: 'Borrador', rentCheck: { conforming: false, approvable: false, checkFailed: true } }),
+      ]),
+    );
+    await mount();
+    expect(await screen.findAllByText('Alquiler distinto del contrato')).toHaveLength(1);
+    expect(screen.getAllByText('Importes confirmados')).toHaveLength(1);
+    expect(screen.getAllByText('Alquiler sin comprobar')).toHaveLength(1);
   });
 
   it('muestra el error al fallar la generación y permite cerrar el modal', async () => {

@@ -31,7 +31,6 @@ function build(
     existing?: any;
     defaults?: any;
     findFirst?: jest.Mock;
-    trueUps?: any[];
     serviceLines?: any[];
     otherCurrency?: any[];
     chargeLines?: any[];
@@ -53,13 +52,13 @@ function build(
       findMany: jest.fn().mockResolvedValue([]),
     },
     adjustmentSchedule: { findMany: jest.fn().mockResolvedValue([]) },
+    contractAdjustment: { findMany: jest.fn().mockResolvedValue([]) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const adjustments = {
     applyDueAdjustments: jest.fn().mockResolvedValue(opts.adjustmentRun ?? { applied: [], skipped: [] }),
-    getPendingTrueUps: jest.fn().mockResolvedValue(opts.trueUps ?? []),
-    markTrueUpBilled: jest.fn().mockResolvedValue(0),
+    legacyLeftToReview: jest.fn().mockResolvedValue({ count: 0, contracts: [] }),
   };
   const serviceBills = {
     pendingLines: jest.fn().mockResolvedValue(opts.serviceLines ?? []),
@@ -335,75 +334,53 @@ describe('LiquidacionesService.generate: convenciones pactadas', () => {
   });
 });
 
-describe('LiquidacionesService.generate: correcciones de ajustes provisorios', () => {
-  const trueUp = (overrides: Record<string, unknown> = {}) => ({
-    adjustmentId: 'adj-final-1',
-    provisionalAdjustmentId: 'adj-prov-1',
-    contractId: 'c-1',
-    periodNumber: 1,
-    effectiveFrom: '2026-08',
-    total: '60000.00',
-    months: [],
+describe('LiquidacionesService.generate: diferencias de ajustes provisorios', () => {
+  const difference = (overrides: Record<string, unknown> = {}) => ({
+    type: 'AjusteRetroactivo',
+    description: 'Corrección del ajuste provisorio de 10/2026',
+    amount: '12000.00',
+    sourceType: 'ContractAdjustment',
+    sourceId: 'adj-final-1',
+    forPeriod: d('2026-10-01'),
     ...overrides,
   });
 
-  it('suma la corrección como renglón retroactivo comisionable al locador y la marca facturada', async () => {
-    const { service, client, adjustments } = build([contract()], { trueUps: [trueUp()] });
+  it('CP-2400 — suma la diferencia de cada mes como renglón comisionable al locador, con su mes', async () => {
+    const { service, client } = build([contract()]);
+    const lines = jest.spyOn(service as any, 'rentDifferenceLines').mockResolvedValue([difference(), difference({ forPeriod: d('2026-09-01') })]);
     await service.generate({ month: 11, year: 2026 });
 
-    // Se piden las correcciones hasta el mes anterior al período.
-    expect(adjustments.getPendingTrueUps).toHaveBeenCalledWith('c-1', '2026-10');
+    // Se cuentan dentro de la transacción, con el contrato bloqueado.
+    expect(lines).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-1' }), d('2026-11-01'), expect.anything(), client);
+    expect(client.$queryRaw).toHaveBeenCalled();
     const data = createdData(client);
-    expect(data.lineItems.create.map((l: any) => [l.type, l.amount, l.commissionable, l.beneficiary, l.sourceType, l.sourceId])).toEqual([
-      ['Alquiler', '300000.00', true, 'Locador', null, null],
-      ['AjusteRetroactivo', '60000.00', true, 'Locador', 'ContractAdjustment', 'adj-final-1'],
+    expect(data.lineItems.create.map((l: any) => [l.type, l.amount, l.commissionable, l.beneficiary, l.sourceType, l.sourceId, l.forPeriod])).toEqual([
+      ['Alquiler', '300000.00', true, 'Locador', null, null, null],
+      ['AjusteRetroactivo', '12000.00', true, 'Locador', 'ContractAdjustment', 'adj-final-1', d('2026-10-01')],
+      ['AjusteRetroactivo', '12000.00', true, 'Locador', 'ContractAdjustment', 'adj-final-1', d('2026-09-01')],
     ]);
-    expect(data.lineItems.create[1].description).toBe('Corrección de ajuste provisorio (2026-08 a 2026-10)');
-    expect(data.total).toBe('360000.00');
-    // Se marca en la misma transacción que crea la liquidación.
-    expect(client.$transaction).toHaveBeenCalledTimes(1);
-    expect(adjustments.markTrueUpBilled).toHaveBeenCalledWith(['adj-final-1'], client);
+    expect(data.total).toBe('324000.00');
   });
 
-  it('una corrección a favor del inquilino sale como descuento', async () => {
-    const { service, client } = build([contract()], { trueUps: [trueUp({ total: '-15000.50' })] });
+  it('CP-2400 — una diferencia a favor del inquilino sale como descuento', async () => {
+    const { service, client } = build([contract()]);
+    jest.spyOn(service as any, 'rentDifferenceLines').mockResolvedValue([difference({ type: 'Descuento', amount: '15000.50' })]);
     await service.generate({ month: 11, year: 2026 });
-    const data = createdData(client);
-    expect(data.lineItems.create[1]).toMatchObject({
-      type: 'Descuento',
-      amount: '15000.50',
-      commissionable: true,
-      sourceId: 'adj-final-1',
-    });
-    expect(data.total).toBe('284999.50');
+    expect(createdData(client).lineItems.create[1]).toMatchObject({ type: 'Descuento', amount: '15000.50', commissionable: true });
+    expect(createdData(client).total).toBe('284999.50');
   });
 
-  it('una corrección en cero no agrega renglón pero igual se marca facturada', async () => {
-    const { service, client, adjustments } = build([contract()], { trueUps: [trueUp({ total: '0.00' })] });
+  it('CP-2400 — sin ajustes definitivos del contrato no agrega renglones; un contrato con su liquidación no consulta', async () => {
+    const { service, client } = build([contract()]);
     await service.generate({ month: 11, year: 2026 });
     expect(createdData(client).lineItems.create).toHaveLength(1);
-    expect(adjustments.markTrueUpBilled).toHaveBeenCalledWith(['adj-final-1'], client);
-  });
+    expect(client.contractAdjustment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { contractId: 'c-1', appliedAt: { not: null } } }),
+    );
 
-  it('si la liquidación no se crea, la corrección no se marca', async () => {
-    const { service, client, adjustments } = build([contract()], { trueUps: [trueUp()] });
-    client.liquidacion.create.mockRejectedValue(new Error('boom'));
-    const summary = await service.generate({ month: 11, year: 2026 });
-    expect(summary.failed).toBe(1);
-    expect(adjustments.markTrueUpBilled).not.toHaveBeenCalled();
-  });
-
-  it('un contrato que ya tiene su liquidación no consulta ni marca correcciones', async () => {
-    const { service, adjustments } = build([contract()], { existing: { id: 'liq-old' }, trueUps: [trueUp()] });
-    await service.generate({ month: 11, year: 2026 });
-    expect(adjustments.getPendingTrueUps).not.toHaveBeenCalled();
-    expect(adjustments.markTrueUpBilled).not.toHaveBeenCalled();
-  });
-
-  it('un contrato fuera de su período no marca nada', async () => {
-    const { service, adjustments } = build([contract({ startDate: d('2026-12-01') })], { trueUps: [trueUp()] });
-    await service.generate({ month: 11, year: 2026 });
-    expect(adjustments.markTrueUpBilled).not.toHaveBeenCalled();
+    const existing = build([contract()], { existing: { id: 'liq-old' } });
+    await existing.service.generate({ month: 11, year: 2026 });
+    expect(existing.client.contractAdjustment.findMany).not.toHaveBeenCalled();
   });
 });
 

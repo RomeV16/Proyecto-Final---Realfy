@@ -113,6 +113,11 @@ describe('Anulación de cobros (e2e)', () => {
     post(token, `/liquidaciones/${liqId}/payments`, { method: 'Efectivo', paidAt: '2026-01-08', ...body });
   const voidPayment = (token: string, liqId: string, paymentId: string, extra: Record<string, unknown> = {}) =>
     post(token, `/liquidaciones/${liqId}/payments/${paymentId}/void`, { reason: 'cheque rechazado', ...extra });
+  /** Una bonificación cargada a mano no es la del contrato: Admin o Gerente confirma esos importes con un motivo antes de aprobar. */
+  async function confirmRent(token: string, liqId: string) {
+    const { fingerprint } = (await get(token, `/liquidaciones/${liqId}`).expect(200)).body.rentCheck;
+    await post(token, `/liquidaciones/${liqId}/rent-lines/confirm`, { reason: 'Bonificación pactada con el locador', fingerprint }).expect(200);
+  }
 
   /** Caja, cuenta corriente de cada locador y saldo de la liquidación, para comparar. */
   async function snapshot(tenantId: string, liqId: string) {
@@ -438,6 +443,7 @@ describe('Anulación de cobros (e2e)', () => {
     const list = (await get(token, `/liquidaciones?contractId=${contract.id}&limit=100`).expect(200)).body.items as any[];
     const mar = list.find((l) => new Date(l.period).getUTCMonth() + 1 === 3);
     await post(token, `/liquidaciones/${mar.id}/line-items`, { type: 'Descuento', description: 'Bonificación total', amount: '100000' }).expect(201);
+    await confirmRent(token, mar.id);
     for (const status of ['Revision', 'Aprobada', 'Enviada']) await post(token, `/liquidaciones/${mar.id}/transition`, { status }).expect(200);
     await post(tokens[UserRole.Lectura], `/liquidaciones/${mar.id}/close-without-payment`).expect(403);
     const closed = (await post(tokens[UserRole.Liquidaciones], `/liquidaciones/${mar.id}/close-without-payment`).expect(200)).body;
@@ -588,6 +594,7 @@ describe('Anulación de cobros (e2e)', () => {
       (l) => new Date(l.period).getUTCMonth() + 1 === 3,
     );
     await post(token, `/liquidaciones/${mar.id}/line-items`, { type: 'Descuento', description: 'Bonificación', amount: '120000' }).expect(201);
+    await confirmRent(token, mar.id);
     const draft = (await get(token, `/liquidaciones/${mar.id}`).expect(200)).body;
     expect(draft).toMatchObject({ total: '0', discountExcess: '20000.00' });
     for (const status of ['Revision', 'Aprobada']) await post(token, `/liquidaciones/${mar.id}/transition`, { status }).expect(200);
@@ -898,6 +905,7 @@ describe('Anulación de cobros (e2e)', () => {
     const res = await post(token, '/liquidaciones/bulk-approve', { ids: [jan.id] });
     expect(res.body).toMatchObject({ processed: 0, failed: 1, failures: [{ id: jan.id, error: 'BULK_DISCOUNT_EXCESS' }] });
     expect((await get(token, `/liquidaciones/${jan.id}`).expect(200)).body.status).toBe('Borrador');
+    await confirmRent(token, jan.id);
     for (const status of ['Revision', 'Aprobada']) await post(token, `/liquidaciones/${jan.id}/transition`, { status }).expect(200);
   });
 

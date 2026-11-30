@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChargeTarget, PendingChargeKind } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { CHARGE_KINDS, CHARGE_TARGETS, chargeBody, parseChargeAmount, type BulkChargesResponse } from '@/lib/charges';
+import { MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeBody, parseChargeAmount, type BulkChargesResponse } from '@/lib/charges';
 import { parseDateInput } from '@/lib/service-bills';
 import { toast } from '@/lib/toast';
 import { useEditableGrid, type GridColumn } from '@/hooks/use-editable-grid';
@@ -52,7 +52,7 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
         header: t('bulk.columns.kind'),
         type: 'select',
         className: 'w-44',
-        options: CHARGE_KINDS.map((v) => ({ value: v, label: t(`kinds.${v}`) })),
+        options: MANUAL_CHARGE_KINDS.map((v) => ({ value: v, label: t(`kinds.${v}`) })),
       },
       { key: 'description', header: t('bulk.columns.description'), required: true, className: 'min-w-48' },
       {

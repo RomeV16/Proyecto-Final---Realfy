@@ -19,7 +19,7 @@ import { PenaltiesService } from '../penalties/penalties.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { PayoffQuerySchema } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
-import { ADMIN_ONLY, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { ADMIN_ONLY, BILLING_READ_ROLES, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
 @Controller('liquidaciones')
 export class LiquidacionesController {
@@ -80,6 +80,76 @@ export class LiquidacionesController {
       today = new Date(`${body.today}T00:00:00.000Z`);
     }
     return this.scheduler.generateForAllTenants(today, 'run-now');
+  }
+
+  /**
+   * POST /liquidaciones/maintenance/recalculate-drafts — Mantenimiento, idempotente: recalcula
+   * contra el contrato actual el alquiler de cada borrador de la inmobiliaria (los que el recálculo
+   * anterior salteó quedaban con el alquiler viejo). `{ dryRun }`, por defecto true: solo informa.
+   * Solo Admin; se corre al desplegar el cambio (docs/despliegue.md).
+   */
+  @Roles(...ADMIN_ONLY)
+  @Post('maintenance/recalculate-drafts')
+  @HttpCode(200)
+  async recalculateDrafts(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.recalculateDrafts(body);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/settle — «Dar por saldada la diferencia de <mes>» de la
+   * corrección de un ajuste provisorio: `{ contractId, period, reason }`. Desde entonces ese mes no
+   * genera ni consume diferencia. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/settle')
+  @HttpCode(200)
+  async settleRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.settleRentDifference(body);
+  }
+
+  /**
+   * GET /liquidaciones/rent-differences/review?contractId= — Los meses del contrato aprobados antes del
+   * cambio que un ajuste toca: fuera de la cuenta automática, con una diferencia sugerida, para
+   * resolverlos a mano (convertir en cargo o dar por saldado).
+   */
+  @Roles(...BILLING_READ_ROLES)
+  @Get('rent-differences/review')
+  async rentDifferenceReview(@Query('contractId') contractId: string) {
+    return this.liquidacionesService.rentDifferenceReview(contractId);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/settle-covered — Saldar en 0, de a varios y con un motivo
+   * común, meses a revisar a mano que lo cobrado antes del cambio ya cubre. Devuelve la lista.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/settle-covered')
+  @HttpCode(200)
+  async settleCoveredRentDifferences(@Body() body: unknown) {
+    return this.liquidacionesService.settleCoveredRentDifferences(body);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/unsettle — Deshace el saldo de un mes, con motivo
+   * (`{ contractId, period, reason }`): el mes vuelve a la cuenta. Solo Admin.
+   */
+  @Roles(...ADMIN_ONLY)
+  @Post('rent-differences/unsettle')
+  @HttpCode(200)
+  async unsettleRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.unsettleRentDifference(body);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/charge — Convierte la diferencia pendiente de un mes en un
+   * cargo al inquilino, creado por el sistema con su mes (`{ contractId, period, reason }`): el camino
+   * cuando el contrato ya no tiene una próxima liquidación. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/charge')
+  @HttpCode(200)
+  async chargeRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.chargeRentDifference(body);
   }
 
   /**
@@ -162,6 +232,30 @@ export class LiquidacionesController {
     @Body() body: Record<string, any>,
   ) {
     return this.liquidacionesService.updateLineItem(lineItemId, body, id);
+  }
+
+  /**
+   * POST /liquidaciones/:id/rent-lines/restore — «Restablecer lo calculado»: reemplaza el alquiler
+   * y las bonificaciones del borrador por lo que corresponde por contrato y conserva los demás
+   * renglones. Admin, Gerente, Liquidaciones roles.
+   */
+  @Roles(...BILLING_ROLES)
+  @Post(':id/rent-lines/restore')
+  @HttpCode(200)
+  async restoreRentLines(@Param('id') id: string) {
+    return this.liquidacionesService.restoreRentLines(id);
+  }
+
+  /**
+   * POST /liquidaciones/:id/rent-lines/confirm — «Confirmar estos importes»: `{ reason, fingerprint }`.
+   * Vale mientras el borrador y lo que corresponde por contrato sigan como se confirmaron.
+   * Admin y Gerente: quien liquida puede restablecer, pero no aceptar una diferencia.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/rent-lines/confirm')
+  @HttpCode(200)
+  async confirmRentLines(@Param('id') id: string, @Body() body: Record<string, any>) {
+    return this.liquidacionesService.confirmRentLines(id, body);
   }
 
   /**

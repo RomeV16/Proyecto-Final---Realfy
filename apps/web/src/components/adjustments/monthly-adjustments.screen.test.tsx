@@ -200,6 +200,23 @@ describe('Ajustes del mes', () => {
     expect(screen.getAllByText('Faltan datos del índice').length).toBeGreaterThan(0);
   });
 
+  it('CP-2813 — si los ajustes aplicados dejan meses anteriores al cambio para revisar, lo avisa con el enlace al contrato', async () => {
+    setup(() => ({
+      period: '2026-04',
+      results: [{ contractId: 'a', result: 'applied', status: 'applied', reason: null, previousRent: '100000.00', newRent: '110000.00', rentChangePct: '10.0000', estimatedPeriods: [], missingPeriods: [], indexTypes: [] }],
+      legacyToReview: { count: 2, contracts: [{ contractId: 'a', periods: ['2026-02', '2026-03'] }] },
+    }));
+    await screen.findAllByText('Depto a');
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole('checkbox', { name: 'Elegir el ajuste de Depto a' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Aplicar 1 ajuste' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Aplicar' }));
+    expect(await screen.findByText('2 meses anteriores al cambio quedaron para revisar a mano (no se cobran solos):')).toBeInTheDocument();
+    const link = screen.getAllByRole('link', { name: 'Depto a' }).find((a) => a.getAttribute('href')?.includes('?tab=ajustes'))!;
+    expect(link.getAttribute('href')).toContain('/contracts/a?tab=ajustes');
+    expect(link.parentElement?.textContent).toContain('02/2026, 03/2026');
+  });
+
   it('cancelar la confirmación no aplica nada', async () => {
     setup();
     await screen.findAllByText('Depto a');

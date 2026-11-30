@@ -1,10 +1,11 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import {
   AgencyExpenseSchema,
   BulkPendingChargesSchema,
+  CancelDifferenceChargeSchema,
   CashCategory,
   CashDirection,
   ChargeTarget,
@@ -12,6 +13,7 @@ import {
   CreatePendingChargeSchema,
   LineBeneficiary,
   LiquidacionStatus,
+  Money,
   PendingChargeFilterSchema,
   PendingChargeKind,
   PendingChargeStatus,
@@ -23,6 +25,8 @@ import {
   signedChargeAmount,
   splitInstallments,
   todayInAR,
+  SYSTEM_ONLY_CHARGE_KINDS,
+  UserRole,
 } from '@realfy/shared';
 import type { CreatePendingChargeInput, LiquidationExtraLine } from '@realfy/shared';
 import { randomUUID } from 'crypto';
@@ -121,8 +125,32 @@ export class ChargesService {
    * Carga un cargo; con cuotas crea uno por mes (mayor resto). Devuelve todos
    * los cargos creados. Cada uno decide por su importe si pide anticipo.
    */
+  /**
+   * Un crédito al inquilino (importe negativo) fuera de una devolución es una nota de crédito: baja la
+   * liquidación como un descuento de otro módulo, fuera de la comparación del alquiler. Lo carga Admin
+   * o Gerente, con su motivo (queda en las notas y en la auditoría); una devolución lo es siempre.
+   */
+  private assertCreditAllowed(kind: PendingChargeKind, chargedTo: ChargeTarget, amount: string, creditReason?: string | null) {
+    if (kind === PendingChargeKind.Devolucion || chargedTo !== ChargeTarget.Inquilino) return;
+    if (!new Money(String(amount)).isNegative()) return;
+    if (!creditReason) {
+      throw badRequest(
+        'CREDIT_NEEDS_REASON',
+        'A credit to the tenant outside a refund is a credit note: it needs a reason and an Admin or Manager',
+      );
+    }
+    const role = this.tenantContext.getUserRole();
+    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+      throw new ForbiddenException({
+        error: 'CREDIT_NEEDS_MANAGER',
+        message: 'Only an Admin or Manager can enter a credit to the tenant outside a refund',
+      });
+    }
+  }
+
   async create(data: unknown): Promise<{ items: any[] }> {
     const input = parseOrThrow(CreatePendingChargeSchema, data, 'Invalid charge data');
+    this.assertCreditAllowed(input.kind as PendingChargeKind, input.chargedTo as ChargeTarget, input.amount, input.creditReason);
     await this.assertScopeActive(input);
     const items = await runLocked(this.prisma, (tx: Db) => this.createIn(tx, input));
     return { items };
@@ -135,7 +163,11 @@ export class ChargesService {
    * resuelto (la inmobiliaria absorbe un gasto que ya salió de su caja) y ninguna
    * liquidación ni estado lo toma.
    */
-  async createIn(tx: Db, input: CreatePendingChargeInput, opts: { settled?: boolean } = {}): Promise<any[]> {
+  async createIn(
+    tx: Db,
+    input: CreatePendingChargeInput & { sourceType?: string | null; sourceId?: string | null },
+    opts: { settled?: boolean } = {},
+  ): Promise<any[]> {
     const tenantId = this.tenantContext.getTenantId()!;
     // El contrato se bloquea antes de escribir el cargo: un PATCH de propiedad o de moneda a la vez ve el cargo o espera.
     // (Un cargo a un contrato cerrado sigue valiendo: un daño se detecta después de la entrega.)
@@ -193,6 +225,7 @@ export class ChargesService {
           sourceType: input.sourceType ?? null,
           sourceId: input.sourceId ?? null,
           notes: input.notes ?? null,
+          creditReason: input.creditReason ?? null,
           createdById: this.tenantContext.getUserId() ?? null,
           ...(opts.settled ? { status: PendingChargeStatus.Imputado, imputedAt: new Date() } : {}),
         },
@@ -246,13 +279,22 @@ export class ChargesService {
     const patch: Record<string, unknown> = {};
     if (input.description !== undefined) patch.description = input.description;
     if (input.notes !== undefined) patch.notes = input.notes;
+    if (input.creditReason) patch.creditReason = input.creditReason;
     if (input.incurredAt !== undefined) patch.incurredAt = dayStart(input.incurredAt);
     if (input.targetPeriod !== undefined) patch.targetPeriod = input.targetPeriod ? parsePeriod(input.targetPeriod) : null;
     if (input.beneficiary !== undefined) {
       patch.beneficiary =
         current.kind === PendingChargeKind.HonorarioGestion ? LineBeneficiary.Inmobiliaria : input.beneficiary;
     }
-    if (input.amount !== undefined) patch.amount = signedChargeAmount(current.kind, input.amount);
+    if (input.amount !== undefined) {
+      // La diferencia de un ajuste la calcula el sistema: no se corrige a mano, solo se cancela.
+      if (SYSTEM_ONLY_CHARGE_KINDS.includes(current.kind as PendingChargeKind)) {
+        throw conflict('CHARGE_CREATED_BY_SYSTEM', 'The amount of a charge created by the system cannot be edited; cancel it instead');
+      }
+      // Un crédito que ya tenía su motivo lo conserva; uno nuevo lo pide.
+      this.assertCreditAllowed(current.kind as PendingChargeKind, current.chargedTo as ChargeTarget, input.amount, input.creditReason ?? current.creditReason);
+      patch.amount = signedChargeAmount(current.kind, input.amount);
+    }
 
     if (input.requiresUpfront !== undefined) {
       if (input.requiresUpfront && current.chargedTo !== ChargeTarget.Inquilino) {
@@ -288,8 +330,56 @@ export class ChargesService {
   }
 
   /** Anula un cargo Pendiente (no se borra: queda en el historial). */
-  async cancel(id: string) {
-    return this.transition(id, 'CHARGE_NOT_CANCELLABLE', { status: PendingChargeStatus.Anulado });
+  /**
+   * Anula un cargo Pendiente. Uno de diferencia de alquiler (ajuste retroactivo con su mes, creado
+   * por el sistema) es una decisión sobre ese mes: lo anula Admin o Gerente con motivo, y queda como
+   * saldo del mes (quién, cuándo y por qué), que se puede deshacer como cualquier saldo.
+   */
+  async cancel(id: string, data: unknown = {}) {
+    const current = await this.findOne(id);
+    const isDifference =
+      current.kind === PendingChargeKind.AjusteRetroactivo && current.sourceType === 'ContractAdjustment' && !!current.forPeriod && !!current.contractId;
+    if (!isDifference) return this.transition(id, 'CHARGE_NOT_CANCELLABLE', { status: PendingChargeStatus.Anulado });
+    const role = this.tenantContext.getUserRole();
+    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+      throw new ForbiddenException({
+        error: 'DIFFERENCE_CANCEL_NEEDS_MANAGER',
+        message: 'Only an Admin or Manager can cancel a rent difference charge: it settles that month',
+      });
+    }
+    const { reason } = parseOrThrow(CancelDifferenceChargeSchema, data ?? {}, 'Invalid cancellation');
+    if (current.status !== PendingChargeStatus.Pendiente) throw conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`);
+    return runLocked(this.prisma, async (tx: Db) => {
+      // Con el contrato bloqueado primero (`lockContract`), como las demás decisiones sobre la diferencia de un mes.
+      await lockContract(tx, this.tenantContext.getTenantId()!, current.contractId!);
+      const live = await tx.rentDifferenceSettlement.findFirst({ where: { contractId: current.contractId, period: current.forPeriod, revokedAt: null } });
+      if (live) {
+        throw conflict('MONTH_ALREADY_SETTLED', 'That month already has a live settlement: undo it before cancelling another difference charge of the month');
+      }
+      const result = await tx.pendingCharge.updateMany({ where: { id, status: PendingChargeStatus.Pendiente }, data: { status: PendingChargeStatus.Anulado } });
+      if (result.count !== 1) throw conflict('CHARGE_NOT_CANCELLABLE', 'The charge changed while it was being updated');
+      const settlement = await tx.rentDifferenceSettlement.create({
+        data: {
+          tenantId: this.tenantContext.getTenantId()!,
+          contractId: current.contractId,
+          period: current.forPeriod,
+          reason: `Cargo de la diferencia anulado: ${reason}`,
+          settledById: this.tenantContext.getUserId() ?? null,
+          pendingChargeId: id,
+          active: true,
+        },
+      });
+      const row = await tx.pendingCharge.findFirst({ where: { id }, include: INCLUDE });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'PendingCharge',
+        entityId: id,
+        before: snapshot(current),
+        after: snapshot(row),
+        metadata: { operation: 'pending-charge-cancel-difference', reason, settlementId: settlement.id },
+      });
+      return row;
+    });
   }
 
   /** Registra que el inquilino pagó el cargo por adelantado, fuera de la liquidación. */
@@ -408,6 +498,8 @@ export class ChargesService {
     adjustmentId: string;
     description: string;
     amount: string;
+    /** Mes cuya diferencia se cobra (la cuenta de diferencias de un ajuste provisorio la suma). */
+    forPeriod?: Date | null;
   }): Promise<string | null> {
     const exists = await this.prisma.client.pendingCharge.findFirst({
       where: {
@@ -436,6 +528,7 @@ export class ChargesService {
           requiresUpfront: false,
           sourceType: 'ContractAdjustment',
           sourceId: input.adjustmentId,
+          forPeriod: input.forPeriod ?? null,
         },
       });
       await this.audit.record(tx, { action: 'CREATE', entity: 'PendingCharge', entityId: row.id, after: snapshot(row) });
@@ -465,6 +558,7 @@ export class ChargesService {
         beneficiary: row.beneficiary,
         installmentNo: row.installmentNo,
         installmentOf: row.installmentOf,
+        forPeriod: row.forPeriod ?? null,
       });
       return line ? [line] : [];
     });

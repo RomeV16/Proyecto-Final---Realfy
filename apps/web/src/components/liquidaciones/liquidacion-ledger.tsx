@@ -28,6 +28,8 @@ export interface LedgerItem {
   currency?: string;
   kind?: string;
   isProvisional?: boolean;
+  /** El alquiler del borrador frente al contrato: si coincide y, si no, si hay una confirmación vigente. */
+  rentCheck?: { conforming: boolean; approvable: boolean; checkFailed?: boolean } | null;
   contractId?: string;
   contract?: {
     id: string;
@@ -80,6 +82,12 @@ export function amountOf(item: LedgerItem): string {
 }
 
 /** Qué le pide cada liquidación a quien administra: es lo que ordena y resalta las filas. */
+/** Qué marca lleva la fila de un borrador cuyo alquiler no coincide con el contrato. */
+function rentBadge(check: NonNullable<LedgerItem['rentCheck']>) {
+  if (check.checkFailed) return 'rentCheck.badgeFailed';
+  return check.approvable ? 'rentCheck.badgeConfirmed' : 'rentCheck.badge';
+}
+
 export function attentionOf(item: LedgerItem): Attention {
   // Una enviada con el vencimiento pasado ya está vencida, aunque el proceso diario no la haya marcado.
   if (item.isOverdue && item.status === LiquidacionStatus.Enviada) return 'overdue';
@@ -349,6 +357,11 @@ function LedgerRow({ item, tenantName, selectable, selected, onToggle, onDownloa
           )}
           {item.kind && item.kind !== 'Mensual' && <Badge variant="info">{tKinds(item.kind)}</Badge>}
           {item.isProvisional && <Badge variant="warning">{t('provisional')}</Badge>}
+          {attention === 'approval' && item.rentCheck && !item.rentCheck.conforming && (
+            <Badge variant={item.rentCheck.approvable ? 'info' : 'warning'} title={t('rentCheck.intro')}>
+              {t(rentBadge(item.rentCheck))}
+            </Badge>
+          )}
         </div>
       </div>
 

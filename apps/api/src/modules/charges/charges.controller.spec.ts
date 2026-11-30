@@ -25,7 +25,7 @@ describe('ChargesController', () => {
     await expect(controller.create({})).resolves.toBe('create');
     await expect(controller.bulk({ rows: [] })).resolves.toBe('bulk');
     await expect(controller.update('c1', { notes: 'x' })).resolves.toBe('update');
-    await expect(controller.cancel('c1')).resolves.toBe('cancel');
+    await expect(controller.cancel('c1', { reason: 'Motivo' })).resolves.toBe('cancel');
     await expect(controller.markPaidUpfront('c1')).resolves.toBe('paid');
     await expect(controller.release('c1')).resolves.toBe('release');
     expect(charges.update).toHaveBeenCalledWith('c1', { notes: 'x' });

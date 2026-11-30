@@ -15,6 +15,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { GuaranteeBadge } from './guarantee-badge';
 import { AdjustmentTimeline } from './adjustment-timeline';
 import { ContractAdjustmentsTab } from './contract-adjustments-tab';
+import { RentDifferences } from './rent-differences';
 import { ContractRules } from './contract-rules';
 import { ContractChargeRules } from './contract-charge-rules';
 import { ContractPenalties } from './contract-penalties';
@@ -116,6 +117,14 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const [confirming, setConfirming] = useState<'' | 'activate' | 'terminate'>('');
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'ajustes'>('resumen');
+  // `?tab=ajustes` (el enlace de los avisos de meses a revisar) abre la pestaña de ajustes.
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get('tab') === 'ajustes') setActiveTab('ajustes');
+    } catch {
+      // Sin la URL (prerender), queda el resumen.
+    }
+  }, []);
   const deletedLabel = useDeletedLabel();
   const cancelConfirmRef = useRef<HTMLButtonElement>(null);
 
@@ -709,6 +718,10 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           {isAdmin && <CommissionConfig contractId={contract.id} />}
 
           {/* Resumen de gestión al cierre — lectura de Admin y Gerencia */}
+          {/* Al cerrar el contrato: lo pendiente de la corrección de un provisorio, con sus acciones. */}
+          {['Rescindido', 'Vencido', 'Archivado'].includes(contract.status) && (
+            <RentDifferences contractId={contract.id} currency={contractCurrency} pendingOnly />
+          )}
           {isAdmin && <ClosureSummary contractId={contract.id} />}
 
           {/* Metadata */}
@@ -759,6 +772,12 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
                 )
               : t('terminateConfirm')}
           </p>
+          {/* Una diferencia de alquiler pendiente no queda en silencio al rescindir. */}
+          {confirming === 'terminate' && (
+            <div className="mt-3">
+              <RentDifferences contractId={contract.id} currency={contractCurrency} pendingOnly readOnly />
+            </div>
+          )}
         </DialogBody>
         <DialogFooter>
           <Button

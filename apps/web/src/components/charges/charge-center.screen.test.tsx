@@ -384,6 +384,74 @@ describe('Centro de carga: alta rápida', () => {
     expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('umbral de anticipo'));
   });
 
+  it('CP-2746 — el cargo de una diferencia de alquiler lo anula Admin o Gerente con motivo; Liquidaciones no ve la acción', async () => {
+    const diff = charge('d1', { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: '2026-12-01T00:00:00.000Z', description: 'Diferencia de diciembre' });
+    for (const role of ['Liquidaciones', 'Gerente']) {
+      auth.role = role;
+      apiClient.mockReset();
+      const view = setup({ list: [diff] });
+      const user = userEvent.setup();
+      await screen.findAllByText('Diferencia de diciembre');
+      const cancel = screen.queryAllByRole('button', { name: 'Anular' });
+      if (role === 'Liquidaciones') expect(cancel).toHaveLength(0);
+      else {
+        await user.click(cancel[0]);
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText(/anularlo deja ese mes saldado/)).toBeInTheDocument();
+        await user.type(within(dialog).getByLabelText('Motivo'), 'Acordado con el inquilino');
+        await user.click(within(dialog).getByRole('button', { name: 'Anular' }));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0][0]).toBe('/charges/d1/cancel');
+        expect(JSON.parse(writes()[0][1].body)).toEqual({ reason: 'Acordado con el inquilino' });
+      }
+      view.unmount();
+    }
+  });
+
+  it('CP-2802 — si el mes ya tiene un saldo vigente, anular otro cargo de diferencia avisa dónde deshacerlo', async () => {
+    auth.role = 'Gerente';
+    const diff = charge('d2', { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: '2026-12-01T00:00:00.000Z', description: 'Diferencia de diciembre' });
+    setup({
+      list: [diff],
+      post: () => {
+        throw new ApiRequestError(409, 'MONTH_ALREADY_SETTLED', 'That month already has a live settlement');
+      },
+    });
+    const user = userEvent.setup();
+    await screen.findAllByText('Diferencia de diciembre');
+    await user.click(screen.getAllByRole('button', { name: 'Anular' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Motivo'), 'Acordado');
+    await user.click(within(dialog).getByRole('button', { name: 'Anular' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Ese mes ya tiene un saldo vigente')));
+  });
+
+  it('CP-2736 — un crédito al inquilino fuera de una devolución: Liquidaciones ve el aviso; Admin carga el motivo', async () => {
+    for (const role of ['Liquidaciones', 'Admin']) {
+      auth.role = role;
+      apiClient.mockReset();
+      const view = setup({ list: [] });
+      const user = userEvent.setup();
+      await screen.findAllByText('No hay cargos pendientes');
+      await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
+      const dialog = await screen.findByRole('dialog');
+      await pick(user, dialog, 'Contrato', /Depto Sintético · 2026-01/);
+      await user.selectOptions(within(dialog).getByLabelText('Clase de gasto'), 'Otro');
+      await user.type(within(dialog).getByLabelText('Descripción'), 'Mes sin agua');
+      await user.type(within(dialog).getByLabelText('Importe'), '-20000');
+      if (role === 'Liquidaciones') {
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('lo carga Admin o Gerente');
+        expect(within(dialog).queryByLabelText('Motivo del crédito')).not.toBeInTheDocument();
+      } else {
+        await user.type(within(dialog).getByLabelText('Motivo del crédito'), 'Nota de crédito por un mes sin agua');
+        await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(JSON.parse(writes()[0][1].body)).toMatchObject({ kind: 'Otro', amount: '-20000', creditReason: 'Nota de crédito por un mes sin agua' });
+      }
+      view.unmount();
+    }
+  });
+
   it('un gasto al locador de una propiedad vacía pide la propiedad, no el contrato', async () => {
     setup({ list: [] });
     const user = userEvent.setup();

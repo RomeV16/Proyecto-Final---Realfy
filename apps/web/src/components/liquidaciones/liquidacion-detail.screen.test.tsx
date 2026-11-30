@@ -108,6 +108,243 @@ describe('LiquidacionDetail', () => {
     expect(nb(notice.textContent)).toMatch(/del 1 de diciembre de 2026:/);
   });
 
+  describe('el alquiler frente al contrato', () => {
+    const entry = (amount: string, over: Record<string, unknown> = {}) => ({
+      lineItemId: null,
+      type: 'Alquiler',
+      period: '2026-11',
+      amount,
+      currency: 'ARS',
+      description: '',
+      provenance: 'generated',
+      ...over,
+    });
+    const lines = [
+      { id: 'li-1', type: 'Alquiler', description: 'Alquiler 11/2026', amount: '100000' },
+      { id: 'li-9', type: 'Alquiler', description: 'Diferencia', amount: '7000', sourceType: 'Manual' },
+      { id: 'li-2', type: 'Cargo', description: 'Llave', amount: '5000', sourceType: 'Manual' },
+    ];
+    const extra = entry('7000.00', { lineItemId: 'li-9', provenance: 'manual' });
+    const check = (over: Record<string, unknown> = {}) => ({
+      conforming: false,
+      approvable: false,
+      fingerprint: 'f'.repeat(64),
+      contractBillsPeriod: true,
+      expected: [entry('100000.00')],
+      actual: [entry('100000.00', { lineItemId: 'li-1' }), extra],
+      surplus: [extra],
+      missing: [],
+      currentTotal: '112000.00',
+      restoredTotal: '105000.00',
+      confirmation: null,
+      ...over,
+    });
+    const section = () => screen.getByRole('region', { name: 'El alquiler de este borrador no coincide con el contrato' });
+
+    it('CP-1798 — muestra la diferencia renglón por renglón, los dos totales y las dos acciones', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, total: '112000', rentCheck: check() }));
+      await mount();
+      const panel = within(section());
+      expect(panel.getByRole('alert').textContent).toContain('no se puede aprobar ni enviar');
+      expect(panel.getByText('Lo que corresponde por contrato')).toBeInTheDocument();
+      expect(panel.getByText('Lo que tiene el borrador')).toBeInTheDocument();
+      expect(panel.getAllByText('Sobra')).toHaveLength(1);
+      expect(panel.queryByText('Falta')).not.toBeInTheDocument();
+      expect(nb(section().textContent)).toContain('Total actual$ 112.000,00');
+      expect(nb(section().textContent)).toContain('Total si restablecés lo calculado$ 105.000,00');
+      expect(panel.getByRole('button', { name: 'Restablecer lo calculado' })).toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Confirmar estos importes' })).toBeInTheDocument();
+      // El encabezado lo marca y el renglón cargado a mano lleva su origen.
+      expect(screen.getAllByText('Alquiler distinto del contrato')).toHaveLength(1);
+      expect(screen.getAllByText('Cargado a mano').length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('CP-1798 — lo que falta se marca en lo que corresponde, y un período sin alquiler lo dice', async () => {
+      const missing = entry('100000.00');
+      mockApi(() =>
+        liquidacion({
+          status: 'Revision',
+          lineItems: [],
+          rentCheck: check({ actual: [], surplus: [], missing: [missing], expected: [missing], contractBillsPeriod: false }),
+        }),
+      );
+      await mount();
+      const panel = within(section());
+      expect(panel.getAllByText('Falta')).toHaveLength(1);
+      expect(panel.getByText('Ningún renglón')).toBeInTheDocument();
+      expect(panel.getByText('Según el contrato, en este período no corresponde cobrar alquiler.')).toBeInTheDocument();
+    });
+
+    it('CP-1784 — restablecer pide confirmación con el total que queda y llama a la API', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }));
+      const user = await mount();
+      await user.click(within(section()).getByRole('button', { name: 'Restablecer lo calculado' }));
+      expect(nb((await screen.findByText(/El total de la liquidación queda en/)).textContent)).toContain('$ 105.000,00');
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+      expect(apiClient).not.toHaveBeenCalledWith(expect.stringContaining('/rent-lines/'), expect.anything());
+
+      await user.click(within(section()).getByRole('button', { name: 'Restablecer lo calculado' }));
+      const buttons = await screen.findAllByRole('button', { name: 'Restablecer lo calculado' });
+      await user.click(buttons[buttons.length - 1]!);
+      expect(await screen.findByText('Se restableció lo calculado')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/rent-lines/restore', { method: 'POST' });
+    });
+
+    it('CP-1785 — confirmar pide un motivo y manda la huella que se vio', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }));
+      const user = await mount();
+      await user.click(within(section()).getByRole('button', { name: 'Confirmar estos importes' }));
+      const dialog = await screen.findByRole('dialog');
+      const submit = within(dialog).getByRole('button', { name: 'Confirmar' });
+      expect(submit).toBeDisabled();
+      await user.type(within(dialog).getByLabelText('Motivo'), '  Diferencia pactada  ');
+      await user.click(submit);
+      expect(await screen.findByText('Importes confirmados')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/rent-lines/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Diferencia pactada', fingerprint: 'f'.repeat(64) }),
+      });
+    });
+
+    it('CP-1785 — si la API rechaza, muestra su mensaje o el genérico', async () => {
+      mockApi(
+        () => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }),
+        () => Promise.reject(new ApiRequestError(409, 'RENT_LINES_CHANGED', 'El borrador cambió desde que lo abriste.')),
+      );
+      const user = await mount();
+      await user.click(within(section()).getByRole('button', { name: 'Confirmar estos importes' }));
+      await user.type(within(await screen.findByRole('dialog')).getByLabelText('Motivo'), 'Pactado');
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar' }));
+      expect(await screen.findByText('El borrador cambió desde que lo abriste.')).toBeInTheDocument();
+
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }), () => Promise.reject(new Error('x')));
+      await user.click(within(section()).getByRole('button', { name: 'Restablecer lo calculado' }));
+      const buttons = await screen.findAllByRole('button', { name: 'Restablecer lo calculado' });
+      await user.click(buttons[buttons.length - 1]!);
+      expect(await screen.findByText('No se pudo restablecer lo calculado')).toBeInTheDocument();
+    });
+
+    it('CP-1785 — con la confirmación vigente dice quién, cuándo y por qué, sin pedirla de nuevo', async () => {
+      const confirmation = {
+        valid: true,
+        reason: 'Diferencia pactada',
+        confirmedAt: '2026-11-29T15:00:00.000Z',
+        confirmedBy: { id: 'u1', name: 'Ana Prueba' },
+      };
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ approvable: true, confirmation }) }));
+      await mount();
+      const panel = within(screen.getByRole('region', { name: 'Importes confirmados a mano' }));
+      expect(nb(panel.getByRole('status').textContent)).toMatch(/Ana Prueba confirmó estos importes el .*2026: «Diferencia pactada»/);
+      expect(panel.queryByRole('button', { name: 'Confirmar estos importes' })).not.toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Restablecer lo calculado' })).toBeInTheDocument();
+      expect(screen.queryByText('Alquiler distinto del contrato')).not.toBeInTheDocument();
+    });
+
+    it('sin quien la confirmó lo dice en general; el rol de lectura no ve las acciones', async () => {
+      auth.role = 'Lectura';
+      const confirmation = { valid: true, reason: null, confirmedAt: null, confirmedBy: null };
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ approvable: true, confirmation }) }));
+      await mount();
+      expect(screen.getByText(/^Alguien del equipo confirmó/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Restablecer lo calculado' })).not.toBeInTheDocument();
+    });
+
+    it('CP-1785 — Liquidaciones puede restablecer pero no confirmar, y la pantalla se lo explica', async () => {
+      auth.role = 'Liquidaciones';
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }));
+      await mount();
+      const panel = within(section());
+      expect(panel.getByRole('button', { name: 'Restablecer lo calculado' })).toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: 'Confirmar estos importes' })).not.toBeInTheDocument();
+      expect(panel.getByText(/Confirmar una diferencia lo hace Admin o Gerente/)).toBeInTheDocument();
+    });
+
+    it('CP-1789 — con un provisorio corregido explica las dos salidas y sus consecuencias', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ provisionalCorrection: true, provisionalDifference: '510.00' }) }));
+      const user = await mount();
+      const panel = within(section());
+      expect(panel.getByText(/Restablecer cobra el importe definitivo ahora y no habrá diferencia después/)).toBeInTheDocument();
+      expect(panel.getByText(/Confirmar deja este importe como la decisión sobre este mes/)).toBeInTheDocument();
+      await user.click(panel.getByRole('button', { name: 'Restablecer lo calculado' }));
+      expect(await screen.findByText(/Se cobra el importe definitivo del ajuste ahora y no habrá diferencia después/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+      await user.click(panel.getByRole('button', { name: 'Confirmar estos importes' }));
+      expect(await screen.findByText(/Sin marcar la casilla, ese importe es la decisión sobre este mes/)).toBeInTheDocument();
+    });
+
+    it('CP-2737 — la casilla de cobrar la diferencia con el definitivo empieza desmarcada, muestra el importe y viaja solo si se marca', async () => {
+      const provisional = check({ provisionalCorrection: true, provisionalDifference: '510.00' });
+      for (const mark of [false, true]) {
+        apiClient.mockReset();
+        mockApi(
+          () => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: provisional }),
+          () => Promise.resolve(liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ approvable: true }) })),
+        );
+        const user = await mount();
+        await user.click(within(section()).getByRole('button', { name: 'Confirmar estos importes' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const box = dialog.getByRole('checkbox', { name: /Cobrar la diferencia con el definitivo \(\$\s510,00\) en la próxima liquidación/ });
+        expect(box).not.toBeChecked();
+        if (mark) await user.click(box);
+        await user.type(dialog.getByLabelText('Motivo'), 'Sale con el provisorio');
+        await user.click(dialog.getByRole('button', { name: 'Confirmar' }));
+        await waitFor(() =>
+          expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/rent-lines/confirm', {
+            method: 'POST',
+            body: JSON.stringify({ reason: 'Sale con el provisorio', fingerprint: 'f'.repeat(64), collectDifference: mark }),
+          }),
+        );
+        cleanup();
+      }
+    });
+
+    it('CP-1796 — una aprobada antes de la comparación que no coincide solo ofrece confirmar', async () => {
+      mockApi(() => liquidacion({ status: 'Aprobada', lineItems: lines, rentCheck: check() }));
+      await mount();
+      const panel = within(section());
+      expect(panel.getByText(/se aprobó antes de que el sistema comparara el alquiler/)).toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: 'Restablecer lo calculado' })).not.toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Confirmar estos importes' })).toBeInTheDocument();
+    });
+
+    it('CP-1798 — sin poder comprobarse o con otra moneda lo dice y no ofrece acciones', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ checkFailed: true }) }));
+      await mount();
+      const failed = within(screen.getByRole('region', { name: 'No se pudo comprobar el alquiler con el contrato' }));
+      expect(failed.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('CP-1790 — con otra moneda en el contrato pide volver a generar el borrador', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ currencyMismatch: true }) }));
+      await mount();
+      const region = within(screen.getByRole('region', { name: 'El contrato cambió de moneda' }));
+      expect(region.getByText(/Eliminá el borrador y volvé a generarlo/)).toBeInTheDocument();
+      expect(region.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('CP-2403 — un renglón que trae otro módulo no se ofrece para editar, solo para quitar', async () => {
+      const withCharge = [...lines, { id: 'li-5', type: 'Cargo', description: 'Canilla', amount: '5000', sourceType: 'PendingCharge' }];
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: withCharge, rentCheck: check({ conforming: true, approvable: true, surplus: [] }) }));
+      await mount();
+      expect(screen.getAllByRole('button', { name: 'Editar' })).toHaveLength(withCharge.length - 1);
+      expect(screen.getAllByRole('button', { name: 'Eliminar' })).toHaveLength(withCharge.length);
+    });
+
+    it('un borrador que coincide, o una liquidación aprobada, no muestran el aviso', async () => {
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ conforming: true, approvable: true, surplus: [] }) }));
+      await mount();
+      expect(screen.queryByText('El alquiler de este borrador no coincide con el contrato')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Cargado a mano')).toHaveLength(1);
+    });
+
+    it('una liquidación ya comparada (sin el dato) no muestra el aviso', async () => {
+      mockApi(() => liquidacion({ status: 'Enviada', lineItems: lines, rentCheck: null }));
+      await mount();
+      expect(screen.queryByText('El alquiler de este borrador no coincide con el contrato')).not.toBeInTheDocument();
+      expect(screen.queryByText('Cargado a mano')).not.toBeInTheDocument();
+    });
+  });
+
   it('sin advertencias no muestra el aviso', async () => {
     mockApi(() => liquidacion({ warnings: [] }));
     await mount();

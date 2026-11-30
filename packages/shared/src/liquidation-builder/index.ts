@@ -83,6 +83,8 @@ export interface LiquidationExtraLine {
   beneficiary?: LineBeneficiary;
   sourceType?: string | null;
   sourceId?: string | null;
+  /** Mes (primer día, UTC) al que corresponde una diferencia de alquiler cobrada en otro período. */
+  forPeriod?: Date | null;
 }
 
 export interface LiquidationBuilderInput {
@@ -122,6 +124,42 @@ export interface LiquidationBuilderInput {
   trueUps?: LiquidationExtraLine[];
 }
 
+/**
+ * Naturaleza de un renglón que sale del alquiler del contrato: el alquiler del mes (uno o dos
+ * tramos), el primer mes diferido y las bonificaciones de las reglas. La guarda el renglón aunque
+ * después se edite; los renglones que aportan otros módulos no la tienen.
+ */
+export enum RentLineOrigin {
+  Rent = 'Rent',
+  DeferredFirstMonth = 'DeferredFirstMonth',
+  ContractDiscount = 'ContractDiscount',
+}
+
+/**
+ * De dónde sale un renglón de la liquidación, por su `sourceType` (sin valor: el alquiler generado
+ * o un renglón cargado a mano antes de existir la marca `Manual`).
+ * - `contract`: lo arma el generador a partir del contrato (primer mes diferido, bonificaciones).
+ * - `manual`: cargado o editado a mano.
+ * - `module`: lo aporta otro módulo (correcciones de ajustes, boletas, punitorios, cargos); no se
+ *   edita en tipo ni en importe, solo se quita (y eso libera su origen).
+ */
+export type LineSourceClass = 'contract' | 'manual' | 'module';
+export const LINE_SOURCE_CLASS: Readonly<Record<string, LineSourceClass>> = {
+  DeferredFirstMonth: 'contract',
+  ContractTermsVersion: 'contract',
+  Manual: 'manual',
+  ContractAdjustment: 'module',
+  ServiceBillAllocation: 'module',
+  ServiceBillAllocationSurplus: 'module',
+  Penalty: 'module',
+  PendingCharge: 'module',
+};
+
+/** Un renglón que aporta otro módulo. */
+export function isModuleLine(line: { sourceType?: string | null }): boolean {
+  return LINE_SOURCE_CLASS[line.sourceType ?? ''] === 'module';
+}
+
 export interface BuiltLine {
   type: LineItemType;
   description: string;
@@ -131,6 +169,10 @@ export interface BuiltLine {
   beneficiary: LineBeneficiary;
   sourceType: string | null;
   sourceId: string | null;
+  /** De dónde sale el renglón si depende del alquiler; null en los que aportan otros módulos. */
+  rentOrigin: RentLineOrigin | null;
+  /** Mes al que corresponde una diferencia de alquiler; null en los demás. */
+  forPeriod: Date | null;
   sortOrder: number;
 }
 
@@ -217,14 +259,16 @@ export function lastMonthRent(input: {
 
 type DraftLine = Omit<BuiltLine, 'sortOrder'>;
 
-const rentLine = (description: string, amount: Money, sourceType: string | null = null): DraftLine => ({
+const rentLine = (description: string, amount: Money, deferred = false): DraftLine => ({
   type: LineItemType.Alquiler,
   description,
   amount: amount.toFixed(2),
   commissionable: true,
   beneficiary: LineBeneficiary.Locador,
-  sourceType,
+  sourceType: deferred ? 'DeferredFirstMonth' : null,
   sourceId: null,
+  rentOrigin: deferred ? RentLineOrigin.DeferredFirstMonth : RentLineOrigin.Rent,
+  forPeriod: null,
 });
 
 export function buildLiquidation(input: LiquidationBuilderInput): BuilderResult {
@@ -337,7 +381,7 @@ export function buildLiquidation(input: LiquidationBuilderInput): BuilderResult 
     const amount = proratedAmount(input.firstMonth.monthlyAmount, first.covered, first.base);
     const detail = first.covered < first.base ? `proporcional: ${first.covered} de ${first.base} días; ` : '';
     lines.push(
-      rentLine(`Alquiler ${monthLabel(startPeriod)} (${detail}cobrado con este período)`, amount, 'DeferredFirstMonth'),
+      rentLine(`Alquiler ${monthLabel(startPeriod)} (${detail}cobrado con este período)`, amount, true),
     );
   }
 
@@ -355,6 +399,8 @@ export function buildLiquidation(input: LiquidationBuilderInput): BuilderResult 
       beneficiary: LineBeneficiary.Locador,
       sourceType: 'ContractTermsVersion',
       sourceId: null,
+      rentOrigin: RentLineOrigin.ContractDiscount,
+      forPeriod: null,
     });
   }
   const fixed = terms.discountAmount != null ? new Money(terms.discountAmount) : null;
@@ -372,6 +418,8 @@ export function buildLiquidation(input: LiquidationBuilderInput): BuilderResult 
         beneficiary: LineBeneficiary.Locador,
         sourceType: 'ContractTermsVersion',
         sourceId: null,
+        rentOrigin: RentLineOrigin.ContractDiscount,
+        forPeriod: null,
       });
     }
   }
@@ -391,6 +439,8 @@ export function buildLiquidation(input: LiquidationBuilderInput): BuilderResult 
       beneficiary: extra.beneficiary ?? defaultBeneficiary(extra.type),
       sourceType: extra.sourceType ?? null,
       sourceId: extra.sourceId ?? null,
+      rentOrigin: null,
+      forPeriod: extra.forPeriod ?? null,
     });
   }
 

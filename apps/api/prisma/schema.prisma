@@ -1020,6 +1020,7 @@ model Contract {
   billAllocations ServiceBillAllocation[]
   termsVersions   ContractTermsVersion[]
   pendingCharges  PendingCharge[]
+  rentDifferenceSettlements RentDifferenceSettlement[]
   tickets         Ticket[]
   cashMovements   CashMovement[]
   ownerLedger     OwnerLedgerEntry[]
@@ -1515,6 +1516,24 @@ model Liquidacion {
   isProvisional Boolean           @default(false)
   /// Número de recibo de la inmobiliaria; se asigna al aprobar.
   receiptSeq    Int?
+  /// Huella de los renglones de alquiler y bonificación que corresponden por contrato, con la que se
+  /// armaron por última vez los renglones generados (al generar, recalcular o restablecer).
+  expectedRentHash       String?
+  /// Confirmación explícita de unos importes de alquiler que no coinciden con el contrato: vale
+  /// solo mientras la huella del estado actual sea esta.
+  rentConfirmationHash   String?
+  rentConfirmationReason String?
+  rentConfirmedById      String?
+  rentConfirmedAt        DateTime?
+  /// Huella de todos los renglones al aprobar: al enviar se comprueba que no cambiaron.
+  approvedLinesHash      String?
+  /// Lo que correspondía por contrato (alquiler menos bonificaciones) al aprobar: la base contra la
+  /// que se mide la corrección de un ajuste provisorio de ese mes. Si al confirmar un provisorio ya
+  /// corregido se pidió cobrar la diferencia con el definitivo, es el importe confirmado.
+  approvedRentNet        Decimal?          @db.Decimal(15, 2)
+  approvedAt             DateTime?
+  /// Al confirmar un provisorio ya corregido: cobrar la diferencia con el definitivo en la próxima liquidación.
+  rentConfirmationCollectsDifference Boolean @default(false)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 
@@ -1550,6 +1569,12 @@ model LiquidacionLineItem {
   /// Origen del renglón (boleta, cargo, punitorio, ajuste) para no duplicarlo.
   sourceType     String?
   sourceId       String?
+  /// Naturaleza del renglón si salió del alquiler del contrato (`Rent`, `DeferredFirstMonth` o
+  /// `ContractDiscount`) o si se cargó a mano como alquiler o bonificación (`ManualRent`,
+  /// `ManualDiscount`). No cambia al editarlo: sigue contando como alquiler o bonificación.
+  rentOrigin     String?
+  /// Mes (primer día) cuya diferencia de alquiler cobra este renglón, si es una diferencia.
+  forPeriod      DateTime?
   createdAt      DateTime        @default(now())
 
   liquidacion Liquidacion @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
@@ -2455,6 +2480,10 @@ model PendingCharge {
   imputedAt            DateTime?
   sourceType           String?
   sourceId             String?
+  /// Mes (primer día) cuya diferencia de alquiler cobra este cargo (la de un ajuste aplicado tarde).
+  forPeriod            DateTime?
+  /// Motivo de un crédito al inquilino fuera de una devolución (una nota de crédito).
+  creditReason         String?
   notes                String?
   createdById          String?
   createdAt            DateTime            @default(now())
@@ -4115,4 +4144,34 @@ model EncryptionKeyCheck {
   createdAt DateTime @default(now())
 
   @@map("encryption_key_checks")
+}
+
+/// Diferencia de alquiler de un mes dada por saldada a mano: un mes cubierto por la corrección de un
+/// ajuste provisorio que no tiene liquidación emitida en el sistema (por ejemplo, anterior a la carga
+/// del contrato) no genera diferencia hasta que alguien lo decide, con su motivo.
+model RentDifferenceSettlement {
+  id          String   @id @default(uuid())
+  tenantId    String
+  contractId  String
+  /// Mes (primer día, UTC).
+  period      DateTime
+  reason      String
+  settledById String?
+  createdAt   DateTime @default(now())
+  /// Cargo de diferencia cuya anulación dejó el mes saldado (la anulación queda como saldo, que se puede deshacer).
+  pendingChargeId String?
+  /// Saldo deshecho (borrado lógico): quién, cuándo y por qué. Un mes tiene a lo sumo un saldo vigente.
+  revokedAt       DateTime?
+  revokedById     String?
+  revokeReason    String?
+  /// `true` mientras el saldo está vigente y nulo al deshacerlo: el índice único de abajo deja a lo
+  /// sumo un saldo vigente por mes (los deshechos, con nulo, no chocan).
+  active          Boolean?
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, period, active])
+  @@index([contractId, period])
+  @@index([tenantId])
+  @@map("rent_difference_settlements")
 }

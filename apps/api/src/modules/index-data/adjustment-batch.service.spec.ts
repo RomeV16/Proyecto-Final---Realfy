@@ -36,6 +36,7 @@ function build(schedules: ReturnType<typeof due>[], applySchedule: jest.Mock) {
     applySchedule,
     isProvisionalAllowed: jest.fn().mockResolvedValue(true),
     skipReason: jest.fn((err: any) => err?.getResponse?.()?.error ?? 'ADJUSTMENT_FAILED'),
+    legacyLeftToReview: jest.fn().mockResolvedValue({ count: 0, contracts: [] }),
   };
   const tenantContext = { getTenantId: () => TENANT_ID, getUserId: () => 'user-1' };
   return new AdjustmentBatchService(prisma as any, tenantContext as any, adjustments as any);

@@ -283,6 +283,12 @@ export {
   CreateLiquidacionLineItemSchema,
   UpdateLiquidacionLineItemSchema,
   TransitionLiquidacionSchema,
+  ConfirmRentLinesSchema,
+  RecalculateDraftsSchema,
+  SettleRentDifferenceSchema,
+  ChargeRentDifferenceSchema,
+  SettleCoveredRentDifferencesSchema,
+  RentDifferenceReviewQuerySchema,
   CreatePaymentSchema,
   VoidPaymentSchema,
   LiquidacionFilterSchema,
@@ -328,6 +334,8 @@ export {
   BulkPendingChargesSchema,
   UpdatePendingChargeSchema,
   PendingChargeFilterSchema,
+  CancelDifferenceChargeSchema,
+  SYSTEM_ONLY_CHARGE_KINDS,
 } from './schemas/pending-charge.schema';
 export type { CreatePendingChargeInput, UpdatePendingChargeInput } from './schemas/pending-charge.schema';
 
@@ -1347,7 +1355,7 @@ export type ContractClosureMetrics = z.infer<typeof _ContractClosureMetricsSchem
 export type AiClosureSummaryResponse = z.infer<typeof _AiClosureSummaryResponseSchema>;
 
 // Liquidation builder
-export { buildLiquidation, lastMonthRent, onBehalfOfText } from './liquidation-builder';
+export { buildLiquidation, lastMonthRent, onBehalfOfText, RentLineOrigin, LINE_SOURCE_CLASS, isModuleLine } from './liquidation-builder';
 export {
   accruePenalty,
   splitPayments,
@@ -1378,6 +1386,7 @@ export type {
   LiquidationConventionsInput,
   LiquidationExtraLine,
   LiquidationSkipReason,
+  LineSourceClass,
 } from './liquidation-builder';
 
 // Charge split

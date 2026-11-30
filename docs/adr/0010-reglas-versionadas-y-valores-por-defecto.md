@@ -152,7 +152,7 @@ en `Tenant.operationalDefaults` (defecto, contrato y acuerdo, igual que
 | `midMonthAdjustmentMode` | `DesdePeriodoSiguiente`, `Prorrateado` (dos renglones de alquiler partidos por días, con el conteo de `prorationMode`; con `SinProrrateo` se cuentan días reales), `DesdeEsePeriodo` (todo el mes al alquiler nuevo) |
 | `firstDueMode` | `DiaDeInicio` (vence el día de inicio si es posterior al vencimiento), `VencimientoMesSiguiente`, `AlFirmar` |
 | `fixedDiscountProration` | `Proporcional`, `Completo` |
-| `lateAdjustmentBilling` | `Retroactivo` (la diferencia de un ajuste aplicado después de emitir el mes se cobra en la próxima liquidación como cargo `AjusteRetroactivo`), `SinRetroactivo` (rige desde la próxima). Addendum del 3 de noviembre de 2026, ADR-0011 |
+| `lateAdjustmentBilling` | `Retroactivo` (la diferencia de un ajuste aplicado después de emitir el mes se cobra en la próxima liquidación como cargo `AjusteRetroactivo`; no sobre un mes aprobado antes de que se guardara su base, que se revisa a mano), `SinRetroactivo` (rige desde la próxima). Addendum del 3 de noviembre de 2026, ADR-0011 |
 | `upfrontBasis` | `ComisionPactada` (la comisión del contrato; sin ella, el porcentaje por defecto), `PorcentajePorDefecto` |
 | `skippedAdjustmentsMode` | `NoRecuperar` (de fábrica: el primer ajuste de un contrato importado parte del último período salteado, porque el alquiler importado ya viene actualizado), `Recuperar` (acumula desde el inicio del contrato) |
 | `upfrontThresholdFees` | entero de 0 a 24 comisiones mensuales; `null` = el de la inmobiliaria (2 de fábrica) |
@@ -188,7 +188,9 @@ renglones `AjusteRetroactivo` (comisionables, al locador; `sourceType`
 `ContractAdjustment`). Una corrección negativa sale como `Descuento` a favor del
 inquilino, porque los renglones no admiten importes negativos. La liquidación y
 `markTrueUpBilled` van en la misma transacción: si la liquidación no se crea no se
-marca, y dos generaciones simultáneas no la facturan dos veces.
+marca, y dos generaciones simultáneas no la facturan dos veces. *Actualización (29 nov):*
+la corrección ya no se marca; se cuenta mes por mes dentro de la transacción de la
+generación, con el contrato bloqueado (ver ADR-0011).
 
 Punitorios: opciones configurables, decidido por Manuel. La regla de punitorios
 (`penaltyConfig`, de la inmobiliaria o de la versión de reglas de un contrato) lleva las

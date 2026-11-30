@@ -6,6 +6,8 @@ const ENTITY_ROUTES: Record<string, (id: string) => string> = {
   ticket: (id) => `/tickets/${id}`,
   liquidacion: (id) => `/liquidaciones/${id}`,
   contract: (id) => `/contracts/${id}`,
+  // Meses aprobados antes del cambio para revisar a mano: la pestaña Ajustes del contrato.
+  contractrentreview: (id) => `/contracts/${id}?tab=ajustes`,
   property: (id) => `/properties/${id}`,
   person: (id) => `/persons/${id}`,
   lead: (id) => `/leads/${id}`,

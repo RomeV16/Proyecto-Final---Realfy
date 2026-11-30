@@ -56,6 +56,7 @@ describe('AdjustmentBatchService', () => {
       loadParams: jest.fn(),
       applySchedule: jest.fn(),
       skipReason: jest.fn((e: any) => e?.getResponse?.()?.error ?? 'ADJUSTMENT_FAILED'),
+      legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })),
     };
     const tenantContext: any = { getTenantId: () => 't1', getUserId: () => 'u1' };
     return { service: new AdjustmentBatchService(prisma, tenantContext, adjustments), findMany, adjustments };
@@ -305,9 +306,11 @@ describe('AdjustmentTrueUpService', () => {
             params: { type: AdjustmentType.FixedPercent, percentage: new Decimal('4.856'), baseRent: new Decimal(100000) },
           })),
       buildIndexValues: jest.fn(() => ({ ok: true })),
+      legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })),
     };
     const audit: any = { record: jest.fn() };
-    return { service: new AdjustmentTrueUpService(prisma, adjustments, audit), tx, adjustments, audit };
+    const notifications: any = { createNotification: jest.fn() };
+    return { service: new AdjustmentTrueUpService(prisma, adjustments, audit, notifications), tx, adjustments, audit };
   }
 
   it('CP-295: sin provisorios no hace nada', async () => {
@@ -446,88 +449,12 @@ describe('AdjustmentsScheduler y AdjustmentsController', () => {
 });
 
 describe('ContractAdjustmentService: correcciones pendientes', () => {
-  function build(finals: any[], provisionals: any[]) {
-    const findMany = jest.fn<Promise<any[]>, [any]>().mockResolvedValueOnce(finals).mockResolvedValueOnce(provisionals);
-    const updateMany = jest.fn(async (_args: any) => ({ count: 1 }));
-    const prisma: any = { client: { contractAdjustment: { findMany, updateMany } } };
-    return { service: new ContractAdjustmentService(prisma, {} as any, {} as any), findMany, updateMany };
-  }
-
-  it('CP-299: calcula la diferencia por mes hasta el mes pedido', async () => {
-    const { service, findMany } = build(
-      [
-        {
-          id: 'adj-f',
-          contractId: 'c1',
-          periodNumber: 1,
-          trueUpOfId: 'adj-p',
-          adjustmentDate: utc('2026-04-01'),
-          newAmount: '104856.00',
-        },
-        { id: 'adj-x', contractId: 'c1', periodNumber: 2, trueUpOfId: 'perdido', adjustmentDate: utc('2026-07-01'), newAmount: '1' },
-      ],
-      [{ id: 'adj-p', newAmount: '104550.00' }],
-    );
-
-    const items = await service.getPendingTrueUps('c1', '2026-06');
-
-    expect(findMany.mock.calls[0][0].where).toEqual({
-      contractId: 'c1',
-      trueUpOfId: { not: null },
-      trueUpBilledAt: null,
-    });
-    expect(items).toEqual([
-      {
-        adjustmentId: 'adj-f',
-        provisionalAdjustmentId: 'adj-p',
-        contractId: 'c1',
-        periodNumber: 1,
-        effectiveFrom: '2026-04',
-        provisionalRent: '104550.00',
-        officialRent: '104856.00',
-        monthlyDelta: '306.00',
-        months: [
-          { period: '2026-04', delta: '306.00' },
-          { period: '2026-05', delta: '306.00' },
-          { period: '2026-06', delta: '306.00' },
-        ],
-        total: '918.00',
-      },
-    ]);
-  });
-
-  it('CP-299: sin correcciones no consulta los provisorios; sin hasta el mes en curso', async () => {
-    const none = build([], []);
-    expect(await none.service.getPendingTrueUps('c1')).toEqual([]);
-    expect(none.findMany).toHaveBeenCalledTimes(1);
-
-    const current = build(
-      [{ id: 'f', contractId: 'c1', periodNumber: 1, trueUpOfId: 'p', adjustmentDate: utc('2020-01-01'), newAmount: '110' }],
-      [{ id: 'p', newAmount: '100' }],
-    );
-    const [item] = await current.service.getPendingTrueUps('c1');
-    expect(item.months.length).toBeGreaterThan(60);
-  });
-
-  it('CP-300: marca facturada una sola vez', async () => {
-    const { service, updateMany } = build([], []);
-    expect(await service.markTrueUpBilled([])).toBe(0);
-    expect(await service.markTrueUpBilled(['adj-f'])).toBe(1);
-    expect(updateMany.mock.calls[0][0].where).toEqual({
-      id: { in: ['adj-f'] },
-      trueUpOfId: { not: null },
-      trueUpBilledAt: null,
-    });
-  });
-
-  it('libera la corrección facturada cuando la liquidación se anula o se borra', async () => {
-    const { service, updateMany } = build([], []);
-    expect(await service.releaseTrueUps([])).toBe(0);
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(await service.releaseTrueUps(['adj-f'])).toBe(1);
-    expect(updateMany.mock.calls[0][0]).toEqual({
-      where: { id: { in: ['adj-f'] }, trueUpOfId: { not: null }, trueUpBilledAt: { not: null } },
-      data: { trueUpBilledAt: null },
-    });
+  it('CP-2400: la cuenta mes por mes la hacen las liquidaciones; sin quien la calcule no hay correcciones', async () => {
+    const service = new ContractAdjustmentService({ client: {} } as any, {} as any, {} as any);
+    expect(await service.getPendingTrueUps('c1', '2026-06')).toEqual([]);
+    const report = jest.fn().mockResolvedValue([{ adjustmentId: 'adj-f', total: '306.00' }]);
+    service.useRentDifferences(report);
+    expect(await service.getPendingTrueUps('c1', '2026-06')).toEqual([{ adjustmentId: 'adj-f', total: '306.00' }]);
+    expect(report).toHaveBeenCalledWith('c1', '2026-06');
   });
 });

@@ -9,7 +9,7 @@ control de acceso por rol.
 Desde el piloto el circuito es más largo: el mes se prepara con boletas y cargos,
 el cobro llega por tres caminos y termina en la cuenta corriente de cada locador,
 y alrededor del contrato aparecen los vencimientos, los depósitos, los honorarios,
-las incidencias, la mensajería, la cobranza, la publicación y las ventas. El
+los tickets de reparación, la mensajería, la cobranza, la publicación y las ventas. El
 recorrido completo lleva más tiempo del que suele haber en una defensa; la sección
 «Versión corta» dice qué pasos conservar si hay que recortar.
 
@@ -39,7 +39,7 @@ recorrido necesita estos accesos:
 | Admin | Casi todo el recorrido. Es el único rol que llega a la configuración fiscal, a los permisos y a los valores por defecto. |
 | Liquidaciones | Mostrar que el circuito del mes (boletas, liquidaciones, cobros y estados de cuenta) funciona con un rol acotado. |
 | Ventas | Vencimientos, ventas y llaves. |
-| Soporte | La atención del reclamo y la reparación. |
+| Soporte | La atención de los tickets y de las reparaciones. |
 | Lectura | El cierre sobre control de acceso: menú reducido y pantallas sin acciones. |
 | Dos inquilinos del portal | Uno al día y otro con deuda, para mostrar el portal en las dos situaciones. |
 
@@ -257,14 +257,14 @@ En *Honorarios*, mostrar el honorario de alta del contrato con sus cuotas.
 
 Esta parte se hace en dos ventanas, porque se cruzan dos ámbitos.
 
-Entrar al portal con el acceso del inquilino con deuda y abrir un reclamo con
-un adjunto. Mostrar de paso el resto del portal: su contrato, sus facturas con el
+Entrar al portal con el acceso del inquilino con deuda y abrir un reclamo (propiedad y título; la
+categoría y la descripción son opcionales). Mostrar de paso el resto del portal: su contrato, sus facturas con el
 aviso de saldo pendiente y el PDF de cada una.
 
 Volver a la aplicación interna con el acceso de Soporte: el reclamo está en el
 listado de tickets. Asignarle un proveedor de la lista de habilitados por rubro y
 zona y transicionar el estado. Después, en la reparación preparada de antemano,
-mostrar el circuito de la incidencia: preautorización, presupuesto, aprobación,
+mostrar el circuito de la reparación: preautorización, presupuesto, aprobación,
 pago al proveedor e imputación al inquilino o al locador, que termina como
 cargo en el centro de carga del paso 6.
 

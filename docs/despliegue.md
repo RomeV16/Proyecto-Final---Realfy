@@ -1141,6 +1141,211 @@ DELETE FROM "_prisma_migrations"
   WHERE migration_name = '20261129051805_eliminacion_logica_personas_propiedades_interesados';
 COMMIT;
 ```
+### Después de desplegar el alquiler del borrador frente al contrato
+
+El recálculo anterior, al aplicarse un ajuste, salteaba los borradores con un renglón de
+alquiler cargado a mano y solo dejaba una fila de auditoría (`refresh-after-adjustment-skipped`):
+esos borradores siguen con el alquiler viejo y nada los vuelve a procesar. Una sola vez después de
+desplegar este cambio, y por cada inmobiliaria, un usuario Admin corre el mantenimiento en dos
+pasos:
+
+1. **Prueba** (no escribe nada; es lo que hace sin cuerpo o con `{"dryRun": true}`):
+
+   ```text
+   POST /api/liquidaciones/maintenance/recalculate-drafts
+   ```
+
+   Responde `changes`, la lista de los borradores que cambiaría, con lo que quitaría y agregaría
+   y el total antes y después; `emittedNotConforming`, las liquidaciones Aprobadas, Enviadas y
+   Vencidas cuyo alquiler no coincide con su contrato; `manualRentCharges`, los cargos de *ajuste
+   retroactivo* que no creó el sistema (antes de este cambio se podían cargar a mano y quedaban
+   fuera de la comparación con el contrato), `failed`, los borradores que no se pudieron tratar,
+   y `nextDifferences`: la lista exacta de las diferencias de alquiler que la **próxima
+   generación** de cada contrato cobraría o acreditaría como corrección de un ajuste provisorio,
+   por contrato y mes (`contractId`, `billedIn` = el mes que se generaría, `period` = el mes de la
+   diferencia, `amount` con signo, y de dónde sale: `expected` lo que corresponde hoy, `base` lo
+   que correspondía al aprobar, `charged` lo ya cobrado, `adjustmentId` y `liquidacionId`). Las Aprobadas, Enviadas y Vencidas de un provisorio ya corregido no figuran en
+   `emittedNotConforming`: su diferencia la resuelve esta cuenta.
+2. **Revisar el listado** de `changes`. Un borrador que ya coincide con el contrato nunca cambia
+   (solo se anota su huella), y no se agrega un alquiler al lado del que alguien ya puso a mano.
+3. **Aplicar**, con el mismo pedido y `{"dryRun": false}`. Deja una fila de auditoría por
+   borrador recalculado (`refresh-rent-lines-maintenance`) y una del total
+   (`liquidacion.maintenance.recalculate-drafts`). Es idempotente: correrlo de nuevo responde
+   `refreshed: 0`.
+4. **Antes de la primera generación (obligatorio), revisar a mano los meses anteriores al cambio.**
+   Un mes cuya liquidación se aprobó antes de este despliegue no tiene guardado lo que correspondía
+   al aprobarlo (`approvedRentNet` nulo): queda **fuera de la cuenta automática**. El sistema nunca
+   cobra ni acredita solo una diferencia por él, por ningún camino (ni la generación ni el cargo de
+   un ajuste aplicado tarde), y ninguna migración lo da por saldado ni reparte renglones viejos: los
+   renglones de corrección y los cargos de ajuste tardío del mecanismo anterior quedan como están (un
+   borrador o un cargo pendiente se sigue cobrando por ese documento, como antes). Por eso
+   `nextDifferences` es exactamente lo que cobraría o acreditaría la próxima generación y nunca trae
+   un mes anterior al cambio. La prueba usa el mismo filtro de contratos que la generación (activos, o
+   con un fin real desde el mes que se generaría: la última liquidación de un contrato que termina
+   también figura), aplica en prueba **todos** los ajustes vencidos hasta ese mes, en orden y cada uno
+   desde el alquiler que dejó el anterior, con sus cargos tardíos, y saltea como la generación el que
+   no se puede calcular por falta de índices o porque bajaría el alquiler (figura en `toReview` como
+   `ADJUSTMENT_PREVIEW_FAILED`).
+
+   Los meses anteriores al cambio que un ajuste toca (en el tramo de un definitivo, o con un ajuste
+   aplicado después de emitirlos si el contrato cobra lo retroactivo) figuran en `toReview` como
+   `LEGACY_MONTH`, en `GET /api/liquidaciones/rent-differences/review?contractId=<id>` y en la ficha
+   del contrato, pestaña *Ajustes*. Para cada mes se ve lo emitido, el provisorio y el definitivo, lo
+   que el sistema generaba entonces y lo que correspondería hoy, los ajustes aplicados después de
+   emitirlo y lo del mecanismo anterior **atribuido a ese mes** («probablemente ya cobrado»): el
+   renglón de una corrección se atribuye a los meses entre la fecha del ajuste y el mes anterior al de
+   su liquidación (si no está anulada), a razón de definitivo menos provisorio, cuando su importe
+   coincide con esa cuenta; el cargo de un ajuste tardío, al mes que dice su descripción («… no
+   incluida en la liquidación de AAAA-MM»). La **diferencia sugerida** ya lo descuenta. Lo que no se
+   puede atribuir figura como «podría ser de este mes» y no se descuenta; en ese caso, y cuando hay
+   algo atribuido, el diálogo de cargo no trae el importe: muestra el cálculo y pide escribirlo. Los
+   meses que sugieren 0 sin nada del mecanismo anterior ni ajustes tardíos no se listan; los que
+   sugieren 0 porque lo anterior los cubre se agrupan para **saldarlos en 0** de a varios, con un
+   motivo común. Admin o Gerente resuelve cada mes **convirtiéndolo en un cargo** (importe y motivo) o
+   **dándolo por saldado** con motivo. Aplicar ajustes (`POST /api/adjustments/apply-batch`, pantalla
+   *Ajustes del mes*) y generar devuelven `legacyToReview` y lo avisan en pantalla («N meses anteriores
+   al cambio quedaron para revisar a mano», con el enlace a cada contrato); la corrección automática
+   de los provisorios (el proceso diario) lo informa en su resultado y avisa a Admin y Gerente en la
+   bandeja de notificaciones, con el enlace a la pestaña *Ajustes* del contrato.
+
+   **Una liquidación Aprobada sin enviar al momento de desplegar** queda para siempre como anterior al
+   cambio (no tiene la base guardada) y la revisión toma su fecha de generación como la de aprobación:
+   un ajuste aplicado entre que se generó y que se aprobó figura como tardío, con una sugerencia de
+   más. Conviene **enviarlas antes de desplegar** (una Aprobada no vuelve a revisión; si no
+   corresponde enviarla, se anula); la consulta del punto 2 las lista y las que queden aparecen en
+   la lista para revisar a mano.
+
+   Comprobaciones, en este orden, para alguien que no conoce el código. Las consultas son de solo
+   lectura y se corren con `psql "<URL de la base>"` contra el ambiente (o su copia); `<api>` es el
+   dominio de la API y `<token>` el `accessToken` de un usuario Admin (`POST /api/auth/login`).
+
+   1. **La migración que se quitó no está aplicada.**
+
+      ```sql
+      SELECT migration_name, finished_at FROM _prisma_migrations
+      WHERE migration_name = '20261129165910_diferencias_cobradas_antes_del_cambio';
+      ```
+
+      Esperado: ninguna fila. Si aparece, **no desplegar** y avisar al equipo (esa migración existió
+      solo en una rama de trabajo y su contenido cambió).
+   2. **Aprobadas sin enviar** (antes de desplegar):
+
+      ```sql
+      SELECT l.id, c.id AS contrato, to_char(l.period, 'YYYY-MM') AS mes, l."createdAt"
+      FROM liquidaciones l JOIN contracts c ON c.id = l."contractId"
+      WHERE l.status = 'Aprobada' ORDER BY l.period;
+      ```
+
+      Esperado: ninguna fila. Si hay, enviarlas desde la pantalla de liquidaciones (o anularlas si
+      no corresponden); si no se puede, anotarlas: van a aparecer para revisar a mano.
+   3. **Ensayo de las migraciones** (en una máquina con el repositorio, sobre una base vacía):
+
+      ```bash
+      createdb realfy_ensayo
+      DATABASE_URL=postgresql://<usuario>:<clave>@localhost:5432/realfy_ensayo \
+        scripts/migration-rehearsal.sh origin/main
+      ```
+
+      Esperado: termina con «El ensayo de migraciones pasó» (y las verificaciones 40 y 48 en `ok`).
+      Si falla, no desplegar: el nombre de la verificación que falla dice qué quedó mal.
+   4. **Copia del ambiente migrada.** Restaurar una copia (`pg_dump -Fc "<URL>" -f copia.dump`,
+      `createdb realfy_copia`, `pg_restore -d realfy_copia copia.dump`), migrarla desde la raíz del
+      repositorio:
+
+      ```bash
+      cd apps/api && DATABASE_URL="<URL de la copia>" ./node_modules/.bin/prisma migrate deploy && cd ../..
+      ```
+
+      y correr:
+
+      ```bash
+      psql "<URL de la copia>" -f apps/api/test/migration-data/checks/40_diferencias_de_alquiler_por_mes.sql
+      psql "<URL de la copia>" -f apps/api/test/migration-data/checks/48_un_saldo_vigente_por_mes.sql
+      ```
+
+      Esperado: las dos devuelven cero filas. Si alguna devuelve filas, no desplegar y avisar con esas
+      filas.
+   5. **Renglones viejos de corrección y cargos tardíos sin mes** (lo que la revisión va a mostrar como
+      ya cobrado o posible):
+
+      ```sql
+      SELECT l."contractId", to_char(l.period, 'YYYY-MM') AS en_la_liquidacion_de, l.status,
+             li.id, li.type, li.amount, li.description
+      FROM liquidacion_line_items li JOIN liquidaciones l ON l.id = li."liquidacionId"
+      WHERE li."sourceType" = 'ContractAdjustment' AND li."forPeriod" IS NULL AND l.status <> 'Anulada'
+      ORDER BY l."contractId", l.period;
+
+      SELECT "contractId", id, amount, status, description,
+             substring(description from 'no incluida en la liquidaci[oó]n de ([0-9]{4}-(?:0[1-9]|1[0-2]))') AS mes
+      FROM pending_charges
+      WHERE kind = 'AjusteRetroactivo' AND "sourceType" = 'ContractAdjustment' AND "forPeriod" IS NULL
+        AND status IN ('Pendiente', 'CobradoAnticipado', 'Imputado')
+      ORDER BY "contractId", "createdAt";
+      ```
+
+      Esperado: lo que la inmobiliaria reconoce como cobrado con el mecanismo anterior. Un cargo con
+      `mes` vacío no se atribuye a ningún mes: en la revisión figura como «podría ser de este mes» y hay
+      que decidirlo con la inmobiliaria.
+   6. **Provisorios aplicados después de emitir meses posteriores a ellos:**
+
+      ```sql
+      SELECT a."contractId", to_char(a."adjustmentDate", 'YYYY-MM') AS ajuste, a."appliedAt",
+             to_char(l.period, 'YYYY-MM') AS mes, l.status
+      FROM contract_adjustments a
+      JOIN liquidaciones l ON l."contractId" = a."contractId"
+        AND l.period >= date_trunc('month', a."adjustmentDate")
+        AND l.status NOT IN ('Borrador', 'Revision', 'Anulada')
+        AND COALESCE(l."sentAt", l."createdAt") < a."appliedAt"
+      WHERE a."isProvisional" AND a."appliedAt" IS NOT NULL
+      ORDER BY a."contractId", l.period;
+      ```
+
+      Esperado: en un contrato **sin** cobro retroactivo, esos meses no los toca ese provisorio
+      (siguen en el tramo anterior) y no tienen que aparecer en `nextDifferences`; con cobro
+      retroactivo, los anteriores al cambio aparecen para revisar a mano.
+   7. **Los meses anteriores al cambio** (para cruzar con la prueba del mantenimiento):
+
+      ```sql
+      SELECT "contractId", to_char(period, 'YYYY-MM') AS mes, status
+      FROM liquidaciones
+      WHERE "approvedRentNet" IS NULL AND status NOT IN ('Borrador', 'Revision', 'Anulada')
+      ORDER BY "contractId", period;
+      ```
+   8. **La prueba del mantenimiento** (no escribe nada):
+
+      ```bash
+      curl -sS -X POST "https://<api>/api/liquidaciones/maintenance/recalculate-drafts" \
+        -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+        -d '{"dryRun": true}' > prueba.json
+      jq '.nextDifferences[] | {contractId, period, billedIn, amount}' prueba.json
+      jq '.toReview | group_by(.kind) | map({kind: .[0].kind, cantidad: length})' prueba.json
+      ```
+
+      Esperado: ningún par (`contractId`, `period`) de `nextDifferences` está en la lista del punto 7;
+      cada `ADJUSTMENT_PREVIEW_FAILED` tiene un motivo conocido (un índice que todavía no se publicó);
+      y cada `LEGACY_MONTH` se revisó con la inmobiliaria en la pestaña *Ajustes* del contrato y se
+      resolvió (cargo o saldo). Si `nextDifferences` trae un mes de la lista del punto 7, o un importe
+      que nadie reconoce, **no se genera**: se avisa con ese contrato y ese mes. Recién cuando la
+      prueba da lo esperado, se genera.
+5. **Revisar a mano las emitidas** de `emittedNotConforming` y los cargos de `manualRentCharges`
+   (en el ambiente con clientes reales, antes de dar por terminado el despliegue): el
+   mantenimiento no los toca. Una Aprobada anterior al despliegue que no coincide no se envía
+   hasta que Admin o Gerente confirme sus importes; si no corresponden, se puede anular, y el
+   período queda sin liquidación (no se vuelve a generar) con lo que corresponda cobrar resuelto
+   aparte. Una Enviada o una Vencida puede diferir porque un ajuste se aplicó después de emitirla;
+   esa diferencia se cobra aparte, como cargo, si el contrato tiene la convención retroactiva. Un
+   cargo de ajuste retroactivo cargado a mano que todavía está pendiente se cancela si no
+   corresponde (no se edita).
+6. **Meses de correcciones provisorias sin liquidación en el sistema**: los que muestra
+   `GET /api/contracts/:id/adjustments?pendingTrueUp=true` como `waiting` no se cobran hasta que
+   tengan una liquidación emitida; los anteriores a la carga del contrato se dan por saldados con
+   `POST /api/liquidaciones/rent-differences/settle` (Admin o Gerente, con motivo).
+
+Un borrador que después de recalcularse no coincide con el contrato (por ejemplo, con el alquiler
+viejo editado a mano) no se aprueba hasta que alguien restablece lo calculado o un Admin o Gerente
+confirma esos importes con un motivo (ver el manual de usuario). No corre solo: si no se corre, los
+borradores salteados siguen con el alquiler viejo, aunque no se pueden aprobar mientras no
+coincidan con el contrato.
 
 ## Almacenamiento (MinIO)
 

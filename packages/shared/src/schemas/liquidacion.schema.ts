@@ -49,6 +49,64 @@ export const TransitionLiquidacionSchema = z.object({
   status: z.nativeEnum(LiquidacionStatus),
 });
 
+// ─── Confirmación de los importes del alquiler ──────────
+
+/**
+ * Confirmar los renglones de alquiler y bonificación de un borrador que no coinciden con lo que
+ * corresponde por contrato: el motivo es obligatorio y `fingerprint` es la huella del estado que
+ * la persona vio (la del detalle); si el borrador cambió desde entonces, no se confirma.
+ */
+export const ConfirmRentLinesSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'Must be the fingerprint shown in the settlement detail'),
+  /**
+   * Solo con un ajuste provisorio ya corregido: cobrar en la próxima liquidación la diferencia entre
+   * el importe confirmado y el definitivo. Sin marcarla, el importe confirmado es la decisión sobre
+   * ese mes y no deja diferencia.
+   */
+  collectDifference: z.boolean().optional().default(false),
+});
+
+/** Mantenimiento de los borradores: por defecto una prueba que solo informa lo que cambiaría. */
+export const RecalculateDraftsSchema = z.object({
+  dryRun: z.boolean().optional().default(true),
+});
+
+/**
+ * Una decisión sobre la diferencia de un mes cubierto por la corrección de un ajuste provisorio,
+ * con su motivo: darla por saldada (un mes sin liquidación emitida en el sistema, por ejemplo,
+ * anterior a la carga del contrato, o una diferencia que no se va a cobrar), deshacer ese saldo o
+ * convertirla en un cargo al inquilino cuando no hay una próxima liquidación.
+ */
+export const SettleRentDifferenceSchema = z.object({
+  contractId: z.string().uuid(),
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM'),
+  reason: z.string().trim().min(3).max(500),
+});
+
+/** Saldar en 0, de a varios y con un motivo común, meses a revisar que lo anterior ya cubrió. */
+export const SettleCoveredRentDifferencesSchema = z.object({
+  contractId: z.string().uuid(),
+  periods: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM')).min(1).max(120),
+  reason: z.string().trim().min(3).max(500),
+});
+
+/** `contractId` de la lista de meses a revisar a mano: obligatorio. */
+export const RentDifferenceReviewQuerySchema = z.object({ contractId: z.string().uuid() });
+
+/**
+ * Convertir en un cargo al inquilino la diferencia de un mes: el de la cuenta (su importe lo calcula
+ * la cuenta) o uno anterior al cambio que está para revisar a mano (el importe lo decide la persona;
+ * la sugerencia es solo una sugerencia).
+ */
+export const ChargeRentDifferenceSchema = SettleRentDifferenceSchema.extend({
+  amount: z
+    .union([z.string(), z.number().transform(String)])
+    .pipe(z.string().regex(/^-?\d+(\.\d{1,2})?$/, 'Must be a decimal with up to 2 places'))
+    .refine((v) => Number(v) !== 0, 'Amount must not be zero')
+    .optional(),
+});
+
 // ─── Payment Schema ─────────────────────────────────────
 
 export const CreatePaymentSchema = z

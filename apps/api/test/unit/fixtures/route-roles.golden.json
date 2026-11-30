@@ -987,6 +987,24 @@
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.runNow": [
     "Admin"
   ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.recalculateDrafts": [
+    "Admin"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.settleCoveredRentDifferences": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.settleRentDifference": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.unsettleRentDifference": [
+    "Admin"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.chargeRentDifference": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.bulkApprove": [
     "Admin",
     "Gerente"
@@ -1007,6 +1025,21 @@
     "Admin",
     "Gerente",
     "Liquidaciones"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.rentDifferenceReview": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.restoreRentLines": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.confirmRentLines": [
+    "Admin",
+    "Gerente"
   ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.removeLineItem": [
     "Admin",

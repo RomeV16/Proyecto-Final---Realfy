@@ -444,6 +444,45 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-482 | Detalles de la cuarta revisión | Baja | — | CP-2660, CP-2673, CP-2674, CP-2666 | — | Corregido (29 nov) |
 | DEF-483 | El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado | Media | — | CP-2680 | — | Corregido (29 nov) |
 | DEF-484 | Deshacer la entrega tomaba la propiedad con FOR SHARE antes de ocuparla con FOR UPDATE | Baja | — | CP-2690, CP-2691 | — | Corregido (29 nov) |
+| DEF-426 | Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto | Alta | — | CP-1629, CP-1780 a CP-1785, CP-1787 a CP-1799 | — | Corregido (29 nov) |
+| DEF-427 | «Guardando...» de la ficha de interesado está escrito en el código y no sale en inglés | Baja | — | CP-1786 | — | Corregido (29 nov) |
+| DEF-428 | La tabla de suites de integración de `pruebas.md` omite cuatro suites y la cuenta de archivos quedó vieja | Baja | — | — | — | Corregido (29 nov) |
+| DEF-429 | El manual de usuario, el guion de la demo, la API y la privacidad describen pantallas anteriores y usan términos descartados del glosario | Media | — | — | — | Corregido (29 nov) |
+| DEF-485 | Un ajuste que se aplica mientras se aprueba un borrador ya recalculado deja además el cargo de la diferencia: el ajuste se cobra dos veces | Media | — | CP-1795 | — | Corregido (29 nov) |
+| DEF-420 | La corrección de un ajuste provisorio cobra la diferencia dos veces o la pierde según el orden de las acciones | Alta | — | CP-2400, CP-2401, CP-2407 | — | Corregido (29 nov) |
+| DEF-421 | Un ajuste retroactivo cargado a mano en el centro de carga queda fuera de la comparación del alquiler | Alta | — | CP-2402 | — | Corregido (29 nov) |
+| DEF-422 | Editar un renglón de otro módulo cambia el total sin pasar por la comparación del alquiler | Alta | — | CP-2403 | — | Corregido (29 nov) |
+| DEF-423 | Un borrador que falla al recalcularse corta el recálculo de los demás y el cobro de la diferencia de lo emitido | Media | — | CP-2404 | — | Corregido (29 nov) |
+| DEF-424 | El aviso de una aprobada que no coincide pide volver a generarla, y eso no se puede | Baja | — | CP-2405 | — | Corregido (29 nov) |
+| DEF-425 | El mantenimiento no informa las Vencidas que no coinciden ni los ajustes retroactivos cargados a mano | Baja | — | CP-2406 | — | Corregido (29 nov) |
+| DEF-486 | Con una bonificación porcentual, la corrección de un provisorio cobra también la parte bonificada de la diferencia | Media | — | CP-2408 | — | Corregido (29 nov) |
+| DEF-487 | Al desplegar, las correcciones de provisorios ya cobradas con el mecanismo anterior y los cargos tardíos viejos se vuelven a cobrar | Alta | — | CP-2733, CP-2734 | — | Corregido (29 nov) |
+| DEF-488 | La cuenta de la corrección no tiene fin: cobra como corrección cualquier diferencia de meses que el provisorio ya no cubre | Alta | — | CP-2720, CP-2721, CP-2740 | — | Corregido (29 nov) |
+| DEF-489 | Una bonificación o un importe que Admin o Gerente confirmó se revierte al mes siguiente | Media | — | CP-2722, CP-2727, CP-2728, CP-2737 | — | Corregido (29 nov) |
+| DEF-490 | Sin cobro retroactivo de lo emitido, la corrección cobra igual lo anterior a la aplicación | Media | — | CP-2723, CP-2724 | — | Corregido (29 nov) |
+| DEF-491 | Un cargo de diferencia cancelado se vuelve a cobrar, y uno cobrado por adelantado se cobra dos veces | Media | — | CP-2725 | — | Corregido (29 nov) |
+| DEF-492 | Dos generaciones simultáneas cobran la misma diferencia, y un saldo se cruza con el cobro | Media | — | CP-2731, CP-2732 | — | Corregido (29 nov) |
+| DEF-493 | Una diferencia pendiente sin próxima liquidación queda en silencio | Media | — | CP-2729, CP-2739 | — | Corregido (29 nov) |
+| DEF-494 | Bajas de la quinta revisión: crédito por el centro de carga sin control, informe incompleto y documentación del sello anterior | Baja | — | CP-2726, CP-2730, CP-2735, CP-2736, CP-2738 | — | Corregido (29 nov) |
+| DEF-505 | El egreso vuelve a dejar pendiente una diferencia ya cobrada | Alta | — | CP-2741 | — | Corregido (29 nov) |
+| DEF-506 | Una corrección vieja en un borrador se pierde si el borrador se borra o se vuelve a generar | Media | — | CP-2744, CP-2753 | — | Corregido (29 nov) |
+| DEF-507 | Un ajuste aplicado tarde corta el tramo y el resultado depende del orden | Media | — | CP-2743, CP-2751 | — | Corregido (29 nov) |
+| DEF-508 | La casilla de cobrar la diferencia toma todo lo que tiene el borrador, con el signo cambiado | Media | — | CP-2742, CP-2751 | — | Corregido (29 nov) |
+| DEF-509 | Las liquidaciones aprobadas antes del cambio toman como base lo emitido, editado a mano | Media | — | CP-2745 | — | Corregido (29 nov) |
+| DEF-510 | Liquidaciones salda un mes sin motivo anulando el cargo de su diferencia, y no se puede deshacer | Media | — | CP-2746 | — | Corregido (29 nov) |
+| DEF-511 | El relleno de la migración adivina meses de los cargos viejos, no corta en el ajuste siguiente y aborta con un mes inválido | Baja | — | CP-2753 | — | Reemplazado por DEF-515 (29 nov) |
+| DEF-512 | Un convenio del mismo mes que el provisorio no corta el tramo, y la prueba del mantenimiento no es la de la generación | Baja | — | CP-2747, CP-2751 | — | Corregido (29 nov) |
+| DEF-513 | El motivo de un crédito se pierde al editar, y una aprobada antes del cambio sin retroactivo cobra al enviarse | Baja | — | CP-2748, CP-2749 | — | Corregido (29 nov) |
+| DEF-514 | El cargo tardío de un ajuste cambia con un convenio retroactivo cargado después | Baja | — | CP-2750, CP-2751 | — | Corregido (29 nov) |
+| DEF-515 | Los meses aprobados antes del cambio se corrigen solos con una base supuesta, y el relleno de la migración deduce meses leyendo descripciones | Alta | — | CP-2800, CP-2803, CP-2807, CP-2808, CP-2745, CP-2751 | — | Corregido (29 nov) |
+| DEF-516 | Sin retroactivo, un provisorio aplicado después de aprobar un mes entra en lo que le corresponde o lo saca de su tramo | Media | — | CP-2801, CP-2806, CP-2751 | — | Corregido (29 nov) |
+| DEF-517 | Un mes puede tener dos saldos vigentes, y anular un cargo de diferencia no toma el bloqueo del contrato | Media | — | CP-2802, CP-2751 | — | Corregido (29 nov) |
+| DEF-518 | Deshacer el saldo de un cargo de diferencia anulado no lo vuelve a cobrar, y fuera de un tramo no se ve para deshacerlo | Media | — | CP-2802, CP-2805, CP-2746 | — | Corregido (29 nov) |
+| DEF-519 | La prueba del mantenimiento ensaya un solo ajuste vencido y lista contratos inactivos | Baja | — | CP-2804, CP-2747 | — | Corregido (29 nov) |
+| DEF-520 | La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada | Media | — | CP-2800, CP-2803, CP-2810, CP-2815, CP-2816 | — | Corregido (29 nov) |
+| DEF-521 | La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices | Baja | — | CP-2809, CP-2811 | — | Corregido (29 nov) |
+| DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814, CP-2821 | — | Corregido (29 nov) |
+| DEF-540 | El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados | Media | — | CP-2817, CP-2818, CP-2819, CP-2820 | — | Corregido (29 nov) |
 
 ---
 
@@ -5123,3 +5162,441 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la prueba web fija el reloj en 2026-12-01T01:30Z (todavía 30/11 en Buenos Aires) y comprueba que se pide el 30/11 y no el 1/12; el e2e usa `todayIsoInAR()`. Se revisaron las demás pruebas con el patrón: el resto compara contra datos fijos, contra `todayInAR()` o usa la fecha como dato de entrada dentro de la ventana que el servicio tolera.
 - **Prueba de regresión:** CP-3020 y CP-3021.
 - **Evidencia:** ambas fallaron en local a las 00:2x UTC antes de la corrección (`expected +0 to be 1` y `Expected: 2 Received: 0`) y pasan después. Sin CI sobre esta rama todavía.
+## DEF-426 — Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto
+
+- **Requisito afectado:** el alquiler de una liquidación es el que rige; ninguna liquidación sale con un alquiler contado dos veces, o con un importe que no es el del contrato, sin que alguien lo decida.
+- **Origen:** decisión del responsable del producto sobre la corrección de DEF-220: con un renglón de alquiler manual, el recálculo tras un ajuste dejaba el borrador intacto y solo escribía una fila de auditoría. Las dos primeras correcciones marcaban renglones (`ManualRentEdit`, `ManualExtra`) y bloqueaban mientras convivieran un alquiler manual y uno generado, con resoluciones por renglón; dos revisiones encontraron caminos para esquivarlo, porque el estado de la regla vivía en marcas que cualquier edición cambia.
+- **Caso que lo detecta:** CP-1629, CP-1780 a CP-1785, CP-1787 a CP-1799.
+- **Severidad:** alta. El borrador quedaba con el alquiler viejo o con dos alquileres y podía aprobarse y enviarse con un importe incorrecto.
+- **Pasos para reproducir:** generar diciembre sin el índice de octubre, agregar a mano un renglón de alquiler de 7.000, aplicar el ajuste del contrato y editar solo la descripción del alquiler regenerado (o cambiarle el tipo al de 7.000); pasar a En Revisión y aprobar. Variantes: editar la descripción de un tramo de un mes partido; agregar un renglón mientras se aprueba; dos ajustes salteados con el último sin cambio de alquiler y la operación de mantenimiento.
+- **Resultado esperado:** el borrador no se aprueba ni se envía mientras su alquiler y sus bonificaciones no coincidan con lo que corresponde por contrato, salvo que alguien lo restablezca o confirme esos importes con un motivo; editar una descripción no cambia nada; ningún renglón entra a una liquidación aprobada; el mantenimiento deja el alquiler que rige.
+- **Resultado obtenido:** con la segunda corrección se aprobaban 112.060 (105.060 regenerado más 7.000 a mano) tras editar la descripción del regenerado o cambiarle el tipo al de 7.000; editar la descripción de un tramo bloqueaba en falso; una alta simultánea dejaba una aprobada de 107.000 con dos renglones; y con dos ajustes salteados el mantenimiento dejaba el borrador en 100.000.
+- **Corrección:** la regla es un invariante sobre el estado completo. Lo que corresponde por contrato son los renglones que dependen del alquiler que el generador armaría hoy (la misma función, sin efectos); lo que hay son los renglones del borrador que son alquiler o bonificación por su naturaleza, guardada en `rentOrigin` al generarse o cargarse, que ninguna edición cambia. Se comparan como multiconjunto de tipo, mes, importe y moneda. Si no coinciden, la transición hacia Aprobada (individual y en lote) responde 409 `RENT_LINES_NOT_CONFORMING`, salvo una confirmación vigente: motivo, quién, cuándo y la huella de los dos lados, que vale mientras la huella del estado actual sea esa. Las salidas son `POST …/rent-lines/restore` y `POST …/rent-lines/confirm`, auditadas. Alta, edición y quita de renglones, restablecer, confirmar, el recálculo y la transición bloquean la fila (`SELECT … FOR UPDATE`) y releen adentro; al aprobar queda la huella de los renglones y al enviar se comprueba (409 `LINES_CHANGED_AFTER_APPROVAL`). El recálculo tras un ajuste compara con la huella de lo que corresponde guardada al armar los renglones y, si cambió, reemplaza solo los que armó el generador y nadie tocó. El mantenimiento `POST /liquidaciones/maintenance/recalculate-drafts` (Admin, idempotente) recalcula cada borrador contra el contrato actual (`despliegue.md`). Se retiraron las marcas y las resoluciones por renglón. Tras la tercera revisión: la tabla de qué es alquiler, bonificación o cargo ajeno es explícita y exhaustiva (un `Ajuste` o `AjusteRetroactivo` cargado a mano cuenta como alquiler); un borrador que coincide con el contrato nunca cambia en un recálculo y un alquiler puesto a mano ocupa su lugar (no se agrega otro al lado); el mantenimiento es una prueba por defecto (`dryRun`), informa las Aprobadas y Enviadas que no coinciden sin tocarlas, y una Aprobada anterior a la huella se compara al enviarse; la corrección de un ajuste provisorio solo cobra los meses que salieron con el provisorio; una moneda distinta en el contrato responde 409 `CONTRACT_CURRENCY_CHANGED`; el listado no cae si un contrato hace fallar el cálculo (la fila queda sin comprobar y su aprobación da 409 `RENT_CHECK_FAILED`); confirmar es de Admin y Gerente y su auditoría guarda lo que corresponde y lo que hay completos.
+- **Prueba de regresión:** CP-1780 a CP-1785 y CP-1787 a CP-1791, CP-1796 en `liquidaciones-alquiler.spec.ts`; la comparación y la huella en `rent-lines.spec.ts`; CP-1629 en el e2e `ajuste-del-mes-en-la-liquidacion`; CP-1780 a CP-1799 en el e2e `alquiler-conforme-al-contrato`; CP-1784, CP-1785 y CP-1798 en las pantallas de detalle y de listado.
+- **Evidencia rojo/verde:** los cinco caminos (CP-1799 y el de dos ajustes salteados de CP-1791) se corrieron en una prueba con las mismas rutas contra la versión con marcas por renglón: los cinco en rojo (aprobaba 112.060 dos veces, bloqueaba en falso el tramo, aprobaba 107.000 con dos renglones y dejaba 100.000 tras el mantenimiento); con la corrección, los cinco en verde, junto con las unitarias y los e2e de la API y las pruebas de la web en la ejecución local del 29 nov. La tercera revisión encontró cinco caminos más (un `Ajuste` a mano, la corrección de un provisorio cobrada dos veces, el ajuste tardío cobrado sobre una aprobada ya ajustada, el mantenimiento sobre borradores que coincidían o ya corregidos a mano, y las aprobadas anteriores sin control al enviarse) y tres bordes (moneda, listado, rol de quien confirma); las doce pruebas del bloque «los bordes de la regla» del e2e `alquiler-conforme-al-contrato` se corrieron contra la versión anterior y fallaron las doce (aprobaba 120.000, enero traía 510 de diferencia, dejaba un cargo de 5.060, rehacía el borrador conforme a 190.000 y duplicaba 105.060, el mantenimiento escribía sin prueba, enviaba la aprobada sin comparar, Liquidaciones confirmaba, el cambio de moneda daba otro código y el listado respondía 500); con la corrección pasan, en la ejecución local del 29 nov.
+
+## DEF-427 — «Guardando...» de la ficha de interesado está escrito en el código
+
+- **Requisito afectado:** la interfaz completa en español y en inglés.
+- **Origen:** barrido de textos escritos en el código tras los últimos cambios.
+- **Caso que lo detecta:** CP-1786.
+- **Severidad:** baja.
+- **Resultado esperado:** el texto del botón mientras se guarda sale en el idioma activo.
+- **Resultado obtenido:** tres botones de la ficha (registrar una interacción, programar una visita y actualizarla) mostraban «Guardando...» en español en la interfaz en inglés.
+- **Corrección:** la clave `common.saving` en los dos idiomas.
+- **Prueba de regresión:** la paridad de mensajes (`i18n-parity.spec.ts`) y el glosario (`i18n-glosario.spec.ts`).
+- **Evidencia rojo/verde:** el barrido de textos visibles en `apps/web/src` no encontró otros textos fijos en tickets, categorías, listados ni etapas del embudo.
+
+## DEF-428 — La tabla de suites de integración de `pruebas.md` omite cuatro suites
+
+- **Requisito afectado:** documentación de pruebas veraz.
+- **Origen:** integración de diez cambios en paralelo.
+- **Caso que lo detecta:** ninguno automático; se comparó la tabla con `apps/api/test/**/*.e2e-spec.ts`.
+- **Severidad:** baja.
+- **Resultado esperado:** cada archivo `*.e2e-spec.ts` figura en la tabla y la cuenta de archivos coincide.
+- **Resultado obtenido:** faltaban `tickets-backoffice`, `listados-y-filtros`, `eliminados` y `eliminacion-logica-mecanismo`, y el documento decía 68 archivos (4 en la raíz y 64 en `e2e`).
+- **Corrección:** se agregaron las cuatro filas, la cuenta pasó a 72 archivos (4 y 68) y se aclaró que los tipos de la API se verifican con `tsconfig.typecheck.json`, que incluye `test/`.
+- **Prueba de regresión:** `test/unit/docs-integrity.spec.ts` (sin marcas de conflicto ni ids repetidos).
+
+## DEF-429 — Documentación de uso atrás de las pantallas y con términos descartados
+
+- **Requisito afectado:** documentación de usuario veraz; un término por concepto (`docs/glosario.md`).
+- **Origen:** integración de diez cambios en paralelo.
+- **Caso que lo detecta:** ninguno automático; se repasó el manual contra las pantallas.
+- **Severidad:** media.
+- **Resultado esperado:** el manual describe la búsqueda y los filtros múltiples de personas, propiedades y contratos, la búsqueda de Locadores, las bajas bloqueadas y *Descartar borrador*, los tickets (visibilidad, notas internas, transiciones, categorías y fotos), el portal tal como está, y todos los documentos de uso usan los términos del glosario.
+- **Resultado obtenido:** el manual decía que Personas se busca por nombre, apellido o CUIT, no describía las bajas ni los filtros, atribuía al portal comentarios y adjuntos que la pantalla no ofrece, nombraba mal las columnas de Llaves y omitía la pantalla de categorías de tickets; la API, la demo y la privacidad usaban «lead», «mail», «personal» (por el equipo), «incidencia» y «checklist».
+- **Corrección:** se reescribieron esas secciones y se unificaron los términos fuera de los nombres de modelos, campos, rutas y valores de la API.
+- **Prueba de regresión:** `test/unit/docs-integrity.spec.ts`.
+
+## DEF-485 — Un ajuste que se aplica mientras se aprueba un borrador ya recalculado se cobra dos veces
+
+- **Requisito afectado:** un ajuste se cobra una sola vez.
+- **Origen:** tercera revisión del cambio de DEF-426; el comportamiento ya estaba en la versión anterior.
+- **Caso que lo detecta:** CP-1795.
+- **Severidad:** media.
+- **Pasos para reproducir:** con la convención retroactiva, aplicar el ajuste de diciembre (el borrador se recalcula a 105.060), aprobar diciembre y que después corra el cobro de la diferencia de los meses emitidos.
+- **Resultado esperado:** diciembre ya salió con el alquiler ajustado: no queda cargo de diferencia.
+- **Resultado obtenido:** quedaba un cargo `AjusteRetroactivo` de 5.060 para el mes siguiente, además del alquiler ajustado.
+- **Corrección:** el cobro de la diferencia lee cada liquidación emitida con su fila bloqueada y la saltea si ya salió con lo que corresponde por contrato con el ajuste (misma huella o renglones que coinciden).
+- **Prueba de regresión:** CP-1795 en el e2e `alquiler-conforme-al-contrato` y en `liquidaciones-recalculo.spec.ts`.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (dejaba un cargo) y pasa con la corrección (29 nov).
+
+## DEF-420 — La corrección de un ajuste provisorio cobra dos veces o pierde la diferencia
+
+- **Requisito afectado:** cada mes se cobra el alquiler definitivo una sola vez.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2400, CP-2401, CP-2407.
+- **Severidad:** alta.
+- **Pasos para reproducir:** diciembre generado con el provisorio (104.550), el oficial lo corrige a 105.060; según la secuencia: editar a mano el alquiler al definitivo y emitir; generar enero con diciembre en borrador, confirmar y emitir; borrar diciembre, generar enero y volver a generar diciembre; aplicar tarde el provisorio sobre un mes emitido.
+- **Resultado esperado:** diciembre se cobra en total 105.060 (o nada si no tiene liquidación vigente).
+- **Resultado obtenido:** 105.570, 104.550, 105.570 o 510 según la secuencia, y 104.550 con el provisorio aplicado tarde.
+- **Corrección:** la diferencia se lleva mes por mes con una función pura (`rent-differences.ts`): lo que corresponde por el definitivo menos lo emitido como alquiler en la liquidación emitida y vigente del mes menos lo ya cobrado como diferencia de ese mes (renglones con `forPeriod` en liquidaciones no anuladas y cargos pendientes de ese mes). Se cobra o se acredita en la primera liquidación que se genere después, un renglón por mes; anular la que la traía o quitar el renglón la deja pendiente otra vez; un mes sin liquidación emitida espera hasta emitirse o hasta que Admin o Gerente la dé por saldada (`POST /liquidaciones/rent-differences/settle`). Ya no se usan la marca `isProvisional` ni el sello `trueUpBilledAt` para decidirlo.
+- **Prueba de regresión:** CP-2400 a CP-2401 en el e2e `alquiler-conforme-al-contrato`; la prueba de propiedades de `rent-differences.spec.ts`; CP-2400 y CP-2407 en `liquidaciones-alquiler.spec.ts`; CP-337, CP-338 y CP-2407 en el e2e `generador-de-liquidaciones`.
+- **Evidencia rojo/verde:** las secuencias se corrieron contra la versión anterior: fallaron las de editar al definitivo, confirmar con enero ya generado (antes y después de generarlo), borrar y volver a generar, diciembre nunca regenerado, confirmar otro importe y provisorio aplicado tarde (la de dos meses provisorios también falló, pero por cómo la prueba atribuía la corrección agrupada de la versión anterior); con la corrección pasan todas, en la ejecución local del 29 nov.
+
+## DEF-421 — Un ajuste retroactivo cargado a mano queda fuera de la comparación del alquiler
+
+- **Requisito afectado:** el alquiler de una liquidación es el del contrato salvo decisión explícita.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2402.
+- **Severidad:** alta.
+- **Resultado obtenido:** el centro de carga aceptaba la clase *Ajuste retroactivo* (y un `sourceType` del cliente); el renglón salía como de otro módulo y el borrador quedaba conforme con 120.000.
+- **Corrección:** la clase no se carga a mano (alta, planilla y web; solo la crea el sistema), el alta no acepta `sourceType`/`sourceId`, el importe de un cargo del sistema no se corrige y el mantenimiento informa los que ya existan.
+- **Prueba de regresión:** CP-2402 y CP-2406 en el e2e `alquiler-conforme-al-contrato`.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (201) y pasa con la corrección (29 nov).
+
+## DEF-422 — Editar un renglón de otro módulo cambia el total sin pasar por la comparación
+
+- **Requisito afectado:** el alquiler de una liquidación es el del contrato salvo decisión explícita.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2403.
+- **Severidad:** alta.
+- **Resultado obtenido:** un cargo, un punitorio o una corrección editados en tipo o importe quedaban fuera de la comparación (por ejemplo, un cargo pasado a `Ajuste` de 10.000).
+- **Corrección:** esos renglones no se editan en tipo ni en importe (409 `LINE_ITEM_FROM_OTHER_MODULE`), solo se quitan, y la pantalla no ofrece editarlos; la naturaleza de un renglón cargado a mano se evalúa sobre cómo queda.
+- **Prueba de regresión:** CP-2403 en el e2e, en `liquidaciones-alquiler.spec.ts` y en la pantalla del detalle.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (200) y pasa con la corrección (29 nov).
+
+## DEF-423 — Un borrador que falla al recalcularse corta el proceso
+
+- **Requisito afectado:** un ajuste se refleja en todos los borradores y en lo emitido.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2404.
+- **Severidad:** media.
+- **Resultado obtenido:** con el recálculo de un borrador fallando, no se cobraba la diferencia de diciembre ya emitido.
+- **Corrección:** el recálculo, el cobro tardío y el mantenimiento tratan cada borrador o liquidación por su lado, informan los fallidos (resultado y auditoría) y el cobro tardío corre aunque falle el recálculo.
+- **Prueba de regresión:** CP-2404 en el e2e, en `liquidaciones-alquiler.spec.ts` y en `liquidaciones-recalculo.spec.ts`.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (sin cargo) y pasa con la corrección (29 nov).
+
+## DEF-424 — El aviso pide volver a generar una liquidación aprobada
+
+- **Requisito afectado:** los textos indican acciones posibles.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2405.
+- **Severidad:** baja.
+- **Resultado obtenido:** «anulala y volvé a generarla», imposible porque hay una liquidación por contrato y mes.
+- **Corrección:** el 409, la pantalla, el manual y `despliegue.md` ofrecen confirmar (Admin o Gerente) o anular, con el período sin liquidación y lo que corresponda resuelto aparte.
+- **Prueba de regresión:** CP-2405 en el e2e.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-425 — El mantenimiento no informa Vencidas ni ajustes retroactivos cargados a mano
+
+- **Requisito afectado:** revisión completa antes de desplegar en el ambiente con clientes.
+- **Origen:** cuarta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2406.
+- **Severidad:** baja.
+- **Corrección:** `emittedNotConforming` incluye las Vencidas, y la respuesta trae `manualRentCharges` y `failed`.
+- **Prueba de regresión:** CP-2406 en el e2e.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (sin las Vencidas) y pasa con la corrección (29 nov).
+
+## DEF-486 — Con una bonificación porcentual, la corrección de un provisorio cobra de más
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes el alquiler que corresponde, con sus bonificaciones.
+- **Origen:** integración del cambio de DEF-426 con la rama principal; la diferencia de cada mes comparaba solo los renglones de alquiler.
+- **Caso que lo detecta:** CP-2408.
+- **Severidad:** media.
+- **Descripción:** con una bonificación del 10 %, un mes emitido con el provisorio (104.550 − 10.455) se corregía cobrando 510, la diferencia del alquiler, cuando la del alquiler neto es 459: el mes sumaba 94.605 en lugar de 94.554. Con el provisorio aplicado tarde, el cargo tardío ya era neto (4.095) y la corrección del mes volvía a cobrar la parte bonificada (965 en lugar de 459).
+- **Corrección:** lo que corresponde y lo emitido de cada mes se miden netos de las bonificaciones que dependen del alquiler (las de las reglas, o las cargadas a mano como bonificación), en la misma unidad que el cargo del ajuste tardío. La cuenta del contrato informa netos lo que corresponde y la base del mes (`expected` y `base`; ver DEF-489).
+- **Prueba de regresión:** CP-2408 en el e2e y en la prueba de propiedades, que recorre bonificaciones porcentuales y fijas con y sin el cargo del ajuste tardío.
+- **Evidencia rojo/verde:** con la medida anterior (solo el alquiler) el e2e da 94.605 y 95.060 en lugar de 94.554 y la prueba de propiedades falla; con la corrección pasan (29 nov).
+
+## DEF-487 — Al desplegar, las correcciones de provisorios ya cobradas con el mecanismo anterior y los cargos tardíos viejos se vuelven a cobrar
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** despliegue de la cuenta mes por mes sobre datos reales.
+- **Caso que lo detecta:** CP-2733, CP-2734.
+- **Severidad:** alta.
+- **Descripción:** el mecanismo anterior cobraba toda la corrección en un solo renglón sin mes y sellaba el definitivo (`trueUpBilledAt`); los cargos de un ajuste tardío no decían de qué mes eran. La cuenta nueva solo reconoce lo cobrado con mes, así que la primera generación después del despliegue volvía a cobrar cada mes (con una corrección de 12.000, otros 12.000).
+- **Corrección:** la migración `20261129165910_diferencias_cobradas_antes_del_cambio` (idempotente) salda cada mes que cubrió aquel renglón en una liquidación no anulada, con el motivo «cobrada antes del cambio en la liquidación <id>»; completa el mes de los cargos viejos que lo dicen en la descripción (y de su renglón) y, si no, salda los meses que pudo cubrir. La prueba del mantenimiento devuelve `nextDifferences`, lo que la próxima generación cobraría, y `despliegue.md` pide revisarla antes de generar.
+- **Prueba de regresión:** CP-2733 y CP-2734 en el e2e; la verificación 45 del ensayo, con una semilla del mecanismo anterior.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (sin la migración ni `nextDifferences`) y el ensayo falló sin el relleno (meses sin saldar y cargos sin mes); con la corrección pasan (29 nov).
+- **Actualización (29 nov):** por la decisión de alcance de DEF-515, la migración de relleno se quitó: los meses aprobados antes del cambio quedan fuera de la cuenta automática (no se vuelven a cobrar porque la cuenta no los toca) y se revisan a mano; CP-2733 se reemplazó por CP-2800.
+
+## DEF-488 — La cuenta de la corrección no tiene fin: cobra como corrección cualquier diferencia de meses que el provisorio ya no cubre
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426 (S1).
+- **Caso que lo detecta:** CP-2720, CP-2721.
+- **Severidad:** alta.
+- **Descripción:** la cuenta revisaba todos los meses desde el primer definitivo, para siempre: una rebaja confirmada en julio, después de otro ajuste, volvía en agosto como «Corrección del ajuste provisorio» (7.600 en el ejemplo del revisor; 11.490,51 en el e2e).
+- **Corrección:** cada definitivo cubre solo los meses entre la fecha de su ajuste y el siguiente cambio de alquiler (otro ajuste aplicado o un convenio que fija el alquiler); un convenio cargado después de aprobar un mes no cambia lo que corresponde para ese mes.
+- **Prueba de regresión:** CP-2721 y CP-2740 (convenio retroactivo) en el e2e; CP-2720 en la prueba de propiedades.
+- **Evidencia rojo/verde:** el e2e y la prueba de propiedades fallaron con las reglas anteriores (3.234 roturas en 40.000 secuencias) y pasan con la corrección (29 nov).
+
+## DEF-489 — Una bonificación o un importe que Admin o Gerente confirmó se revierte al mes siguiente
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426 (punto 4).
+- **Caso que lo detecta:** CP-2722, CP-2727, CP-2728, CP-2737.
+- **Severidad:** media.
+- **Descripción:** la diferencia de un mes se medía contra lo emitido: una bonificación confirmada con motivo volvía como cargo, y confirmar un provisorio corregido siempre dejaba la diferencia pendiente.
+- **Corrección:** al aprobar, la liquidación guarda lo que correspondía por contrato (`approvedRentNet`, neto) y la diferencia se mide contra eso. Al confirmar un provisorio corregido, una casilla explícita, desmarcada, con el importe a la vista, decide si la diferencia con el definitivo se cobra en la próxima (`collectDifference`; la base es entonces el importe confirmado). Fuera de ese caso la casilla responde 400.
+- **Prueba de regresión:** CP-2722, CP-2727 y CP-2728 en el e2e; CP-2737 en la pantalla.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (3.000 y 510 cobrados de vuelta, la casilla aceptada sin efecto) y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-490 — Sin cobro retroactivo de lo emitido, la corrección cobra igual lo anterior a la aplicación
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426 (S2 y S3).
+- **Caso que lo detecta:** CP-2723, CP-2724.
+- **Severidad:** media.
+- **Descripción:** con la convención `SinRetroactivo`, un ajuste aplicado tarde (5.600 en el ejemplo; 6.430,51 en el e2e) o el ajuste entero de un provisorio aplicado tarde (5.060) se cobraba por la cuenta de la corrección.
+- **Corrección:** el ajuste siguiente termina la cobertura; un mes aprobado antes de que se aplicara el provisorio no se corrige sin cobro retroactivo.
+- **Prueba de regresión:** CP-2723 y CP-2724 en el e2e; la prueba de propiedades.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-491 — Un cargo de diferencia cancelado se vuelve a cobrar, y uno cobrado por adelantado se cobra dos veces
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426 (S4).
+- **Caso que lo detecta:** CP-2725.
+- **Severidad:** media.
+- **Descripción:** la cuenta solo sumaba los cargos pendientes: cancelar el cargo de un ajuste tardío o marcarlo cobrado por adelantado dejaba la diferencia entera para la próxima liquidación (5.060).
+- **Corrección:** un cargo de ese mes cobrado por adelantado cuenta como cobrado; uno anulado deja el mes saldado (alguien decidió no cobrarlo).
+- **Prueba de regresión:** CP-2725 en el e2e; la prueba de propiedades.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-492 — Dos generaciones simultáneas cobran la misma diferencia, y un saldo se cruza con el cobro
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2731, CP-2732.
+- **Severidad:** media.
+- **Descripción:** la diferencia se contaba fuera de la transacción que crea la liquidación: el cron y una generación manual de dos meses distintos cobraban la misma diferencia (1.020 en lugar de 510), y saldar mientras se generaba dejaba el mes saldado y cobrado.
+- **Corrección:** la generación bloquea primero la fila del contrato (`SELECT … FOR UPDATE` con la inmobiliaria) y cuenta y escribe las diferencias adentro; saldar, deshacer el saldo y convertir en cargo toman el mismo bloqueo.
+- **Prueba de regresión:** CP-2731 y CP-2732 en el e2e, con una barrera que cruza los pedidos.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (cobrado dos veces; saldado y cobrado) y pasa con la corrección (29 nov).
+
+## DEF-493 — Una diferencia pendiente sin próxima liquidación queda en silencio
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426 (S5).
+- **Caso que lo detecta:** CP-2729, CP-2739.
+- **Severidad:** media.
+- **Descripción:** si el contrato terminaba, se rescindía o se entregaba, la diferencia quedaba pendiente sin que nadie la viera (solo en la pestaña de ajustes), y con el contrato terminado ni siquiera figuraba.
+- **Corrección:** el informe dice si queda una próxima liquidación (`nextBillable`) y cuenta los meses emitidos aunque el contrato haya terminado; la ficha del contrato cerrado, el diálogo de rescisión y el egreso la muestran; Admin o Gerente la convierte en un cargo al inquilino (creado por el sistema, con su mes) o la da por saldada, con motivo.
+- **Prueba de regresión:** CP-2729 en el e2e; CP-2739 en la pantalla.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-494 — Bajas de la quinta revisión: crédito por el centro de carga sin control, informe incompleto y documentación del sello anterior
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** quinta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2726, CP-2730, CP-2735, CP-2736, CP-2738.
+- **Severidad:** baja.
+- **Descripción:** un importe negativo de cualquier clase bajaba la liquidación sin confirmación; el informe listaba en espera meses posteriores al fin del contrato, no distinguía un mes anulado después de cobrarse, se cortaba en el mes saldado y un saldo no se podía deshacer; las emitidas de un provisorio corregido aparecían como no conformes; ADR-0011, ADR-0010, el modelo de datos y CP-395 describían el sello anterior; una prueba tenía espacios no separables escritos tal cual.
+- **Corrección:** un crédito al inquilino fuera de una devolución pide motivo y Admin o Gerente; el informe trae los meses anulados y saldados (con quién, cuándo y por qué), se devuelve completo y Admin deshace un saldo con motivo; dos saldos a la vez dan 409; `emittedNotConforming` deja afuera lo que resuelve la corrección; la documentación describe la cuenta mes por mes; los espacios se escriben con escapes.
+- **Prueba de regresión:** CP-2726, CP-2730, CP-2735 y CP-2736 en el e2e; CP-2738 en la pantalla.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-505 — El egreso vuelve a dejar pendiente una diferencia ya cobrada
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2741.
+- **Severidad:** alta.
+- **Descripción:** el egreso pasa los cargos pendientes a imputados sin escribir un renglón, y la cuenta solo contaba los cargos pendientes o cobrados por adelantado: convertida en cargo y cobrada en el egreso, la diferencia (8.000 en el ejemplo del revisor) volvía a figurar pendiente y la ficha ofrecía convertirla otra vez; lo mismo con el cargo tardío de un provisorio.
+- **Corrección:** la cuenta toma como cobrado un cargo de ese mes pendiente, cobrado por adelantado o imputado (en una liquidación o en el egreso) y, como renglones, solo los de una corrección (origen `ContractAdjustment`).
+- **Prueba de regresión:** CP-2741.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (la diferencia volvía a pendiente) y pasa con la corrección (29 nov).
+
+## DEF-506 — Una corrección vieja en un borrador se pierde si el borrador se borra o se vuelve a generar
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2744, CP-2753.
+- **Severidad:** media.
+- **Descripción:** el relleno saldaba los meses de una corrección que estaba en un borrador: borrado o vuelto a generar, esos meses quedaban saldados y la diferencia (6.000 en el ejemplo) se perdía.
+- **Corrección:** en un borrador o en revisión, el renglón se parte en uno por mes con su mes, por la diferencia mensual; si el importe se editó y no se puede repartir, se deja, se saldan los meses con un motivo de revisión y la prueba del mantenimiento lo lista.
+- **Prueba de regresión:** CP-2744, CP-2753.
+- **Evidencia rojo/verde:** el e2e y el ensayo fallaron con el relleno anterior y pasan con el nuevo (29 nov).
+- **Actualización (29 nov):** la corrección vieja ya no se reparte (DEF-515): se cobra por su documento, como antes, y el mes se revisa a mano; CP-2744 se reemplazó por CP-2800.
+
+## DEF-507 — Un ajuste aplicado tarde corta el tramo y el resultado depende del orden
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2743, CP-2751.
+- **Severidad:** media.
+- **Descripción:** el ajuste siguiente cortaba el tramo de un definitivo para todos los meses: aplicado tarde, un mes emitido con el provisorio perdía su corrección y cobraba 110.980,51 en lugar de 111.490,51.
+- **Corrección:** un ajuste (o un convenio) corta el tramo solo para los meses aprobados después de aplicarse; con cobro retroactivo lo que corresponde es el contrato de hoy y el cargo tardío del ajuste se descuenta como cobrado, así que el mes cobra el alquiler del ajuste en cualquier orden.
+- **Prueba de regresión:** CP-2743, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior en los dos órdenes y pasa con la corrección; la prueba de propiedades también (29 nov).
+
+## DEF-508 — La casilla de cobrar la diferencia toma todo lo que tiene el borrador, con el signo cambiado
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2742, CP-2751.
+- **Severidad:** media.
+- **Descripción:** con la casilla, la base era lo emitido: una rebaja confirmada en el mismo borrador se revertía (marzo sumaba 96.030 en lugar de 91.030 en el ejemplo) y la casilla mostraba el importe con el signo opuesto; además se ofrecía cuando lo que cambió el alquiler era un convenio.
+- **Corrección:** la casilla se ofrece solo si la liquidación salió con un provisorio y el mes está en el tramo de su definitivo; muestra el definitivo menos el provisorio, netos, con su signo; la base es lo que correspondía con el provisorio.
+- **Prueba de regresión:** CP-2742, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-509 — Las liquidaciones aprobadas antes del cambio toman como base lo emitido, editado a mano
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2745.
+- **Severidad:** media.
+- **Descripción:** sin `approvedRentNet`, la base era lo emitido: una rebaja manual anterior al despliegue volvía como corrección (5.000 en el ejemplo).
+- **Corrección:** para esas filas, la base es lo que generó el sistema: el provisorio si salieron con él; si no, la cuenta no las corrige. La prueba del mantenimiento las lista si tienen importes editados a mano.
+- **Prueba de regresión:** CP-2745.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (5.060 en lugar de 510) y pasa con la corrección (29 nov).
+- **Actualización (29 nov):** una liquidación aprobada antes del cambio ya no toma una base: queda fuera de la cuenta y se revisa a mano (DEF-515).
+
+## DEF-510 — Liquidaciones salda un mes sin motivo anulando el cargo de su diferencia, y no se puede deshacer
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2746.
+- **Severidad:** media.
+- **Descripción:** anular un cargo estaba abierto a Liquidaciones sin motivo, y un cargo de diferencia anulado saldaba el mes para siempre.
+- **Corrección:** el cargo de una diferencia lo anula Admin o Gerente, con motivo, y queda como saldo del mes con el cargo nombrado; deshacerlo es un borrado lógico con su historial y el mes vuelve a la cuenta.
+- **Prueba de regresión:** CP-2746.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-511 — El relleno de la migración adivina meses de los cargos viejos, no corta en el ajuste siguiente y aborta con un mes inválido
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2753.
+- **Severidad:** baja.
+- **Descripción:** el paso de los cargos sin mes saldaba de la fecha del ajuste al mes anterior al alta (de más o de menos), la serie de la corrección no se cortaba en el ajuste siguiente, y una descripción con «2026-13» abortaba la migración.
+- **Corrección:** se toma la descripción con que el cargo se dio de alta (de la auditoría); si el mes no se deduce o es inválido, no se adivina ni se salda: la prueba del mantenimiento lo lista; la serie se corta en el ajuste siguiente.
+- **Prueba de regresión:** CP-2753.
+- **Evidencia rojo/verde:** el ensayo falló con el relleno anterior (abortó con el mes inválido; sin él, meses de más y cargos sin mes) y pasa con el nuevo (29 nov).
+- **Actualización (29 nov):** la migración de relleno se quitó (DEF-515); CP-2753 se reemplazó por CP-2808.
+
+## DEF-512 — Un convenio del mismo mes que el provisorio no corta el tramo, y la prueba del mantenimiento no es la de la generación
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2747, CP-2751.
+- **Severidad:** baja.
+- **Descripción:** el corte usaba «después del mes» y un convenio que fija el alquiler desde el mismo mes del provisorio no lo pisaba; `nextDifferences` listaba contratos que ya no se generan y no aplicaba antes el ajuste vencido.
+- **Corrección:** un convenio desde el mismo mes corta el tramo; la prueba aplica en prueba el ajuste vencido del mes (con su cargo tardío), solo lista lo que se genera y suma la lista para revisar a mano.
+- **Prueba de regresión:** CP-2747, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de propiedades cubre el convenio del mismo mes (29 nov).
+
+## DEF-513 — El motivo de un crédito se pierde al editar, y una aprobada antes del cambio sin retroactivo cobra al enviarse
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2748, CP-2749.
+- **Severidad:** baja.
+- **Descripción:** el motivo de un crédito vivía en las notas y editar el importe lo pedía de nuevo (o se podía borrar); una Aprobada antes del despliegue y enviada después tomaba el envío como aprobación y, sin retroactivo, cobraba la corrección entera.
+- **Corrección:** el motivo tiene su columna y se conserva; una liquidación aprobada antes del cambio que no salió con el provisorio no se corrige por esta vía.
+- **Prueba de regresión:** CP-2748, CP-2749.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-514 — El cargo tardío de un ajuste cambia con un convenio retroactivo cargado después
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2750, CP-2751.
+- **Severidad:** baja.
+- **Descripción:** el cargo tardío se calculaba con las reglas de hoy: una bonificación del 10 % cargada después de emitir el mes lo bajaba a 4.095 (o le podía invertir el signo).
+- **Corrección:** el cargo tardío se calcula con las reglas con que se aprobó el mes.
+- **Prueba de regresión:** CP-2750, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-515 — Los meses aprobados antes del cambio se corrigen solos con una base supuesta, y el relleno de la migración deduce meses leyendo descripciones
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** séptima revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2800, CP-2803.
+- **Severidad:** alta.
+- **Descripción:** para un mes aprobado antes del despliegue (sin la base guardada al aprobar), la cuenta suponía como base lo que generaba el sistema y lo corregía sola; un provisorio aplicado tarde le dejaba un cargo, y la migración de relleno saldaba meses, repartía renglones y deducía el mes de los cargos viejos leyendo descripciones (con una fila de auditoría que el sistema nunca escribe en la semilla del ensayo). Cualquier error de esas suposiciones se cobraba o acreditaba sin que nadie lo viera.
+- **Corrección:** esos meses quedan fuera de la cuenta automática: ni la generación ni un cargo de ajuste tardío los tocan. Se listan «a revisar a mano» (la ficha del contrato y `toReview`) con el contrato, el mes, lo emitido, el provisorio y el definitivo, lo generado entonces y lo de hoy, los renglones y cargos que ya existen y una diferencia sugerida, marcada como sugerencia; Admin o Gerente los convierte en un cargo (importe editable, motivo) o los da por saldados, con quién, cuándo y por qué. La migración de relleno se quitó (solo existió en esta rama) y la semilla ya no inventa auditoría; los datos viejos quedan como están.
+- **Prueba de regresión:** CP-2800, CP-2803, CP-2807, CP-2808, CP-2745 y la prueba de propiedades CP-2751.
+- **Evidencia rojo/verde:** los e2e fallaron contra la versión anterior (diferencias listadas y cobradas por meses anteriores, sin la lista para revisar) y el ensayo falló con la migración anterior (verificaciones 02, 39, 40 y 48); la prueba de propiedades dio 5.845 y 5.765 roturas con el modelo anterior; con la corrección pasan (29 nov).
+
+## DEF-516 — Sin retroactivo, un provisorio aplicado después de aprobar un mes entra en lo que le corresponde o lo saca de su tramo
+
+- **Requisito afectado:** liquidación mensual; sin cobro retroactivo, un ajuste aplicado después de emitir un mes no lo cambia.
+- **Origen:** séptima revisión del cambio de DEF-426 (R1, escenario N1).
+- **Caso que lo detecta:** CP-2801, CP-2806.
+- **Severidad:** media.
+- **Descripción:** sin retroactivo, los ajustes visibles para un mes incluían cualquier provisorio, también uno aplicado después de aprobarlo: marzo cobraba 6.430,51 por un provisorio que no le tocaba. Y un provisorio corregido aplicado después cortaba el tramo del anterior: marzo dejaba de cobrar los 510 de diciembre (o cobraba 6.399,30).
+- **Corrección:** sin retroactivo, a un mes le corresponden solo los ajustes aplicados hasta su aprobación y la cadena de su tramo (su provisorio y su definitivo); un provisorio aplicado después no lo cubre y el mes sigue en el tramo anterior.
+- **Prueba de regresión:** CP-2801, CP-2806 y CP-2751.
+- **Evidencia rojo/verde:** los e2e fallaron contra la versión anterior (6.430,51 y 6.399,30 en lugar de 0 y 510) y pasan con la corrección; la prueba de propiedades encontró el segundo caso (29 nov).
+
+## DEF-517 — Un mes puede tener dos saldos vigentes, y anular un cargo de diferencia no toma el bloqueo del contrato
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** séptima revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2802.
+- **Severidad:** media.
+- **Descripción:** anular dos cargos de diferencia del mismo mes (el tardío y el de la diferencia), o saldar y después anular, dejaba dos saldos vigentes; deshacer revocaba uno solo. Anular no tomaba el bloqueo del contrato.
+- **Corrección:** índice único sobre (contrato, mes, `active`), con `active` nulo al deshacer; anular un cargo de diferencia toma el bloqueo del contrato y, si el mes ya tiene un saldo vigente, responde 409 `MONTH_ALREADY_SETTLED`; la pantalla dice dónde deshacer el saldo.
+- **Prueba de regresión:** CP-2802, CP-2808.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (el segundo anular respondía 200) y pasa con la corrección; la prueba de la pantalla falló sin el aviso y pasa (29 nov).
+
+## DEF-518 — Deshacer el saldo de un cargo de diferencia anulado no lo vuelve a cobrar, y fuera de un tramo no se ve para deshacerlo
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** séptima revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2805.
+- **Severidad:** media.
+- **Descripción:** deshacer el saldo que dejó anular un cargo de diferencia no reactivaba el cargo: fuera de un tramo (un cargo tardío) el mes quedaba por debajo de lo que corresponde, y ese saldo ni siquiera se veía en la ficha para deshacerlo.
+- **Corrección:** deshacer un saldo que nació de anular un cargo vuelve el cargo a pendiente (el mes queda como antes de anularlo), dentro o fuera de un tramo; el informe del contrato muestra como saldados también los de fuera de un tramo, con el ajuste que dejó el cargo.
+- **Prueba de regresión:** CP-2805, CP-2802 y CP-2746 (ahora el mes vuelve con el cargo: pendiente solo la corrección).
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (el cargo seguía anulado) y pasa con la corrección (29 nov).
+
+## DEF-519 — La prueba del mantenimiento ensaya un solo ajuste vencido y lista contratos inactivos
+
+- **Requisito afectado:** despliegue; lo que se revisa antes de generar es lo que la generación hace.
+- **Origen:** séptima revisión del cambio de DEF-426 (B4).
+- **Caso que lo detecta:** CP-2804.
+- **Severidad:** baja.
+- **Descripción:** `nextDifferences` ensayaba solo el primer ajuste vencido (la generación aplica todos) y listaba contratos inactivos cuyo armado no se salteaba.
+- **Corrección:** la prueba calcula en orden todos los ajustes vencidos hasta el mes que se generaría, cada uno desde el alquiler que dejó el anterior, con sus cargos tardíos, y solo lista los contratos activos, como la generación.
+- **Prueba de regresión:** CP-2804, CP-2747.
+- **Evidencia rojo/verde:** la prueba unitaria falló contra la versión anterior (no existía el cálculo de todos los vencidos) y pasa con la corrección (29 nov).
+
+## DEF-520 — La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** octava revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2810, CP-2803.
+- **Severidad:** media.
+- **Descripción:** la diferencia sugerida restaba solo lo cobrado con mes, y el diálogo de cargo la traía cargada. Con un renglón viejo de 6.000 (marzo a mayo) en la Enviada de junio, cada mes sugería 2.000 y aceptar las tres volvía a cobrar 6.000; con un cargo tardío viejo de 10.000 sugería 12.000 en lugar de 2.000. «Ya hay» repetía todo el contrato en cada mes.
+- **Corrección:** lo del mecanismo anterior se atribuye al mes que le corresponde (el renglón de la corrección, a los meses entre la fecha del ajuste y el mes anterior al de su liquidación no anulada, a razón de definitivo − provisorio, si su importe coincide; el cargo tardío, al mes que dice su descripción) y se descuenta, mostrado por mes como «probablemente ya cobrado por <documento>»; lo que no se puede atribuir queda como posible. Si hay algo viejo atribuido o posible, el diálogo no trae el importe: muestra el cálculo y exige escribirlo. Los meses sin nada que revisar no se listan; los que lo anterior cubre se saldan en 0 de a varios con un motivo común.
+- **Prueba de regresión:** CP-2800, CP-2803, CP-2810, CP-2815, CP-2816.
+- **Evidencia rojo/verde:** los e2e y las pruebas de la pantalla fallaron contra la versión anterior (sugerencias de 510 y 5.060, importe cargado) y pasan con la corrección (29 nov).
+
+## DEF-521 — La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices
+
+- **Requisito afectado:** despliegue; lo que se revisa antes de generar es lo que la generación hace.
+- **Origen:** octava revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2811, CP-2809.
+- **Severidad:** baja.
+- **Descripción:** la prueba solo miraba contratos activos (la generación también liquida los que terminan, hasta su fin real), y si un ajuste vencido no se podía calcular no ensayaba ninguno, mientras la generación saltea ese y aplica los demás.
+- **Corrección:** la prueba usa el mismo filtro de contratos que la generación (una sola función) y, como `applyDueAdjustments`, saltea el ajuste sin índices (o que bajaría el alquiler) y sigue con los demás; solo ensaya ajustes en un contrato activo.
+- **Prueba de regresión:** CP-2809, CP-2811.
+- **Evidencia rojo/verde:** la prueba unitaria y el e2e fallaron contra la versión anterior y pasan con la corrección (29 nov).
+
+## DEF-522 — Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera
+
+- **Requisito afectado:** liquidación mensual y egreso; nada queda dado por cobrado sin cobrarse.
+- **Origen:** octava revisión del cambio de DEF-426 (N6 y bajos).
+- **Caso que lo detecta:** CP-2812, CP-2813, CP-2814.
+- **Severidad:** baja.
+- **Descripción:** convertir un mes en cargo, o deshacer un saldo que reactiva un cargo, con el contrato sin próxima liquidación y el egreso confirmado dejaba un cargo pendiente que nadie cobraría y que la cuenta daba por cobrado. Aplicar un ajuste o generar no avisaba los meses anteriores al cambio que quedaban para revisar. La lista a revisar no tenía roles y, sin `contractId`, tomaba el primer contrato.
+- **Corrección:** en ese caso responde 409 `NO_PLACE_TO_COLLECT` con qué hacer (registrar el cobro por fuera y saldarlo con motivo); aplicar ajustes y generar devuelven `legacyToReview` y las pantallas lo avisan con el enlace al contrato; la lista tiene los roles de liquidaciones (con Lectura) y valida el contrato (400 o 404).
+- **Prueba de regresión:** CP-2812, CP-2813, CP-2814 y, para la corrección automática (novena revisión), CP-2821: su resultado trae `legacyToReview` y avisa a Admin y Gerente.
+- **Evidencia rojo/verde:** los e2e y las pruebas de pantalla fallaron contra la versión anterior y pasan con la corrección (29 nov).
+
+## DEF-540 — El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados
+
+- **Requisito afectado:** liquidación mensual; la entrega deja como estaba una liquidación ya emitida y la corrección de un provisorio mide solo el índice.
+- **Origen:** novena revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2817, CP-2818, CP-2820.
+- **Severidad:** media.
+- **Descripción:** con la entrega registrada después de aprobar el mes de la entrega, la cuenta armaba lo que corresponde con el fin real actual: un mes del tramo de un definitivo aprobado por 112.000 quedaba con −74.667 pendientes «a favor del inquilino», y el cierre ofrecía convertirlo en cargo. Lo mismo pasaba en la sugerencia de un mes anterior al cambio y en el cargo de un ajuste tardío.
+- **Corrección:** un mes ya emitido se arma con el fin que tenía al aprobarlo: si la entrega (fin real dentro de ese mes) se registró después de aprobarlo, por el mes entero; si se registró antes, prorrateado con esa fecha. Vale para la cuenta, la lista a revisar y el cargo de un ajuste tardío.
+- **Prueba de regresión:** CP-2817 a CP-2820.
+- **Evidencia rojo/verde:** los e2e de la entrega posterior fallaron contra la versión anterior (−70.659,68 y −71.169,68; sugerencia prorrateada) y pasan con la corrección; el de la entrega anterior (CP-2819) ya pasaba y queda como guarda (29 nov).

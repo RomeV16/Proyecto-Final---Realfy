@@ -1,11 +1,13 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { Injectable, Logger } from '@nestjs/common';
+import { NotificationsService } from '../notifications/notifications.service';
+import { notifyManagement } from '../messaging/notify-management';
 import Decimal from 'decimal.js';
 import { calculateAdjustment, calculateTrueUp, periodKey, todayInAR } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { resolveAdjustmentWindow } from './adjustment-window';
-import { ContractAdjustmentService, MissingIndexDataError } from './contract-adjustment.service';
+import { ContractAdjustmentService, MissingIndexDataError, type LegacyLeftToReview } from './contract-adjustment.service';
 
 /** Ajuste provisorio ya corregido con los valores oficiales. */
 export interface TrueUpApplied {
@@ -32,6 +34,8 @@ export interface TrueUpWaiting {
 export interface TrueUpRun {
   corrected: TrueUpApplied[];
   waiting: TrueUpWaiting[];
+  /** Meses aprobados antes del cambio que los definitivos creados dejaron para revisar a mano. */
+  legacyToReview?: LegacyLeftToReview;
 }
 
 /**
@@ -43,7 +47,7 @@ export interface TrueUpRun {
  * oficial para todos los meses crea el ajuste definitivo, enlazado por
  * `trueUpOfId`, y deja el alquiler en el valor oficial. No crea cargos en
  * liquidaciones: la diferencia retroactiva queda disponible en
- * `ContractAdjustmentService.getPendingTrueUps` para el armado de liquidaciones.
+ * la cuenta mes por mes de las liquidaciones (`ContractAdjustmentService.getPendingTrueUps`).
  */
 @Injectable()
 export class AdjustmentTrueUpService {
@@ -53,6 +57,7 @@ export class AdjustmentTrueUpService {
     private readonly prisma: PrismaService,
     private readonly adjustments: ContractAdjustmentService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Debe correr dentro del contexto de la inmobiliaria `tenantId` (como lo deja `TenantCron`). */
@@ -90,7 +95,31 @@ export class AdjustmentTrueUpService {
         );
       }
     }
+    if (run.corrected.length > 0) await this.noticeLegacyToReview(run, tenantId);
     return run;
+  }
+
+  /**
+   * Los meses aprobados antes del cambio que un definitivo nuevo toca no se cobran solos: se informan
+   * en el resultado y se avisa a Admin y Gerente, por contrato, con el enlace a su pestaña de ajustes.
+   * Un error del aviso no deshace la corrección.
+   */
+  private async noticeLegacyToReview(run: TrueUpRun, tenantId: string) {
+    try {
+      run.legacyToReview = await this.adjustments.legacyLeftToReview(run.corrected.map((c) => ({ contractId: c.contractId, adjustmentId: c.adjustmentId })));
+      for (const c of run.legacyToReview.contracts) {
+        const months = c.periods.map((p) => p.split('-').reverse().join('/')).join(', ');
+        await notifyManagement(this.prisma, this.notifications, tenantId, {
+          type: 'SystemAlert',
+          title: 'Meses para revisar a mano',
+          message: `La corrección de un ajuste provisorio dejó ${c.periods.length === 1 ? 'un mes anterior al cambio' : `${c.periods.length} meses anteriores al cambio`} para revisar a mano (${months}): no se cobran solos.`,
+          entityType: 'ContractRentReview',
+          entityId: c.contractId,
+        });
+      }
+    } catch (err) {
+      this.logger.error('Could not notice the months left to review', (err as Error).stack);
+    }
   }
 
   private async correct(provisional: any, tenantId: string): Promise<TrueUpApplied | null> {

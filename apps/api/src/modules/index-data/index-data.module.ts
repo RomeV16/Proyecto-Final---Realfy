@@ -8,8 +8,10 @@ import { AdjustmentTrueUpService } from './adjustment-trueup.service';
 import { AdjustmentBatchService } from './adjustment-batch.service';
 import { AdjustmentsScheduler } from './adjustments.scheduler';
 import { AdjustmentsController } from './adjustments.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
+  imports: [NotificationsModule],
   controllers: [IndexDataController, AdjustmentsController],
   providers: [
     IndexDataService,

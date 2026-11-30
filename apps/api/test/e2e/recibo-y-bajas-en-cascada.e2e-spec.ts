@@ -160,7 +160,11 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     const list = (await get(token, `/liquidaciones?contractId=${contract.id}&limit=100`).expect(200)).body.items as any[];
     const mar = list.find((l) => new Date(l.period).getUTCMonth() + 1 === 3);
     await post(token, `/liquidaciones/${mar.id}/line-items`, { type: 'Descuento', description: 'Bonificación total', amount: '100000' }).expect(201);
-    for (const status of ['Revision', 'Aprobada', 'Enviada']) await post(token, `/liquidaciones/${mar.id}/transition`, { status }).expect(200);
+    await post(token, `/liquidaciones/${mar.id}/transition`, { status: 'Revision' }).expect(200);
+    // Una bonificación cargada a mano no coincide con el contrato: se confirma con su motivo antes de aprobar.
+    const { fingerprint } = (await get(token, `/liquidaciones/${mar.id}`).expect(200)).body.rentCheck;
+    await post(token, `/liquidaciones/${mar.id}/rent-lines/confirm`, { reason: 'Bonificación total acordada', fingerprint }).expect(200);
+    for (const status of ['Aprobada', 'Enviada']) await post(token, `/liquidaciones/${mar.id}/transition`, { status }).expect(200);
     await post(token, `/liquidaciones/${mar.id}/close-without-payment`).expect(200);
     const { textos, flat } = await documento(token, mar.id);
     expect(textos).toEqual(expect.arrayContaining(['LIQUIDACIÓN', 'Cerrada sin cobro', 'Estado: Pagada']));

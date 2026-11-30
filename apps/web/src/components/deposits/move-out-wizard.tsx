@@ -16,6 +16,7 @@ import { downloadFile } from '@/lib/download';
 import { formatNumber } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
+import { RentDifferences } from '@/components/contracts/rent-differences';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -180,6 +181,8 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
         <p className="mt-1 text-sm text-[var(--color-muted)]">{t(`steps.${step === 'loading' ? 'date' : step}`)}</p>
       </DialogHeader>
       <DialogBody className="space-y-4">
+        {/* La diferencia de alquiler pendiente (corrección de un provisorio) se ve antes de cerrar el egreso. */}
+        <RentDifferences contractId={contractId} pendingOnly readOnly />
         {error != null && <ErrorNotice error={error} fallback={t('error')} />}
 
         {step === 'loading' && <p className="text-sm text-[var(--color-muted)]">{tCommon('loading')}</p>}
