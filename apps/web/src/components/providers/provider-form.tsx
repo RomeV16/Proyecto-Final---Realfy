@@ -9,6 +9,7 @@ import { Link } from '@/i18n/navigation';
 import { optionalText, withoutUndefined, type FormMode } from '@/lib/form-body';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DeletedOwnerNotice, deletedOwnerOf } from '@/components/restore/deleted-owner-notice';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -142,7 +143,12 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="w-full max-w-2xl space-y-6">
-      {error != null && <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : tForm('error')} />}
+      {error != null &&
+        (deletedOwnerOf(error) ? (
+          <DeletedOwnerNotice error={error} />
+        ) : (
+          <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : tForm('error')} />
+        ))}
 
       <div className="card-lux p-6 space-y-5">
         <div>

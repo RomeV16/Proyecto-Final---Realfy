@@ -5,6 +5,7 @@ import { FiscalCondition, PayoutMethod, PersonType } from '@realfy/shared';
 import { personFormSchema } from '@realfy/shared/schemas';
 import { apiClient } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DeletedOwnerNotice, deletedOwnerOf } from '@/components/restore/deleted-owner-notice';
 import { FormShell } from '@/components/ui/form-shell';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -99,7 +100,12 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
       submitBusy={submitting}
       secondaryAction={onCancel ? { label: tCommon('cancel'), onClick: onCancel } : undefined}
     >
-      {formError != null && <ErrorNotice error={formError} fallback={tForm('error')} />}
+      {formError != null &&
+        (deletedOwnerOf(formError) ? (
+          <DeletedOwnerNotice error={formError} />
+        ) : (
+          <ErrorNotice error={formError} fallback={tForm('error')} />
+        ))}
       <FormShell.Section title={tForm('personalInfo')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('firstName')} required error={errors.firstName}>
