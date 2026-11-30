@@ -1,5 +1,6 @@
 import { deflateSync } from 'node:zlib';
 import { BadRequestException } from '@nestjs/common';
+import { PDF_VARIANTS, manyBareStreams, manyFlateStreams, objectStreamPdf } from './pdf-samples.testing';
 import { findPdfActiveContent, sniffFile } from './sniff';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -121,5 +122,113 @@ describe('CP-3354 — PDF con contenido activo o cifrado', () => {
 
   it('palabras parecidas no cuentan: /JSONData, /Launcher y un texto que dice JavaScript entre paréntesis', () => {
     expect(sniffFile(pdf('<< /JSONData 1 /Launcher 2 /Title (manual de JavaScript) >>')).kind).toBe('pdf');
+  });
+});
+
+/** Tiempo de la mejor de tres corridas (la máquina compartida mete ruido). */
+function bestTime(fn: () => unknown): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 3; i++) {
+    const start = process.hrtime.bigint();
+    try {
+      fn();
+    } catch {
+      // el resultado no importa acá: solo el tiempo
+    }
+    best = Math.min(best, Number(process.hrtime.bigint() - start) / 1e6);
+  }
+  return best;
+}
+
+function responseOf(fn: () => unknown): { error: string; message: string; cause?: string } {
+  try {
+    fn();
+  } catch (err) {
+    return (err as BadRequestException).getResponse() as { error: string; message: string; cause?: string };
+  }
+  throw new Error('se esperaba un rechazo');
+}
+
+describe('CP-3382 — el escaneo de un PDF es lineal (H1: un archivo armado no bloquea el proceso)', () => {
+  it('el archivo del revisor (stream/endstream repetidos sin ningún obj) de 2 MB se resuelve en menos de 1 s, rechazado por demasiados flujos', () => {
+    const attack = manyBareStreams(2 * 1024 * 1024);
+    expect(bestTime(() => sniffFile(attack))).toBeLessThan(1000);
+    expect(codeOf(() => sniffFile(attack))).toBe('PDF_UNVERIFIABLE');
+  });
+
+  it('el tiempo crece linealmente: el doble de flujos comprimidos tarda menos del triple y medio', () => {
+    const small = manyFlateStreams(1500, 1000);
+    const large = manyFlateStreams(3000, 1000);
+    expect(sniffFile(small).kind).toBe('pdf');
+    const t1 = bestTime(() => sniffFile(small));
+    const t2 = bestTime(() => sniffFile(large));
+    expect(t2).toBeLessThan(2000);
+    expect(t2 / Math.max(t1, 1)).toBeLessThan(3.5);
+  });
+
+  it('un PDF de 8 MB con un solo flujo grande se resuelve en menos de 1 s', () => {
+    const big = Buffer.concat([
+      pdf('<< /Type /Catalog >>'),
+      Buffer.from('4 0 obj\n<< /Length 8388608 >>\nstream\n', 'latin1'),
+      Buffer.alloc(8 * 1024 * 1024, 0x41),
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]);
+    expect(bestTime(() => sniffFile(big))).toBeLessThan(1000);
+  });
+});
+
+describe('CP-3383 — las cuatro evasiones del revisor (H2) no esconden el contenido activo', () => {
+  it.each(PDF_VARIANTS)('variante %s: la acción JavaScript dentro del flujo de objetos se rechaza', (variant) => {
+    expect(codeOf(() => sniffFile(objectStreamPdf(variant)))).toBe('PDF_ACTIVE_CONTENT');
+  });
+
+  it.each(PDF_VARIANTS)('variante %s sin acción: se acepta (el escaneo lee bien el flujo, también con predictor)', (variant) => {
+    expect(sniffFile(objectStreamPdf(variant, { active: false })).kind).toBe('pdf');
+  });
+
+  it('SubmitForm, ImportData, GoToR y GoToE también son acciones', () => {
+    for (const action of ['SubmitForm', 'ImportData', 'GoToR', 'GoToE']) {
+      expect([action, codeOf(() => sniffFile(pdf(`<< /A << /S /${action} /F (x) >> >>`)))]).toEqual([action, 'PDF_ACTIVE_CONTENT']);
+    }
+  });
+
+  it('un predictor TIFF en un flujo comprimido no se puede verificar', () => {
+    const packed = deflateSync(Buffer.from('x'.repeat(64), 'latin1'));
+    const tiff = Buffer.concat([
+      Buffer.from(`%PDF-1.7\n4 0 obj\n<< /Length ${packed.length} /Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 8 >> >>\nstream\n`, 'latin1'),
+      packed,
+      Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+    ]);
+    expect(codeOf(() => sniffFile(tiff))).toBe('PDF_UNVERIFIABLE');
+  });
+});
+
+describe('CP-3384 — el rechazo dice la causa y la regla es por propósito (B13)', () => {
+  const encrypted = Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Encrypt 9 0 R /Root 1 0 R >>\n%%EOF\n', 'latin1');
+
+  it('el mensaje dice la causa concreta: protegido con contraseña, acciones o archivos adjuntos', () => {
+    expect(responseOf(() => sniffFile(encrypted))).toMatchObject({
+      error: 'PDF_ENCRYPTED',
+      cause: 'encrypted',
+      message: expect.stringContaining('contraseña'),
+    });
+    expect(responseOf(() => sniffFile(pdf('<< /OpenAction << /S /JavaScript /JS (x) >> >>')))).toMatchObject({
+      error: 'PDF_ACTIVE_CONTENT',
+      cause: 'actions',
+      message: expect.stringContaining('acciones'),
+    });
+    expect(responseOf(() => sniffFile(pdf('<< /Names << /EmbeddedFiles 4 0 R >> >>')))).toMatchObject({
+      error: 'PDF_ACTIVE_CONTENT',
+      cause: 'attachments',
+      message: expect.stringContaining('adjuntos'),
+    });
+    expect(responseOf(() => sniffFile(pdf('<< /AcroForm << /XFA 5 0 R >> >>')))).toMatchObject({ cause: 'xfa' });
+  });
+
+  it('un propósito que admite PDF cifrados o con acciones los deja pasar; por defecto se rechazan', () => {
+    expect(sniffFile(encrypted, ['pdf'], { rejectEncrypted: false, rejectActive: true }).kind).toBe('pdf');
+    const js = pdf('<< /OpenAction << /S /JavaScript /JS (x) >> >>');
+    expect(sniffFile(js, ['pdf'], { rejectEncrypted: true, rejectActive: false }).kind).toBe('pdf');
+    expect(codeOf(() => sniffFile(js, ['pdf']))).toBe('PDF_ACTIVE_CONTENT');
   });
 });
