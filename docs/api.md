@@ -171,13 +171,15 @@ los 503 `FILES_BUSY`, uno por usuario y minuto (los demás se cuentan en el regi
 **Guardar un archivo** (lo usan los flujos que se muden al almacén; hoy no hay una ruta de subida): el tipo sale del
 contenido (JPEG, PNG, WebP o PDF). Topes: 10 MB una imagen; un PDF, según el propósito: 10 MB un documento de persona,
 15 MB un documento del contrato, 5 MB una boleta (413 `FILE_TOO_LARGE`). Un PDF pasa una barrera barata en los bytes y
-después la revisión que decide, en un hilo aparte: la estructura completa del archivo y pdf.js (ADR-0024). Según la
+después la revisión que decide, en un hilo aparte: el analizador de la estructura, pdf.js y la comparación de lo que leyeron los dos (ADR-0024). Según la
 regla del propósito (hoy todos), se rechaza con 400 y una `cause`: `PDF_ENCRYPTED` (`encrypted`: protegido con
 contraseña), `PDF_ACTIVE_CONTENT` (`actions`: toda acción que no sea ir a una página del documento o un enlace http(s),
 también un enlace `mailto:`, `file:` o relativo; `attachments`; `xfa`) o `PDF_UNVERIFIABLE` (`unverifiable`: no se
 pudo interpretar con certeza dentro de los topes). El mensaje le dice al usuario qué hacer. Cada PDF ocupa un hilo: se
 admiten 20 por minuto por usuario y 60 por inmobiliaria (429 `PDF_UPLOAD_RATE_LIMITED` con `retryAfterSeconds`); con
-los hilos ocupados y la cola llena o 10 s de espera, 503 `FILES_BUSY`.
+los hilos ocupados y la cola llena o 10 s de espera, 503 `FILES_BUSY` (una inmobiliaria no ocupa los dos hilos a la
+vez ni más de la mitad de la cola). La revisión reduce el riesgo, no lo elimina: antes de conectar una subida rigen
+las condiciones previas del ADR-0024.
 
 ## Autenticación
 

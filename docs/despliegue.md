@@ -415,12 +415,17 @@ FROM stored_files GROUP BY 1 ORDER BY 1;
 
 **Revisión de los PDF.** Cada PDF que se guarde se revisa en un grupo de dos hilos (`worker_threads`) que corren
 `dist/pdf-inspector.worker.js`, un segundo archivo que deja el build junto a `dist/main.js` (la imagen lleva todo
-`dist`): la estructura completa del archivo y después pdf.js, con 5 s, 256 MB, 200 páginas y 2000 anotaciones como
-máximo por PDF, una cola de 8 y 10 s de espera (al pasarlas, 503 `FILES_BUSY`). El servicio necesita además
-`node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de boletas). Lo que no se puede revisar dentro de
-esos topes se rechaza como `PDF_UNVERIFIABLE`, y el motivo queda en el registro de la API (`PDF rechazado (...)`).
-Al arrancar, la API revisa un PDF mínimo: si el hilo no arranca (falta el archivo del trabajador o `unpdf`),
-`/api/health` responde 503 con `"pdf":"unavailable"` y Railway no reemplaza el despliegue que funciona.
+`dist`): el analizador de la estructura, pdf.js y la comparación de lo que leyeron los dos (ADR-0024), con 5 s,
+256 MB, 200 páginas y 2000 anotaciones como máximo por PDF, una cola de 8 y 10 s de espera (al pasarlas, 503
+`FILES_BUSY`). Una inmobiliaria no ocupa los dos hilos a la vez ni más de la mitad de la cola. El servicio necesita
+además `node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de boletas). En producción el trabajador es
+siempre el compilado: sin él no arranca (en desarrollo y pruebas, el fuente con ts-node). Lo que no se puede revisar
+dentro de esos topes se rechaza como `PDF_UNVERIFIABLE`, y el motivo queda en el registro de la API (`PDF rechazado
+(...)`). Al arrancar, la API revisa un PDF mínimo: si el hilo no arranca (falta el archivo del trabajador o `unpdf`, o
+la versión de pdf.js no tiene el lugar donde se engancha la comparación), `/api/health` responde 503 con
+`"pdf":"unavailable"` y Railway no reemplaza el despliegue que funciona. **Actualizar `unpdf`** (hoy 1.8.1, versión
+fija) exige revisar ese enganche (`pdf-inspector.worker.ts`) y correr las pruebas del inspector: si cambió, la salud
+lo dice antes de desplegar.
 
 Tiempos medidos con el trabajador compilado, en local (2026-11-30): arrancar un hilo, 0,1 a 1,6 s (se paga una vez);
 un escaneo de 2 páginas, 2 ms; de 30 páginas (12 MB), 40 ms; de 12 páginas a 300 ppp (17 MB), 45 ms; un documento de
@@ -443,6 +448,13 @@ y, ya desplegado, `curl https://<api>/api/health` responde `"pdf":"ready"`.
 uso del piloto crece poco; los 404 por ids inexistentes se registran con tope por usuario y hora, y los 503
 `FILES_BUSY`, uno por usuario y minuto, para que nadie la llene. La retención (la IP y el navegador del personal son datos personales) se va a hacer con particiones mensuales
 que el dueño de la base quita con su propio procedimiento, cuando haga falta.
+
+**Antes de conectar una subida de PDF al almacén** (documentos de persona, y sobre todo boletas recibidas por correo
+de remitentes externos), el pedido que la conecte tiene que cumplir las condiciones previas del ADR-0024: normalizar
+el PDF antes de guardarlo (reescribirlo con una herramienta como `qpdf`, sin flujos de objetos, con los flujos
+descomprimidos y sin actualizaciones incrementales, y revisar el resultado; o convertir a imágenes los documentos de
+identidad), probar contra lectores de escritorio reales y ampliar la prueba diferencial a los valores. Hasta entonces,
+ningún flujo guarda PDF en el almacén.
 
 **Pendiente de este almacén:** la API sigue usando las credenciales generales del almacenamiento (el usuario propio
 `realfy-api`, limitado a sus buckets, llega con el cambio de proveedor), y si el proceso muere entre la escritura de un
