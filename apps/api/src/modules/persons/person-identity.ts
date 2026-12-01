@@ -141,7 +141,7 @@ const toMatch = (row: MatchRow, field: PersonMatch['field']): PersonMatch => ({
   deleted: row.deleted,
 });
 
-const ROLES_OF = Prisma.sql`ARRAY(SELECT r.role::text FROM person_role_assignments r WHERE r."personId" = p.id)`;
+const ROLES_OF = Prisma.sql`ARRAY(SELECT r.role::text FROM person_role_assignments r WHERE r."personId" = p.id AND r."deletedAt" IS NULL)`;
 
 /** Los 11 dígitos de un CUIT o CUIL, o `null` si no hay o están incompletos. */
 const cuitDigits = (value: string | null | undefined): string | null => {
