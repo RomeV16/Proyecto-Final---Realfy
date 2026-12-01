@@ -297,7 +297,7 @@ export class AuthService {
   async me(userId: string) {
     const user = await this.prisma.baseClient.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, firstName: true, lastName: true, roles: true, tenantId: true },
+      select: { id: true, email: true, firstName: true, lastName: true, roles: true, tenantId: true, locale: true },
     });
     if (!user) {
       throw new UnauthorizedException({ error: 'UNAUTHORIZED', message: 'User not found' });

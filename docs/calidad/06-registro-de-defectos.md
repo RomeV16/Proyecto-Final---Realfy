@@ -6889,7 +6889,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3499.
 - **Evidencia rojo/verde:** el detalle de un lote mostraba el mensaje crudo de la API en las 25 situaciones que manda el importador; con la corrección cada una sale traducida y con sus datos. Las pruebas de fila se escribieron junto con el código (no se corrieron en rojo por separado). Ejecutado en local (30 nov).
 
-### DEF-676 - Las operaciones en lote perdían `params` y `detail` y en inglés el error volvía en español
+### DEF-680 - Las operaciones en lote perdían `params` y `detail` y en inglés el error volvía en español
 
 - **Síntoma:** al aprobar o enviar liquidaciones en lote con la pantalla en inglés, el motivo de `BULK_DISCOUNT_EXCESS` y `SETTLEMENT_AFTER_CONTRACT_END` salía en español (el mensaje del servidor); lo mismo podía pasar con las filas rechazadas de la carga masiva de cargos y de boletas.
 - **Causa raíz:** los tres lugares que reenvían el error de cada fila (`processBulk`, `ChargesService.bulk`, `toRowError`) copiaban solo el código y el mensaje; la traducción pedía datos (`{excessMoney}`, `{endDate}`) que la falla no traía, y la pantalla caía al mensaje del servidor.
