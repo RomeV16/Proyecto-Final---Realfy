@@ -1717,6 +1717,9 @@ model Liquidacion {
   rentConfirmationCollectsDifference Boolean           @default(false)
   createdAt                          DateTime          @default(now())
   updatedAt                          DateTime          @updatedAt
+  /// Eliminación lógica de un borrador (ADR-0020). `deletedById` es el usuario, sin clave foránea. Una emitida nunca se elimina.
+  deletedAt                          DateTime?
+  deletedById                        String?
 
   contract        Contract                @relation(fields: [contractId], references: [id], onDelete: Cascade)
   lineItems       LiquidacionLineItem[]
@@ -1727,11 +1730,14 @@ model Liquidacion {
   settledPenalties Penalty[]       @relation("PenaltySettledLiquidacion")
   pendingCharges   PendingCharge[]
 
-  @@unique([contractId, period])
+  /// Hay una sola liquidación viva por contrato y período: índice único parcial `liquidaciones_contractId_period_key`
+  /// (`WHERE "deletedAt" IS NULL`), creado en la migración `20261201141452_eliminacion_logica_borradores_de_liquidacion`. Prisma no modela índices parciales:
+  /// no agregar `@@unique([contractId, period])`, que volvería a contar los borradores eliminados y bloquearía regenerar el mes.
   @@unique([tenantId, receiptSeq])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([tenantId, contractId, period])
+  @@index([tenantId, deletedAt])
   @@map("liquidaciones")
 }
 
