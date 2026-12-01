@@ -1,5 +1,7 @@
 import { BillChannel, BillDocumentStatus } from '@realfy/shared';
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { FileTooLargeError } from '../../common/file-crypto/errors';
 import { BillIntakeService, toBillInput, toStoredData } from './bill-intake.service';
 import { MAX_DECODED_PDF_BYTES } from '../../common/files/pdf-decode-budget';
 import { decompressionBombPdf } from '../../common/files/pdf-samples.testing';
@@ -50,6 +52,11 @@ function build(opts: { services?: { id: string; providerKey: string; accountNumb
         Object.assign(doc, data);
         return doc;
       }),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        const at = docs.findIndex((d) => d.id === where.id);
+        if (at >= 0) docs.splice(at, 1);
+        return { count: at >= 0 ? 1 : 0 };
+      }),
     },
     service: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -68,7 +75,7 @@ function build(opts: { services?: { id: string; providerKey: string; accountNumb
   };
   const prisma = { client };
   const tenantContext = { getTenantId: () => TENANT, getUserId: () => 'user-1' };
-  const storage = { keyFor: jest.fn((t: string, sha: string) => `bill-documents/${t}/${sha}.pdf`), put: jest.fn().mockResolvedValue(undefined) };
+  const storage = { store: jest.fn(async () => ({ id: 'file-1', thumbnailId: null })), remove: jest.fn().mockResolvedValue(undefined) };
   const bills = {
     createAutomatic: jest.fn(async (_tx: unknown, input: any) => {
       created.push(input);
@@ -100,8 +107,9 @@ describe('BillIntakeService: circuito único', () => {
     expect(created).toEqual([
       expect.objectContaining({ serviceId: 'svc-1', documentId: 'doc-1', period: '2026-11-01', amount: '12345.67', dueDate: '2026-12-14' }),
     ]);
-    expect(storage.put).toHaveBeenCalledWith(expect.stringMatching(/^bill-documents\/tenant-1\/[0-9a-f]{64}\.pdf$/), expect.any(Buffer));
+    expect(storage.store).toHaveBeenCalledWith({ purpose: 'BillPdf', ownerId: 'doc-1', content: expect.any(Buffer), originalName: 'boleta.pdf' });
     expect(docs[0]).toMatchObject({
+      fileId: 'file-1',
       providerKey: 'muni-cordoba',
       accountNumber: 'I0000001',
       serviceId: 'svc-1',
@@ -119,7 +127,7 @@ describe('BillIntakeService: circuito único', () => {
     expect(second.duplicate).toBe(true);
     expect(second.document).toEqual(first.document);
     expect(created).toHaveLength(1);
-    expect(storage.put).toHaveBeenCalledTimes(1);
+    expect(storage.store).toHaveBeenCalledTimes(1);
     expect(client.billDocument.create).toHaveBeenCalledTimes(1);
   });
 
@@ -137,6 +145,46 @@ describe('BillIntakeService: circuito único', () => {
     const { service, client } = build();
     client.billDocument.create.mockRejectedValueOnce(new Error('db caída'));
     await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toThrow('db caída');
+  });
+
+  it('CP-3969 — el documento nuevo no guarda clave del almacenamiento: apunta solo al archivo cifrado', async () => {
+    const { service, client } = build();
+    await service.intake(upload(muniCurrentLines()), NOW);
+    expect(client.billDocument.create.mock.calls[0][0].data).not.toHaveProperty('storageKey');
+  });
+
+  it.each([
+    ['PDF_ENCRYPTED', new BadRequestException({ error: 'PDF_ENCRYPTED', cause: 'encrypted' })],
+    ['PDF_ACTIVE_CONTENT', new BadRequestException({ error: 'PDF_ACTIVE_CONTENT', cause: 'actions' })],
+    ['PDF_UNVERIFIABLE', new BadRequestException({ error: 'PDF_UNVERIFIABLE', cause: 'unverifiable' })],
+    ['FILE_TOO_LARGE', new FileTooLargeError(5 * 1024 * 1024)],
+  ])('CP-3970 — un PDF que el almacén rechaza (%s) queda en revisión sin archivo y sin leerle el texto', async (code, error) => {
+    const { service, docs, created } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(error);
+    const result = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(result.document).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', billIds: [] });
+    expect(docs[0]).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', data: { warnings: [code] } });
+    expect(docs[0]).not.toHaveProperty('fileId');
+    expect(created).toHaveLength(0);
+  });
+
+  it('CP-3971 — un fallo transitorio del almacén (revisión ocupada) deshace el documento y se propaga: el reintento lo recibe de nuevo', async () => {
+    const { service, docs } = build();
+    ((service as any).files.store as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException({ error: 'FILES_BUSY' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(docs).toHaveLength(0);
+    const retried = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(retried.duplicate).toBe(false);
+    expect(retried.document.status).toBe(BillDocumentStatus.Procesada);
+  });
+
+  it('CP-3972 — si no se puede enlazar el archivo al documento, el archivo se elimina y el documento se deshace', async () => {
+    const { service, docs, client, storage } = build();
+    client.billDocument.update.mockRejectedValueOnce(new Error('db caída'));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toThrow('db caída');
+    expect(storage.remove).toHaveBeenCalledWith('file-1');
+    expect(docs).toHaveLength(0);
   });
 
   it('la boleta ya cargada con el mismo importe deja el documento Duplicada y no crea nada', async () => {

@@ -14,7 +14,8 @@ const DEFAULT_MATRIX: Record<FilePurpose, UserRole[]> = {
   ContractDocument: [A, G],
   TicketPhoto: ROLES,
   PropertyPhoto: ROLES,
-  LibroIva: [A, G, UserRole.Liquidaciones, UserRole.Lectura],
+  // Los mismos roles que generan y bajan el libro (invoices.controller): el de solo lectura no lo abre.
+  LibroIva: [A, G, UserRole.Liquidaciones],
   BillPdf: [A, G, UserRole.Liquidaciones, UserRole.Lectura],
 };
 
@@ -74,6 +75,17 @@ describe('CP-3355 — FileAccessPolicy del personal: la tabla del §4.1 completa
     // persons.document (los números de DNI y CUIT) no gobierna los archivos.
     const noDocNumbers = { ...DEFAULT_READ_POLICY, 'persons.document': [A] };
     expect(decide(G, 'PersonDocument', noDocNumbers).allowed).toBe(true);
+  });
+
+  it('CP-3973 — el Libro IVA lo abren Admin, Gerente y Liquidaciones; Lectura, Ventas, Soporte y Marketing, no (ROLE), y la boleta además Lectura', () => {
+    for (const role of [UserRole.Lectura, UserRole.Ventas, UserRole.Soporte, UserRole.Marketing]) {
+      expect(decide(role, 'LibroIva')).toEqual({ allowed: false, reason: 'ROLE' });
+    }
+    expect(decide(UserRole.Lectura, 'BillPdf').allowed).toBe(true);
+    expect(PURPOSE_RULES.LibroIva.kinds).toEqual(['xlsx']);
+    expect(PURPOSE_RULES.BillPdf.pdf.allowMailto).toBe(true);
+    // El resto de los propósitos no admiten mailto.
+    for (const purpose of FILE_PURPOSES.filter((p) => p !== 'BillPdf')) expect(PURPOSE_RULES[purpose].pdf.allowMailto).not.toBe(true);
   });
 
   it('el Libro IVA exige además el recurso invoices; la boleta no', () => {

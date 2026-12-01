@@ -113,6 +113,16 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     expect(await inspector.inspect(pdfWithLinkAction('<< /S /URI /URI (https://example.com/) >>'), RULES)).toEqual({ ok: true });
   });
 
+  it('CP-3974 — un enlace mailto: solo pasa en un propósito que lo admite (las boletas), por el hilo completo (estructura y pdf.js)', async () => {
+    const MAIL = { ...RULES, allowMailto: true };
+    const link = (uri: string) => pdfWithLinkAction(`<< /S /URI /URI (${uri}) >>`);
+    expect(await inspector.inspect(link('mailto:atencion@proveedor.example'), MAIL)).toEqual({ ok: true });
+    expect(await inspector.inspect(link('mailto:atencion@proveedor.example?subject=Consulta&body=Hola'), MAIL)).toEqual({ ok: true });
+    expect(await inspector.inspect(link('mailto:atencion@proveedor.example'), RULES)).toEqual({ ok: false, cause: 'actions' });
+    expect(await inspector.inspect(link('mailto:atencion@proveedor.example?attach=/etc/passwd'), MAIL)).toEqual({ ok: false, cause: 'actions' });
+    expect(await inspector.inspect(link('file:///C:/Windows/calc.exe'), MAIL)).toEqual({ ok: false, cause: 'actions' });
+  });
+
   it('CP-3419 — un catálogo con Launch escondido donde el analizador no lee: pdf.js solo lo deja pasar; con la estructura, no', async () => {
     // pdf.js carga el catálogo escondido (lo muestra la variante con JavaScript) pero no expone el Launch.
     expect(await inspector.inspect(hiddenObjectPdf('stream-repair'), RULES, { readerOnly: true })).toEqual({ ok: true });

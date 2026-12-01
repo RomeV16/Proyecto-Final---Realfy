@@ -207,6 +207,29 @@ describe('BillDocumentDetailScreen', () => {
     expect(screen.getByText('10/2026')).toBeInTheDocument();
   });
 
+  it('CP-3980 — un PDF del almacén cifrado se abre y se baja por la API: sin visor ni enlace firmado, y sin pedir el enlace temporal', async () => {
+    const fileHandler = vi.fn(() => ({ url: 'https://storage.demo/no-debe-pedirse.pdf' }));
+    route({ '/bills-intake/documents/d1/file': fileHandler, '/bills-intake/documents/d1': () => detail({ fileId: 'f-9' }) });
+    renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
+    const open = await screen.findByRole('link', { name: 'Abrir el PDF en otra pestaña' });
+    expect(open.getAttribute('href')).toMatch(/\/files\/f-9\?disposition=inline$/);
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('link', { name: 'Descargar el PDF' }).getAttribute('href')).toMatch(/\/files\/f-9$/);
+    expect(screen.queryByTitle('PDF de la boleta recibida')).not.toBeInTheDocument();
+    expect(fileHandler).not.toHaveBeenCalled();
+  });
+
+  it('CP-3981 — un PDF que el almacén rechazó queda en revisión sin archivo y dice el motivo en palabras', async () => {
+    route({
+      '/bills-intake/documents/d1': () =>
+        detail({ hasFile: false, fileId: null, reason: 'FILE_REJECTED', data: { lines: [], warnings: ['PDF_ENCRYPTED'] } }),
+    });
+    renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
+    expect(await screen.findByText(/El PDF no se guardó: no es de un tipo o tamaño admitido/)).toBeInTheDocument();
+    expect(screen.getByText('El PDF está protegido con contraseña o cifrado.')).toBeInTheDocument();
+    expect(screen.getByText('Este documento no tiene un PDF guardado.')).toBeInTheDocument();
+  });
+
   it('CP-1853 (DEF-265) — los avisos de lectura se muestran en palabras, no con el código interno', async () => {
     route({
       ...fileRoute,

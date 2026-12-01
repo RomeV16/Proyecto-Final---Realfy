@@ -39,9 +39,9 @@ const PENDING_URL_FIELDS: Record<string, string> = {
   'TicketAttachment.thumbnailUrl': 'S9: ya no se escribe (S5); los adjuntos anteriores la conservan hasta migrarlos (S8)',
   'PropertyMedia.url': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
   'PropertyMedia.thumbnailUrl': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
-  'LibroIvaExport.s3Key': 'S7: Libro IVA sobre StoredFile',
-  'LibroIvaExport.fileUrl': 'S7: Libro IVA sobre StoredFile',
-  'BillDocument.storageKey': 'S7: boletas sobre StoredFile',
+  'LibroIvaExport.s3Key': 'S9: ya no se escribe (S7); los libros anteriores la conservan hasta migrarlos (S8)',
+  'LibroIvaExport.fileUrl': 'S9: ya no se escribe (S7); los libros anteriores la conservan hasta migrarlos (S8)',
+  'BillDocument.storageKey': 'S9: ya no se escribe (S7); los documentos anteriores la conservan hasta migrarlos (S8)',
   'Liquidacion.pdfUrl': 'S9: nunca se escribe',
   'OwnerStatement.pdfUrl': 'S9: nunca se escribe',
   'OwnerRendicion.pdfUrl': 'S9: nunca se escribe',
@@ -52,12 +52,11 @@ const PENDING_URL_FIELDS: Record<string, string> = {
 const PENDING_SDK_FILES: Record<string, string> = {
   'common/media/s3.service.ts': 'S9: se retiran getObjectUrl y getPresignedUrl',
   'common/media/media.service.ts': 'S5: las fotos de reclamos todavía suben por uploadProcessed',
-  'modules/bills-intake/bill-document-storage.service.ts': 'S7: boletas',
+  'modules/bills-intake/bill-document-storage.service.ts': 'S9: solo da el enlace de lectura de las boletas anteriores al almacén; se retira con las columnas',
 };
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
 const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
-  'modules/bills-intake/bills-intake.controller.ts': 'S7: boletas',
   'modules/import-export/import-export.controller.ts': 'no guarda el archivo: lo lee en memoria y lo descarta',
 };
 

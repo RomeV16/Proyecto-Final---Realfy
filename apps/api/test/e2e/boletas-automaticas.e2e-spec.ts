@@ -7,6 +7,9 @@ import { AppModule } from '../../src/app.module';
 import { S3Service } from '../../src/common/media/s3.service';
 import { MAX_DECODED_PDF_BYTES } from '../../src/common/files/pdf-decode-budget';
 import { decompressionBombPdf } from '../../src/common/files/pdf-samples.testing';
+import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
+import { FakeObjectStorage } from '../helpers/fake-object-storage';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { BillFetchScheduler } from '../../src/modules/bills-intake/bill-fetch.scheduler';
 import { BillFetcherRegistry } from '../../src/modules/bills-intake/bill-fetcher.registry';
@@ -40,18 +43,21 @@ function currentCedulon(over: { amount?: string; objeto?: string } = {}) {
 describe('Obtención automática de boletas (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  const stored = new Map<string, Buffer>();
+  /** El almacén cifrado de archivos (ADR-0024): un almacenamiento en memoria en lugar del bucket privado. */
+  const files = new FakeObjectStorage();
   let savedSecret: string | undefined;
 
   beforeAll(async () => {
     savedSecret = process.env.INBOX_EMAIL_INGEST_SECRET;
+    // El almacenamiento anterior solo sirve para ver los documentos viejos (con clave y sin archivo cifrado).
     const fakeS3 = {
-      upload: jest.fn(async (key: string, body: Buffer) => void stored.set(key, body)),
       getPresignedUrl: jest.fn(async (key: string) => `https://storage.test/${key}?sig=abc`),
     };
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(S3Service)
       .useValue(fakeS3)
+      .overrideProvider(OBJECT_STORAGE)
+      .useValue(files)
       .overrideProvider(PdfTextService)
       .useValue(new NodePdfTextService())
       .compile();
@@ -70,7 +76,7 @@ describe('Obtención automática de boletas (e2e)', () => {
 
   beforeEach(async () => {
     process.env.INBOX_EMAIL_INGEST_SECRET = SECRET;
-    stored.clear();
+    files.objects.clear();
     await cleanDatabase(prisma);
   });
 
@@ -147,7 +153,7 @@ describe('Obtención automática de boletas (e2e)', () => {
       const first = await upload(token, [{ name: 'cedulon.pdf', content: pdf }]).expect(200);
       expect(first.body.results[0]).toMatchObject({ fileName: 'cedulon.pdf', duplicate: false, status: BillDocumentStatus.Procesada, reason: null });
       const documentId = first.body.results[0].id;
-      expect(stored.size).toBe(1);
+      expect(files.objects.size).toBe(1);
 
       const bills = (await get(token, `/service-bills?serviceId=${svc.id}`).expect(200)).body.items;
       expect(bills).toHaveLength(1);
@@ -161,12 +167,13 @@ describe('Obtención automática de boletas (e2e)', () => {
       expect((await get(token, `/service-bills?serviceId=${svc.id}`)).body.total).toBe(1);
 
       const detail = (await get(token, `/bills-intake/documents/${documentId}`).expect(200)).body;
-      expect(detail).toMatchObject({ channel: BillChannel.Archivo, providerKey: 'muni-cordoba', accountNumber: 'I0000001', serviceId: svc.id, hasFile: true });
+      expect(detail).toMatchObject({ channel: BillChannel.Archivo, providerKey: 'muni-cordoba', accountNumber: 'I0000001', serviceId: svc.id, hasFile: true, fileId: expect.any(String) });
       expect(detail.bills).toHaveLength(1);
       expect(detail.storageKey).toBeUndefined();
       expect(detail.data.lines).toHaveLength(1);
+      // El PDF es un archivo cifrado: la ruta de transición entrega su id, nunca un enlace al almacenamiento.
       const file = await get(token, `/bills-intake/documents/${documentId}/file`).expect(200);
-      expect(file.body.url).toContain('https://storage.test/bill-documents/');
+      expect(file.body).toEqual({ fileId: detail.fileId });
     });
 
     it('CP-1327 un servicio importado con la cuenta en otro formato encuentra la boleta cuyo PDF la trae distinto', async () => {
@@ -292,6 +299,126 @@ describe('Obtención automática de boletas (e2e)', () => {
       const { token, slug } = await agency('a');
       const res = await mail({ tenantSlug: slug, messageId: '<sin-adjunto@demo.test>', from: 'proveedor@demo.test', attachments: [] }).expect(200);
       expect((await get(token, `/bills-intake/documents/${res.body.documents[0].id}/file`).expect(404)).body.error).toBe('DOCUMENT_FILE_NOT_FOUND');
+    });
+  });
+
+  describe('PDF en el almacén cifrado (S7)', () => {
+    const binary = (res: any, cb: (e: Error | null, b: Buffer) => void) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    };
+    const open = (token: string, fileId: string) => http().get(`/api/files/${fileId}`).set(auth(token)).buffer(true).parse(binary);
+    /** Un PDF de boleta con un nombre de acción activa escrito en claro (la primera barrera lo corta). */
+    const activePdf = () => Buffer.concat([currentCedulon().pdf, Buffer.from('\n% /JavaScript\n', 'latin1')]);
+
+    it('CP-3965 — el PDF se guarda cifrado con su propia fila (BillPdf, clase B, dueño el documento) y el documento no guarda clave del almacenamiento', async () => {
+      const { token, tenantId } = await agency('a');
+      await createService(token);
+      const { pdf } = currentCedulon();
+      const documentId = (await upload(token, [{ name: 'Cedulón de Juan Pérez.pdf', content: pdf }]).expect(200)).body.results[0].id;
+      const doc = await rawPrisma().billDocument.findUniqueOrThrow({ where: { id: documentId } });
+      expect(doc.storageKey).toBeNull();
+      const row = await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: doc.fileId! } });
+      expect(row).toMatchObject({
+        tenantId,
+        ownerType: 'BillDocument',
+        ownerId: documentId,
+        purpose: 'BillPdf',
+        dataClass: 'Interno',
+        mimeType: 'application/pdf',
+        sizeBytes: pdf.length,
+        objectKey: `v1/${tenantId}/${row.id}`,
+      });
+      const object = files.raw('private', row.objectKey)!;
+      expect(object.subarray(0, 4).toString('latin1')).toBe('RFYF');
+      expect(object.includes(Buffer.from('%PDF'))).toBe(false);
+      expect(Buffer.from(row.nameEnc!).toString('latin1')).not.toContain('Pérez');
+    });
+
+    it('CP-3982 — matriz de acceso al PDF: Admin, Gerente, Liquidaciones y Lectura lo abren; Ventas, Soporte y Marketing, no', async () => {
+      const { token, tokens } = await agency('a');
+      await createService(token);
+      const { pdf } = currentCedulon();
+      const documentId = (await upload(token, [{ name: 'c.pdf', content: pdf }]).expect(200)).body.results[0].id;
+      const { fileId } = (await get(token, `/bills-intake/documents/${documentId}`).expect(200)).body;
+      for (const role of Object.values(UserRole)) {
+        const allowed = [UserRole.Admin, UserRole.Gerente, UserRole.Liquidaciones, UserRole.Lectura].includes(role);
+        const res = await open(tokens[role], fileId);
+        expect([role, res.status]).toEqual([role, allowed ? 200 : 403]);
+        if (allowed) {
+          expect(res.body.equals(pdf)).toBe(true);
+          expect(res.headers['content-type']).toBe('application/pdf');
+          expect(res.headers['content-disposition']).toContain('attachment');
+          expect(res.headers['content-security-policy']).toContain('sandbox');
+        }
+      }
+      const denied = await rawPrisma().sensitiveAccessLog.findMany({ where: { subjectId: fileId, outcome: 'Denied' } });
+      expect(denied.map((d) => d.reason)).toEqual(['ROLE', 'ROLE', 'ROLE']);
+    });
+
+    it('CP-3982 — otra inmobiliaria recibe 404 por /files/:id y por la ruta del documento', async () => {
+      const a = await agency('a');
+      const b = await agency('b');
+      await createService(a.token);
+      const documentId = (await upload(a.token, [{ name: 'c.pdf', content: currentCedulon().pdf }]).expect(200)).body.results[0].id;
+      const { fileId } = (await get(a.token, `/bills-intake/documents/${documentId}`).expect(200)).body;
+      expect((await open(b.token, fileId)).status).toBe(404);
+      expect((await get(b.token, `/bills-intake/documents/${documentId}/file`)).status).toBe(404);
+    });
+
+    it('CP-3984 — un documento anterior al almacén (con clave y sin archivo cifrado) se sigue viendo con su enlace temporal', async () => {
+      const { token, tenantId } = await agency('a');
+      const old = await rawPrisma().billDocument.create({
+        data: { tenantId, channel: 'Archivo', sha256: 'viejo-sin-archivo-cifrado', storageKey: 'bill-documents/viejo/abc.pdf', fileName: 'viejo.pdf' } as never,
+      });
+      const detail = (await get(token, `/bills-intake/documents/${old.id}`).expect(200)).body;
+      expect(detail).toMatchObject({ hasFile: true, fileId: null });
+      expect(detail.storageKey).toBeUndefined();
+      const file = await get(token, `/bills-intake/documents/${old.id}/file`).expect(200);
+      expect(file.body.url).toContain('https://storage.test/bill-documents/viejo/abc.pdf');
+    });
+
+    it('CP-3970 — por mail, un PDF con contenido activo no se guarda ni se lee: el documento queda en revisión (FILE_REJECTED) sin archivo', async () => {
+      const { token, slug } = await agency('a');
+      const svc = await createService(token);
+      const res = await mail({
+        tenantSlug: slug,
+        messageId: '<activo@proveedor.test>',
+        from: 'facturas@proveedor.test',
+        attachments: [{ filename: 'cedulon.pdf', contentBase64: activePdf().toString('base64') }],
+      }).expect(200);
+      expect(res.body.documents[0]).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', billIds: [] });
+      const doc = (await get(token, `/bills-intake/documents/${res.body.documents[0].id}`).expect(200)).body;
+      expect(doc).toMatchObject({ hasFile: false, fileId: null, reason: 'FILE_REJECTED', data: { warnings: ['PDF_ACTIVE_CONTENT'] } });
+      expect(files.objects.size).toBe(0);
+      expect(await rawPrisma().storedFile.count()).toBe(0);
+      expect((await get(token, `/service-bills?serviceId=${svc.id}`)).body.total).toBe(0);
+      expect((await get(token, `/bills-intake/documents/${doc.id}/file`).expect(404)).body.error).toBe('DOCUMENT_FILE_NOT_FOUND');
+    });
+
+    it('CP-3970 — al subirlo a mano, el PDF con contenido activo se rechaza en el renglón con su código y no crea documento', async () => {
+      const { token } = await agency('a');
+      const res = await upload(token, [{ name: 'activo.pdf', content: activePdf() }, { name: 'ok.pdf', content: currentCedulon().pdf }]).expect(200);
+      expect(res.body.results[0]).toEqual({ fileName: 'activo.pdf', error: { code: 'PDF_ACTIVE_CONTENT', message: expect.any(String) } });
+      expect(res.body.results[1].status).toBeDefined();
+      expect((await get(token, '/bills-intake/documents')).body.total).toBe(1);
+    });
+
+    it('CP-3971 — si el almacenamiento está caído el documento no queda a medias y el reintento lo recibe de nuevo', async () => {
+      const { token } = await agency('a');
+      await createService(token);
+      const { pdf } = currentCedulon();
+      files.failing = true;
+      try {
+        expect((await upload(token, [{ name: 'c.pdf', content: pdf }])).status).toBeGreaterThanOrEqual(500);
+      } finally {
+        files.failing = false;
+      }
+      expect((await get(token, '/bills-intake/documents')).body.total).toBe(0);
+      expect(await rawPrisma().storedFile.count()).toBe(0);
+      const retry = await upload(token, [{ name: 'c.pdf', content: pdf }]).expect(200);
+      expect(retry.body.results[0]).toMatchObject({ duplicate: false, status: BillDocumentStatus.Procesada });
     });
   });
 
