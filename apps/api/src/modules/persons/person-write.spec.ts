@@ -144,14 +144,14 @@ describe('guardBlindDocumentWrites (CP-4309)', () => {
     expect(data).toEqual({ dni: null, cuit: '27-11111111-4' });
   });
 
-  it('CP-4309 — quien no los lee: el mismo valor (con otro formato) o sin el campo se ignora y el dato se conserva', () => {
-    const data: Record<string, unknown> = { dni: 'dni 30111222', cuit: '20123456786', address: 'X' };
-    expect(guardBlindDocumentWrites(data, stored, false).sort()).toEqual(['cuit', 'dni']);
+  it('CP-4309 — quien no los lee y no manda el campo: el dato se conserva', () => {
+    const data: Record<string, unknown> = { address: 'X' };
+    expect(guardBlindDocumentWrites(data, stored, false)).toEqual([]);
     expect(data).toEqual({ address: 'X' });
   });
 
-  it('CP-4309 — quien no los lee no puede vaciar ni cambiar el que ya está: 403 DOCUMENT_READ_REQUIRED', () => {
-    for (const bad of [{ dni: null }, { dni: '  ' }, { dni: '30111223' }, { cuit: null }, { cuit: '27-11111111-4' }]) {
+  it('CP-4309 — quien no los lee no puede vaciar, cambiar ni repetir el que ya está (CP-4313, sin comparar con el guardado): 403 DOCUMENT_READ_REQUIRED', () => {
+    for (const bad of [{ dni: null }, { dni: '  ' }, { dni: '30111223' }, { cuit: null }, { cuit: '27-11111111-4' }, { dni: '30111222' }, { dni: 'dni 30.111.222' }, { cuit: '20123456786' }]) {
       try {
         guardBlindDocumentWrites({ ...bad }, stored, false);
         throw new Error('no lanzó');

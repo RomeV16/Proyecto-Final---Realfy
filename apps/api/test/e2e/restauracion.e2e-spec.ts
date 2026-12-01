@@ -941,14 +941,14 @@ describe('Restauración de eliminados (e2e)', () => {
 
     const p = await persona(token, 'Documentada', { dni: '28999888', cuit: '20123456786' });
     const prov = await proveedor(token, 'Documentado', { cuit: '20111111112', dni: '27333444' });
-    // Regla 22: vaciar o cambiar un documento ya cargado sin poder leerlo es 403; repetir el mismo valor no cambia nada.
-    for (const body of [{ cuit: '' }, { cuit: null, dni: null }, { dni: '' }, { dni: '30111222' }]) {
+    // Regla 22: vaciar o cambiar un documento ya cargado sin poder leerlo es 403; repetir el mismo valor también (no se compara).
+    for (const body of [{ cuit: '' }, { cuit: null, dni: null }, { dni: '' }, { dni: '30111222' }, { dni: '28.999.888' }]) {
       const person = await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', ...body });
       expect([person.status, person.body.error]).toEqual([403, 'DOCUMENT_READ_REQUIRED']);
       const provider = await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado', ...body });
       expect([provider.status, provider.body.error]).toEqual([403, 'DOCUMENT_READ_REQUIRED']);
     }
-    await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', dni: '28.999.888' }).expect(200);
+    await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada' }).expect(200);
     await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado' }).expect(200);
     expect(await raw.person.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ dni: '28999888', cuit: '20-12345678-6', notes: 'editada' });
     expect(await raw.person.findUniqueOrThrow({ where: { id: prov.id } })).toMatchObject({ dni: '27333444', cuit: '20-11111111-2' });

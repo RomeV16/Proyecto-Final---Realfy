@@ -518,6 +518,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-706 | El sellado de la auditoría tomaba por ya sellado cualquier `{"$sealed": …}` de la entrada: texto en claro, o un documento entero ilegible | Media | — | CP-3920, CP-3923 | — | Corregido (1 dic) |
 | DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
 | DEF-760 | Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas | Media | — | CP-4300, CP-4302, CP-4305, CP-4306, CP-3130 | — | Corregido (1 dic) |
+| DEF-761 | La regla 22 ignoraba el DNI o CUIT igual al guardado y rechazaba el distinto: quien no lee documentos podía adivinar el oculto | Media | — | CP-4313, CP-4309, CP-3130 | — | Corregido (1 dic) |
 
 ---
 
@@ -7215,3 +7216,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** `persons.document` por defecto es Admin y Gerente (una política guardada se respeta); la regla 22 devuelve 403 `DOCUMENT_READ_REQUIRED` a quien no lee y quiere vaciar o cambiar un documento ya cargado; la web muestra «Oculto por la política» y no manda los campos ocultos.
 - **Prueba de regresión:** CP-4300 a CP-4312.
 - **Evidencia rojo/verde:** el valor por defecto anterior hacía fallar CP-4300, CP-4302 y CP-4305. Ejecutado en local (1 dic).
+
+## DEF-761 — La regla 22 servía de oráculo del DNI y del CUIT ocultos
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, regla 22).
+- **Origen:** revisión de la regla 22 contra el plan: quien no lee documentos solo puede cargarlos en una ficha que no los tiene.
+- **Casos que lo detectan:** CP-4313, CP-4309, CP-3130.
+- **Severidad:** media.
+- **Resultado obtenido:** un rol sin lectura que mandaba `dni` o `cuit` recibía 200 si coincidía con el guardado (en cualquier formato) y 403 si no, así que podía comprobar valores hasta acertar el documento oculto.
+- **Causa raíz:** la guarda comparaba el valor enviado con el guardado.
+- **Corrección:** si la ficha ya tiene el documento y el pedido trae el campo, con cualquier valor, responde 403 `DOCUMENT_READ_REQUIRED` sin comparar; sin el campo se conserva.
+- **Prueba de regresión:** CP-4313.
+- **Evidencia rojo/verde:** con la comparación anterior, CP-4313 recibía 200 con el valor igual. Ejecutado en local (1 dic).

@@ -151,17 +151,13 @@ export async function hideDocumentOwnerUnlessReadable<T>(run: () => Promise<T>, 
  */
 const DOCUMENT_FIELDS = ['dni', 'cuit'] as const;
 
-/** Forma comparable de un documento: sin separadores ni mayúsculas, para decidir si un pedido lo deja igual. */
-const documentForm = (v: unknown): string =>
-  String(v ?? '').normalize('NFKC').replace(/^\s*DNI[\s.:-]*/i, '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().replace(/^0+/, '');
-
 /**
  * Edición de un rol al que la política le oculta los documentos (regla 22): le llegaron enmascarados, así que lo que
  * mande en `dni` o `cuit` no es una decisión informada.
  * - La ficha no tiene ese documento: puede cargarlo; vacío o nulo no cambia nada (se ignora).
- * - La ficha ya lo tiene: si el pedido lo deja igual (o no lo trae) se ignora y el dato se conserva; si lo vacía o lo
- *   cambia, 403 `DOCUMENT_READ_REQUIRED`. Así el cambio no sirve de oráculo para adivinar el documento ni un
- *   formulario que devuelve el hueco del enmascarado puede borrarlo.
+ * - La ficha ya lo tiene: si el pedido no trae el campo se conserva; si lo trae, con cualquier valor (igual, distinto,
+ *   vacío o nulo), 403 `DOCUMENT_READ_REQUIRED`. No se compara con el guardado: una respuesta distinta según el valor
+ *   serviría de oráculo para adivinar el documento oculto.
  * Devuelve los campos ignorados.
  */
 export function guardBlindDocumentWrites(
@@ -183,14 +179,9 @@ export function guardBlindDocumentWrites(
       }
       continue;
     }
-    if (!empty && typeof value === 'string' && documentForm(value) === documentForm(stored)) {
-      delete data[field];
-      ignored.push(field);
-      continue;
-    }
     throw new ForbiddenException({
       error: 'DOCUMENT_READ_REQUIRED',
-      message: 'Para cambiar o borrar el DNI o el CUIT de una ficha hace falta poder leerlos.',
+      message: 'Para cambiar, borrar o confirmar el DNI o el CUIT de una ficha hace falta poder leerlos.',
       field,
     });
   }

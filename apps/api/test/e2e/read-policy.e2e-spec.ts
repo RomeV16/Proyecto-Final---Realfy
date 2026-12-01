@@ -139,13 +139,13 @@ describe('Política de lectura por rol (e2e)', () => {
       expect(ventas.body).toMatchObject({ dni: '00000001', cuit: '20-12345678-6' });
     });
 
-    it('CP-4304 — Ventas edita la dirección de una persona con DNI y el DNI queda igual; repetir el mismo valor tampoco lo toca', async () => {
+    it('CP-4304 — Ventas edita la dirección de una persona con DNI y el DNI queda igual', async () => {
       const { tokens } = await agency('ventas-edita');
       const personId = await personWithData(tokens[UserRole.Admin]);
       const patch = (body: object) =>
         request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Ventas])).send(body);
       await patch({ address: 'Calle Falsa 123' }).expect(200);
-      await patch({ address: 'Calle Falsa 124', dni: '00.000.001', cuit: '20123456786' }).expect(200);
+      await patch({ address: 'Calle Falsa 124' }).expect(200);
       const stored = await prisma.baseClient.person.findUnique({ where: { id: personId } });
       expect(stored).toMatchObject({ address: 'Calle Falsa 124', dni: '00000001', cuit: '20-12345678-6' });
     });
@@ -155,7 +155,7 @@ describe('Política de lectura por rol (e2e)', () => {
       const personId = await personWithData(tokens[UserRole.Admin]);
       const patch = (body: object) =>
         request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Ventas])).send(body);
-      for (const body of [{ dni: null }, { dni: '' }, { dni: '00000002' }, { cuit: null }, { cuit: '20-11111111-2' }, { address: 'X', dni: '99999999' }]) {
+      for (const body of [{ dni: null }, { dni: '' }, { dni: '00000002' }, { cuit: null }, { cuit: '20-11111111-2' }, { address: 'X', dni: '99999999' }, { dni: '00000001' }, { cuit: '20123456786' }]) {
         const res = await patch(body);
         expect([JSON.stringify(body), res.status, res.body.error]).toEqual([JSON.stringify(body), 403, 'DOCUMENT_READ_REQUIRED']);
       }
@@ -163,6 +163,20 @@ describe('Política de lectura por rol (e2e)', () => {
       expect(stored).toMatchObject({ dni: '00000001', cuit: '20-12345678-6', address: null });
       // Un Gerente (lee documentos) sí puede cambiarlo.
       await request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Gerente])).send({ dni: '00000002' }).expect(200);
+    });
+
+    it('CP-4313 — Ventas que manda el mismo DNI o CUIT ya cargado (otro formato incluido) también recibe 403: no se compara, no hay oráculo', async () => {
+      const { tokens } = await agency('ventas-oraculo');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      const patch = (body: object) =>
+        request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Ventas])).send(body);
+      const results = [];
+      for (const body of [{ dni: '00000001' }, { dni: 'DNI 0.000.001' }, { cuit: '20-12345678-6' }, { cuit: '20123456786' }, { dni: '00000009' }]) {
+        const res = await patch(body);
+        results.push([res.status, res.body.error]);
+      }
+      expect(results).toEqual(Array(5).fill([403, 'DOCUMENT_READ_REQUIRED']));
+      await patch({ address: 'Calle 1' }).expect(200);
     });
 
     it('CP-4306 — Ventas puede cargar un DNI en una ficha que no lo tiene; vacío no cambia nada', async () => {
@@ -192,7 +206,8 @@ describe('Política de lectura por rol (e2e)', () => {
         request(app.getHttpServer()).patch(`/api/providers/${created.body.id}`).set(auth(tokens[UserRole.Ventas])).send(body);
       await patch({ cuit: null }).expect(403);
       await patch({ cuit: '20-11111111-2' }).expect(403);
-      await patch({ notes: 'Nota', cuit: '20123456786' }).expect(200);
+      await patch({ notes: 'Nota', cuit: '20123456786' }).expect(403);
+      await patch({ notes: 'Nota' }).expect(200);
       const stored = await prisma.baseClient.person.findUnique({ where: { id: created.body.id } });
       expect(stored?.cuit).toBe('20-12345678-6');
     });
