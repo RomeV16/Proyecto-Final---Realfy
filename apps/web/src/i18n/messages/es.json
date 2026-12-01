@@ -505,6 +505,7 @@
    "USER_NOT_FOUND": "El usuario ya no existe en tu inmobiliaria.",
    "INVITATION_NOT_FOUND": "Este enlace de invitación no es válido o ya no está pendiente. Pedí uno nuevo.",
    "INVITATION_EXPIRED": "La invitación venció. Pedile a tu administrador que te la reenvíe.",
+   "INVITATION_REVOKED": "La inmobiliaria revocó esta invitación. Si te tenés que sumar, pedile una nueva.",
    "INVITATION_ALREADY_ACCEPTED": "Esta invitación ya se usó. Si ya creaste tu cuenta, iniciá sesión.",
    "INVITATION_ALREADY_PENDING": "Ya hay una invitación pendiente para este correo. Reenviala desde la lista.",
    "USER_ALREADY_EXISTS": "Ya hay un usuario con este correo.",
@@ -1171,6 +1172,7 @@
    "deactivate": "Desactivar",
    "activate": "Activar",
    "resendInvitation": "Reenviar invitación",
+   "revokeInvitation": "Revocar invitación",
    "resetLink": "Enlace para cambiar contraseña"
   },
   "readOnly": "Solo un administrador puede invitar o modificar usuarios.",
@@ -1219,7 +1221,11 @@
    "reactivateTitle": "Reactivar usuario",
    "reactivateBody": "{name} va a poder volver a ingresar con su contraseña.",
    "reactivateConfirm": "Reactivar",
-   "reactivated": "Usuario reactivado"
+   "reactivated": "Usuario reactivado",
+   "revokeTitle": "Revocar invitación",
+   "revokeBody": "El enlace de {email} deja de servir y la invitación sale de la lista. Si hace falta, la podés volver a invitar.",
+   "revokeConfirm": "Revocar",
+   "revoked": "Invitación revocada"
   },
   "share": {
    "invitationTitle": "Enlace de invitación",

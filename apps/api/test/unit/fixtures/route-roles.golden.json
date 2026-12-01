@@ -1817,6 +1817,9 @@
   "src/modules/users/users.controller.ts#UsersController.reactivate": [
     "Admin"
   ],
+  "src/modules/users/users.controller.ts#UsersController.revokeInvitation": [
+    "Admin"
+  ],
   "src/modules/users/users.controller.ts#UsersController.resendInvitation": [
     "Admin"
   ],
