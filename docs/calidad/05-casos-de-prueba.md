@@ -1315,13 +1315,13 @@ Banda CP-1590 a CP-1609 (usados CP-1590 a CP-1609). Origen: revisión del profes
 | CP-1600 | Diálogo de eliminar etapa | sin interesados confirma directo; con interesados muestra cuántos son, exige elegir la etapa de destino antes de confirmar y la envía; sin otra etapa avisa y no deja confirmar | `components/pipelines/delete-stage-dialog.test.tsx::CP-1600` | verde (28 nov) |
 | CP-1601 | Pantalla de configuración del embudo | el pedido lleva `moveLeadsTo` solo cuando hay interesados; un 409 `STAGE_HAS_LEADS` se explica con el mensaje del código | `app/[locale]/(app)/configuracion/pipeline/page.test.tsx::CP-1601` | verde (28 nov) |
 | CP-1602 | Servicio de embudos | 409 con conteo, transacción de mover y eliminar con auditoría, destino inválido, un interesado que entra a último momento lo frena la clave foránea, y un destino que se borra en paralelo da 404 `TARGET_STAGE_NOT_FOUND` | `pipelines/pipelines.service.spec.ts::CP-1602` | verde (28 nov) |
-| CP-1603 | Borrar un borrador de liquidación | quita antes sus renglones, en la misma transacción (ya no hay cascada) | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1603` | verde (28 nov) |
+| CP-1603 | Eliminar un borrador de liquidación | la marca con `deletedAt` y no borra ni la fila ni sus renglones, en la misma transacción que libera sus orígenes | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1603`, `::CP-3893` | verde (28 nov) |
 | CP-1604 | Eliminar el certificado de ARCA | quitaba antes su registro de accesos, en la misma transacción; desde la eliminación lógica del certificado (CP-3608, CP-3611) lo marca sin borrarlo y el registro de accesos se conserva | `invoices/certificate.service.spec.ts::CP-1604 y CP-3611` | verde (28 nov; cambiado y verde el 30 nov, local) |
 | CP-1605 | Ensayo de migraciones | ninguna clave foránea hacia las tablas protegidas queda con borrado en cascada | `apps/api/test/migration-data/checks/30_cascadas_restrict.sql` | verde (28 nov) |
 | CP-1606 | Borrador con pagos | 409 `LIQUIDACION_HAS_PAYMENTS`; no se borra nada ni se liberan orígenes | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1606` | verde (28 nov) |
 | CP-1607 | Borrador con punitorios generados | 409 `LIQUIDACION_HAS_PENALTIES`; no se borra nada | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1607` | verde (28 nov) |
 | CP-1608 | Embudo de otra inmobiliaria en el servicio | borrar, editar, reordenar y agregar etapas dan 404 `PIPELINE_NOT_FOUND` antes de tocar la etapa | `pipelines/pipelines.service.spec.ts::CP-1608` | verde (28 nov) |
-| CP-1609 | Borrar un borrador de punta a punta | con un pago responde 409 y conserva todo; sin pagos se borra con sus renglones | `e2e/liquidaciones.e2e-spec.ts::CP-1609` | verde (28 nov) |
+| CP-1609 | Borrar un borrador de punta a punta | con un pago responde 409 y conserva todo; sin pagos se elimina de forma lógica: la fila y sus renglones quedan marcados | `e2e/liquidaciones.e2e-spec.ts::CP-1609` | verde (28 nov) |
 
 ## Eliminación lógica: mecanismo y política de borrado (ADR-0020)
 
@@ -3026,6 +3026,25 @@ Banda CP-3613 a CP-3639 (usados aquí CP-3623 a CP-3626). Origen: revisión inde
 | CP-3624 | Reintento de algo autorizado | repetir la emisión o «Anular» con la misma clave después de eliminar el punto devuelve el comprobante guardado (`X-Idempotent-Replay: true`) | `e2e/eliminacion-logica-arca.e2e-spec.ts::CP-3624` | verde (1 dic, local); rojo antes |
 | CP-3625 | Nota de crédito automática del locador | con el punto de su factura eliminado, anular el estado de cuenta emite la nota de crédito en ese punto (el trabajo no queda Fallido) | `e2e/facturacion-por-cuenta-del-locador.e2e-spec.ts::CP-3625` | verde (1 dic, local); rojo antes |
 | CP-3626 | Menores de la revisión | sin certificado, 409 `ARCA_CERTIFICATE_MISSING` (es/en); la reparación al arrancar devuelve vivo al emisor reactivado con la versión anterior | `modules/invoices/arca/arca-client.factory.spec.ts::CP-3626`, `wsaa/wsaa.service.spec.ts::CP-3626`, `common/prisma/soft-delete-coherence.spec.ts::CP-1752` | verde (1 dic, local) |
+
+## Eliminación lógica de borradores de liquidación (DEF-708 a DEF-710)
+
+Banda CP-3885 a CP-3899 (usados CP-3885 a CP-3896). Origen: plan de eliminación lógica, PR 7. Datos sintéticos. Los casos e2e se escribieron primero y fallaron contra la rama anterior (la fila no tenía las columnas); todo lo marcado verde se ejecutó en local. Cambia por este pedido CP-1603.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3885 | Eliminar un borrador | la fila queda con `deletedAt` y `deletedById` y su estado, y sus renglones siguen en la base | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3885` | verde (1 dic, local); rojo antes |
+| CP-3886 | Borrador eliminado oculto | no aparece en el listado ni en la ficha (404); sus renglones, la transición y una segunda eliminación responden 404; el panel, la revisión de diferencias de alquiler y el mantenimiento siguen respondiendo | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3886` | verde (1 dic, local); rojo antes |
+| CP-3887 | Generar el mes otra vez | tras eliminar, generar el mismo mes da una liquidación viva con el mismo total, subtotal y renglones; la eliminada queda aparte y solo hay una viva | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3887` | verde (1 dic, local); rojo antes |
+| CP-3888 | Único parcial | la base rechaza (P2002) un segundo borrador vivo del mismo contrato y período, y lo acepta si el anterior está eliminado | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3888` | verde (1 dic, local); rojo antes |
+| CP-3889 | Auditoría y orígenes | la auditoría guarda el borrador con sus renglones; el cargo que traía vuelve a Pendiente y entra una sola vez al generar de nuevo | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3889` | verde (1 dic, local); rojo antes |
+| CP-3890 | En revisión | una liquidación en revisión también se elimina de forma lógica | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3890` | verde (1 dic, local); rojo antes |
+| CP-3891 | Emitida | una liquidación aprobada no se elimina: queda Anulada y a la vista, sin `deletedAt` | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3891` | verde (1 dic, local) |
+| CP-3892 | Sin borrado físico | `delete` y `deleteMany` de una liquidación lanzan `PhysicalDeleteForbiddenError`; eliminada, se oculta y `includeDeleted()` la devuelve | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3892` | verde (1 dic, local); rojo antes |
+| CP-3893 | Marca sin borrar | eliminar actualiza la fila con `deletedAt` y `deletedById` y no borra la liquidación ni sus renglones (ajusta CP-1603) | `liquidaciones/liquidaciones-cargos.spec.ts::CP-3893` | verde (1 dic, local); rojo antes |
+| CP-3894 | Bloqueo y auditoría | se elimina bajo el bloqueo de la fila y la auditoría guarda el borrador con sus renglones | `liquidaciones/liquidaciones-cargos.spec.ts::CP-3894` | verde (1 dic, local); rojo antes |
+| CP-3895 | Cambió de estado | si bajo el bloqueo ya no es un borrador, 409 `LIQUIDACION_NOT_DRAFT` y no se marca nada | `liquidaciones/liquidaciones-cargos.spec.ts::CP-3895` | verde (1 dic, local); rojo antes |
+| CP-3896 | Ensayo de la migración | con la semilla: ninguna fila nace eliminada, los conteos no cambian, el único de contrato y período es parcial y no queda uno completo | `test/migration-data/checks/70_eliminacion_logica_borradores_de_liquidacion.sql` | verde (1 dic, local) |
 
 ## Eliminación lógica de servicios y categorías de reclamo (DEF-653)
 

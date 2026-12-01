@@ -1670,6 +1670,12 @@ SELECT 'tasación', id, "tenantId", "propertyId", "deletedAt" FROM property_valu
 ORDER BY 3, 4, 5;
 ```
 
+### Eliminación lógica de borradores de liquidación
+
+La migración `20261201141452_eliminacion_logica_borradores_de_liquidacion` agrega `deletedAt` y `deletedById` a `liquidaciones` y cambia `liquidaciones_contractId_period_key`
+por un único parcial (`WHERE "deletedAt" IS NULL`) con el mismo nombre. **No rellena nada:** lo borrado antes ya no existe
+(verificación 70). Desde el despliegue, eliminar un borrador lo marca en lugar de borrarlo; los renglones quedan con la fila.
+
 ### Eliminación lógica de servicios y categorías de reclamo
 
 La migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo` agrega `deletedAt` y `deletedById` a

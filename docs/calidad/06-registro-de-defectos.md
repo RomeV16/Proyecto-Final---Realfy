@@ -514,6 +514,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
+| DEF-708 | Eliminar un borrador de liquidación lo borra en duro con sus renglones: no queda el borrador, solo la auditoría | Media | RF-14 | CP-3885, CP-3886, CP-3889, CP-3892, CP-3893 | — | Corregido (1 dic) |
+| DEF-709 | Con la eliminación lógica, el único completo de contrato y período dejaría el mes ocupado por el borrador eliminado y no se podría generar | Alta | RF-14 | CP-3887, CP-3888, CP-3896 | — | Corregido (1 dic) |
+| DEF-710 | Los renglones de un borrador eliminado seguirían contando en las diferencias de alquiler y en el mantenimiento | Alta | RF-14 | CP-3886 | — | Corregido (1 dic) |
 | DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
 | DEF-730 | Un PDF chico que se descomprime a miles de MB agota la memoria de la API al leer una boleta | Alta | — | CP-3995, CP-3996, CP-3997, CP-3998, CP-3999 | — | Corregido (1 dic) |
 | DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Corregido (1 dic) |
@@ -7611,3 +7614,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4477, CP-4478.
 - **Evidencia rojo/verde:** antes del cambio, reinvitar con ese correo daba `PORTAL_EMAIL_IN_USE` y el ingreso con el correo de la unida daba 401. Ejecutado en local (2 dic).
 
+## DEF-708 — Eliminar un borrador de liquidación lo borra en duro
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 7 (borradores de liquidación).
+- **Casos que lo detectan:** CP-3885, CP-3886, CP-3889, CP-3892, CP-3893.
+- **Severidad:** media.
+- **Resultado obtenido:** `DELETE /liquidaciones/:id` borraba la fila y sus renglones; quedaba solo la auditoría.
+- **Causa raíz:** `Liquidacion` no estaba en la lista de eliminación lógica.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261201141452_eliminacion_logica_borradores_de_liquidacion`, sin relleno); el borrador y sus renglones quedan con la marca, bajo el bloqueo de la fila y con la auditoría de siempre; el estado se vuelve a comprobar bajo el bloqueo (409 `LIQUIDACION_NOT_DRAFT`).
+- **Prueba de regresión:** CP-3885 a CP-3895.
+- **Evidencia rojo/verde:** los casos e2e fallaron contra la rama anterior (la fila no tenía las columnas ni la marca) y pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-709 — El único por contrato y período dejaría ocupado el mes eliminado
+
+- **Requisito afectado:** eliminación lógica y recuperable; el mes eliminado se regenera.
+- **Origen:** plan técnico de la eliminación lógica, §4 (índices parciales).
+- **Casos que lo detectan:** CP-3887, CP-3888, CP-3896.
+- **Severidad:** alta (bloquea la generación mensual).
+- **Resultado obtenido:** con la fila eliminada todavía en `liquidaciones_contractId_period_key`, generar el mes daba P2002 y el contrato quedaba sin liquidación.
+- **Causa raíz:** el único era completo.
+- **Corrección:** el índice pasa a único parcial (`WHERE "deletedAt" IS NULL`) con el mismo nombre; el `@@unique` sale del esquema con un comentario que apunta a la migración.
+- **Prueba de regresión:** CP-3887, CP-3888 y la verificación 70 del ensayo.
+- **Evidencia rojo/verde:** CP-3888 acepta el segundo borrador vivo solo con el índice completo: falla con él y pasa con el parcial. Ejecutado en local (1 dic).
+
+## DEF-710 — Los renglones de un borrador eliminado seguirían contando
+
+- **Requisito afectado:** dinero: nada eliminado cuenta en un total.
+- **Origen:** revisión de las consultas sobre liquidaciones y renglones del PR 7.
+- **Casos que lo detectan:** CP-3886.
+- **Severidad:** alta (cambia importes de las diferencias de alquiler).
+- **Resultado obtenido:** dos consultas de diferencias de alquiler leen renglones por la relación a-uno `liquidacion` (que la extensión no filtra) y habrían contado los de un borrador eliminado; el SQL directo de candidatos a revisión leía `liquidaciones` sin filtro.
+- **Causa raíz:** la extensión solo filtra relaciones a-muchos y lecturas directas del modelo.
+- **Corrección:** esas consultas piden `liquidacion: { deletedAt: null }` y el SQL directo agrega `"deletedAt" IS NULL`. El resto de las lecturas de renglones pasa por una liquidación viva (a-muchos o por id bloqueado).
+- **Prueba de regresión:** CP-3886 (humo de las consultas en el motor real).
+- **Evidencia rojo/verde:** sin prueba roja propia: el caso con diferencias de un borrador eliminado no se armó; la corrección se verificó por lectura de todas las consultas y el humo corre en verde. Ejecutado en local (1 dic).
