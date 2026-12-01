@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, listeningUrl } from '../helpers/test-utils';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   PersonRole,
@@ -110,9 +111,8 @@ describe('Cobros y generación concurrentes (e2e)', () => {
     const { contracts, generated, elapsed } = await month(token, SIZE, 2);
     console.log(`[medición] generar ${SIZE} contratos: ${elapsed} ms`);
     expect(generated).toMatchObject({ created: SIZE, skipped: 0, failed: 0, total: SIZE });
-    expect(generated.results.map((r: any) => r.contractId)).toEqual(
-      expect.arrayContaining(contracts.map((c: any) => c.id)),
-    );
+    // El resultado conserva el orden de los contratos (el de alta), no el orden en que terminó cada uno.
+    expect(generated.results.map((r: any) => r.contractId)).toEqual(contracts.map((c: any) => c.id));
     const items = await liquidaciones(token, 2);
     expect(items).toHaveLength(SIZE);
     for (const [i, c] of contracts.entries()) {
@@ -143,8 +143,91 @@ describe('Cobros y generación concurrentes (e2e)', () => {
     expect(contracts).toHaveLength(6);
   });
 
-  it('CP-4092 — cobros concurrentes de una misma inmobiliaria: recibos únicos y consecutivos, caja y saldos exactos', async () => {
-    const { token } = await agency('cob-1');
+  const ledgerBySource = async (tenantId: string) => {
+    const rows = await prisma.client.$queryRaw<{ sourceId: string; entries: number; amount: string }[]>(
+      Prisma.sql`SELECT "sourceId", COUNT(*)::int AS entries, SUM("amount")::text AS amount
+        FROM owner_ledger_entries WHERE "tenantId" = ${tenantId} AND "sourceType" = 'Payment' GROUP BY "sourceId"`,
+    );
+    return new Map(rows.map((r) => [r.sourceId, r]));
+  };
+
+  it('CP-4092 — un cobro cortado por la fila del contador responde 503, no deja nada a medias y el reintento con la misma clave lo registra una vez', async () => {
+    const { token, tenantId } = await agency('cob-0');
+    await month(token, 3, 1);
+    const items = await liquidaciones(token, 1);
+    for (const l of items) await send(token, l.id);
+    const [first, second, third] = items;
+
+    // El primer cobro crea la fila del contador de la serie y asienta la cuenta corriente de los locadores.
+    const done = (await pay(token, first.id, { amount: String(first.total) }).expect(200)).body;
+    expect(done.registeredPayment.receipt.number).toBe(1);
+    const ledgerOne = await ledgerBySource(tenantId);
+    expect(ledgerOne.size).toBe(1);
+    const perPayment = [...ledgerOne.values()][0];
+    expect(perPayment.entries).toBeGreaterThan(0);
+
+    // Otra conexión retiene la fila del contador más que los 5 s que dura la transacción de un cobro.
+    let release!: () => void;
+    let held!: () => void;
+    const acquired = new Promise<void>((resolve) => (held = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const holder = prisma.client.$transaction(
+      async (tx: any) => {
+        await tx.$executeRaw(
+          Prisma.sql`UPDATE document_sequences SET "next" = "next" WHERE "tenantId" = ${tenantId}`,
+        );
+        held();
+        await gate;
+      },
+      { timeout: 60000, maxWait: 20000 },
+    );
+    await acquired;
+    // La transacción del cobro vence a los 5 s, pero el motor solo la da por vencida cuando la sentencia
+    // bloqueada termina: se suelta la fila a los 6,5 s, con los dos cobros en espera.
+    setTimeout(release, 6500);
+
+    const keys = [randomUUID(), randomUUID()];
+    const blocked = [second, third].map((l, i) => ({ l, key: keys[i] }));
+    const started = Date.now();
+    const rejected = await Promise.all(
+      blocked.map(({ l, key }) => pay(token, l.id, { amount: String(l.total), clientRequestId: key })),
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5000);
+    for (const res of rejected) {
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({ error: 'PAYMENT_BUSY', retryAfterSeconds: 2 });
+      expect(res.headers['retry-after']).toBe('2');
+    }
+    // Nada quedó a medias: ni cobro, ni recibo, ni asientos de los locadores, ni caja de más.
+    const afterFail = await liquidaciones(token, 1);
+    expect(afterFail.filter((l) => l.status === 'Pagada')).toHaveLength(1);
+    expect((await get(token, '/receipts?limit=100').expect(200)).body.total).toBe(1);
+    expect((await ledgerBySource(tenantId)).size).toBe(1);
+
+    await holder;
+
+    // El reintento con la misma clave entra una sola vez; repetirlo devuelve el mismo cobro y el mismo número.
+    const retried = await Promise.all(
+      blocked.map(({ l, key }) => pay(token, l.id, { amount: String(l.total), clientRequestId: key }).expect(200)),
+    );
+    const numbers = retried.map((r) => r.body.registeredPayment.receipt.number as number).sort((a, b) => a - b);
+    expect(numbers).toEqual([2, 3]);
+    for (const [i, { l, key }] of blocked.entries()) {
+      const again = (await pay(token, l.id, { amount: String(l.total), clientRequestId: key }).expect(200)).body;
+      expect(again.idempotentReplay).toBe(true);
+      expect(again.registeredPayment.receipt.number).toBe(retried[i].body.registeredPayment.receipt.number);
+    }
+    expect((await get(token, '/receipts?limit=100').expect(200)).body.total).toBe(3);
+    // Cuenta corriente de los locadores: los mismos asientos por cobro y ninguno repetido por el reintento.
+    const ledger = await ledgerBySource(tenantId);
+    expect(ledger.size).toBe(3);
+    for (const row of ledger.values()) expect(row.entries).toBe(perPayment.entries);
+    const movements = (await get(token, '/cash-movements?limit=100').expect(200)).body.items as any[];
+    expect(movements).toHaveLength(3);
+  });
+
+  it('CP-4102 — cobros concurrentes de una misma inmobiliaria: recibos únicos y consecutivos, caja y saldos exactos', async () => {
+    const { token, tenantId } = await agency('cob-1');
     const N = SIZE;
     const { contracts } = await month(token, N, 1);
     const items = await liquidaciones(token, 1);
@@ -185,6 +268,10 @@ describe('Cobros y generación concurrentes (e2e)', () => {
     expect(movements.reduce((acc, m) => acc + Number(m.amount), 0)).toBeCloseTo(total, 2);
     const receipts = (await get(token, '/receipts?limit=100').expect(200)).body;
     expect(receipts.total).toBe(N);
+    // Cuenta corriente de los locadores: los asientos de cada cobro, una vez, y la suma es lo cobrado.
+    const ledger = await ledgerBySource(tenantId);
+    expect(ledger.size).toBe(N);
+    expect(new Set([...ledger.values()].map((r) => r.entries)).size).toBe(1);
     expect(contracts).toHaveLength(N);
   });
 

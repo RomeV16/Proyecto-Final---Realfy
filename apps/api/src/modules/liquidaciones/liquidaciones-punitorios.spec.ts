@@ -94,6 +94,33 @@ describe('registerPayment: caja y recibo (ADR-0012)', () => {
     expect(error.getResponse()).toMatchObject({ error: 'PAYMENT_BUSY', retryAfterSeconds: 2 });
   });
 
+  it.each([
+    ['la lectura de la liquidación', 'liquidacion'],
+    ['la carga de punitorios', 'penalties'],
+  ])('CP-4099 — sin conexión libre en el pool (P2024) en %s responde 503 PAYMENT_BUSY y no 500', async (_label, where) => {
+    const { service, client } = buildPayment() as any;
+    const poolTimeout = Object.assign(new Error('Timed out fetching a new connection from the connection pool'), { code: 'P2024' });
+    if (where === 'liquidacion') client.liquidacion.findFirst = jest.fn(async () => Promise.reject(poolTimeout));
+    else (service as any).penalties.loadContext = jest.fn(async () => Promise.reject(poolTimeout));
+    client.$transaction = jest.fn();
+    const error: any = await service.registerPayment('liq-1', pay('400', { settlePenalties: true })).catch((e: unknown) => e);
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).toMatchObject({ error: 'PAYMENT_BUSY', retryAfterSeconds: 2 });
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('CP-4099 — un abrazo mortal sin código (texto de Postgres) también es 503 y P2024 dentro de la transacción también', async () => {
+    const { service, client } = buildPayment() as any;
+    client.payment.findFirst = jest.fn(async () => null);
+    for (const failure of [new Error('deadlock detected'), Object.assign(new Error('pool'), { code: 'P2024' })]) {
+      client.$transaction = jest.fn(async () => {
+        throw failure;
+      });
+      const error: any = await service.registerPayment('liq-1', pay('400')).catch((e: unknown) => e);
+      expect(error.getResponse()).toMatchObject({ error: 'PAYMENT_BUSY' });
+    }
+  });
+
   it('CP-4096 — un error que no es de espera sigue siendo el error original', async () => {
     const { service, client } = buildPayment() as any;
     client.payment.findFirst = jest.fn(async () => null);

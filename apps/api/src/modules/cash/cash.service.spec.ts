@@ -248,6 +248,36 @@ describe('CashService — custodia y cuentas por defecto', () => {
     });
   });
 
+  it('CP-4100 — si la caja o la custodia ya existen, el cerrojo no se toma', async () => {
+    const caja = { id: ACC2, kind: 'Caja', currency: 'ARS', isActive: true, ownerPersonId: null };
+    const custodia = { id: ACC, kind: 'Custodia', currency: 'USD', isActive: true, ownerPersonId: OWNER };
+    const existing = build({ accounts: [caja, custodia] });
+    expect(await existing.service.resolveAgencyAccount(existing.db, 't1', { currency: 'ARS', method: 'Efectivo' })).toBe(caja);
+    expect(await existing.service.ensureCustodyAccount(existing.db, 't1', OWNER, 'USD')).toBe(custodia);
+    expect(existing.db.$queryRaw).not.toHaveBeenCalled();
+    expect(existing.db.financialAccount.findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it('CP-4101 — para crear o reactivar toma el cerrojo y vuelve a buscar adentro (otro cobro pudo crearla antes)', async () => {
+    const caja = { id: ACC2, kind: 'Caja', currency: 'ARS', isActive: true, ownerPersonId: null };
+    const raced = build();
+    // Primera búsqueda vacía; cuando se toma el cerrojo, otro cobro ya creó la caja.
+    raced.db.financialAccount.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(caja);
+    expect(await raced.service.resolveAgencyAccount(raced.db, 't1', { currency: 'ARS', method: 'Efectivo' })).toBe(caja);
+    expect(raced.db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(raced.db.financialAccount.findFirst).toHaveBeenCalledTimes(2);
+    expect(raced.created).toHaveLength(0);
+
+    const none = build();
+    await none.service.resolveAgencyAccount(none.db, 't1', { currency: 'ARS', method: 'Efectivo' });
+    expect(none.db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(none.created).toHaveLength(1);
+
+    const inactive = build({ accounts: [{ id: ACC, kind: 'Custodia', currency: 'USD', isActive: false, ownerPersonId: OWNER }] });
+    expect(await inactive.service.ensureCustodyAccount(inactive.db, 't1', OWNER, 'USD')).toMatchObject({ isActive: true });
+    expect(inactive.db.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
   it('sin cuentas no consulta saldos', async () => {
     const { service, db } = build();
     expect((await service.balances(db, [])).size).toBe(0);
