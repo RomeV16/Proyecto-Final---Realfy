@@ -372,6 +372,7 @@
    "OPERATION_STATE_CHANGED": "The operation changed state in the meantime. Refresh the page and try again.",
    "PROVIDER_ALREADY_EXISTS": "There is already a provider with that CUIT.",
    "FILE_TOO_LARGE": "The file exceeds the maximum size (10 MB).",
+   "FILE_TOO_LARGE_UNCOMPRESSED": "The PDF is too large once decompressed and is not accepted.",
    "STATE_NEEDS_ACTIVE_CONTRACT": "The status cannot change to {state}: the property has no active contract. The contract sets it when it is activated.",
    "STATE_HELD_BY_ACTIVE_CONTRACT": "The status cannot change from {state}: the property has an active contract. End or terminate the contract first.",
    "ARCHIVE_WITH_ACTIVE_CONTRACT": "The property cannot be archived: it has an active contract. End or terminate the contract first.",

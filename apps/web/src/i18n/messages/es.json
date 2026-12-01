@@ -372,6 +372,7 @@
    "OPERATION_STATE_CHANGED": "La operación cambió de estado mientras tanto. Actualizá la pantalla y volvé a intentar.",
    "PROVIDER_ALREADY_EXISTS": "Ya hay un proveedor con ese CUIT.",
    "FILE_TOO_LARGE": "El archivo supera el tamaño máximo (10 MB).",
+   "FILE_TOO_LARGE_UNCOMPRESSED": "El PDF ocupa demasiado al descomprimirse y no se acepta.",
    "STATE_NEEDS_ACTIVE_CONTRACT": "No se puede pasar a {state}: la propiedad no tiene un contrato activo. Lo fija el contrato al activarse.",
    "STATE_HELD_BY_ACTIVE_CONTRACT": "No se puede salir de {state}: la propiedad tiene un contrato activo. Finalizá o rescindí el contrato primero.",
    "ARCHIVE_WITH_ACTIVE_CONTRACT": "No se puede archivar: la propiedad tiene un contrato activo. Finalizá o rescindí el contrato primero.",
