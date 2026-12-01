@@ -7841,3 +7841,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** antes del `?` se exige cero o más direcciones simples separadas por coma y se rechaza `;` en la consulta; la pantalla deja un solo enlace «Descargar el PDF» con la recomendación de abrirlo con el navegador.
 - **Prueba de regresión:** CP-4007, CP-4008.
 - **Evidencia rojo/verde:** los casos nuevos de `pdf-links.spec.ts` eran aceptados antes y ahora se rechazan (1 dic, local).
+## DEF-690 — Enviar la copia por `railway ssh` con entrada estándar deja el archivo vacío
+
+- **Requisito afectado:** recuperación ante desastres (RTO), `politica-de-backups.md`.
+- **Origen:** ensayo de restauración del 1 dic.
+- **Casos que lo detectan:** CP-3810.
+- **Severidad:** media (el paso documentado no funciona y retrasa la recuperación).
+- **Resultado obtenido:** `railway ssh ... 'cat > f' < copia` crea un archivo de 0 bytes y tarda casi 2 minutos.
+- **Causa raíz:** `railway ssh` no reenvía la entrada estándar al comando remoto.
+- **Corrección:** el procedimiento envía la copia en base64, en trozos como argumento, la decodifica en destino y compara el `sha256` antes de restaurar.
+- **Prueba de regresión:** el ensayo repetido (pendiente).
+- **Evidencia rojo/verde:** rojo: archivo vacío; verde: `sha256` idéntico en destino y restauración en 3 s (1 dic).
+
+## DEF-691 — El servicio `api` de un proyecto nuevo no construye con el Dockerfile
+
+- **Requisito afectado:** recuperación ante desastres (RTO), `despliegue.md`.
+- **Origen:** ensayo de restauración del 1 dic.
+- **Casos que lo detectan:** CP-3812.
+- **Severidad:** media (dos despliegues fallidos antes de poder levantar la API).
+- **Resultado obtenido:** la construcción falla con «No start command detected».
+- **Causa raíz:** el `railway.json` está en `apps/api/` y Railway no lo lee desde la raíz, así que usa el constructor automático en vez de `Dockerfile.api`; el procedimiento no lo mencionaba.
+- **Corrección:** el procedimiento pide cargar `RAILWAY_DOCKERFILE_PATH=Dockerfile.api` en el servicio nuevo.
+- **Prueba de regresión:** el ensayo repetido (pendiente).
+- **Evidencia rojo/verde:** rojo: dos despliegues FAILED; verde: despliegue SUCCESS con la variable (1 dic).
+
+## DEF-692 — La recuperación con otra clave maestra deja `/api/health` en 503 sin que el procedimiento lo avise
+
+- **Requisito afectado:** recuperación ante desastres (RTO), cifrado de archivos (ADR-0021).
+- **Origen:** ensayo de restauración del 1 dic.
+- **Casos que lo detectan:** CP-3812, CP-3813.
+- **Severidad:** baja (comportamiento esperado, procedimiento incompleto).
+- **Resultado obtenido:** `/api/health` responde 503 con `files: "unavailable"` aunque la base está conectada y el resto de la API funciona.
+- **Causa raíz:** el testigo de la clave viaja con la base y la clave nueva del ensayo no lo abre; el procedimiento no pedía tener la clave del ambiente a mano.
+- **Corrección:** el procedimiento exige tener `DATA_MASTER_KEY_V<n>` en custodia antes de empezar y explica el síntoma.
+- **Prueba de regresión:** el ensayo repetido con la clave de custodia (pendiente).
+- **Evidencia rojo/verde:** rojo: 503 con clave nueva; el resto de las rutas responde 200 (1 dic).

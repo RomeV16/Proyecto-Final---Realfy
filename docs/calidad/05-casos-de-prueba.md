@@ -3721,3 +3721,15 @@ Ajustes de la revisión independiente de S7: un rechazo que no depende del archi
 | CP-4007 | Dirección del `mailto:` | se rechazan `mailto:"--foo"@x`, direcciones con espacios o comillas, `;` como separador y `;` en la consulta; pasan una o más direcciones simples separadas por coma | `common/files/pdf-links.spec.ts` | verde (1 dic, local) |
 | CP-4008 | Un solo enlace al PDF | el detalle de la boleta ofrece «Descargar el PDF» con la recomendación de abrirlo con el navegador, sin «Abrir en otra pestaña» (ajusta CP-3980) | `apps/web/src/components/bill-documents/bill-documents.screen.test.tsx::CP-3980` | verde (1 dic, local) |
 | CP-4009 | Reenvío por correo, de punta a punta | un documento rechazado sin archivo por una causa pasajera se reprocesa al reenviar el PDF por correo y queda `Procesada` con archivo cifrado; uno rechazado por contenido activo devuelve el rechazo y no guarda nada | `test/e2e/boletas-automaticas.e2e-spec.ts::CP-4009` | verde (1 dic, local) |
+
+## Ensayo de restauración en Railway (DEF-690 a DEF-692)
+
+Banda CP-3810 a CP-3814. Ensayo manual del 1 de diciembre con la copia de la demo, descrito en [`../ensayo-de-restauracion.md`](../ensayo-de-restauracion.md).
+
+| ID | Caso | Esperado | Prueba | Estado |
+|---|---|---|---|---|
+| CP-3810 | Restauración de la copia en una base nueva de Railway | la copia de la demo del 1 dic restaura sin errores con `pg_restore --no-owner --no-privileges` y su `sha256` coincide en destino | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
+| CP-3811 | Conteos de la copia y de la base restaurada | tenants 9, persons 177, properties 113, contracts 38, liquidaciones 108, payments 59 y audit_logs 1972 en ambas | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
+| CP-3812 | La API arranca contra la base restaurada y aplica las migraciones que faltan | de 98 a 102 migraciones aplicadas al arrancar, sin perder filas | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
+| CP-3813 | Lectura autenticada sobre la base restaurada | el inicio de sesión responde 200 y los GET de personas, propiedades, contratos, liquidaciones y pagos responden 200 con datos | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
+| CP-3814 | RTO técnico de la restauración en Railway | el recorrido de crear la base a verificar la API tarda menos de 2 horas | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (unos 6 min, 1 dic, Railway) |
