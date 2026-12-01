@@ -16,7 +16,12 @@ const MIN_DOCUMENT_CHARS = 6;
 const TEXT_KEY_PREFIX = 'T:';
 const ALIAS_SHAPE = /^[a-z0-9.-]{6,20}$/;
 
-const digitsOf = (value: string | null | undefined): string => (value ?? '').replace(/\D/g, '');
+/** NFKC primero: los dígitos de ancho completo (`１２３`) y las letras compuestas pasan a su forma común. */
+const normalized = (value: string | null | undefined): string => (value ?? '').normalize('NFKC');
+const digitsOf = (value: string | null | undefined): string => normalized(value).replace(/\D/g, '');
+/** Prefijo de un DNI escrito con su nombre: `DNI`, `D.N.I.`, `LE`, `LC`, con `:`, `°`, `Nº` o separadores a continuación. */
+const DOCUMENT_PREFIX = /^(?:d\.?\s?n\.?\s?i\.?|l\.?\s?e\.?|l\.?\s?c\.?)(?:\s*n[°º.]?)?(?![a-z\d])[\s.:°º-]*/i;
+const NUMERIC_WITH_SEPARATORS = /^[\d\s.-]+$/;
 
 /** CUIT o CUIL: 11 dígitos, sin guiones ni espacios. Si no son 11, no hay clave. */
 export function cuitKey(value: string | null | undefined): string | null {
@@ -31,15 +36,17 @@ function numericDniKey(digits: string): string | null {
 }
 
 /**
- * Clave de un documento. Un DNI 100 % numérico (solo se ignoran espacios y
- * puntos) se compara por sus dígitos sin ceros a la izquierda, de 7 u 8; uno de
- * relleno (`00000000`, 6 dígitos) no tiene clave. Cualquier otro (letras o
- * guiones) se compara completo, en mayúsculas y sin espacios, puntos ni
- * guiones, con prefijo `T:`.
+ * Clave de un documento. Un DNI 100 % numérico (se ignoran el prefijo `DNI`, `LE`
+ * o `LC`, los espacios, puntos y guiones, y los dígitos de ancho completo) se
+ * compara por sus dígitos sin ceros a la izquierda, de 7 u 8; uno de relleno
+ * (`00000000`, 6 dígitos) no tiene clave. Cualquier otro (con letras) se compara
+ * completo, en mayúsculas y sin espacios, puntos ni guiones, con prefijo `T:`.
  */
 export function dniKey(value: string | null | undefined): string | null {
-  const raw = (value ?? '').trim();
-  if (/^[\d\s.]*$/.test(raw)) return numericDniKey(raw.replace(/\D/g, ''));
+  const raw = normalized(value).trim();
+  const bare = raw.replace(DOCUMENT_PREFIX, '');
+  if (NUMERIC_WITH_SEPARATORS.test(bare)) return numericDniKey(bare.replace(/\D/g, ''));
+  if (raw === '') return null;
   const full = raw.replace(/[\s.-]/g, '').toUpperCase();
   return full.length >= MIN_DOCUMENT_CHARS ? `${TEXT_KEY_PREFIX}${full}` : null;
 }
@@ -63,7 +70,7 @@ export function cbuKey(value: string | null | undefined): string | null {
 
 /** Alias de CBU: de 6 a 20 caracteres entre letras, dígitos, punto y guion; sin distinguir mayúsculas. */
 export function aliasKey(value: string | null | undefined): string | null {
-  const alias = (value ?? '').trim().toLowerCase();
+  const alias = normalized(value).trim().toLowerCase();
   return ALIAS_SHAPE.test(alias) ? alias : null;
 }
 

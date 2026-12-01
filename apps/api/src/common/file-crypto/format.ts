@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { type KeyObject, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { FileCryptoUsageError, FileIntegrityError } from './errors';
 
 /**
@@ -277,6 +277,8 @@ export function envelopeKeyVersion(envelope: Uint8Array): number {
 
 /** Bloque de relleno de un campo cifrado: el largo del texto cifrado es siempre un múltiplo de este. */
 export const FIELD_BLOCK_BYTES = 32;
+/** Tope del cuerpo cifrado de un campo: un valor de 1024 bytes más su largo, redondeado al bloque. Algo mayor es malformado sin descifrarlo. */
+export const MAX_FIELD_BODY_BYTES = Math.ceil((2 + 1024) / FIELD_BLOCK_BYTES) * FIELD_BLOCK_BYTES;
 
 /**
  * Parseo estricto de un campo cifrado: marca, formato, versión y un texto
@@ -289,6 +291,7 @@ export function parseField(input: Uint8Array): ParsedVersioned {
   const bodyStart = headerBytes + NONCE_BYTES;
   const body = buf.length - bodyStart - TAG_BYTES;
   if (body < FIELD_BLOCK_BYTES || body % FIELD_BLOCK_BYTES !== 0) throw new FileIntegrityError('malformed');
+  if (body > MAX_FIELD_BODY_BYTES) throw new FileIntegrityError('malformed');
   if (!startsWith(buf, magic) || buf[magic.length] !== FORMAT_V1) throw new FileIntegrityError('malformed');
   const version = buf.readUInt16BE(magic.length + 1);
   if (version < MIN_KEY_VERSION) throw new FileIntegrityError('malformed');
@@ -306,7 +309,7 @@ export function newNonce(): Buffer {
 }
 
 /** AES-256-GCM de una pasada. Devuelve el texto cifrado y la etiqueta por separado. */
-export function gcmEncrypt(key: Buffer, nonce: Buffer, aad: Buffer, plaintext: Buffer): { ciphertext: Buffer; tag: Buffer } {
+export function gcmEncrypt(key: Buffer | KeyObject, nonce: Buffer, aad: Buffer, plaintext: Buffer): { ciphertext: Buffer; tag: Buffer } {
   const cipher = createCipheriv(ALGORITHM, key, nonce, { authTagLength: TAG_BYTES });
   cipher.setAAD(aad);
   const ciphertext = cipher.update(plaintext);
@@ -320,7 +323,7 @@ export function gcmEncrypt(key: Buffer, nonce: Buffer, aad: Buffer, plaintext: B
  * etiqueta truncada. Lo descifrado antes de verificar la etiqueta se borra si
  * la verificación falla, y solo se devuelve contenido autenticado.
  */
-export function gcmDecrypt(key: Buffer, parsed: ParsedSealed, aad: Buffer): Buffer {
+export function gcmDecrypt(key: Buffer | KeyObject, parsed: ParsedSealed, aad: Buffer): Buffer {
   const decipher = createDecipheriv(ALGORITHM, key, parsed.nonce, { authTagLength: TAG_BYTES });
   decipher.setAAD(aad);
   decipher.setAuthTag(parsed.tag);

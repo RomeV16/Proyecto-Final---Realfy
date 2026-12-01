@@ -34,15 +34,53 @@ describe('claves normalizadas de identidad', () => {
     });
   });
 
+  describe('CP-3924 — variantes de escritura de un mismo número', () => {
+    it.each([
+      ['12-345-678', '12345678'],
+      ['12 345 678', '12345678'],
+      ['12.345.678', '12345678'],
+      ['DNI 12345678', '12345678'],
+      ['dni: 12.345.678', '12345678'],
+      ['D.N.I. 12345678', '12345678'],
+      ['DNI N° 12345678', '12345678'],
+      ['DNI-12345678', '12345678'],
+      ['LE 1234567', '1234567'],
+      ['LC 01234567', '1234567'],
+      ['１２３４５６７８', '12345678'],
+      ['DNI １２．３４５．６７８', '12345678'],
+    ])('el DNI %j da la clave %j', (raw, key) => {
+      expect(dniKey(raw)).toBe(key);
+    });
+
+    it('un documento con letras que empieza parecido a un prefijo no se confunde', () => {
+      expect(dniKey('DNIX12345678')).toBe('T:DNIX12345678');
+      expect(dniKey('LEA123456')).toBe('T:LEA123456');
+    });
+
+    it('el CUIT y el CBU con dígitos de ancho completo, guiones o espacios dan la misma clave', () => {
+      expect(cuitKey('２０－１２３４５６７８－６')).toBe('20123456786');
+      expect(cuitKey('CUIT 20 12345678 6')).toBe('20123456786');
+      expect(cbuKey('0170000040000000123456'.replace(/\d/g, (d) => String.fromCodePoint(0xff10 + Number(d))))).toBe('0170000040000000123456');
+      expect(cuilDniKey('２０-１２３４５６７８-６', 'Fisica')).toBe('12345678');
+    });
+
+    it('un alias en ancho completo se compara con el normal', () => {
+      expect(aliasKey('ＭＩ.ＡＬＩＡＳ.ＣＵＥＮＴＡ')).toBe('mi.alias.cuenta');
+    });
+  });
+
   describe('CP-3875 — documento con letras o guiones', () => {
     it.each([
       ['AAB123456', 'T:AAB123456'],
       ['aab 123.456', 'T:AAB123456'],
       ['aab-123-456', 'T:AAB123456'],
-      ['12-345-678', 'T:12345678'],
       ['X1234567', 'T:X1234567'],
     ])('%j -> %j', (raw, key) => {
       expect(dniKey(raw)).toBe(key);
+    });
+
+    it('con guiones solo entre dígitos es numérico (M5): se une al DNI sin ellos', () => {
+      expect(dniKey('12-345-678')).toBe('12345678');
     });
 
     it('menos de seis caracteres no tiene clave y nunca coincide con un DNI numérico', () => {

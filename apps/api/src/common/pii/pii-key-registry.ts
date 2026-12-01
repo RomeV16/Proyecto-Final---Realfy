@@ -1,3 +1,4 @@
+import { type KeyObject, createSecretKey } from 'node:crypto';
 import { DataKeyUnavailableError } from '../file-crypto/errors';
 import type { Keyring } from '../file-crypto/keyring';
 
@@ -9,14 +10,16 @@ import type { Keyring } from '../file-crypto/keyring';
  * falla cerrado con `DataKeyUnavailableError` (503): devolver `null` emitiría un
  * comprobante sin CUIT.
  *
- * Las claves que devuelve son las del registro, no copias: quien las usa no las
- * modifica ni las guarda. `clear` las borra.
+ * Las claves se entregan como `KeyObject` (`createSecretKey`): son inmutables,
+ * así que ningún `fill(0)` de quien las usa puede dejar en cero la clave del
+ * proceso, y `createCipheriv`, `createHmac` y `hkdfSync` las aceptan. `clear`
+ * suelta las referencias; los bytes de origen se borran apenas se copian.
  */
 export class PiiKeyRegistry {
-  private fields = new Map<number, Buffer>();
-  private blindRoots = new Map<number, Buffer>();
+  private fields = new Map<number, KeyObject>();
+  private blindRoots = new Map<number, KeyObject>();
   private active = 0;
-  private derived = new Map<string, Buffer>();
+  private derived = new Map<string, KeyObject>();
 
   /** Copia las subclaves del anillo, reemplazando lo anterior. */
   load(keyring: Keyring): void {
@@ -25,18 +28,16 @@ export class PiiKeyRegistry {
       const fields = keyring.subkey(version, 'fields');
       const blind = keyring.subkey(version, 'blind-index');
       if (fields && blind) {
-        this.fields.set(version, fields);
-        this.blindRoots.set(version, blind);
-      } else {
-        fields?.fill(0);
-        blind?.fill(0);
+        this.fields.set(version, createSecretKey(fields));
+        this.blindRoots.set(version, createSecretKey(blind));
       }
+      fields?.fill(0);
+      blind?.fill(0);
     }
     this.active = keyring.activeVersion;
   }
 
   clear(): void {
-    for (const key of [...this.fields.values(), ...this.blindRoots.values(), ...this.derived.values()]) key.fill(0);
     this.fields = new Map();
     this.blindRoots = new Map();
     this.derived = new Map();
@@ -53,20 +54,25 @@ export class PiiKeyRegistry {
     return this.active;
   }
 
-  fieldKey(version: number): Buffer {
+  fieldKey(version: number): KeyObject {
     const key = this.fields.get(version);
     if (!key) throw new DataKeyUnavailableError(this.ready ? 'version-not-configured' : 'unverified');
     return key;
   }
 
-  blindIndexRoot(version: number): Buffer {
+  blindIndexRoot(version: number): KeyObject {
     const key = this.blindRoots.get(version);
     if (!key) throw new DataKeyUnavailableError(this.ready ? 'version-not-configured' : 'unverified');
     return key;
   }
 
-  /** Clave derivada guardada por nombre; se borra con el resto al vaciar el registro. */
-  memo(name: string, make: () => Buffer): Buffer {
+  /** Versión más alta configurada; una cabecera con una mayor no es un problema de clave sino un dato manipulado. */
+  highestVersion(): number {
+    return Math.max(0, ...this.fields.keys());
+  }
+
+  /** Clave derivada guardada por nombre; se suelta con el resto al vaciar el registro. */
+  memo(name: string, make: () => KeyObject): KeyObject {
     let key = this.derived.get(name);
     if (!key) {
       key = make();

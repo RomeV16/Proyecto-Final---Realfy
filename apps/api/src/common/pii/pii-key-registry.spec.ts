@@ -1,8 +1,10 @@
+import { Test } from '@nestjs/testing';
 import { DataKeyUnavailableError, FileKeyUnavailableError } from '../file-crypto/errors';
+import { KEY_CHECK_STORE } from '../file-crypto/key-check.store';
 import { MemoryKeyCheckStore, keyEnv, testMasterKey } from '../file-crypto/file-crypto.testing';
-import { KeyringService } from '../file-crypto/keyring.service';
+import { KEYRING_ENV, KEY_VERSIONS_IN_USE, KeyringService } from '../file-crypto/keyring.service';
 import { openField, sealField } from './field-cipher';
-import { PiiKeyRegistry } from './pii-key-registry';
+import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
 
 const REF = { tenantId: 'tenant-a', table: 'person_bank_accounts', column: 'cbuEnc', rowId: 'cuenta-1' };
 const ENV = keyEnv({ 1: testMasterKey('registry-v1'), 2: testMasterKey('registry-v2') }, 2);
@@ -36,13 +38,27 @@ describe('registro de claves de campos', () => {
       expect(() => ring.blindIndexRoot(9)).toThrow(FileKeyUnavailableError);
     });
 
+    it('CP-3926 — con la inyección de Nest, sin registro explícito, completa el del proceso', async () => {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          KeyringService,
+          { provide: KEY_CHECK_STORE, useValue: new MemoryKeyCheckStore() },
+          { provide: KEYRING_ENV, useValue: ENV },
+          { provide: KEY_VERSIONS_IN_USE, useValue: async () => [] },
+        ],
+      }).compile();
+      await moduleRef.init();
+      expect(piiKeyRegistry.ready).toBe(true);
+      expect(piiKeyRegistry.activeVersion()).toBe(2);
+      await moduleRef.close();
+      expect(piiKeyRegistry.ready).toBe(false);
+    });
+
     it('al destruir el módulo se borran las claves del registro', async () => {
       const registry = new PiiKeyRegistry();
       const ring = service(ENV, registry);
       await ring.assertReady();
-      const held = registry.fieldKey(2);
       ring.onModuleDestroy();
-      expect(held.every((b) => b === 0)).toBe(true);
       expect(registry.ready).toBe(false);
       expect(() => registry.fieldKey(2)).toThrow(DataKeyUnavailableError);
     });

@@ -1,8 +1,9 @@
 import { DataIntegrityError, DataKeyUnavailableError, FileCryptoUsageError } from '../file-crypto/errors';
 import { type FieldRef, MAX_FIELD_BYTES, fieldKeyVersion, openField, sealField } from './field-cipher';
 import { AAD_LABEL, encodeAad, fieldHeader, gcmEncrypt } from '../file-crypto/format';
+import { KeyObject } from 'node:crypto';
 import { PiiKeyRegistry } from './pii-key-registry';
-import { testRegistry } from './pii.testing';
+import { sealFieldWithNonceForTest, testRegistry } from './pii.testing';
 
 const NONCE = Buffer.from('000102030405060708090a0b', 'hex');
 const REF: FieldRef = {
@@ -20,7 +21,7 @@ describe('cifrado de campos', () => {
 
   describe('CP-3865 — vector fijo e ida y vuelta', () => {
     it('con nonce inyectado da siempre los mismos bytes y los abre', () => {
-      const sealed = sealField(keys, REF, '12345678', { nonce: NONCE });
+      const sealed = sealFieldWithNonceForTest(keys, REF, '12345678', NONCE);
       expect(sealed.toString('hex')).toBe(VECTOR);
       expect(openField(keys, REF, Buffer.from(VECTOR, 'hex'))).toBe('12345678');
       expect(sealed.subarray(0, 5).toString('hex')).toBe('5246595601'); // "RFYV" y formato 1
@@ -59,14 +60,14 @@ describe('cifrado de campos', () => {
   });
 
   describe('CP-3867 — integridad y datos asociados', () => {
-    const sealed = sealField(keys, REF, '12345678', { nonce: NONCE });
+    const sealed = sealFieldWithNonceForTest(keys, REF, '12345678', NONCE);
 
     it('cambiar cualquier byte falla con DataIntegrityError', () => {
       for (let i = 0; i < sealed.length; i += 1) {
         const copy = Buffer.from(sealed);
         copy[i] ^= 0x01;
-        // El byte alto de la versión la manda a una clave que no existe: falla cerrado por clave, no por integridad.
-        expect(() => openField(keys, REF, copy)).toThrow(i === 5 ? DataKeyUnavailableError : DataIntegrityError);
+        // También el byte alto de la versión: una versión mayor que todas las configuradas es un dato manipulado.
+        expect(() => openField(keys, REF, copy)).toThrow(DataIntegrityError);
       }
     });
 
@@ -92,11 +93,18 @@ describe('cifrado de campos', () => {
       }
     });
 
-    it('el cambio de versión en la cabecera invalida la etiqueta', () => {
-      const other = testRegistry(1, 2);
-      const copy = Buffer.from(sealed);
-      copy.writeUInt16BE(2, 5);
-      expect(() => openField(other, REF, copy)).toThrow(DataIntegrityError);
+    it('la cabecera entra en los datos asociados: un cifrado hecho con la misma clave pero sin ella no abre', () => {
+      const header = fieldHeader(1);
+      const plain = Buffer.alloc(32);
+      plain.writeUInt16BE(8, 0);
+      plain.write('12345678', 2);
+      const forge = (aad: Buffer) => {
+        const { ciphertext, tag } = gcmEncrypt(keys.fieldKey(1), NONCE, aad, plain);
+        return Buffer.concat([header, NONCE, ciphertext, tag]);
+      };
+      const fields = [REF.tenantId, REF.table, REF.column, REF.rowId];
+      expect(openField(keys, REF, forge(encodeAad(AAD_LABEL.field, [...fields, header])))).toBe('12345678');
+      expect(() => openField(keys, REF, forge(encodeAad(AAD_LABEL.field, fields)))).toThrow(DataIntegrityError);
     });
 
     it.each([
@@ -142,10 +150,14 @@ describe('cifrado de campos', () => {
       expect(() => openField(registry, REF, sealed)).toThrow(DataKeyUnavailableError);
     });
 
-    it('una versión que el anillo no tiene falla cerrado, no como dato corrupto', () => {
-      const v2 = testRegistry(1, 2);
-      const sealedV2 = sealField(v2, REF, '12345678', { version: 2 });
-      expect(() => openField(keys, REF, sealedV2)).toThrow(DataKeyUnavailableError);
+    it('una versión intermedia que el anillo no tiene falla cerrado por clave (503)', () => {
+      const sealedV2 = sealField(testRegistry(1, 2, 3), REF, '12345678', { version: 2 });
+      expect(() => openField(testRegistry(1, 3), REF, sealedV2)).toThrow(DataKeyUnavailableError);
+    });
+
+    it('CP-3925 — una versión mayor que todas las configuradas es DataIntegrityError, no un problema de clave', () => {
+      const sealedV2 = sealField(testRegistry(1, 2), REF, '12345678', { version: 2 });
+      expect(() => openField(keys, REF, sealedV2)).toThrow(DataIntegrityError);
     });
   });
 
@@ -163,6 +175,49 @@ describe('cifrado de campos', () => {
 
     it('la versión de una cabecera mal formada es DataIntegrityError', () => {
       expect(() => fieldKeyVersion(Buffer.from('basura'))).toThrow(DataIntegrityError);
+    });
+  });
+
+  describe('CP-3921 — el nonce no se puede fijar', () => {
+    it('pasar un nonce en las opciones no cambia nada: cada sellado sigue siendo distinto', () => {
+      const options = { nonce: NONCE } as never;
+      const a = sealField(keys, REF, '12345678', options);
+      expect(a.toString('hex')).not.toBe(VECTOR);
+      expect(a.equals(sealField(keys, REF, '12345678', options))).toBe(false);
+    });
+
+    it('cien sellados del mismo valor no repiten nonce', () => {
+      const nonces = new Set(Array.from({ length: 100 }, () => sealField(keys, REF, '1', {}).subarray(7, 19).toString('hex')));
+      expect(nonces.size).toBe(100);
+    });
+  });
+
+  describe('CP-3922 — las claves del registro no se pueden poner en cero', () => {
+    it('el registro entrega KeyObject: no hay buffer que borrar y sellar sigue funcionando', () => {
+      const registry = testRegistry();
+      const key = registry.fieldKey(1);
+      expect(key).toBeInstanceOf(KeyObject);
+      const before = key.export().toString('hex');
+      const copy = key.export();
+      copy.fill(0);
+      expect(registry.fieldKey(1).export().toString('hex')).toBe(before);
+      expect(registry.fieldKey(1).export().every((b) => b === 0)).toBe(false);
+      expect(openField(registry, REF, sealField(registry, REF, '12345678'))).toBe('12345678');
+    });
+  });
+
+  describe('CP-3925 — tope de largo al leer', () => {
+    it('un campo con cuerpo mayor al máximo permitido es malformado sin descifrarlo', () => {
+      const header = fieldHeader(1);
+      const body = Buffer.alloc(1088); // un bloque más que el máximo de 1056
+      const huge = Buffer.concat([header, NONCE, body, Buffer.alloc(16)]);
+      expect(() => openField(keys, REF, huge)).toThrow(DataIntegrityError);
+      expect(() => fieldKeyVersion(huge)).toThrow(DataIntegrityError);
+    });
+
+    it('el valor máximo de 1024 bytes sigue abriendo', () => {
+      const value = 'x'.repeat(MAX_FIELD_BYTES);
+      expect(openField(keys, REF, sealField(keys, REF, value))).toBe(value);
     });
   });
 });

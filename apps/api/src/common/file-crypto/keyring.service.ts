@@ -1,3 +1,4 @@
+import { type KeyObject, createSecretKey } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { FileKeyUnavailableError } from './errors';
 import { PiiKeyRegistry, piiKeyRegistry } from '../pii/pii-key-registry';
@@ -26,7 +27,7 @@ import { type Keyring, MASTER_KEY_VAR, canaryMatches, loadKeyring, sealCanary } 
 export type KeyringState = 'ready' | 'key-missing' | 'key-invalid' | 'key-mismatch' | 'unverified';
 
 /** Entorno del que se leen las variables; en las pruebas se reemplaza. */
-const KEYRING_ENV = Symbol('KEYRING_ENV');
+export const KEYRING_ENV = Symbol('KEYRING_ENV');
 
 /** Ambientes donde el proveedor de versiones en uso puede faltar (pruebas aisladas del cifrado, desarrollo). */
 const DEVELOPMENT_ENVS = new Set(['test', 'development']);
@@ -111,18 +112,24 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     return key;
   }
 
-  /** Subclave de campos de una versión (copia: quien la pide la borra). */
-  fieldKey(version: number): Buffer {
-    const key = this.readyKeyring().subkey(version, 'fields');
-    if (!key) throw new FileKeyUnavailableError('version-not-configured');
-    return key;
+  /** Subclave de campos de una versión, como `KeyObject` (igual que el registro: inmutable, no hay nada que borrar). */
+  fieldKey(version: number): KeyObject {
+    return this.secretKey(version, 'fields');
   }
 
-  /** Raíz del índice ciego de una versión (copia: quien la pide la borra). */
-  blindIndexRoot(version: number): Buffer {
-    const key = this.readyKeyring().subkey(version, 'blind-index');
-    if (!key) throw new FileKeyUnavailableError('version-not-configured');
-    return key;
+  /** Raíz del índice ciego de una versión, como `KeyObject`. */
+  blindIndexRoot(version: number): KeyObject {
+    return this.secretKey(version, 'blind-index');
+  }
+
+  private secretKey(version: number, usage: 'fields' | 'blind-index'): KeyObject {
+    const bytes = this.readyKeyring().subkey(version, usage);
+    if (!bytes) throw new FileKeyUnavailableError('version-not-configured');
+    try {
+      return createSecretKey(bytes);
+    } finally {
+      bytes.fill(0);
+    }
   }
 
   private readyKeyring(): Keyring {

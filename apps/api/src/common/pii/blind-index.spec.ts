@@ -37,20 +37,24 @@ describe('índice ciego', () => {
       expect(bidx(ring, 'tenant-a', 1, 'dni', '12345678')).not.toBe(bidx(ring, 'tenant-a', 2, 'dni', '12345678'));
     });
 
-    it('el dominio separa un CUIT de un DNI con el mismo texto', () => {
-      expect(bidx(keys, 'tenant-a', 1, 'dni', '12345678901')).not.toBe(bidx(keys, 'tenant-a', 1, 'cuit', '12345678901'));
+    it('el dominio entra en el HMAC: el mismo texto con otro dominio da otro índice', () => {
+      const k = tenantIndexKey(keys, 'tenant-a', 1);
+      const under = (domain: string) => createHmac('sha256', k).update(`${domain}\u000012345678`).digest('hex').slice(0, 32);
+      expect(under('dni')).toBe(bidx(keys, 'tenant-a', 1, 'dni', '12345678'));
+      expect(under('cuit')).not.toBe(under('dni'));
     });
 
     it('claves distintas dan índices distintos', () => {
       expect(bidx(keys, 'tenant-a', 1, 'dni', '12345678')).not.toBe(bidx(keys, 'tenant-a', 1, 'dni', '12345679'));
     });
 
-    it('guarda la clave derivada y la borra al vaciar el registro', () => {
+    it('guarda la clave derivada y la suelta al vaciar el registro', () => {
       const registry = testRegistry();
       const key = tenantIndexKey(registry, 'tenant-a', 1);
       expect(tenantIndexKey(registry, 'tenant-a', 1)).toBe(key);
       registry.clear();
-      expect(key.every((b) => b === 0)).toBe(true);
+      expect(() => tenantIndexKey(registry, 'tenant-a', 1)).toThrow(DataKeyUnavailableError);
+      expect(key.type).toBe('secret'); // quien la tenía sigue con un objeto válido: no hay buffer que borrar
     });
   });
 
@@ -64,6 +68,16 @@ describe('índice ciego', () => {
       expect(() => bidx(keys, '', 1, 'dni', '12345678')).toThrow(FileCryptoUsageError);
       expect(() => bidx(keys, 'tenant-a', 1, 'dni', '')).toThrow(FileCryptoUsageError);
       expect(() => bidx(keys, 'tenant-a', 1, 'cbu' as never, '12345678')).toThrow(FileCryptoUsageError);
+    });
+
+    it('CP-3925 — exige la clave normalizada: el texto cargado sin normalizar no se indexa', () => {
+      for (const raw of ['12.345.678', 'DNI 12345678', '１２３４５６７８', '12345']) {
+        expect(() => bidx(keys, 'tenant-a', 1, 'dni', raw)).toThrow(FileCryptoUsageError);
+      }
+      for (const raw of ['20-12345678-6', '2012345678', '']) {
+        expect(() => bidx(keys, 'tenant-a', 1, 'cuit', raw)).toThrow(FileCryptoUsageError);
+      }
+      expect(() => bidx(keys, 'tenant-a', 1, 'dni', 'T:AAB123456')).not.toThrow();
     });
   });
 });

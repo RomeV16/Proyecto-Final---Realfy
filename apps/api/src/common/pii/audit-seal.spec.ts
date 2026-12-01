@@ -1,9 +1,9 @@
-import { DataIntegrityError, DataKeyUnavailableError } from '../file-crypto/errors';
-import { type Json, SEALED_KEYS, openAudit, sealAudit } from './audit-seal';
+import { DataKeyUnavailableError } from '../file-crypto/errors';
+import { type Json, SEALED_KEYS, UNREADABLE, openAudit, sealAudit } from './audit-seal';
 import { PiiKeyRegistry } from './pii-key-registry';
 import { testRegistry } from './pii.testing';
 
-const NONCE = Buffer.from('0c0b0a090807060504030201', 'hex');
+const AUDIT = 'audit-1';
 
 const CHANGES: Json = {
   name: { from: 'Ana', to: 'Ana María' },
@@ -21,7 +21,7 @@ describe('sellado de la auditoría', () => {
 
   describe('CP-3879 — qué se sella', () => {
     it('sella solo las claves sensibles, anidadas y en listas, y deja el resto intacto', () => {
-      const sealed = sealAudit(keys, 'tenant-a', CHANGES) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, CHANGES) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       expect(sealed.name).toEqual({ from: 'Ana', to: 'Ana María' });
       expect(sealed.dni.from.$sealed).toEqual(expect.any(String));
       expect(sealed.dni.to.$sealed).toEqual(expect.any(String));
@@ -43,63 +43,147 @@ describe('sellado de la auditoría', () => {
     });
 
     it('las claves sensibles son las del plan', () => {
-      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAlias', 'cbu', 'cuit', 'dni', 'holder']);
+      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAlias', 'cbu', 'cuil', 'cuit', 'dni', 'docNro', 'holder', 'holderName', 'issuerCuit']);
     });
 
-    it('no modifica el original y sellar dos veces no cambia nada', () => {
+    it('no modifica el original', () => {
       const original = JSON.parse(JSON.stringify(CHANGES)) as Json;
-      const once = sealAudit(keys, 'tenant-a', original);
+      sealAudit(keys, 'tenant-a', AUDIT, original);
       expect(original).toEqual(CHANGES);
-      expect(sealAudit(keys, 'tenant-a', once)).toEqual(once);
-    });
-
-    it('con nonce fijo el resultado es reproducible', () => {
-      const a = sealAudit(keys, 'tenant-a', { dni: '12345678' }, { nonce: NONCE });
-      expect(a).toEqual(sealAudit(keys, 'tenant-a', { dni: '12345678' }, { nonce: NONCE }));
-      expect(a).toEqual({
-        dni: { $sealed: expect.stringMatching(/^[A-Za-z0-9+/]+={0,2}$/) },
-      });
     });
 
     it('valores que no son JSON de objetos pasan sin tocarse', () => {
-      for (const value of [null, 3, true, 'dni', [], {}] as Json[]) expect(sealAudit(keys, 'tenant-a', value)).toEqual(value);
+      for (const value of [null, 3, true, 'dni', [], {}] as Json[]) expect(sealAudit(keys, 'tenant-a', AUDIT, value)).toEqual(value);
     });
   });
 
   describe('CP-3880 — ida y vuelta y atadura a la inmobiliaria y a la clave', () => {
     it('abrir lo sellado devuelve el original', () => {
-      expect(openAudit(keys, 'tenant-a', sealAudit(keys, 'tenant-a', CHANGES))).toEqual(CHANGES);
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealAudit(keys, 'tenant-a', AUDIT, CHANGES))).toEqual(CHANGES);
     });
 
-    it('otra inmobiliaria no abre', () => {
-      const sealed = sealAudit(keys, 'tenant-a', CHANGES);
-      expect(() => openAudit(keys, 'tenant-b', sealed)).toThrow(DataIntegrityError);
+    it('otra inmobiliaria no abre: queda ilegible y el resto del documento sigue', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, CHANGES);
+      const opened = openAudit(keys, 'tenant-b', AUDIT, sealed) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(opened.dni).toEqual({ from: UNREADABLE, to: UNREADABLE });
+      expect(opened.name).toEqual({ from: 'Ana', to: 'Ana María' });
     });
 
     it('mover un sellado a otra clave (el CBU pasado por DNI) no abre', () => {
-      const sealed = sealAudit(keys, 'tenant-a', { cbu: '0170000040000000123456' }) as { cbu: Json };
-      expect(() => openAudit(keys, 'tenant-a', { dni: sealed.cbu })).toThrow(DataIntegrityError);
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { cbu: '0170000040000000123456' }) as { cbu: Json };
+      expect(openAudit(keys, 'tenant-a', AUDIT, { dni: sealed.cbu })).toEqual({ dni: UNREADABLE });
     });
 
     it('un sellado fuera de una clave sensible, o alterado, falla', () => {
-      const sealed = sealAudit(keys, 'tenant-a', { dni: '12345678' }) as { dni: { $sealed: string } };
-      expect(() => openAudit(keys, 'tenant-a', { nota: sealed.dni })).toThrow(DataIntegrityError);
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' }) as { dni: { $sealed: string } };
+      expect(openAudit(keys, 'tenant-a', AUDIT, { nota: sealed.dni })).toEqual({ nota: UNREADABLE });
       const bytes = Buffer.from(sealed.dni.$sealed, 'base64');
       bytes[bytes.length - 1] ^= 1;
-      expect(() => openAudit(keys, 'tenant-a', { dni: { $sealed: bytes.toString('base64') } })).toThrow(DataIntegrityError);
+      expect(openAudit(keys, 'tenant-a', AUDIT, { dni: { $sealed: bytes.toString('base64') } })).toEqual({ dni: UNREADABLE });
     });
 
     it('un objeto con $sealed y otras claves no es un sellado', () => {
       const value = { dni: { $sealed: 'x', otro: 1 } } as Json;
-      expect(openAudit(keys, 'tenant-a', value)).toEqual(value);
+      expect(openAudit(keys, 'tenant-a', AUDIT, value)).toEqual(value);
+    });
+  });
+
+  describe('CP-3920 — la entrada no se confía: la forma {"$sealed": …} se escapa', () => {
+    it('un {"$sealed"} de afuera bajo una clave sensible se sella igual y vuelve idéntico', () => {
+      const evil = { dni: { $sealed: '12345678' } } as Json;
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, evil);
+      expect(JSON.stringify(sealed)).not.toContain('12345678');
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealed)).toEqual(evil);
+    });
+
+    it('un {"$sealed"} de afuera con basura, fuera de clave sensible, no vuelve ilegible el documento', () => {
+      const input = { nota: { $sealed: 'basura' }, dni: '12345678', $unreadable: true } as Json;
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, input);
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealed)).toEqual(input);
+    });
+
+    it('sellar dos veces ya no es idempotente: lo sellado se trata como entrada y se escapa', () => {
+      const once = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' });
+      const twice = sealAudit(keys, 'tenant-a', AUDIT, once);
+      expect(openAudit(keys, 'tenant-a', AUDIT, openAudit(keys, 'tenant-a', AUDIT, twice))).toEqual({ dni: '12345678' });
+    });
+
+    it('claves con $ y __proto__ viajan sin perderse', () => {
+      const input = JSON.parse('{"__proto__": {"x": 1}, "$$a": 2, "$b": {"cbu": "0170000040000000123456"}}') as Json;
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, input);
+      expect(Object.keys(sealed as object)).toEqual(['__proto__', '$$$a', '$$b']);
+      const opened = openAudit(keys, 'tenant-a', AUDIT, sealed);
+      expect(Object.keys(opened as object)).toEqual(['__proto__', '$$a', '$b']);
+      expect(JSON.stringify(opened)).toBe(JSON.stringify(input));
+    });
+
+    it('un sellado inválido marca solo ese valor como ilegible y el resto se abre', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678', cbu: '0170000040000000123456' }) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      sealed.dni = { $sealed: 'AAAA' };
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealed)).toEqual({ dni: UNREADABLE, cbu: '0170000040000000123456' });
+    });
+  });
+
+  describe('CP-3921 — cada valor sellado usa su propio nonce', () => {
+    it('el mismo texto dos veces en un mismo registro da sellados distintos', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: { from: '12345678', to: '12345678' } }) as { dni: { from: { $sealed: string }; to: { $sealed: string } } };
+      const nonce = (v: { $sealed: string }) => Buffer.from(v.$sealed, 'base64').subarray(7, 19).toString('hex');
+      expect(nonce(sealed.dni.from)).not.toBe(nonce(sealed.dni.to));
+    });
+
+    it('pasar un nonce en las opciones no lo fija', () => {
+      const options = { nonce: Buffer.alloc(12, 7) } as never;
+      const a = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' }, options);
+      expect(a).not.toEqual(sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' }, options));
+    });
+  });
+
+  describe('CP-3923 — los datos asociados llevan el registro y la posición', () => {
+    it('un sellado copiado a otro registro de auditoría no abre', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { cbu: '0170000040000000123456' });
+      expect(openAudit(keys, 'tenant-a', 'audit-2', sealed)).toEqual({ cbu: UNREADABLE });
+    });
+
+    it('intercambiar from con to dentro del mismo registro no abre', () => {
+      const s = sealAudit(keys, 'tenant-a', AUDIT, { dni: { from: '11111111', to: '22222222' } }) as { dni: { from: Json; to: Json } };
+      expect(openAudit(keys, 'tenant-a', AUDIT, { dni: { from: s.dni.to, to: s.dni.from } })).toEqual({ dni: { from: UNREADABLE, to: UNREADABLE } });
+    });
+
+    it('mover un sellado de una posición de una lista a otra no abre', () => {
+      const s = sealAudit(keys, 'tenant-a', AUDIT, { banks: [{ cbu: '0170000040000000123456' }, { cbu: '0170000040000000654321' }] }) as { banks: Json[] };
+      expect(openAudit(keys, 'tenant-a', AUDIT, { banks: [s.banks[1], s.banks[0]] })).toEqual({ banks: [{ cbu: UNREADABLE }, { cbu: UNREADABLE }] });
+    });
+
+    it('claves con caracteres no ASCII o con punto no rompen ni chocan', () => {
+      const input = { 'ñ.dni': { dni: '12345678' }, 'ñ': { '.dni': { dni: '12345678' } } } as Json;
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealAudit(keys, 'tenant-a', AUDIT, input))).toEqual(input);
+    });
+  });
+
+  describe('CP-3927 — números, claves por entidad', () => {
+    it('un número bajo clave sensible se sella (y vuelve como texto)', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: 12345678 });
+      expect(JSON.stringify(sealed)).not.toContain('12345678');
+      expect(openAudit(keys, 'tenant-a', AUDIT, sealed)).toEqual({ dni: '12345678' });
+    });
+
+    it('titular de nombre y CUIL se sellan', () => {
+      const sealed = JSON.stringify(sealAudit(keys, 'tenant-a', AUDIT, { holderName: 'Ana Pérez', cuil: '20123456786' }));
+      expect(sealed).not.toMatch(/Ana|20123456786/);
+    });
+
+    it('en llaves y en la inmobiliaria las claves holder y cuit no son datos personales', () => {
+      expect(sealAudit(keys, 'tenant-a', AUDIT, { holder: 'Oficina' }, { entityType: 'KeySet' })).toEqual({ holder: 'Oficina' });
+      expect(sealAudit(keys, 'tenant-a', AUDIT, { cuit: '30123456789' }, { entityType: 'Tenant' })).toEqual({ cuit: '30123456789' });
+      expect(JSON.stringify(sealAudit(keys, 'tenant-a', AUDIT, { holder: 'Ana' }, { entityType: 'SalesDeposit' }))).not.toContain('Ana');
     });
   });
 
   describe('CP-3868 — sin clave, falla cerrado también en la auditoría', () => {
     it('sellar o abrir con el registro vacío es DataKeyUnavailableError', () => {
-      const sealed = sealAudit(keys, 'tenant-a', { dni: '12345678' });
-      expect(() => sealAudit(new PiiKeyRegistry(), 'tenant-a', { dni: '12345678' })).toThrow(DataKeyUnavailableError);
-      expect(() => openAudit(new PiiKeyRegistry(), 'tenant-a', sealed)).toThrow(DataKeyUnavailableError);
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' });
+      expect(() => sealAudit(new PiiKeyRegistry(), 'tenant-a', AUDIT, { dni: '12345678' })).toThrow(DataKeyUnavailableError);
+      expect(() => openAudit(new PiiKeyRegistry(), 'tenant-a', AUDIT, sealed)).toThrow(DataKeyUnavailableError);
     });
   });
 });

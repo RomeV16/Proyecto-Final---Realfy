@@ -37,11 +37,10 @@ export interface FieldRef {
 export interface SealFieldOptions {
   /** Versión de la clave; por defecto la activa. */
   version?: number;
-  /** Nonce fijo, solo para vectores de prueba. */
-  nonce?: Buffer;
 }
 
-function pad(value: string): Buffer {
+/** Relleno del valor (`largo u16 ‖ valor ‖ ceros`); lo usa también el ayudante de pruebas de vectores. */
+export function padField(value: string): Buffer {
   const bytes = Buffer.from(value, 'utf8');
   if (bytes.length > MAX_FIELD_BYTES) throw new FileCryptoUsageError(`un campo cifrado no puede pasar de ${MAX_FIELD_BYTES} bytes`);
   const total = Math.ceil((LENGTH_BYTES + bytes.length) / FIELD_BLOCK_BYTES) * FIELD_BLOCK_BYTES;
@@ -69,8 +68,9 @@ export function sealWith(
   const version = options.version ?? keys.activeVersion();
   const key = keys.fieldKey(version);
   const header = fieldHeader(version);
-  const nonce = options.nonce ?? newNonce();
-  const plain = pad(value);
+  // El nonce es siempre aleatorio y propio de cada sellado: no hay forma de fijarlo fuera de `pii.testing.ts`.
+  const nonce = newNonce();
+  const plain = padField(value);
   try {
     const { ciphertext, tag } = gcmEncrypt(key, nonce, encodeAad(label, [...aadFields, header]), plain);
     return Buffer.concat([header, nonce, ciphertext, tag]);
@@ -83,6 +83,8 @@ export function openWith(keys: PiiKeyRegistry, label: string, aadFields: Readonl
   let plain: Buffer | undefined;
   try {
     const parsed = parseField(sealed);
+    // Una versión mayor que todas las configuradas no es una clave que falta: es un dato manipulado.
+    if (keys.ready && parsed.version > keys.highestVersion()) throw new DataIntegrityError('malformed');
     const key = keys.fieldKey(parsed.version);
     plain = gcmDecrypt(key, parsed, encodeAad(label, [...aadFields, parsed.header]));
     return unpad(plain);
