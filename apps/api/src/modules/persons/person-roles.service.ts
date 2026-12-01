@@ -4,7 +4,7 @@ import { includeDeleted } from '../../common/prisma/soft-delete';
 /** Lo mínimo que `ensureRole` necesita de un cliente de Prisma o de una transacción. */
 interface RoleClient {
   person: { findFirst(args: any): Promise<{ tenantId: string } | null> };
-  personRoleAssignment: { upsert(args: any): Promise<any> };
+  personRoleAssignment: { findFirst(args: any): Promise<{ deletedAt: Date | null } | null>; upsert(args: any): Promise<any> };
 }
 
 /**
@@ -32,6 +32,14 @@ export async function ensureRole(
     select: { tenantId: true },
   });
   if (!person) throw new Error(`ensureRole: person ${personId} not found`);
+
+  // Si el rol ya existe vivo y no se pide cambiar el garante, no se escribe: tomar el rol en cada alta de contrato o
+  // de locador bloquearía la fila dentro de transacciones largas.
+  const existing = await tx.personRoleAssignment.findFirst({
+    where: { personId, role, ...includeDeleted() },
+    select: { id: true, deletedAt: true, guarantorForPersonId: true },
+  });
+  if (existing && !existing.deletedAt && extra.guarantorForPersonId === undefined) return existing;
 
   return tx.personRoleAssignment.upsert({
     where: { personId_role: { personId, role } },

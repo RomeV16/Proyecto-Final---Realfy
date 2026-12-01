@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
@@ -129,19 +130,35 @@ export class PersonBankAccountsService {
 
   async remove(personId: string, accountId: string) {
     await this.assertPerson(personId, { write: true });
-    const account = await this.findAccount(personId, accountId);
+    const tenantId = this.tenantContext.getTenantId()!;
 
-    if (account.isDefault) {
-      const others = await this.prisma.client.personBankAccount.count({
-        where: { personId, currency: account.currency, id: { not: accountId } },
+    await this.prisma.client.$transaction(async (tx: any) => {
+      // Cerrojo entre quitar y asignar la cuenta a un locador (o repuntarla en una unión): quien asigna la toma en
+      // compartido, así que un locador vigente que la nombra ya se ve acá o su asignación espera.
+      const locked: { id: string }[] = await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM person_bank_accounts WHERE id = ${accountId} AND "personId" = ${personId} AND "tenantId" = ${tenantId} AND "deletedAt" IS NULL FOR UPDATE`,
+      );
+      if (locked.length === 0) {
+        throw new NotFoundException({ error: 'BANK_ACCOUNT_NOT_FOUND', message: 'Bank account not found' });
+      }
+      const account = await tx.personBankAccount.findFirst({ where: { id: accountId, personId } });
+      if (!account) {
+        throw new NotFoundException({ error: 'BANK_ACCOUNT_NOT_FOUND', message: 'Bank account not found' });
+      }
+
+      if (account.isDefault) {
+        const others = await tx.personBankAccount.count({
+          where: { personId, currency: account.currency, id: { not: accountId } },
+        });
+        if (others > 0) throw this.defaultRequired(account.currency);
+      }
+
+      await this.assertNotPayoutAccount(tx, accountId);
+      // La cuenta quitada deja de ser predeterminada: no queda otra marcada (la última de su moneda se quita sola).
+      await tx.personBankAccount.update({
+        where: { id: accountId },
+        data: { ...softDeleteData(this.tenantContext.getUserId()), isDefault: false },
       });
-      if (others > 0) throw this.defaultRequired(account.currency);
-    }
-
-    await this.assertNotPayoutAccount(accountId);
-    await this.prisma.client.personBankAccount.update({
-      where: { id: accountId },
-      data: softDeleteData(this.tenantContext.getUserId()),
     });
     this.logger.log(`Bank account deleted: personId=${personId} accountId=${accountId}`);
     return { deleted: true };
@@ -152,9 +169,9 @@ export class PersonBankAccountsService {
    * rendiciones y transferencias que vienen irían a una cuenta que ya no está. Primero se cambia la cuenta del locador.
    * Un contrato cerrado no lo impide: su locador la sigue nombrando como historia.
    */
-  private async assertNotPayoutAccount(accountId: string) {
+  private async assertNotPayoutAccount(db: any, accountId: string) {
     const now = new Date();
-    const contracts = await this.prisma.client.contract.findMany({
+    const contracts = await db.contract.findMany({
       where: {
         ...OPEN_CONTRACT,
         lessors: { some: { bankAccountId: accountId, OR: [{ validTo: null }, { validTo: { gt: now } }] } },

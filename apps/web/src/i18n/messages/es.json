@@ -460,6 +460,8 @@
    "BANK_ACCOUNT_NOT_OF_LESSOR": "La cuenta elegida no pertenece al locador.",
    "BANK_ACCOUNT_DEFAULT_REQUIRED": "Tiene que haber una cuenta predeterminada por moneda: marcá otra antes de quitar esta.",
    "BANK_ACCOUNT_IN_USE": "La cuenta es la de cobro de un locador vigente de un contrato abierto: cambiá primero la cuenta del locador en ese contrato.",
+   "BANK_ACCOUNT_DELETED": "La cuenta elegida fue eliminada: elegí otra.",
+   "LESSOR_BANK_ACCOUNT_DELETED": "Un locador vigente cobra en una cuenta eliminada (ver los locadores del contrato): cambiá primero su cuenta de cobro. Locadores afectados: {count}.",
    "POWER_SELF": "Una persona no puede darse poder a sí misma.",
    "POWER_IN_USE": "El poder está en uso: un locador lo usa para que cobre su apoderado.",
    "ACCOUNT_EXISTS": "Ya hay una cuenta con ese nombre en esa moneda.",

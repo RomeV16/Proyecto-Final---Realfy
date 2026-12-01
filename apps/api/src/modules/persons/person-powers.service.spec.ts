@@ -24,7 +24,7 @@ function setup() {
       delete: jest.fn().mockResolvedValue({}),
     },
     contractLessor: { count: jest.fn().mockResolvedValue(0) },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+    personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new PersonPowersService(

@@ -18,6 +18,8 @@ const matches = (row: Row, where: Row = {}): boolean =>
         ? (v.in as unknown[]).includes(row[k])
         : v && typeof v === 'object' && 'notIn' in v
           ? !(v.notIn as unknown[]).includes(row[k])
+        : v && typeof v === 'object' && 'not' in v
+          ? (row[k] ?? null) !== v.not
         : v && typeof v === 'object' && 'hasSome' in v
           ? ((row[k] ?? []) as unknown[]).some((x) => (v.hasSome as unknown[]).includes(x))
           : row[k] === v,
@@ -55,7 +57,13 @@ function fakeDb(seed: Record<string, Row[]>) {
     };
   }
   // El control de que un CUIT o DNI copiado no sea de otra persona es SQL directo: acá nadie más lo tiene.
-  db.$queryRaw = async () => [];
+  // El cerrojo de las cuentas de la unión devuelve las filas vivas que nombra; el resto no devuelve nada.
+  db.$queryRaw = async (q: { sql?: string; values?: unknown[] } = {}) =>
+    q.sql?.includes('person_bank_accounts')
+      ? (q.values ?? [])
+          .filter((v) => typeof v === 'string' && tables.personBankAccount.some((a) => a.id === v && !a.deletedAt))
+          .map((id) => ({ id }))
+      : [];
   db.$transaction = async (fn: (tx: any) => Promise<any>) => {
     const snapshot = JSON.stringify(tables);
     try {
@@ -84,7 +92,7 @@ const person = (id: string, extra: Row = {}): Row => ({
 function setup(seed: Record<string, Row[]>) {
   const db = fakeDb({ person: [person(KEEP), person(A), person(B)], ...seed });
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1' } as any);
+  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any);
   return { db, audit, service };
 }
 
@@ -457,5 +465,40 @@ describe('PersonMergeService: la fecha de la nota es la de Buenos Aires (DEF-561
     const merged = db.tables.person.find((r: Row) => r.id === A);
     expect(merged.notes).toContain(`(${KEEP}) el ${DIA_BUENOS_AIRES}`);
     expect(merged.notes).not.toContain('2026-12-01');
+  });
+
+  it('CP-3835 — la vista previa no cuenta las cuentas quitadas, que pasan como historia sin ser predeterminadas; las repetidas se toman con cerrojo', async () => {
+    const gone = new Date('2026-11-01T00:00:00Z');
+    const { db, service } = setup({
+      personBankAccount: [
+        { id: 'viva', personId: A, currency: 'ARS', cbu: '0000000000000000000009', isDefault: false, deletedAt: null },
+        { id: 'quitada', personId: A, currency: 'USD', cbu: null, isDefault: true, deletedAt: gone },
+      ],
+    });
+    const plan = await service.preview({ keepId: KEEP, mergeIds: [A] });
+    expect(plan.items.find((i) => i.entity === 'personBankAccount')).toEqual({ entity: 'personBankAccount', field: 'personId', count: 1 });
+    await service.merge({ keepId: KEEP, mergeIds: [A] });
+    const quitada = db.tables.personBankAccount.find((r: Row) => r.id === 'quitada');
+    expect([quitada.personId, quitada.isDefault]).toEqual([KEEP, false]);
+  });
+
+  it('CP-3835 — si una cuenta que la unión conserva se quitó mientras tanto, la unión responde 409 BANK_ACCOUNT_DELETED y no cambia nada', async () => {
+    const { db, service } = setup({
+      personBankAccount: [
+        { id: 'k', personId: KEEP, currency: 'ARS', cbu: '0000000000000000000009', isDefault: true, deletedAt: null },
+        { id: 'd', personId: A, currency: 'ARS', cbu: '0000000000000000000009', isDefault: true, deletedAt: null },
+      ],
+      contractLessor: [{ id: 'l1', personId: 'x', bankAccountId: 'd' }],
+    });
+    // La cuenta que queda se quita después de planear la unión: el cerrojo ya no la encuentra viva.
+    const original = db.$queryRaw;
+    db.$queryRaw = async (q: any) => {
+      if (q.sql?.includes('person_bank_accounts')) {
+        db.tables.personBankAccount.find((r: Row) => r.id === 'k').deletedAt = new Date();
+      }
+      return original(q);
+    };
+    await expect(service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toMatchObject({ response: { error: 'BANK_ACCOUNT_DELETED' } });
+    expect(db.tables.contractLessor[0].bankAccountId).toBe('d');
   });
 });

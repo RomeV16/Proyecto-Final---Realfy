@@ -163,7 +163,7 @@ describe('ProvidersService.create: volver a dar de alta a quien ya existe', () =
         update: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'prof-1', ...data })),
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'prof-2', ...data })),
       },
-      personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+      personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(client)),
     };
     const audit = { record: jest.fn().mockResolvedValue(undefined) };

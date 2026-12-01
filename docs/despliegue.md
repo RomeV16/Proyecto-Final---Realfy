@@ -1602,7 +1602,7 @@ La migración `20261201001408_eliminacion_logica_cuentas_poderes_y_roles` agrega
 `person_bank_accounts`, `powers_of_attorney` y `person_role_assignments`. No transforma datos: lo quitado antes ya no
 existe, ninguna fila nace eliminada y la cuenta predeterminada no cambia (verificación 68). No hace falta revisar nada
 antes. Desde el despliegue, la cuenta de cobro de un locador vigente de un contrato abierto no se puede quitar
-(409 `BANK_ACCOUNT_IN_USE`).
+(409 `BANK_ACCOUNT_IN_USE`). Una cuenta quitada deja `isDefault` en falso: al volver a la imagen anterior, que no filtra `deletedAt`, no hay dos predeterminadas por moneda.
 
 **Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: las cuentas, poderes y roles quitados
 después del despliegue vuelven a verse vivos (un poder revocado volvería a habilitar un cobrador y un rol quitado

@@ -1,3 +1,4 @@
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 import { ContractLessorsService } from './contract-lessors.service';
 
 const TENANT_ID = 'tenant-1';
@@ -35,7 +36,7 @@ function setup(status = 'Borrador') {
     },
     personBankAccount: { findFirst: jest.fn().mockResolvedValue({ id: ACCOUNT }) },
     powerOfAttorney: { findFirst: jest.fn().mockResolvedValue({ id: 'w1' }) },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+    personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
@@ -128,7 +129,7 @@ describe('ContractLessorsService', () => {
 
       expect(body.error).toBe('BANK_ACCOUNT_NOT_OF_LESSOR');
       expect(client.personBankAccount.findFirst).toHaveBeenCalledWith({
-        where: { id: ACCOUNT, personId: P1 },
+        where: { id: ACCOUNT, personId: P1, deletedAt: INCLUDE_DELETED },
       });
       expect(client.contractLessor.create).not.toHaveBeenCalled();
     });

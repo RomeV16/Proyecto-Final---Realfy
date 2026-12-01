@@ -36,7 +36,13 @@ export function ErrorNotice({ error, fallback, onRetry, className }: ErrorNotice
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const api = error instanceof ApiRequestError ? error : null;
-  const localized = api?.errorCode && t.has(`codes.${api.errorCode}`) ? t(`codes.${api.errorCode}`) : null;
+  // Los valores que el error trae en `params` completan el texto traducido (por ejemplo, cuántos locadores).
+  const rawParams = api?.details?.params;
+  const params =
+    rawParams && typeof rawParams === 'object'
+      ? (rawParams as Record<string, string | number>)
+      : undefined;
+  const localized = api?.errorCode && t.has(`codes.${api.errorCode}`) ? t(`codes.${api.errorCode}`, params) : null;
   const base = localized ?? (error instanceof Error ? error.message : typeof error === 'string' ? error : '');
   const text = (api ? base : fallback || base) || t('generic');
   const correlationId = api?.correlationId;

@@ -255,6 +255,17 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
                         onChange={(e) => update(d.key, { bankAccountId: e.target.value })}
                       >
                         <option value="">{t('noAccount')}</option>
+                        {/* La cuenta guardada que se quitó después sigue en la fila: se muestra marcada y se conserva. */}
+                        {d.bankAccountId &&
+                          !(res?.accounts ?? []).some((a) => a.id === d.bankAccountId) &&
+                          (() => {
+                            const kept = lessors.find((l) => l.id === d.id)?.bankAccount;
+                            return kept?.id === d.bankAccountId && kept.deletedAt ? (
+                              <option value={kept.id}>
+                                {accountLabel(kept)} {t('accountDeleted')}
+                              </option>
+                            ) : null;
+                          })()}
                         {(res?.accounts ?? []).map((a) => (
                           <option key={a.id} value={a.id}>
                             {accountLabel(a)}

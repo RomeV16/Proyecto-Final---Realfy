@@ -15,6 +15,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
+import { assertLessorAccountsAlive } from '../contracts/lessor-rules';
 import {
   EDITABLE_SETTLEMENT,
   assertEndAllowed,
@@ -399,6 +400,8 @@ export class ContractHandoverService {
       if (!closedByHandover && !rescindedAndDelivered) {
         throw conflict('NO_HANDOVER', 'The contract has no handover to undo');
       }
+      // Deshacer lo reabre: un locador vigente no puede quedar cobrando en una cuenta quitada mientras estaba cerrado.
+      await assertLessorAccountsAlive(tx, contractId);
       if (rescindedAndDelivered) {
         await this.undoHandoverAfterTermination(tx, tenantId, contract);
         return;

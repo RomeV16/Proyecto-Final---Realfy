@@ -111,7 +111,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     // No es destino de cobro de un locador nuevo.
     const casa = await propiedad(token);
     const rechazado = await contrato(token, casa.id, { lessors: [{ personId: ana.id, payoutPct: '100', bankAccountId: otra.id }] }).expect(400);
-    expect(rechazado.body.error).toBe('BANK_ACCOUNT_NOT_OF_LESSOR');
+    expect(rechazado.body.error).toBe('BANK_ACCOUNT_DELETED');
 
     expect(await auditDelete(otra.id)).toBeGreaterThanOrEqual(1);
   });
@@ -152,8 +152,8 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     expect(otra.isDefault).toBe(true);
     const vivas = (await http().get(`/api/persons/${ana.id}/bank-accounts`).set(auth(token)).expect(200)).body;
     expect(vivas.filter((a: any) => a.isDefault).map((a: any) => a.id)).toEqual([otra.id]);
-    // La quitada no se toca al cambiar la predeterminada.
-    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: unica.id } })).isDefault).toBe(true);
+    // La quitada deja de ser predeterminada al quitarla (CP-3829): no queda otra marcada en la moneda.
+    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: unica.id } })).isDefault).toBe(false);
   });
 
   // ─── Poderes ────────────────────────────────────────
@@ -277,6 +277,184 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     const reactivado = await rawPrisma().personRoleAssignment.findUniqueOrThrow({ where: { id: rolProveedor.id } });
     expect(reactivado.deletedAt).toBeNull();
     expect(await rawPrisma().personRoleAssignment.count({ where: { personId: prov.id, role: PersonRole.Proveedor } })).toBe(1);
+  });
+
+  // ─── Cuenta de cobro quitada y contratos abiertos (revisión 6a) ───
+
+  /** Un inquilino con su rol, para poder activar los contratos de estas pruebas. */
+  async function inquilino(token: string) {
+    const ines = await persona(token, 'Ines');
+    await http().post(`/api/persons/${ines.id}/roles`).set(auth(token)).send({ role: PersonRole.Inquilino }).expect(201);
+    return { personId: ines.id, role: PersonRole.Inquilino };
+  }
+
+  /** Contrato Activo con Ana (terminó a fines de enero, cobraba en su cuenta) y Beto (vigente desde febrero, con su cuenta). */
+  async function contratoConLocadorTerminado(token: string, prefix: string, endOfAna = '2026-02-01T00:00:00.000Z') {
+    const ana = await persona(token, `Ana${prefix}`);
+    const beto = await persona(token, `Beto${prefix}`);
+    const cuentaAna = await cuenta(token, ana.id, CBU_1, { alias: `ana.${prefix}` });
+    const cuentaBeto = await cuenta(token, beto.id, CBU_2, { alias: `beto.${prefix}` });
+    const casa = await propiedad(token, `Unidad ${prefix}`);
+    const c = (
+      await contrato(token, casa.id, {
+        persons: [await inquilino(token)],
+        lessors: [
+          { personId: ana.id, payoutPct: '100', bankAccountId: cuentaAna.id, validTo: endOfAna },
+          { personId: beto.id, payoutPct: '100', validFrom: endOfAna },
+        ],
+      }).expect(201)
+    ).body;
+    await http().post(`/api/contracts/${c.id}/activate`).set(auth(token)).expect(201);
+    return { ana, beto, cuentaAna, cuentaBeto, c, casa };
+  }
+
+  const filasDeLocadores = async (token: string, contractId: string) =>
+    ((await http().get(`/api/contracts/${contractId}/lessors`).set(auth(token)).expect(200)).body as any[]).map((l) => ({
+      id: l.id,
+      personId: l.personId,
+      capacity: l.capacity,
+      payoutPct: String(l.payoutPct),
+      payeePersonId: l.payeePersonId,
+      bankAccountId: l.bankAccountId,
+      validFrom: l.validFrom,
+      validTo: l.validTo,
+    }));
+
+  it('CP-3825 — la cuenta quitada de un locador ya terminado no traba la edición: PUT y PATCH que no la cambian se guardan', async () => {
+    const { token } = await admin('cp3825');
+    const { ana, beto, cuentaAna, cuentaBeto, c } = await contratoConLocadorTerminado(token, 'a');
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(200);
+
+    // El reparto del vigente cambia (su cuenta): el PUT reenvía la fila de Ana con su cuenta quitada y se acepta.
+    const filas = await filasDeLocadores(token, c.id);
+    expect(filas.find((f) => f.personId === ana.id)!.bankAccountId).toBe(cuentaAna.id);
+    const guardado = filas.map((f) => (f.personId === beto.id ? { ...f, bankAccountId: cuentaBeto.id } : f));
+    await http().put(`/api/contracts/${c.id}/lessors`).set(auth(token)).send({ lessors: guardado }).expect(200);
+
+    // Corregir el fin de la fila terminada tampoco exige una cuenta viva.
+    const filaAna = (await filasDeLocadores(token, c.id)).find((f) => f.personId === ana.id)!;
+    await http().patch(`/api/contracts/${c.id}/lessors/${filaAna.id}`).set(auth(token)).send({ capacity: filaAna.capacity }).expect(200);
+    const despues = (await http().get(`/api/contracts/${c.id}/lessors`).set(auth(token)).expect(200)).body;
+    expect(despues.find((l: any) => l.personId === ana.id).bankAccount.deletedAt).not.toBeNull();
+  });
+
+  it('CP-3826 — elegir o cambiar a una cuenta quitada responde 400 BANK_ACCOUNT_DELETED, no «no pertenece al locador», en el alta, el PUT y el PATCH', async () => {
+    const { token } = await admin('cp3826');
+    const { beto, c, casa } = await contratoConLocadorTerminado(token, 'b');
+    const quitada = await cuenta(token, beto.id, CBU_1, { alias: 'beto.quitada' });
+    await http().delete(`/api/persons/${beto.id}/bank-accounts/${quitada.id}`).set(auth(token)).expect(200);
+
+    const filas = await filasDeLocadores(token, c.id);
+    const filaBeto = filas.find((f) => f.personId === beto.id)!;
+    const put = await http()
+      .put(`/api/contracts/${c.id}/lessors`)
+      .set(auth(token))
+      .send({ lessors: filas.map((f) => (f.id === filaBeto.id ? { ...f, bankAccountId: quitada.id } : f)) })
+      .expect(400);
+    expect(put.body.error).toBe('BANK_ACCOUNT_DELETED');
+    const patch = await http().patch(`/api/contracts/${c.id}/lessors/${filaBeto.id}`).set(auth(token)).send({ bankAccountId: quitada.id }).expect(400);
+    expect(patch.body.error).toBe('BANK_ACCOUNT_DELETED');
+    const alta = await contrato(token, casa.id, { lessors: [{ personId: beto.id, payoutPct: '100', bankAccountId: quitada.id }] }).expect(400);
+    expect(alta.body.error).toBe('BANK_ACCOUNT_DELETED');
+    // Una cuenta de otra persona sigue siendo «no pertenece al locador».
+    const ajena = await cuenta(token, (await persona(token, 'Ajena')).id, CBU_2);
+    const otra = await http().patch(`/api/contracts/${c.id}/lessors/${filaBeto.id}`).set(auth(token)).send({ bankAccountId: ajena.id }).expect(400);
+    expect(otra.body.error).toBe('BANK_ACCOUNT_NOT_OF_LESSOR');
+  });
+
+  it('CP-3828 — un contrato Vencido y cerrado cuya cuenta de cobro se quitó no se reabre con una prórroga de palabra ni al deshacer la entrega: 409 LESSOR_BANK_ACCOUNT_DELETED con los locadores', async () => {
+    const { token } = await admin('cp3828');
+    const db = rawPrisma();
+    const ana = await persona(token, 'Ana');
+    const cobro = await cuenta(token, ana.id, CBU_1);
+    const casa = await propiedad(token);
+    const c = (await contrato(token, casa.id, { persons: [await inquilino(token)], lessors: [{ personId: ana.id, payoutPct: '100', bankAccountId: cobro.id }] }).expect(201)).body;
+    await http().post(`/api/contracts/${c.id}/activate`).set(auth(token)).expect(201);
+    // Vencido y cerrado por la entrega: la cuenta se puede quitar.
+    await db.contract.update({
+      where: { id: c.id },
+      data: { status: ContractStatus.Vencido, isActive: false, closedAt: new Date('2028-01-02T00:00:00Z'), actualEndDate: new Date('2028-01-01T00:00:00Z'), deliveredAt: new Date('2028-01-01T00:00:00Z') },
+    });
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(200);
+
+    const prorroga = await http().post(`/api/contracts/${c.id}/oral-extension`).set(auth(token)).send({ until: '2028-06-30', note: 'Sigue' }).expect(409);
+    expect(prorroga.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
+    expect(prorroga.body.items).toEqual([expect.objectContaining({ entity: 'ContractLessor', href: `/contracts/${c.id}` })]);
+    expect(prorroga.body.params).toEqual({ count: 1 });
+    expect((await db.contract.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(ContractStatus.Vencido);
+    const deshacer = await http().post(`/api/contracts/${c.id}/handover/undo`).set(auth(token)).expect(409);
+    expect(deshacer.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
+
+    // Con otra cuenta de cobro viva, la prórroga sigue su camino.
+    const nueva = await cuenta(token, ana.id, CBU_2);
+    const [fila] = await filasDeLocadores(token, c.id);
+    await db.contractLessor.update({ where: { id: fila.id }, data: { bankAccountId: nueva.id } });
+    await http().post(`/api/contracts/${c.id}/oral-extension`).set(auth(token)).send({ until: '2028-06-30', note: 'Sigue' }).expect(201);
+    expect((await db.contract.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(ContractStatus.Activo);
+  });
+
+  it('CP-3829 — quitar una cuenta predeterminada deja la fila sin la marca, también la quitada que pasa en una unión', async () => {
+    const { token, tenantId } = await admin('cp3829');
+    const db = rawPrisma();
+    const ana = await persona(token, 'Ana');
+    const unica = await cuenta(token, ana.id, CBU_1);
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${unica.id}`).set(auth(token)).expect(200);
+    expect((await db.personBankAccount.findUniqueOrThrow({ where: { id: unica.id } })).isDefault).toBe(false);
+
+    // Unión: una cuenta quitada con la marca vieja pasa a la conservada sin ella, y la vista previa no la cuenta.
+    const keep = await persona(token, 'Keep');
+    const dup = await persona(token, 'Dup');
+    const vieja = await db.personBankAccount.create({
+      data: { tenantId, personId: dup.id, currency: 'ARS', cbu: CBU_2, isDefault: true, deletedAt: new Date('2026-11-03T00:00:00Z') },
+    });
+    const preview = (
+      await http().post('/api/data-quality/persons/merge/preview').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201)
+    ).body;
+    expect(preview.items.find((i: any) => i.entity === 'personBankAccount')).toBeUndefined();
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
+    const movida = await db.personBankAccount.findUniqueOrThrow({ where: { id: vieja.id } });
+    expect([movida.personId, movida.deletedAt instanceof Date, movida.isDefault]).toEqual([keep.id, true, false]);
+  });
+
+  it('CP-3831 — el locador terminado o con fin pasado deja quitar la cuenta; con fin futuro, 409; y el editor sigue guardando', async () => {
+    const { token } = await admin('cp3831');
+    const futuro = new Date(Date.now() + 90 * 86_400_000).toISOString();
+    const { ana, cuentaAna, c } = await contratoConLocadorTerminado(token, 'c', futuro);
+    const bloqueado = await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(409);
+    expect(bloqueado.body.error).toBe('BANK_ACCOUNT_IN_USE');
+    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: cuentaAna.id } })).deletedAt).toBeNull();
+    // Ya terminado (fin pasado), se puede.
+    const filaAna = (await filasDeLocadores(token, c.id)).find((f) => f.personId === ana.id)!;
+    const pasado = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    await rawPrisma().contractLessor.update({ where: { id: filaAna.id }, data: { validTo: new Date(pasado) } });
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(200);
+  });
+
+  it('CP-3832 — un Rescindido pendiente de entrega y un Vencido sin decisión también bloquean quitar la cuenta de cobro (409); el Rescindido entregado no', async () => {
+    const { token } = await admin('cp3832');
+    const db = rawPrisma();
+    const ana = await persona(token, 'Ana');
+    const cobro = await cuenta(token, ana.id, CBU_1);
+    const casa = await propiedad(token);
+    const c = (await contrato(token, casa.id, { persons: [await inquilino(token)], lessors: [{ personId: ana.id, payoutPct: '100', bankAccountId: cobro.id }] }).expect(201)).body;
+    await http().post(`/api/contracts/${c.id}/activate`).set(auth(token)).expect(201);
+
+    await db.contract.update({
+      where: { id: c.id },
+      data: { status: ContractStatus.Rescindido, isActive: false, terminationDate: new Date('2026-06-01T00:00:00Z'), deliveredAt: null },
+    });
+    expect((await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(409)).body.error).toBe('BANK_ACCOUNT_IN_USE');
+    await db.contract.update({ where: { id: c.id }, data: { status: ContractStatus.Vencido, isActive: true, terminationDate: null, closedAt: null } });
+    expect((await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(409)).body.error).toBe('BANK_ACCOUNT_IN_USE');
+
+    // Rescindido y entregado: historia. Al deshacer la entrega, el contrato volvería a abrirse con la cuenta quitada.
+    await db.contract.update({
+      where: { id: c.id },
+      data: { status: ContractStatus.Rescindido, isActive: false, terminationDate: new Date('2026-06-01T00:00:00Z'), deliveredAt: new Date('2026-06-02T00:00:00Z') },
+    });
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(200);
+    const deshacer = await http().post(`/api/contracts/${c.id}/handover/undo`).set(auth(token)).expect(409);
+    expect(deshacer.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
   });
 
   // ─── Unión de personas ──────────────────────────────

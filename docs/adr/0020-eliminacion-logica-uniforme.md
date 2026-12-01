@@ -43,7 +43,7 @@ El rol es la etiqueta de la persona: quitarlo no toca los contratos vigentes don
 sus partes y locadores, no del rol), y asignarlo otra vez reactiva la fila (el único persona y rol sigue
 completo, `ensureRole` hace `upsert` con `deletedAt: null`). La cuenta donde cobra un locador vigente de
 un contrato abierto no se quita (409 `BANK_ACCOUNT_IN_USE`); la de un contrato cerrado sí, y el locador
-la sigue mostrando por la relación a-uno. La unión de personas marca los roles y las cuentas repetidos en
+la sigue mostrando por la relación a-uno. Esa cuenta guardada se acepta mientras no cambie (el editor de locadores no se traba); elegir una quitada es 400 `BANK_ACCOUNT_DELETED`, y reabrir el contrato (prórroga, renovación, deshacer la entrega) con un locador vigente sobre una cuenta quitada es 409 `LESSOR_BANK_ACCOUNT_DELETED`. La cuenta quitada deja de ser predeterminada y quitar o asignar toma la fila de la cuenta con cerrojo. La unión de personas marca los roles y las cuentas repetidos en
 lugar de borrarlos, y sus reglas de repetidos leen también las filas eliminadas, que ocupan la clave.
 Siguen pendientes adjuntos, datos de propiedad (titularidades y tasaciones) y borradores de liquidación.
 

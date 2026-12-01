@@ -147,6 +147,7 @@ export class ContractLessorsService {
         contractId,
         propertyId: contract.propertyId,
         at: validFrom,
+        savedBankAccountId: current.bankAccountId,
       });
       await tx.contractLessor.update({
         where: { id: lessorId },
@@ -222,6 +223,7 @@ export class ContractLessorsService {
           contractId,
           propertyId: contract.propertyId,
           at: validFrom,
+          savedBankAccountId: saved?.bankAccountId,
         });
         const fields = {
           personId: row.personId,

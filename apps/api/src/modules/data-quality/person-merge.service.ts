@@ -10,7 +10,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
+import { includeDeleted, onlyDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { cascadePersonRemoval } from '../persons/person-removal';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
@@ -33,6 +33,8 @@ interface RuleOutcome {
   moveIds: string[];
   discardIds: string[];
   conflicts: number;
+  /** De `moveIds`, las filas ya eliminadas que pasan como historia: no cuentan en la vista previa como filas que se ven. */
+  historyCount?: number;
   /**
    * Filas eliminadas de la conservada que vuelven con los datos de una fila viva repetida de una unida (que queda
    * descartada): el único es completo y la fila eliminada de la conservada ocupa la clave (un rol quitado, por ejemplo).
@@ -263,7 +265,7 @@ export class PersonMergeService {
     const items: MergePersonsPlanItem[] = [];
     const discarded: MergePersonsPlanItem[] = [];
     for (const o of outcomes) {
-      const moved = o.moveIds.length + (o.revive ? 1 : 0) + (o.credentialTransfer ? 1 : 0);
+      const moved = o.moveIds.length - (o.historyCount ?? 0) + (o.revive ? 1 : 0) + (o.credentialTransfer ? 1 : 0);
       const dropped = o.discardIds.length;
       if (moved) items.push({ entity: o.rule.delegate, field: o.rule.field, count: moved });
       if (dropped) discarded.push({ entity: o.rule.delegate, field: o.rule.field, count: dropped });
@@ -286,8 +288,18 @@ export class PersonMergeService {
     if (rule.delegate === 'inquilinoCredential') return this.planPortalCredential(client, rule, keepId, mergeIds);
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
-      const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) }, select: { id: true } });
-      return { rule, moveIds: rows.map((r: any) => r.id), discardIds: [], conflicts: 0 };
+      const soft = isSoftDeleteRule(rule);
+      const rows = await delegate.findMany({
+        where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) },
+        select: soft ? { id: true, deletedAt: true } : { id: true },
+      });
+      return {
+        rule,
+        moveIds: rows.map((r: any) => r.id),
+        discardIds: [],
+        conflicts: 0,
+        historyCount: soft ? rows.filter((r: any) => r.deletedAt).length : 0,
+      };
     }
 
     const select = Object.fromEntries([['id', true], [rule.field, true], ...rule.scope.map((s) => [s, true])]);
@@ -543,6 +555,20 @@ export class PersonMergeService {
     dupes: { id: string; keepAccountId: string }[],
     discardedRows: DiscardedRows[],
   ) {
+    if (dupes.length) {
+      // Cerrojo entre la unión y quitar una cuenta: las repetidas y las que quedan se toman en el mismo orden que al
+      // quitar; si una que queda se quitó antes, la unión no repunta locadores a una cuenta quitada.
+      const ids = [...new Set(dupes.flatMap((d) => [d.id, d.keepAccountId]))].sort();
+      const locked: { id: string }[] = await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM person_bank_accounts WHERE id IN (${Prisma.join(ids)}) AND "tenantId" = ${this.tenantContext.getTenantId()} AND "deletedAt" IS NULL ORDER BY id FOR UPDATE`,
+      );
+      if (locked.length !== ids.length) {
+        throw new ConflictException({
+          error: 'BANK_ACCOUNT_DELETED',
+          message: 'A bank account of the merge was deleted meanwhile; preview the merge again',
+        });
+      }
+    }
     for (const d of dupes) {
       await tx.contractLessor.updateMany({ where: { bankAccountId: d.id }, data: { bankAccountId: d.keepAccountId } });
     }
@@ -554,8 +580,16 @@ export class PersonMergeService {
         rows: rows.map((r) => ({ ...r, mergedIntoAccountId: dupes.find((d) => d.id === r.id)?.keepAccountId })),
       });
       // Eliminación lógica (ADR-0020): la cuenta repetida queda marcada con la unida; sus locadores ya cobran en la que queda.
-      await tx.personBankAccount.updateMany({ where, data: softDeleteData(this.tenantContext.getUserId()) });
+      await tx.personBankAccount.updateMany({
+        where,
+        data: { ...softDeleteData(this.tenantContext.getUserId()), isDefault: false },
+      });
     }
+    // Una cuenta quitada no es predeterminada: las quitadas que pasan a la conservada como historia dejan de serlo.
+    await tx.personBankAccount.updateMany({
+      where: { personId: { in: [keepId, ...mergeIds] }, isDefault: true, ...onlyDeleted() },
+      data: { isDefault: false },
+    });
 
     const keepDefaults: any[] = await tx.personBankAccount.findMany({
       where: { personId: keepId, isDefault: true },

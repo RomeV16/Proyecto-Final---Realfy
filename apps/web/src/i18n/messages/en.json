@@ -460,6 +460,8 @@
    "BANK_ACCOUNT_NOT_OF_LESSOR": "The chosen account does not belong to the lessor.",
    "BANK_ACCOUNT_DEFAULT_REQUIRED": "There must be one default account per currency: mark another one before removing this one.",
    "BANK_ACCOUNT_IN_USE": "The account is where a current lessor of an open contract is paid: change the lessor account on that contract first.",
+   "BANK_ACCOUNT_DELETED": "The chosen account was deleted: choose another one.",
+   "LESSOR_BANK_ACCOUNT_DELETED": "A current lessor is paid to a deleted account (see the contract lessors): change their payout account first. Lessors affected: {count}.",
    "POWER_SELF": "A person cannot grant a power of attorney to themselves.",
    "POWER_IN_USE": "The power of attorney is in use: a lessor relies on it for their agent to collect.",
    "ACCOUNT_EXISTS": "There is already an account with that name in that currency.",
