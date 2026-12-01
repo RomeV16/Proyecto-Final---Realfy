@@ -499,6 +499,7 @@
    "FORBIDDEN": "You do not have permission to do this.",
    "ROLE_REQUIRES_OWN_FLOW": "The {role} role is assigned from its own screen (provider profile or lead), not when creating a person.",
    "TEAM_CHANGE_BUSY": "Another change to the team is in progress; try again in a moment.",
+   "ROLES_NOT_ACCEPTED_HERE": "To change roles use role assignment: do not send `role` and `roles` together.",
    "LAST_ADMIN": "The agency needs at least one active administrator.",
    "CANNOT_DEACTIVATE_SELF": "You cannot deactivate your own account.",
    "USER_NOT_FOUND": "The user no longer exists in your agency.",
