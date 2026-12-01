@@ -6,6 +6,7 @@
 import { EmissionService, LEGACY_HASH } from './emission.service';
 import { ISSUER_ID, TENANT, buildInvoicesHarness } from './invoices.testing';
 import { invoicingBlock } from './payment-invoice-guard';
+import { todayInAR, todayIsoInAR } from '@realfy/shared';
 
 const PAYMENT_ID = '11111111-1111-4111-8111-111111111113';
 const OLD = () => new Date(Date.now() - 60 * 60_000);
@@ -61,7 +62,10 @@ describe('intentos heredados de una marca de emisión retirada', () => {
       return row;
     };
     const grant = (numero: number, cae = '70000000000009') => {
-      harness.authorized.set(`${ISSUER_ID}:1:1`, new Map([[numero, { cae, caeFchVto: '2026-12-20', impTotal: '1000.00', docNro: '0', docTipo: 99, cbteFch: '2026-11-29' }]]));
+      // Fechas relativas a hoy: con una fija, a los diez días el comprobante queda fuera de la ventana de ARCA.
+      const hoy = todayInAR();
+      const caeFchVto = new Date(hoy.getTime() + 10 * 86_400_000).toISOString().slice(0, 10);
+      harness.authorized.set(`${ISSUER_ID}:1:1`, new Map([[numero, { cae, caeFchVto, impTotal: '1000.00', docNro: '0', docTipo: 99, cbteFch: todayIsoInAR() }]]));
     };
     return { ...harness, emission, legacy, grant };
   }
