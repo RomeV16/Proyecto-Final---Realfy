@@ -1557,6 +1557,45 @@ UNION ALL SELECT 'arca_certificates', id, "tenantId", "commonName", "deletedAt" 
 ORDER BY 1, 3;
 ```
 
+### Eliminación lógica de servicios y categorías de reclamo
+
+La migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo` agrega `deletedAt` y `deletedById` a
+`services` y `ticket_categories` y cambia `ticket_categories_tenantId_name_key` por un único parcial con el mismo nombre.
+**No rellena nada:** hasta este cambio «Dar de baja» llamaba a DELETE y la fila seguía a la vista y reactivable, así que
+todo servicio o categoría con `isActive = false` queda vivo y pausado (ante la duda, viva; verificación 67). Desde el
+despliegue, *Dar de baja* pausa (`PATCH isActive: false`) y *Eliminar* es una acción aparte.
+
+Antes de desplegar, para revisar con la inmobiliaria (solo lectura, con el esquema viejo): los apagados cuyo último
+evento sobre la pausa fue un DELETE, que con el criterio de la auditoría se habrían dado por eliminados. Siguen vivos y
+pausados; si la inmobiliaria quiere eliminarlos, se hace después desde la pantalla.
+
+```sql
+-- S1. Servicios y categorías apagados, con su último DELETE o cambio de isActive auditado.
+WITH apagados AS (
+  SELECT 'services' AS tabla, s.id, s."tenantId", s."serviceType"::text AS detalle, s."updatedAt" FROM services s WHERE NOT s."isActive"
+  UNION ALL
+  SELECT 'ticket_categories', c.id, c."tenantId", c.name, c."updatedAt" FROM ticket_categories c WHERE NOT c."isActive"
+)
+SELECT a.*, ultimo.action AS ultimo_evento, ultimo."createdAt" AS fecha, ultimo."userId" AS autor
+FROM apagados a
+LEFT JOIN LATERAL (
+  SELECT l.action, l."createdAt", l."userId"
+  FROM audit_logs l
+  WHERE l."tenantId" = a."tenantId" AND l."entityId" = a.id
+    AND (l.action = 'DELETE' OR (l.action = 'UPDATE' AND l.changes::text LIKE '%"isActive"%'))
+  ORDER BY l."createdAt" DESC
+  LIMIT 1
+) ultimo ON true
+ORDER BY 1, 3, 4;
+```
+
+Las filas con `ultimo_evento = 'DELETE'` son las que la regla del plan habría eliminado; las demás (sin evento o con un
+UPDATE) son pausas.
+
+**Volver a la imagen anterior.** La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
+muestra dadas de baja y reactivables. El único parcial de categorías tiene que volver a ser completo: antes, renombrar o
+borrar (con la copia previa) las categorías eliminadas cuyo nombre repite el de una viva.
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,

@@ -883,9 +883,11 @@ En la ficha de una propiedad (o de un edificio), *Servicios e impuestos* lista l
 cuentas de luz, gas, agua, tasas e impuestos con su proveedor, número de cuenta,
 importe vigente, día de vencimiento y frecuencia (mensual, bimestral, trimestral o
 anual). Quien tiene permiso de gestión comercial (Admin, Gerente y Ventas) puede
-agregar un servicio, editarlo y reactivarlo; dar de baja es de Admin
-y Gerente. La baja es lógica: el servicio deja de ofrecerse en las reglas de los
-contratos nuevos y se conserva su historial y sus reglas.
+agregar un servicio, editarlo y reactivarlo; dar de baja y eliminar es de Admin
+y Gerente. *Dar de baja* es una pausa: el servicio deja de ofrecerse en las reglas de los
+contratos nuevos, sigue en la lista con la marca *De baja* y se reactiva cuando haga falta.
+*Eliminar* (con su confirmación) lo saca de la lista para siempre: no se reactiva ni vuelve
+con una importación, pero no se borra, y sus boletas y reglas ya cargadas se conservan.
 
 - **Proveedor**: si es uno de la lista (Aguas Cordobesas, Ecogas, EPEC, Municipalidad
   o Rentas de Córdoba), las boletas se obtienen solas. La cuenta se escribe tal como
@@ -2267,6 +2269,8 @@ Las categorías se administran en **Configuración** → *Categorías de tickets
 baja (dejan de ofrecerse en los tickets nuevos, los que ya la tienen no cambian) y
 se reactivan. Crear una categoría con el nombre de una dada de baja la reactiva con
 su orden y su color; con el nombre de una activa, el sistema avisa que ya existe.
+*Eliminar* una categoría (con su confirmación) la saca de la lista: no se reactiva, su
+nombre queda libre para una nueva y los tickets que ya la tenían la siguen mostrando.
 
 El listado ordena los tickets por plazo, en tres grupos: *Fuera de plazo*, *En curso*
 y *Cerrados*, y el orden no cambia al pasar de página. Cada fila muestra la

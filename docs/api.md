@@ -482,8 +482,8 @@ de plantillas y el de comisiones.
 | GET | `/services` | Listado de servicios asociados a propiedades y contratos. | Autenticado |
 | GET | `/services/:id` | Detalle. | Autenticado |
 | POST | `/services` | Alta. Además del tipo (incluye `ImpuestoInmobiliario`), acepta `billingFrequency` (`Mensual` por defecto, `Bimestral`, `Trimestral`, `Anual`) y `hasAnnualOption` (falso por defecto). | Admin, Gerente, Ventas |
-| PATCH | `/services/:id` | Edición. Acepta `isActive: true` para reactivar un servicio dado de baja; con `providerKey` valida y normaliza la cuenta (`INVALID_PROVIDER_ACCOUNT`, `PROVIDER_SERVICE_TYPE_MISMATCH`). | Admin, Gerente, Ventas |
-| DELETE | `/services/:id` | Baja. | Admin, Gerente |
+| PATCH | `/services/:id` | Edición. `isActive: false` lo da de baja (pausa: sigue en el listado y se reactiva) e `isActive: true` lo reactiva; con `providerKey` valida y normaliza la cuenta (`INVALID_PROVIDER_ACCOUNT`, `PROVIDER_SERVICE_TYPE_MISMATCH`). | Admin, Gerente, Ventas |
+| DELETE | `/services/:id` | Eliminación lógica (ADR-0020): `deletedAt` y `deletedById`, e `isActive` en falso por la escritura doble. Sale del listado y de la ficha (404), de la obtención de boletas y de las altas (una boleta o una regla con él responde 404 `SERVICE_NOT_FOUND`); no se reactiva ni se edita (404). Sus boletas y reglas ya cargadas se conservan. La importación no lo crea de nuevo ni lo reactiva: su referencia externa es `EXTERNAL_REF_DELETED` y una regla que lo nombra, `REFERENCE_INACTIVE`. Para dejar de usarlo un tiempo, `PATCH { isActive: false }`. | Admin, Gerente |
 | POST | `/services/:id/payments` | Registra el pago de un servicio. | Admin, Gerente, Ventas |
 
 ### Boletas de servicios e impuestos
@@ -1101,9 +1101,9 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | POST | `/tickets/:id/comments` | Comenta, con una imagen adjunta opcional (campo `file`, hasta 10 MB; JPEG, PNG, WebP, GIF, AVIF o TIFF, otro tipo da 400 `UNSUPPORTED_IMAGE_TYPE`; la imagen se procesa y se sube antes de crear el comentario, y comentario y adjunto se guardan juntos, de modo que si algo falla no queda un comentario sin su imagen). `internalNote` (por defecto `true`) decide si es una nota interna o si el inquilino la ve en su portal; solo un comentario visible en un ticket visible le genera un aviso; en un ticket interno todo comentario queda como nota interna. Los avisos de cambio de estado tampoco salen si el ticket es interno. | Admin, Gerente, Soporte |
 | POST | `/tickets/:id/photos` | Foto adjunta al abrir el ticket (campo `file`, mismas reglas de imagen que los comentarios). Queda como comentario con la visibilidad del ticket (interno: nota interna; visible: visible para el inquilino) y no genera ningún aviso al inquilino, para que abrir un ticket con varias fotos no le mande un mensaje por cada una. 400 `FILE_REQUIRED` sin archivo. | Admin, Gerente, Soporte |
 | GET | `/ticket-categories` | Categorías de ticket. | Autenticado |
-| POST | `/ticket-categories` | Crea una categoría. Si ya existe una con ese nombre dada de baja, la reactiva (misma `id`) y conserva el orden, el icono y el color que no se envían; `null` borra el icono o el color. Con una activa del mismo nombre, 400 `DUPLICATE_CATEGORY`. | Admin, Gerente |
-| PATCH | `/ticket-categories/:id` | Edita una categoría. | Admin, Gerente |
-| DELETE | `/ticket-categories/:id` | Borra una categoría. | Admin, Gerente |
+| POST | `/ticket-categories` | Crea una categoría. Si ya existe una con ese nombre dada de baja (pausada), la reactiva (misma `id`) y conserva el orden, el icono y el color que no se envían; `null` borra el icono o el color. Con una activa del mismo nombre, 400 `DUPLICATE_CATEGORY`. El nombre de una eliminada está libre: se crea otra. | Admin, Gerente |
+| PATCH | `/ticket-categories/:id` | Edita una categoría. `isActive: false` la da de baja (pausa: deja de ofrecerse y se reactiva con `isActive: true`). | Admin, Gerente |
+| DELETE | `/ticket-categories/:id` | Eliminación lógica (ADR-0020): `deletedAt`, `deletedById` e `isActive` en falso. Sale de los listados (también con `activeOnly=false`) y de las altas de reclamos (404 `CATEGORY_NOT_FOUND`); no se reactiva ni se edita (404); su nombre queda libre (único parcial). Los reclamos que ya la tenían la siguen mostrando. | Admin, Gerente |
 
 ## Puntaje de inquilinos
 

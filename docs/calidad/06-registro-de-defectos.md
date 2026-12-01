@@ -500,6 +500,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-650 | Eliminar un índice cargado a mano lo borra en duro: no queda quién eliminó el valor que movía los ajustes | Media | RF-14 | CP-3599, CP-3601, CP-3602 | — | Corregido (30 nov) |
 | DEF-651 | Eliminar un punto de venta o el certificado ARCA los borra en duro (el certificado, con su registro de accesos), y la baja de un emisor no guarda quién ni cuándo | Media | facturación | CP-3605, CP-3607, CP-3608, CP-3609 | — | Corregido (30 nov) |
 | DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
+| DEF-653 | «Dar de baja» un servicio o una categoría y eliminarlos son lo mismo: no hay forma de eliminar, ni de saber quién y cuándo | Media | — | CP-3617, CP-3618, CP-3619 | — | Corregido (1 dic) |
 | DEF-654 | Eliminar un punto de venta impide anular o acreditar lo emitido con él, y su reintento | Alta | facturación | CP-3623, CP-3624, CP-3625 | — | Corregido (1 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
@@ -6699,6 +6700,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** el emisor y el punto de venta se controlan después de buscar el reintento; una nota de crédito no controla `PDV_DELETED` (sale en el punto del comprobante que acredita). De paso: la baja de un emisor espera sus emisiones sin resolver (409 `ISSUER_HAS_PENDING_EMISSIONS`), la sincronización no revive un punto eliminado a mano, la falta de certificado tiene código propio (409 `ARCA_CERTIFICATE_MISSING`, es/en), el tablero nombra a los emisores históricos y la reparación al arrancar cubre la reactivación de la versión anterior.
 - **Prueba de regresión:** CP-3623 a CP-3626.
 - **Evidencia rojo/verde:** CP-3623 a CP-3625 fallaron contra la rama revisada (400 `PDV_DELETED`; el trabajo del locador quedaba Fallido) y pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-653 — «Dar de baja» un servicio o una categoría y eliminarlos son lo mismo
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 5 (servicios y categorías de reclamo).
+- **Casos que lo detectan:** CP-3617, CP-3618, CP-3619.
+- **Severidad:** media.
+- **Resultado obtenido:** `DELETE /services/:id` y `DELETE /ticket-categories/:id` solo ponían `isActive = false`, igual que una pausa; la pantalla lo llamaba «Dar de baja» y ofrecía reactivar. No había forma de eliminar, ni quedaba quién ni cuándo.
+- **Causa raíz:** los modelos no estaban en la lista de eliminación lógica y el mismo campo servía para las dos cosas.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo`, sin relleno: todo lo apagado antes queda vivo y pausado, y una consulta de solo lectura en `docs/despliegue.md` lista lo que la auditoría habría dado por eliminado); `DELETE` elimina (con escritura doble en `isActive`) y `PATCH isActive` pausa y reactiva; la web separa *Dar de baja* de *Eliminar*; el nombre de categoría pasa a único parcial; la importación no recrea un servicio eliminado.
+- **Prueba de regresión:** CP-3617 a CP-3622.
+- **Evidencia rojo/verde:** los 3 casos e2e fallaron contra la rama anterior (la fila no tenía las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección. Ejecutado en local (1 dic).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
