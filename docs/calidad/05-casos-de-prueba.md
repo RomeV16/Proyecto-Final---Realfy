@@ -3124,6 +3124,7 @@ Banda CP-3825 a CP-3844 (usados CP-3825 a CP-3840). Origen: revisión de la elim
 | CP-3838 | Cerrojo de la cuenta al asignarla | si el `FOR SHARE` de la cuenta devuelve 0 filas (se quitó entre la lectura y el cerrojo), 400 `BANK_ACCOUNT_DELETED` | `modules/contracts/lessor-rules.spec.ts::CP-3838` | verde (1 dic, local) |
 | CP-3839 | Mover la cesión sobre una cuenta quitada (contrato abierto) | el `PUT` que vuelve vigente a un locador terminado cuya cuenta se quitó responde 409 `LESSOR_BANK_ACCOUNT_DELETED` y no guarda; sin tocar sus fechas se guarda | `e2e/eliminacion-logica-datos-de-persona.e2e-spec.ts::CP-3839` | verde (1 dic, local) |
 | CP-3840 | Borrador y activación con la cuenta quitada | el `PATCH` de un borrador que vuelve vigente a un locador con la cuenta quitada responde 409; la activación con un dato así también, y el contrato sigue Borrador | `e2e/eliminacion-logica-datos-de-persona.e2e-spec.ts::CP-3840` | verde (1 dic, local) |
+
 ## Idioma guardado por usuario, formatos según el idioma y errores traducidos por código
 
 Banda CP-3480 a CP-3519 (usados CP-3480 a CP-3499). Origen: la revisión del profesor pidió la aplicación completa en español e inglés, sin mezclas. Decisiones del responsable del producto: el inglés es solo de la interfaz y de los mensajes de error (los PDF, las planillas Excel y las notificaciones siguen en español); la moneda (pesos argentinos) y la zona horaria (Buenos Aires) no cambian con el idioma; los campos de carga de importes conservan el formato argentino.
