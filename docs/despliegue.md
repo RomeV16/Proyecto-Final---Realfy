@@ -275,6 +275,13 @@ configuración del servicio en Railway y en el entorno con que arrancó el proce
 Una vez verificada la clave, una caída posterior de la base vuelve a dar 200 con
 `"status":"degraded"`, como siempre.
 
+**Datos personales cifrados (ADR-0027).** No hay variables nuevas: las mismas
+`DATA_MASTER_KEY_V<n>` y `DATA_MASTER_KEY_ACTIVE` derivan también la subclave de
+los campos y la raíz del índice ciego (uso `blind-index`), sin cambiar las de los
+archivos. Con la clave ausente, equivocada o sin verificar, lo que lea o escriba
+esos campos responde 503 `DATA_KEY_UNAVAILABLE` y nunca un valor vacío. Por ahora
+ninguna columna los usa: no hay migración ni paso de despliegue.
+
 **Cuándo se puede borrar un testigo.** El testigo de una versión se puede borrar
 solo si esa versión nunca cifró nada; si cifró algo, borrarlo no recupera nada y
 hace que lo nuevo se cifre con una clave que no abre lo anterior. Cómo saberlo:

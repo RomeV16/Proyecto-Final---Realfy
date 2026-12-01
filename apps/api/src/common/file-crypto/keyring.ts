@@ -30,7 +30,7 @@ const ACTIVE_VERSION_VAR = 'DATA_MASTER_KEY_ACTIVE';
 export const MASTER_KEY_VAR = /^DATA_MASTER_KEY_(?!ACTIVE$)/;
 
 /** Usos de las subclaves. Un uso nuevo se agrega acá, nunca reutilizando otro. */
-export type KeyUsage = 'files' | 'fields' | 'key-check';
+export type KeyUsage = 'files' | 'fields' | 'key-check' | 'blind-index';
 
 const HKDF_SALT = Buffer.from('realfy/keyring/v1', 'ascii');
 /** `info` de HKDF por uso; se le agrega `/v<versión>`, así cada versión deriva subclaves propias. */
@@ -38,6 +38,7 @@ const HKDF_INFO: Record<KeyUsage, string> = {
   files: 'realfy/kek/files',
   fields: 'realfy/kek/fields',
   'key-check': 'realfy/key-check',
+  'blind-index': 'realfy/kek/blind-index',
 };
 const USAGES = Object.keys(HKDF_INFO) as KeyUsage[];
 /** `info` de la huella pública de una clave, sin versión: identifica el valor custodiado. */

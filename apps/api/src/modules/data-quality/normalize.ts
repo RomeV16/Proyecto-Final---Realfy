@@ -4,36 +4,27 @@
  * Devuelven `null` cuando el dato no alcanza para comparar (vacío, incompleto).
  */
 
+import { cbuKey, cuilDniKey, cuitKey, dniKey } from '../../common/pii/identity-keys';
+
 const digits = (value: string | null | undefined): string => (value ?? '').replace(/\D/g, '');
 
-/** CUIT/CUIL: 11 dígitos, sin guiones ni puntos. */
-export function normalizeCuit(value: string | null | undefined): string | null {
-  const d = digits(value);
-  return d.length === 11 ? d : null;
-}
+/** La regla de CUIT, DNI y CBU vive en un solo módulo (`common/pii/identity-keys.ts`). */
 
-/** DNI: 7 u 8 dígitos, sin puntos ni ceros a la izquierda. */
-export function normalizeDni(value: string | null | undefined): string | null {
-  const d = digits(value).replace(/^0+/, '');
-  return d.length >= 7 && d.length <= 8 ? d : null;
-}
+/** CUIT/CUIL: 11 dígitos, sin guiones ni puntos. */
+export const normalizeCuit = cuitKey;
+
+/** DNI: 7 u 8 dígitos sin puntos ni ceros a la izquierda; un documento con letras se compara completo (`T:`). */
+export const normalizeDni = dniKey;
 
 /**
  * El CUIL de una persona física lleva su DNI en el medio (prefijo 20, 23, 24 o
  * 27, ocho dígitos, verificador). Sirve para cruzar una persona cargada sólo
  * con DNI contra otra cargada sólo con CUIL. Una persona jurídica no lo tiene.
  */
-export function dniFromCuit(cuit: string | null | undefined): string | null {
-  const n = normalizeCuit(cuit);
-  if (!n || !['20', '23', '24', '27'].includes(n.slice(0, 2))) return null;
-  return normalizeDni(n.slice(2, 10));
-}
+export const dniFromCuit = (cuit: string | null | undefined): string | null => cuilDniKey(cuit);
 
 /** CBU o CVU: 22 dígitos. El alias no se compara (no es único entre bancos). */
-export function normalizeCbu(value: string | null | undefined): string | null {
-  const d = digits(value);
-  return d.length === 22 ? d : null;
-}
+export const normalizeCbu = cbuKey;
 
 /** Correo en minúsculas y sin espacios; descarta lo que no tiene forma de correo. */
 export function normalizeEmail(value: string | null | undefined): string | null {

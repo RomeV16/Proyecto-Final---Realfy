@@ -41,13 +41,22 @@ import { FileCryptoUsageError, FileIntegrityError } from './errors';
  *  17   n  nombre en UTF-8 cifrado (n de 1 a MAX_NAME_BYTES)
  *  17+n 16 etiqueta
  *
+ * Campo cifrado (un dato personal en una columna `bytea`, ver `common/pii`):
+ *
+ *   0   4  marca "RFYV"
+ *   4   1  formato 0x01
+ *   5   2  versión de la clave maestra
+ *   7  12  nonce
+ *  19   n  texto cifrado del valor con relleno (n múltiplo de 32, de 32 en adelante)
+ *  19+n 16 etiqueta
+ *
  * La cabecera de cada estructura (todo lo anterior al nonce) entra en los datos
  * asociados, así que cambiar la versión de formato o la de la clave maestra
  * invalida la etiqueta aunque el parseo la acepte.
  */
 
-const NONCE_BYTES = 12;
-const TAG_BYTES = 16;
+export const NONCE_BYTES = 12;
+export const TAG_BYTES = 16;
 export const KEY_BYTES = 32;
 const ALGORITHM = 'aes-256-gcm';
 
@@ -87,6 +96,8 @@ export const AAD_LABEL = {
   envelope: 'realfy/dek/v1',
   canary: 'realfy/key-check/v1',
   name: 'realfy/name/v1',
+  field: 'realfy/field/v1',
+  auditField: 'realfy/audit-field/v1',
 } as const;
 
 const MIN_KEY_VERSION = 1;
@@ -149,6 +160,9 @@ export function objectHeader(): Buffer {
 export function nameHeader(): Buffer {
   return Buffer.concat([NAME_MAGIC, Buffer.from([FORMAT_V1])]);
 }
+
+/** Valor de un campo cifrado (`RFYV`, ver `common/pii/field-cipher.ts`): marca, formato y versión de la clave. */
+export const fieldHeader = (version: number): Buffer => versionedHeader(Buffer.from('RFYV', 'ascii'), version);
 
 export const envelopeHeader = (version: number): Buffer => versionedHeader(ENVELOPE_MAGIC, version);
 export const canaryHeader = (version: number): Buffer => versionedHeader(CANARY_MAGIC, version);
@@ -259,6 +273,32 @@ export function parseCanary(canary: Uint8Array): ParsedVersioned {
  */
 export function envelopeKeyVersion(envelope: Uint8Array): number {
   return parseEnvelope(envelope).version;
+}
+
+/** Bloque de relleno de un campo cifrado: el largo del texto cifrado es siempre un múltiplo de este. */
+export const FIELD_BLOCK_BYTES = 32;
+
+/**
+ * Parseo estricto de un campo cifrado: marca, formato, versión y un texto
+ * cifrado cuyo largo es un múltiplo de `FIELD_BLOCK_BYTES`, de al menos uno.
+ */
+export function parseField(input: Uint8Array): ParsedVersioned {
+  const buf = asBytes(input, 'el campo cifrado');
+  const magic = Buffer.from('RFYV', 'ascii');
+  const headerBytes = magic.length + 3;
+  const bodyStart = headerBytes + NONCE_BYTES;
+  const body = buf.length - bodyStart - TAG_BYTES;
+  if (body < FIELD_BLOCK_BYTES || body % FIELD_BLOCK_BYTES !== 0) throw new FileIntegrityError('malformed');
+  if (!startsWith(buf, magic) || buf[magic.length] !== FORMAT_V1) throw new FileIntegrityError('malformed');
+  const version = buf.readUInt16BE(magic.length + 1);
+  if (version < MIN_KEY_VERSION) throw new FileIntegrityError('malformed');
+  return {
+    version,
+    header: buf.subarray(0, headerBytes),
+    nonce: buf.subarray(headerBytes, bodyStart),
+    ciphertext: buf.subarray(bodyStart, bodyStart + body),
+    tag: buf.subarray(bodyStart + body),
+  };
 }
 
 export function newNonce(): Buffer {

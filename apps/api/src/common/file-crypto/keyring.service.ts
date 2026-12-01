@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { FileKeyUnavailableError } from './errors';
+import { PiiKeyRegistry, piiKeyRegistry } from '../pii/pii-key-registry';
 import type { FileKeySource } from './envelope';
 import { KEY_CHECK_STORE, type KeyCheckRow, type KeyCheckStore } from './key-check.store';
 import { type Keyring, MASTER_KEY_VAR, canaryMatches, loadKeyring, sealCanary } from './keyring';
@@ -62,6 +63,7 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     @Inject(KEY_CHECK_STORE) private readonly store: KeyCheckStore,
     @Optional() @Inject(KEYRING_ENV) env?: NodeJS.ProcessEnv,
     @Optional() @Inject(KEY_VERSIONS_IN_USE) private readonly versionsInUse?: KeyVersionsInUse,
+    @Optional() private readonly pii: PiiKeyRegistry = piiKeyRegistry,
   ) {
     this.env = env ?? process.env;
   }
@@ -71,6 +73,7 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
   }
 
   onModuleDestroy(): void {
+    this.pii.clear();
     this.keyring?.destroy();
     this.keyring = null;
   }
@@ -104,6 +107,20 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
 
   fileKey(version: number): Buffer {
     const key = this.readyKeyring().subkey(version, 'files');
+    if (!key) throw new FileKeyUnavailableError('version-not-configured');
+    return key;
+  }
+
+  /** Subclave de campos de una versión (copia: quien la pide la borra). */
+  fieldKey(version: number): Buffer {
+    const key = this.readyKeyring().subkey(version, 'fields');
+    if (!key) throw new FileKeyUnavailableError('version-not-configured');
+    return key;
+  }
+
+  /** Raíz del índice ciego de una versión (copia: quien la pide la borra). */
+  blindIndexRoot(version: number): Buffer {
+    const key = this.readyKeyring().subkey(version, 'blind-index');
     if (!key) throw new FileKeyUnavailableError('version-not-configured');
     return key;
   }
@@ -209,6 +226,9 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
 
   private settle(state: KeyringState): KeyringState {
     this.current = state;
+    // El registro sincrónico de las claves de campos solo tiene contenido mientras el anillo está listo.
+    if (state === 'ready' && this.keyring) this.pii.load(this.keyring);
+    else if (state !== 'unverified') this.pii.clear();
     if (state !== 'ready' && state !== 'unverified') {
       this.keyring?.destroy();
       this.keyring = null;
