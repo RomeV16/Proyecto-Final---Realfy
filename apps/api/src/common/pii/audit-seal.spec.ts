@@ -1,5 +1,5 @@
 import { DataKeyUnavailableError } from '../file-crypto/errors';
-import { type Json, SEALED_KEYS, UNREADABLE, openAudit, sealAudit } from './audit-seal';
+import { type Json, SEALED_KEYS, UNREADABLE, isUnreadable, openAudit, sealAudit } from './audit-seal';
 import { PiiKeyRegistry } from './pii-key-registry';
 import { testRegistry } from './pii.testing';
 
@@ -100,6 +100,18 @@ describe('sellado de la auditoría', () => {
       const input = { nota: { $sealed: 'basura' }, dni: '12345678', $unreadable: true } as Json;
       const sealed = sealAudit(keys, 'tenant-a', AUDIT, input);
       expect(openAudit(keys, 'tenant-a', AUDIT, sealed)).toEqual(input);
+    });
+
+    it('N3: un {"$unreadable": true} de la entrada no se confunde con el marcador y un sellado roto deja registro', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678', nota: { $unreadable: true } }) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      sealed.dni = { $sealed: 'AAAA' };
+      const events: unknown[] = [];
+      const opened = openAudit(keys, 'tenant-a', AUDIT, sealed, (e) => events.push(e)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(isUnreadable(opened.dni)).toBe(true);
+      expect(isUnreadable(opened.nota)).toBe(false);
+      expect(opened.nota).toEqual({ $unreadable: true });
+      expect(events).toEqual([{ auditId: AUDIT, tenantId: 'tenant-a', path: 'dni', reason: expect.any(String) }]);
+      expect(JSON.stringify(opened.dni)).toBe('{"$unreadable":true}');
     });
 
     it('sellar dos veces ya no es idempotente: lo sellado se trata como entrada y se escapa', () => {

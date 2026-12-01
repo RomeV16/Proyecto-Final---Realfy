@@ -7167,7 +7167,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** una sola regla en `common/pii/identity-keys.ts` (DNI de 7 u 8 dígitos, `T:` para documentos con letras o guiones, DNI del CUIL solo de personas físicas, sin claves de DNI para una persona jurídica); `data-quality/normalize.ts` delega en ella.
 - **Prueba de regresión:** CP-3874, CP-3876 y CP-3878.
 - **Evidencia rojo/verde:** no se corrió en rojo: la regla del alta todavía no está en `main`, así que no hay una ejecución anterior que la distinga.
-- **Estado:** abierto. Se cierra cuando el alta (`persons/person-write.ts`, `person-restore.ts` y la comparación SQL) use `identity-keys` en la rama de duplicados; hasta entonces el alta conserva su regla de 6 dígitos y las dos siguen separadas.
+- **Estado:** abierto. Se cierra cuando el alta (`persons/person-write.ts`, `person-restore.ts` y la comparación SQL) use `identity-keys` en la rama de duplicados; hasta entonces el alta conserva su regla de 6 dígitos y las dos siguen separadas. Diferencia con la rama de duplicados: su `normalizeDni` descartaba todo no-dígito (`1.234.567-8` daba `12345678`); al delegar en `identity-keys` esa entrada da `T:12345678` y deja de chocar con un DNI argentino.
 
 ## DEF-706 — El sellado de la auditoría tomaba por ya sellado cualquier objeto con la forma `{"$sealed": …}`
 

@@ -18,7 +18,7 @@ import type { PiiKeyRegistry } from './pii-key-registry';
  * con una clave que empiece con `$` se escapa (`$sealed` pasa a `$$sealed`), así
  * que un `{"$sealed": …}` que viene de afuera nunca se toma por uno ya sellado
  * y `openAudit` lo devuelve como estaba. Abrir es tolerante: un sellado que no
- * abre se reemplaza por `{"$unreadable": true}` y el resto del documento sigue
+ * abre se reemplaza por `UNREADABLE` (marca de símbolo, ver `isUnreadable`), se registra y el resto del documento sigue
  * legible. Es puro: no toca la base.
  */
 
@@ -49,8 +49,30 @@ export interface AuditSealOptions extends SealFieldOptions {
   entityType?: string;
 }
 
-/** Valor que reemplaza a un sellado que no se pudo abrir. */
-export const UNREADABLE: Json = { $unreadable: true };
+const UNREADABLE_TAG = Symbol('realfy.audit.unreadable');
+
+/**
+ * Valor que reemplaza a un sellado que no se pudo abrir. Se reconoce por una
+ * marca de símbolo que no existe en ningún JSON de entrada (no hay forma de
+ * escribirla en datos de un usuario), no por la forma `{"$unreadable": true}`
+ * que un usuario sí puede cargar: usá `isUnreadable`. Al serializar sale como
+ * `{"$unreadable": true}` para quien solo muestra el JSON.
+ */
+export const UNREADABLE = Object.freeze({
+  [UNREADABLE_TAG]: true,
+  toJSON: () => ({ $unreadable: true }),
+}) as unknown as Json;
+
+export const isUnreadable = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[UNREADABLE_TAG] === true;
+
+/** Un sellado que no abrió: sirve para dejar registro de seguridad más allá del log. */
+export interface UnreadableSealedValue {
+  auditId: string;
+  tenantId: string;
+  path: string;
+  reason: string;
+}
 
 const logger = new Logger('AuditSeal');
 
@@ -125,10 +147,16 @@ export function sealAudit(
 
 /**
  * Abre lo sellado. Un sellado que no abre (otra inmobiliaria, otro registro u
- * otra posición, alterado o malformado) queda como `{"$unreadable": true}` y se
- * registra sin el valor; sin clave sigue fallando cerrado (503).
+ * otra posición, alterado o malformado) queda como `UNREADABLE` y se
+ * registra sin el valor (log de error y `onUnreadable`, para el registro de seguridad); sin clave sigue fallando cerrado (503).
  */
-export function openAudit(keys: PiiKeyRegistry, tenantId: string, auditId: string, json: Json): Json {
+export function openAudit(
+  keys: PiiKeyRegistry,
+  tenantId: string,
+  auditId: string,
+  json: Json,
+  onUnreadable?: (event: UnreadableSealedValue) => void,
+): Json {
   return walk(json, false, [], {
     leaf: (node, _sensitive, path) => {
       if (!isSealedValue(node)) return undefined;
@@ -136,7 +164,9 @@ export function openAudit(keys: PiiKeyRegistry, tenantId: string, auditId: strin
         return openWith(keys, AAD_LABEL.auditField, [tenantId, auditId, pathOf(path)], Buffer.from(node.$sealed, 'base64'));
       } catch (err) {
         if (!(err instanceof DataIntegrityError)) throw err;
-        logger.warn(`valor sellado ilegible en la auditoría ${auditId}, ruta ${pathOf(path)} (${err.reason})`);
+        const event = { auditId, tenantId, path: pathOf(path), reason: err.reason };
+        logger.error(`SECURITY valor sellado ilegible en la auditoría ${auditId}, ruta ${event.path} (${err.reason})`);
+        onUnreadable?.(event);
         return UNREADABLE;
       }
     },

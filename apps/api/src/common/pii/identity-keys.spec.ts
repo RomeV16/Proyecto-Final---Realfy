@@ -83,6 +83,15 @@ describe('claves normalizadas de identidad', () => {
       expect(dniKey('12-345-678')).toBe('12345678');
     });
 
+    it('N2: un guion con un solo carácter final es verificador extranjero y no se une al DNI argentino', () => {
+      expect(dniKey('1.234.567-8')).toBe('T:12345678');
+      expect(dniKey('7.654.321-4')).toBe('T:76543214');
+      expect(dniKey('7.654.321-K')).toBe('T:7654321K');
+      expect(dniKey('1.234.567-8')).not.toBe(dniKey('12.345.678'));
+      expect(dniKey('1.234.567')).toBe('1234567');
+      expect(dniKey('20-12345678-6')).toBeNull();
+    });
+
     it('menos de seis caracteres no tiene clave y nunca coincide con un DNI numérico', () => {
       expect(dniKey('AB123')).toBeNull();
       expect(dniKey('12345678')).not.toBe(dniKey('T12345678'));

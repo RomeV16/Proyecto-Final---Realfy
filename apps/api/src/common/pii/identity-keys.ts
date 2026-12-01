@@ -21,7 +21,12 @@ const normalized = (value: string | null | undefined): string => (value ?? '').n
 const digitsOf = (value: string | null | undefined): string => normalized(value).replace(/\D/g, '');
 /** Prefijo de un DNI escrito con su nombre: `DNI`, `D.N.I.`, `LE`, `LC`, con `:`, `°`, `Nº` o separadores a continuación. */
 const DOCUMENT_PREFIX = /^(?:d\.?\s?n\.?\s?i\.?|l\.?\s?e\.?|l\.?\s?c\.?)(?:\s*n[°º.]?)?(?![a-z\d])[\s.:°º-]*/i;
-const NUMERIC_WITH_SEPARATORS = /^[\d\s.-]+$/;
+/**
+ * Formas argentinas en que el guion, el punto y el espacio son separadores: dígitos sin separar, DNI agrupado
+ * (`12.345.678`, `12-345-678`) y CUIT/CUIL (`20-12345678-6`). Un guion seguido de un solo carácter final
+ * (`1.234.567-8`, `7.654.321-K`) es un dígito verificador extranjero y no se descarta.
+ */
+const NUMERIC_WITH_SEPARATORS = /^(?:\d+|\d{1,3}(?:[.\s-]\d{3}){1,2}|\d{2}[.\s-]?\d{8}[.\s-]?\d)$/;
 
 /** CUIT o CUIL: 11 dígitos, sin guiones ni espacios. Si no son 11, no hay clave. */
 export function cuitKey(value: string | null | undefined): string | null {
