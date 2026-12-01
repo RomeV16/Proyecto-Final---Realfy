@@ -361,5 +361,51 @@ describe('PersonForm', () => {
       expect(await screen.findByText('Nueva Coincidencia')).toBeInTheDocument();
       expect(screen.getByRole('checkbox', { name: 'Es otra persona: crearla igual' })).not.toBeChecked();
     });
+
+    describe('en la edición (CP-3663, CP-3664)', () => {
+      const repeated: PersonFormData = { ...existing, dni: '30111222', email: 'luis@prueba.test', phone: '1112345678' };
+      const matchCalls = () => apiClient.mock.calls.filter(([p]) => p === '/persons/match');
+
+      it('CP-3663 — una ficha con un DNI, correo o teléfono repetido de antes se guarda si no se cambia ese campo', async () => {
+        match({
+          blocking: [{ personId: 'p-2', displayName: 'Beto Uno', field: 'dni', roles: [], deleted: false }],
+          warnings: [{ personId: 'p-3', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }],
+        });
+        const user = userEvent.setup();
+        renderEs(<PersonForm mode="edit" personId="pe-1" initialData={repeated} onSuccess={vi.fn()} />);
+        for (const label of [/^Correo electrónico/, /^Teléfono/, 'Documento (DNI)']) {
+          await user.click(screen.getByLabelText(label));
+          await user.tab();
+        }
+        expect(matchCalls()).toHaveLength(0);
+        expect(screen.queryByText(/Ya hay una persona con ese DNI/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Guardar persona' })).toBeEnabled();
+      });
+
+      it('CP-3663 — al cambiar solo el correo, consulta solo el correo (con excludeId), no el DNI ni el teléfono guardados', async () => {
+        match({ blocking: [], warnings: [] });
+        const user = userEvent.setup();
+        renderEs(<PersonForm mode="edit" personId="pe-1" initialData={repeated} onSuccess={vi.fn()} />);
+        const email = screen.getByLabelText(/^Correo electrónico/);
+        await user.clear(email);
+        await user.type(email, 'nuevo@prueba.test');
+        await user.tab();
+        await waitFor(() => expect(matchCalls()).toHaveLength(1));
+        expect(JSON.parse(matchCalls()[0][1].body)).toEqual({ email: 'nuevo@prueba.test', personType: undefined, excludeId: 'pe-1' });
+      });
+
+      it('CP-3664 — al editar, confirmar una coincidencia dice «guardar igual», no «crearla igual»', async () => {
+        match({ blocking: [], warnings: [{ personId: 'p-3', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }] });
+        const user = userEvent.setup();
+        renderEs(<PersonForm mode="edit" personId="pe-1" initialData={repeated} onSuccess={vi.fn()} />);
+        const email = screen.getByLabelText(/^Correo electrónico/);
+        await user.clear(email);
+        await user.type(email, 'casa@ejemplo.test');
+        await user.tab();
+        await screen.findByText('Ana Familia');
+        expect(screen.getByRole('checkbox', { name: 'Es otra persona: guardar igual' })).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox', { name: 'Es otra persona: crearla igual' })).not.toBeInTheDocument();
+      });
+    });
   });
 });

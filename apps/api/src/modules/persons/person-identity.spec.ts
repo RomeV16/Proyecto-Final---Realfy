@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { assertAcknowledged, contactKeys, identityDniKeys, type PersonMatch } from './person-identity';
+import { assertAcknowledged, assertDniAvailable, contactKeys, findDniOwners, identityDniKeys, type PersonMatch } from './person-identity';
 
 const match = (personId: string, field: PersonMatch['field'] = 'email'): PersonMatch => ({
   personId,
@@ -46,5 +46,66 @@ describe('Claves de identidad de una persona (CP-3643)', () => {
       error: 'PERSON_POSSIBLE_DUPLICATE',
       warnings: [match('a'), match('b', 'phone')],
     });
+  });
+});
+
+/** Cliente falso: devuelve las filas dadas a cualquier consulta. */
+const clientWith = (rows: Record<string, unknown>[]) => ({ $queryRaw: jest.fn().mockResolvedValue(rows) }) as any;
+const row = (id: string, cuit: string | null, extra: Record<string, unknown> = {}) => ({
+  id,
+  firstName: 'Ana',
+  lastName: id,
+  deleted: false,
+  roles: [],
+  cuit,
+  ...extra,
+});
+
+describe('Mismo DNI con CUIL distintos (CP-3665)', () => {
+  it('CP-3665 — si las dos personas tienen CUIL y son distintos, la coincidencia por DNI solo advierte', async () => {
+    const db = clientWith([row('otra', '27-12345678-0')]);
+    const res = await findDniOwners(db, 't', ['12345678'], undefined, '20-12345678-6');
+    expect(res.blocking).toEqual([]);
+    expect(res.warnings).toEqual([expect.objectContaining({ personId: 'otra', field: 'dni', deleted: false })]);
+  });
+
+  it('CP-3665 — con el mismo CUIL, o si a alguna de las dos le falta, sigue bloqueando', async () => {
+    const same = await findDniOwners(clientWith([row('a', '20123456786')]), 't', ['12345678'], undefined, '20-12345678-6');
+    expect(same.blocking).toHaveLength(1);
+    expect(same.warnings).toEqual([]);
+    const noOwn = await findDniOwners(clientWith([row('a', '27123456780')]), 't', ['12345678'], undefined, null);
+    expect(noOwn.blocking).toHaveLength(1);
+    const noOther = await findDniOwners(clientWith([row('a', null)]), 't', ['12345678'], undefined, '20-12345678-6');
+    expect(noOther.blocking).toHaveLength(1);
+  });
+
+  it('CP-3665 — al dar de alta, el DNI de otra con CUIL distinto no lanza 409 y devuelve la advertencia para confirmarla', async () => {
+    const db = clientWith([row('otra', '27123456780')]);
+    const warnings = await assertDniAvailable(db, 't', { dni: '12345678', cuit: '20-12345678-6' });
+    expect(warnings).toEqual([expect.objectContaining({ personId: 'otra', field: 'dni' })]);
+    await expect(assertDniAvailable(clientWith([row('x', '20123456786')]), 't', { dni: '12345678', cuit: '20-12345678-6' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+});
+
+describe('Documentos con letras y umbral del DNI (CP-3666, CP-3667)', () => {
+  it('CP-3666 — un documento con letras se compara completo, sin espacios, puntos ni guiones', () => {
+    expect(identityDniKeys({ dni: 'AAB123456' })).not.toEqual(identityDniKeys({ dni: 'AAC123456' }));
+    expect(identityDniKeys({ dni: 'AAB 123.456' })).toEqual(identityDniKeys({ dni: 'aab-123456' }));
+    expect(identityDniKeys({ dni: 'AAB123456' })).toHaveLength(1);
+    // El número de un pasaporte no se confunde con un DNI.
+    expect(identityDniKeys({ dni: 'AAB1234567' })).not.toEqual(identityDniKeys({ dni: '1234567' }));
+  });
+
+  it('CP-3666 — una CI uruguaya con verificador (1.234.567-8) no choca con el DNI argentino 12345678', () => {
+    expect(identityDniKeys({ dni: '1.234.567-8' })).not.toEqual(identityDniKeys({ dni: '12345678' }));
+    expect(identityDniKeys({ dni: '1.234.567-8' })).toEqual(identityDniKeys({ dni: '1234567-8' }));
+  });
+
+  it('CP-3667 — el DNI numérico cuenta con 7 u 8 dígitos, igual que la calidad de datos; con 6 no se compara', () => {
+    expect(identityDniKeys({ dni: '123456' })).toEqual([]);
+    expect(identityDniKeys({ dni: '1.234.567' })).toEqual(['1234567']);
+    expect(identityDniKeys({ dni: '123456789' })).toEqual([]);
   });
 });

@@ -191,6 +191,47 @@ describe('Duplicados de personas (e2e)', () => {
       ]);
       expect(res.body.warnings).toEqual([expect.objectContaining({ displayName: 'Ana Oculta', field: 'email' })]);
     });
+
+    it('CP-3662 — a quien no lee documentos, excludeId no sirve para averiguar de quién es un DNI o un CUIT', async () => {
+      const a = await agency('matchexcluye');
+      await http()
+        .put('/api/tenants/me/read-policy')
+        .set(auth(a.admin))
+        .send({ ...DEFAULT_READ_POLICY, 'persons.document': ['Admin'] })
+        .expect(200);
+      const ana = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Excluida', dni: '28999888', cuit: '27-28999888-3' }).expect(201);
+      const sinId = await http().post('/api/persons/match').set(auth(a.ventas)).send({ dni: '28999888' }).expect(200);
+      expect(sinId.body.blocking).toHaveLength(1);
+      for (const query of [{ dni: '28999888' }, { cuit: '27289998883' }]) {
+        const res = await http()
+          .post('/api/persons/match')
+          .set(auth(a.ventas))
+          .send({ ...query, excludeId: ana.body.id })
+          .expect(200);
+        // Con o sin excludeId, la respuesta es la misma: alguien lo tiene, y no se sabe quién.
+        expect(res.body.blocking.length).toBeGreaterThan(0);
+        expect(res.body.blocking.every((m: { personId: string | null }) => m.personId === null)).toBe(true);
+      }
+      // Quien sí lo lee sigue pudiendo excluir su propia ficha.
+      const own = await http().post('/api/persons/match').set(auth(a.admin)).send({ dni: '28999888', excludeId: ana.body.id }).expect(200);
+      expect(own.body.blocking).toEqual([]);
+    });
+  });
+
+  describe('mismo DNI con CUIL distintos (CP-3668)', () => {
+    it('CP-3668 — dos personas con el mismo DNI y CUIL distintos: avisa, se confirma por id y se crea', async () => {
+      const a = await agency('cuildistinto');
+      const varon = await createPerson(a.admin, { firstName: 'Juan', lastName: 'Libreta', dni: '12345678', cuit: '20-12345678-6' }).expect(201);
+      const base = { firstName: 'Julia', lastName: 'Libreta', dni: '12.345.678' };
+      // Mismo DNI sin CUIL: bloquea. Con un CUIL distinto: solo advierte.
+      const sinCuil = await createPerson(a.admin, base);
+      expect(sinCuil.status).toBe(409);
+      expect(sinCuil.body.error).toBe('PERSON_DNI_EXISTS');
+      const aviso = await createPerson(a.admin, { ...base, cuit: '27-12345678-0' });
+      expect(aviso.status).toBe(409);
+      expect(aviso.body).toMatchObject({ error: 'PERSON_POSSIBLE_DUPLICATE', warnings: [expect.objectContaining({ field: 'dni' })] });
+      await createPerson(a.admin, { ...base, cuit: '27-12345678-0', acknowledgeDuplicates: [varon.body.id] }).expect(201);
+    });
   });
 
   describe('proveedores e interesados usan el mismo control (CP-3647, CP-3648)', () => {
