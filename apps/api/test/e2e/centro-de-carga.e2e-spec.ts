@@ -18,6 +18,7 @@ import {
   ContractStatus,
   AdjustmentType,
   AdjustmentPeriod,
+  todayInAR,
 } from '@realfy/shared';
 
 const PASSWORD = 'Password123!';
@@ -510,21 +511,24 @@ describe('Centro de carga (e2e)', () => {
     expect((await created(token, own, { amount: '100000' }))[0].requiresUpfront).toBe(false);
     expect((await created(token, own, { amount: '105000.01' }))[0].requiresUpfront).toBe(true);
 
-    // Un convenio desde diciembre baja el umbral a 1 comisión (21000); el gasto de octubre no lo siente.
+    // Un convenio desde el mes que viene (en Buenos Aires) baja el umbral a 1 comisión (21000); el gasto de octubre no lo siente.
+    const hoy = todayInAR();
+    const desde = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
+    const gastoPosterior = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 5)).toISOString().slice(0, 10);
     await post(token, `/contracts/${plain.id}/agreements`, {
       kind: 'CambioRegla',
-      effectiveFrom: '2026-12-01T00:00:00.000Z',
+      effectiveFrom: desde.toISOString(),
       termsPatch: { upfrontThresholdFees: 1, upfrontBasis: 'PorcentajePorDefecto' },
     }).expect(201);
     const terms = (await get(token, `/contracts/${plain.id}/terms`).expect(200)).body;
     expect(terms.current).toMatchObject({ upfrontThresholdFees: null, upfrontBasis: 'ComisionPactada' });
     expect((await created(token, plain, { amount: '30000', incurredAt: '2026-10-05' }))[0].requiresUpfront).toBe(false);
-    expect((await created(token, plain, { amount: '30000', incurredAt: '2026-12-05' }))[0].requiresUpfront).toBe(true);
+    expect((await created(token, plain, { amount: '30000', incurredAt: gastoPosterior }))[0].requiresUpfront).toBe(true);
 
     // El patch rechaza un umbral fuera de rango.
     await post(token, `/contracts/${plain.id}/agreements`, {
       kind: 'CambioRegla',
-      effectiveFrom: '2027-01-01T00:00:00.000Z',
+      effectiveFrom: new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 2, 1)).toISOString(),
       termsPatch: { upfrontThresholdFees: 99 },
     }).expect(400);
   });

@@ -17,6 +17,7 @@ import {
   LiquidacionStatus,
   ServiceType,
   Currency,
+  todayInAR,
 } from '@realfy/shared';
 
 describe('Dashboard (e2e)', () => {
@@ -280,9 +281,10 @@ describe('Dashboard (e2e)', () => {
 
       await createContractWithProperty(user.accessToken, 'dash-coll');
 
-      const now = new Date();
-      const month = now.getMonth() + 1; // current month for collection to show up
-      const year = now.getFullYear();
+      // El mes corriente del panel es el de Buenos Aires: a las 0 UTC del día 1 todavía es el anterior.
+      const hoy = todayInAR();
+      const month = hoy.getUTCMonth() + 1;
+      const year = hoy.getUTCFullYear();
 
       await request(app.getHttpServer())
         .post('/api/liquidaciones/generate')
@@ -409,8 +411,11 @@ describe('Dashboard (e2e)', () => {
         email: 'inquilino-occ-futuro@test.com',
       });
 
-      const enUnMes = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      const enUnAno = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+      // Empieza el 1 del mes que viene en Buenos Aires: ningún mes de la serie, que termina en el actual, lo incluye.
+      // Treinta días desde hoy caían en el mismo mes el día 1 de un mes de 31.
+      const hoy = todayInAR();
+      const enUnMes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
+      const enUnAno = new Date(Date.UTC(hoy.getUTCFullYear() + 1, hoy.getUTCMonth() + 1, 1));
 
       await request(app.getHttpServer())
         .post('/api/contracts')
