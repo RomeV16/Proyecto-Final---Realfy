@@ -3178,3 +3178,21 @@ Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3766). Origen: el 1 de diciembre a 
 | CP-3997 | El tope no se evita con el diccionario del flujo | los nombres escritos con `#xx`, los filtros abreviados y un diccionario sin `/Filter` declarado también se cuentan | `common/files/pdf-decode-budget.spec.ts::CP-3997` | verde (1 dic, local) |
 | CP-3998 | Un PDF normal sigue pasando | un PDF común y uno que se descomprime justo en el tope pasan; un byte menos de tope lo rechaza | `common/files/pdf-decode-budget.spec.ts::CP-3998` | verde (1 dic, local) |
 | CP-3999 | El almacén rechaza el PDF antes de revisarlo, y los filtros LZW y RunLength | `FileService.store` responde 400 `FILE_TOO_LARGE_UNCOMPRESSED` sin ocupar el hilo de revisión ni consultar al dueño; un flujo con `LZWDecode` o `RunLengthDecode` (abreviado, encadenado o con `#xx`) se rechaza con el mismo código | `common/files/file.service.spec.ts::CP-3999`; `common/files/pdf-decode-budget.spec.ts::CP-3999` | verde (1 dic, local) |
+
+
+## Prueba de estrés de la API completa (DEF-723 a DEF-729)
+
+Banda CP-3985 a CP-3994 (usados los diez). Origen: primera prueba de carga de toda la API con el escenario base (10 inmobiliarias, 500 propiedades, 1.000 personas, 600 contratos, 24 meses de liquidaciones y cobros) y una rampa hasta la ruptura, en un proyecto de Railway efímero. Método, tablas y propuestas en [`../prueba-de-estres.md`](../prueba-de-estres.md); los scripts, en `apps/api/test/stress/`. Los casos 3986 a 3993 son la **meta** de calidad que hoy no se cumple: quedan en rojo hasta que se corrijan los defectos y se repita la prueba con los mismos scripts.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3985 | Siembra del escenario base por la API | `seed.mjs` deja 10 inmobiliarias, 500 propiedades, 1.000 personas, 600 contratos (500 activos), unas 11.700 liquidaciones y unos 9.800 cobros, sin errores | `apps/api/test/stress/seed.mjs` | verde (1 dic, Railway efímero: 11.707 liquidaciones y 9.849 cobros en 31 min) |
+| CP-3986 | Recorrido completo con 10 usuarios virtuales, 3 min | errores < 1 % y p95 < 2 s | `apps/api/test/stress/journey.js` (`SCENARIO=base`) | verde (1 dic: 0,00 % de errores, p95 1,18 s) |
+| CP-3987 | Recorrido completo con 25 usuarios virtuales, 3 min | errores < 1 % y p95 < 2 s; el inicio de sesión (DEF-728) y la deuda (DEF-729) con p95 < 1 s | `apps/api/test/stress/journey.js` (`SCENARIO=base`) | rojo (1 dic: 0,00 % de errores pero p95 3,09 s; login 2,06 s y deuda 1,84 s) |
+| CP-3988 | Rampa de 10 a 150 usuarios: ruptura | el sistema sostiene al menos 100 usuarios con p95 < 2 s y errores < 1 % | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo (1 dic: p95 > 2 s a los 30 usuarios y 5,8 pedidos/s; errores > 1 % a los 50; máximo de 7,0 pedidos/s) |
+| CP-3989 | Panel `GET /dashboard/stats` con 25 usuarios | p95 < 1 s | `apps/api/test/stress/journey.js` | rojo (1 dic: p95 28,0 s; DEF-723) |
+| CP-3990 | Reportes con 25 usuarios | p95 < 3 s en flujo de caja, morosidad, rentabilidad y comisiones | `apps/api/test/stress/journey.js` | rojo (1 dic: p95 de 8,2 a 11,3 s; DEF-724) |
+| CP-3991 | `POST /liquidaciones/generate` de un mes | un mes ya generado responde en < 500 ms y generar 110 contratos en < 5 s | `apps/api/test/stress/journey.js` | rojo (1 dic: 0,8 a 1,4 s con el mes generado y 27 s para crear 110; DEF-725) |
+| CP-3992 | Registrar cobros en paralelo en una misma inmobiliaria | sin respuestas 500 hasta 100 usuarios; p95 < 1 s con 25 | `apps/api/test/stress/journey.js` | rojo (1 dic: p95 3,43 s con 25 y 91 respuestas 500 en la rampa; DEF-726) |
+| CP-3993 | Saturación | pasado el máximo, el sistema responde 503 con `Retry-After` en lugar de colgar los pedidos 30 s; el rendimiento no cae bajo el 70 % del máximo | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo (1 dic: de 7,0 a unos 3 pedidos/s y 222 pedidos sin respuesta en 30 s; DEF-727) |
+| CP-3994 | El ambiente de la prueba no queda vivo ni toca otros | el proyecto `realfy-estres` se borra, `RATE_LIMIT_DISABLED=1` queda solo en él y `realfy-tesis-demo` no se modifica | revisión manual, `railway list` | verde (1 dic: proyecto borrado, la URL responde 404) |

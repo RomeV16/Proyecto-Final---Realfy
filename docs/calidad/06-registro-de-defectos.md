@@ -6967,3 +6967,80 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** tope de 128 MB descomprimidos por documento, medido en streaming y con corte al pasarlo, antes de la revisión del almacén y de la lectura de texto. La boleta queda en revisión con `FILE_TOO_LARGE_UNCOMPRESSED`; el almacén responde 400 con el mismo código; el registro no lleva datos personales.
 - **Prueba de regresión:** CP-3995 a CP-3999.
 - **Evidencia rojo/verde:** sin el tope, la lectura de la bomba de CP-3995 no termina de forma acotada; con la corrección las pruebas pasan. Ejecutado en local (1 dic).
+
+## DEF-723 — El panel lee toda la historia de la inmobiliaria en cada pedido
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3989, CP-3987.
+- **Severidad:** alta (es lo primero que abre cada usuario).
+- **Resultado obtenido:** con 25 usuarios `GET /dashboard/stats` tiene p50 de 2,85 s y p95 de 28,0 s; en la rampa agota los 30 s en 72 pedidos.
+- **Causa raíz:** `DashboardService.getStats` trae con `findMany` todas las propiedades, los contratos activos, todas las liquidaciones con sus cobros y los reclamos abiertos y suma en memoria; a diferencia de las otras vistas del panel no usa `DashboardCacheService`.
+- **Corrección propuesta:** contar y sumar en SQL (`count`, `sum`, `groupBy`) y usar el caché con la misma invalidación; objetivo p95 < 300 ms.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-724 — Los reportes cargan todos los cobros con relaciones anidadas
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3990, CP-3988.
+- **Severidad:** alta.
+- **Resultado obtenido:** `propertyProfitability` tarda 1,2 s solo, 17 a 22 s con 8 simultáneos y p95 de 11,3 s con 25 usuarios; en la rampa llega a 44 % de errores con 80 usuarios. La consulta de cobros dura 8,7 ms en reposo y 2.000 ms de media bajo carga (el tiempo es de la API).
+- **Causa raíz:** `ReportsService` hace `findMany` de todos los cobros del rango con `include` de liquidación, contrato, propiedad, comisión y comprobantes y agrega con `Decimal` en JavaScript; falta un índice por `(tenantId, paidAt)`.
+- **Corrección propuesta:** agregar en SQL, índice parcial `payments(tenantId, paidAt) WHERE voidedAt IS NULL`, límite de reportes simultáneos por inmobiliaria.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-725 — Generar liquidaciones es secuencial por contrato y corre dentro del pedido HTTP
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3991, CP-3988.
+- **Severidad:** alta.
+- **Resultado obtenido:** 27 s para crear las 110 liquidaciones de la inmobiliaria mayor, 0,8 a 1,4 s para un mes ya generado y pedidos sin respuesta (30 s) desde los 40 usuarios.
+- **Causa raíz:** `generateForPeriod` carga todos los contratos con sus relaciones y, por cada uno, consulta alquiler vigente, boletas, punitorios y cargos pendientes antes de ver si la liquidación ya existe.
+- **Corrección propuesta:** salir antes si ya están todas las liquidaciones del mes, precargar en lote por mes y, más allá de unas decenas de contratos, responder 202 y procesar en segundo plano.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-726 — Registrar un cobro serializa por inmobiliaria y responde 500 bajo carga
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3992, CP-3988.
+- **Severidad:** alta (pérdida de la operación de cobro; el reintento es seguro por `clientRequestId`).
+- **Resultado obtenido:** p95 de 3,43 s con 25 usuarios y 91 respuestas 500 en la rampa («Unable to start a transaction in the given time», «Transaction already closed»): 72 % de los cobros fallidos con 80 usuarios. Al sembrar, 10 inmobiliarias en paralelo no pasaron de unos 6 cobros por segundo.
+- **Causa raíz:** cada cobro toma un `pg_advisory_xact_lock` por inmobiliaria (media de espera de 142 ms, máximo de 2,7 s), hace dos `UPSERT` sobre `document_sequences` (media de 16,7 ms, máximo de 1,05 s) y bloquea liquidación y contrato, todo en una transacción interactiva de 5 s.
+- **Corrección propuesta:** numerar con un único `UPDATE ... RETURNING` al final de la transacción, crear la cuenta por defecto al alta, y responder 503 reintentable en lugar de 500 al vencer.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-727 — No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3993, CP-3988.
+- **Severidad:** alta.
+- **Resultado obtenido:** pasado el máximo de 7,0 pedidos/s el rendimiento baja a unos 3, el p50 sube de 0,2 a 8 s, 222 pedidos quedan sin respuesta a los 30 s y hay 502 en el inicio de sesión; una inmobiliaria que pide reportes degrada a todas.
+- **Causa raíz:** una réplica, sin tiempo máximo de pedido ni límite de concurrencia por inmobiliaria o por tipo de endpoint, y sin `connection_limit` explícito en Prisma (pico de 66 conexiones de 100; con una segunda réplica podrían superar el máximo).
+- **Corrección propuesta:** `connection_limit` explícito por réplica, 2 réplicas, tiempo máximo de pedido de 15 s con 503 y `Retry-After`, cola de trabajos pesados con concurrencia por inmobiliaria.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-728 — El inicio de sesión se encola en el grupo de 4 hilos de libuv
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3987.
+- **Severidad:** media.
+- **Resultado obtenido:** `POST /auth/login` tiene p50 de 654 ms con 10 usuarios y de 1,31 s con 25 (red incluida); 12 inicios simultáneos se resuelven en tres tandas; 3 respuestas 502 en la rampa.
+- **Causa raíz:** bcrypt de costo 12 en el grupo de hilos por defecto de Node (4): unos 11 inicios por segundo por réplica.
+- **Corrección propuesta:** `UV_THREADPOOL_SIZE=8` y medir, y que el cliente reutilice el token de refresco en lugar de iniciar sesión de nuevo.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+## DEF-729 — La deuda y la morosidad leen o cuentan de más
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-3987, CP-3988.
+- **Severidad:** media.
+- **Resultado obtenido:** `GET /payments/debt` tiene p95 de 1,84 s con 25 usuarios y 6,26 s con 80.
+- **Causa raíz:** `debtSummary` trae todas las liquidaciones por cobrar con sus cobros y suma en memoria; `getDelinquencyRate` lanza 26 consultas `count` por pedido (2 más 24 de la tendencia de 12 meses).
+- **Corrección propuesta:** un `groupBy` por estado y moneda para la deuda y una sola consulta con `FILTER` por mes para la tendencia.
+- **Estado:** abierto (no se corrige en el cambio que lo registra).

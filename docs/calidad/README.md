@@ -53,6 +53,7 @@ ciclo (`12-piloto.md`).
 | `08-herramienta-sonarcloud.md` | Herramientas: proceso de cinco pasos y matriz de decisión |
 | `09-metricas.md` | Métricas y análisis estático: evolución antes y después |
 | `10-stress.md` | Stress y esfuerzo sostenido: scripts, umbrales y resultados |
+| [`../prueba-de-estres.md`](../prueba-de-estres.md) | Prueba de estrés de la API completa: escenario de 10 inmobiliarias, rampa hasta la ruptura, cuellos de botella (CP-3985 a CP-3994, DEF-723 a DEF-729) |
 | `11-guia-defensa.md` | Preguntas probables de la defensa del TP, con la respuesta y su evidencia |
 | `12-piloto.md` | Aceptación en campo: ciclos del piloto, reconciliación con tolerancia cero y tratamiento de diferencias |
 
