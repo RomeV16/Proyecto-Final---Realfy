@@ -16,6 +16,7 @@ import {
   ContractType,
   AdjustmentType,
   AdjustmentPeriod,
+  todayInAR,
 } from '@realfy/shared';
 
 const START = '2026-01-01T00:00:00.000Z';
@@ -24,6 +25,8 @@ const PASSWORD = 'Password123!';
 const ALL_ROLES = Object.values(UserRole);
 const BILLING = [UserRole.Admin, UserRole.Gerente, UserRole.Liquidaciones];
 const PERIOD = '2026-04';
+/** Último instante del día de hoy en Buenos Aires: el barrido aplica los ajustes con fecha hasta ese día. */
+const finDeHoy = () => new Date(todayInAR().getTime() + 86_400_000 - 1);
 
 describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (e2e)', () => {
   let app: INestApplication;
@@ -430,13 +433,20 @@ describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (
       for (const role of ALL_ROLES.filter((r) => r !== UserRole.Admin)) {
         await post(tokens[role], '/adjustments/_run-now').expect(403);
       }
+      // Los vencidos dependen de hoy: abril, julio y octubre de 2026 al escribir la prueba, y enero de 2027 desde ese día.
+      const vencidos = await prisma.baseClient.adjustmentSchedule.count({
+        where: { contractId: fixed.id, status: 'Pending', nextAdjustmentDate: { lte: finDeHoy() } },
+      });
+      expect(vencidos).toBeGreaterThanOrEqual(3);
       const run = await post(admin, '/adjustments/_run-now').expect(201);
 
-      // Abril, julio y octubre de 2026 ya vencieron: 100.000 → 110.000 → 121.000 → 133.100.
-      expect(run.body.applied.filter((a: any) => a.contractId === fixed.id)).toHaveLength(3);
+      // Cada uno suma el 10 %: 100.000 → 110.000 → 121.000 → 133.100 → …
+      expect(run.body.applied.filter((a: any) => a.contractId === fixed.id)).toHaveLength(vencidos);
+      let esperado = 100000;
+      for (let i = 0; i < vencidos; i++) esperado = Math.round(esperado * 110) / 100;
       const rent = await prisma.baseClient.contract.findUnique({ where: { id: fixed.id } });
-      expect(Number(rent!.rentAmount)).toBeCloseTo(133100, 2);
-      expect(await prisma.baseClient.auditLog.count({ where: { entity: 'adjustment_applied', entityId: fixed.id } })).toBe(3);
+      expect(Number(rent!.rentAmount)).toBeCloseTo(esperado, 2);
+      expect(await prisma.baseClient.auditLog.count({ where: { entity: 'adjustment_applied', entityId: fixed.id } })).toBe(vencidos);
 
       const skipped = run.body.skipped.filter((s: any) => s.contractId === noData.id);
       expect(skipped.length).toBeGreaterThan(0);
@@ -493,8 +503,9 @@ describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (
       const { tokens } = await agency('sys-cron');
       const contract = await createContract(tokens[UserRole.Admin]);
       await systemIpcUntilNow();
+      // Hasta el fin del día de Buenos Aires, como el barrido: de 0 a 3 UTC del día 1 el instante ya es el mes siguiente.
       const due = await prisma.baseClient.adjustmentSchedule.count({
-        where: { contractId: contract.id, status: 'Pending', nextAdjustmentDate: { lte: new Date() } },
+        where: { contractId: contract.id, status: 'Pending', nextAdjustmentDate: { lte: finDeHoy() } },
       });
       expect(due).toBeGreaterThan(0);
 
@@ -503,7 +514,7 @@ describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (
       expect(run.body.skipped.filter((s: any) => s.contractId === contract.id)).toEqual([]);
       expect(run.body.applied.filter((a: any) => a.contractId === contract.id)).toHaveLength(due);
       const pending = await prisma.baseClient.adjustmentSchedule.count({
-        where: { contractId: contract.id, status: 'Pending', nextAdjustmentDate: { lte: new Date() } },
+        where: { contractId: contract.id, status: 'Pending', nextAdjustmentDate: { lte: finDeHoy() } },
       });
       expect(pending).toBe(0);
       const rent = await prisma.baseClient.contract.findUnique({ where: { id: contract.id } });

@@ -1,5 +1,6 @@
 import { DEFAULTS, day, fakeDb, generatedRent, line, rentContract, serviceOver } from './liquidaciones.testing';
 import { expectedHash } from './rent-lines';
+import { conRelojFijo } from '../../common/reloj-fijo.testing';
 
 jest.mock('./pdf.service', () => ({ PdfService: jest.fn() }));
 
@@ -421,28 +422,31 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
   });
 
   it('CP-2407 — el informe muestra lo que falta y lo que espera, y dar por saldado un mes lo cierra con su motivo', async () => {
-    const w = world(null);
-    const report = await w.service.rentDifferenceReport('c-1', '2026-12');
-    expect(report).toEqual([
-      expect.objectContaining({ adjustmentId: 'adj-f', total: '0.00', months: [expect.objectContaining({ period: '2026-12', status: 'waiting' })] }),
-    ]);
-    await expect(w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12' })).rejects.toMatchObject({ status: 400 });
-    w.db.contract.findFirst.mockResolvedValue({ ...contract, id: '11111111-1111-4111-8111-111111111111' });
-    w.db.contractAdjustment.findMany.mockImplementation(async () => [{ ...provisional }, { ...definitive }]);
-    const after = await w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12', reason: 'Se cobró antes del sistema' });
-    // El informe completo sigue mostrando el mes, saldado, con su motivo.
-    expect(after).toEqual([
-      expect.objectContaining({
-        adjustmentId: 'adj-f',
-        total: '0.00',
-        months: [expect.objectContaining({ period: '2026-12', status: 'settled', settlement: expect.objectContaining({ reason: 'Se cobró antes del sistema' }) })],
-      }),
-    ]);
-    expect(w.db.settlements).toEqual([expect.objectContaining({ period: DEC, reason: 'Se cobró antes del sistema', settledById: 'user-1' })]);
-    expect(w.audit.record.mock.calls.some((c: any[]) => c[1].metadata?.operation === 'liquidacion.rent-difference.settle')).toBe(true);
-    await expect(
-      w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12', reason: 'Otra vez' }),
-    ).rejects.toMatchObject({ response: { error: 'NOTHING_TO_SETTLE' } });
+    // El informe llega hasta el mes de hoy: el reloj queda en diciembre de 2026, el único mes del caso.
+    await conRelojFijo(new Date('2026-12-20T15:00:00Z'), async () => {
+      const w = world(null);
+      const report = await w.service.rentDifferenceReport('c-1', '2026-12');
+      expect(report).toEqual([
+        expect.objectContaining({ adjustmentId: 'adj-f', total: '0.00', months: [expect.objectContaining({ period: '2026-12', status: 'waiting' })] }),
+      ]);
+      await expect(w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12' })).rejects.toMatchObject({ status: 400 });
+      w.db.contract.findFirst.mockResolvedValue({ ...contract, id: '11111111-1111-4111-8111-111111111111' });
+      w.db.contractAdjustment.findMany.mockImplementation(async () => [{ ...provisional }, { ...definitive }]);
+      const after = await w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12', reason: 'Se cobró antes del sistema' });
+      // El informe completo sigue mostrando el mes, saldado, con su motivo.
+      expect(after).toEqual([
+        expect.objectContaining({
+          adjustmentId: 'adj-f',
+          total: '0.00',
+          months: [expect.objectContaining({ period: '2026-12', status: 'settled', settlement: expect.objectContaining({ reason: 'Se cobró antes del sistema' }) })],
+        }),
+      ]);
+      expect(w.db.settlements).toEqual([expect.objectContaining({ period: DEC, reason: 'Se cobró antes del sistema', settledById: 'user-1' })]);
+      expect(w.audit.record.mock.calls.some((c: any[]) => c[1].metadata?.operation === 'liquidacion.rent-difference.settle')).toBe(true);
+      await expect(
+        w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12', reason: 'Otra vez' }),
+      ).rejects.toMatchObject({ response: { error: 'NOTHING_TO_SETTLE' } });
+    });
   });
 
   it('CP-2403 — un renglón de otro módulo no cambia de tipo ni de importe; la descripción sí', async () => {

@@ -203,7 +203,12 @@ describe('Contratos: ninguna operación agranda la ocupación encima de otro (e2
     await post(ctx, `contracts/${vencida.id}/oral-extension`, { until: '2026-09-30', note: 'Un mes' }).expect(201);
     const other = await ctx.mkProperty('Depto con el siguiente por empezar');
     const first = (await expectStatus(create(ctx, '2025-11-01', '2026-12-31', ANNUAL, other.id), 201)).body;
-    await expectStatus(create(ctx, '2027-01-15', '2029-01-14', { closePrevious: { contractId: first.id, endsOn: '2026-10-31' } }, other.id), 201);
+    // El siguiente empieza dentro de 45 días, siempre después de hoy (una fecha fija deja de estar «por empezar»).
+    const hoy = todayInAR();
+    const dia = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+    const desde = dia(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() + 45);
+    const hasta = dia(hoy.getUTCFullYear() + 2, hoy.getUTCMonth(), hoy.getUTCDate() + 44);
+    await expectStatus(create(ctx, desde, hasta, { closePrevious: { contractId: first.id, endsOn: '2026-10-31' } }, other.id), 201);
 
     const summary = await runDaily();
 

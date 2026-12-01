@@ -17,9 +17,12 @@ import {
   ContractStatus,
   AdjustmentType,
   AdjustmentPeriod,
+  todayInAR,
 } from '@realfy/shared';
 
 const PASSWORD = 'Password123!';
+/** Un vencimiento que siempre está por venir: el de una emitida que la prueba no quiere vencida (ni con multa). */
+const enTreintaDias = () => new Date(todayInAR().getTime() + 30 * 86_400_000);
 const ALL_ROLES = Object.values(UserRole);
 
 /**
@@ -401,7 +404,8 @@ describe('El ajuste del mes en la liquidación (e2e)', () => {
       await generate(admin, 12, 2026);
       const dec = await liquidacionOf(admin, contract.id, '2026-12');
       // Emitida después del cambio (con la base guardada al aprobar): un mes anterior al cambio no recibe cargos solo.
-      await prisma.baseClient.liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date() } as any });
+      // Vence dentro de 30 días: vencida, enero llevaría además la multa de diciembre (desde el 16/12 con el vencimiento del 10).
+      await prisma.baseClient.liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date(), dueDate: enTreintaDias() } as any });
       await ipc(tenantId, '2026-10', '3.000000');
       const applied = await post(admin, '/adjustments/apply-batch', {
         period: '2026-12',

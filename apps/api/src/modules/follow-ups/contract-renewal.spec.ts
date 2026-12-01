@@ -1,5 +1,6 @@
 import { ContractRenewalService } from './contract-renewal.service';
 import { RenewalAddendumPdfService } from './renewal-addendum-pdf.service';
+import { conRelojFijo } from '../../common/reloj-fijo.testing';
 
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d));
 const input = { start: '2027-01-01', end: '2028-12-31', rent: '200000' };
@@ -67,52 +68,55 @@ describe('ContractRenewalService', () => {
   });
 
   it('crea el convenio con el alquiler y la regla, agrega el período y cierra el seguimiento', async () => {
-    const stranger = build({ guarantors: [] });
-    await expect(
-      stranger.service.renew('c1', { ...input, guarantorPersonIds: ['0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11'] }),
-    ).rejects.toMatchObject({ response: { error: 'GUARANTOR_NOT_IN_CONTRACT' } });
-    expect(stranger.rules.createAgreement).not.toHaveBeenCalled();
-    expect(stranger.tx.contractPeriod.create).not.toHaveBeenCalled();
+    // La renovación empieza el 01/01/2027: el reloj queda antes, cuando todavía no cambia el alquiler vigente.
+    await conRelojFijo(new Date('2026-12-20T15:00:00Z'), async () => {
+      const stranger = build({ guarantors: [] });
+      await expect(
+        stranger.service.renew('c1', { ...input, guarantorPersonIds: ['0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11'] }),
+      ).rejects.toMatchObject({ response: { error: 'GUARANTOR_NOT_IN_CONTRACT' } });
+      expect(stranger.rules.createAgreement).not.toHaveBeenCalled();
+      expect(stranger.tx.contractPeriod.create).not.toHaveBeenCalled();
 
-    const g = '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11';
-    const ok = build({ guarantors: [g] });
-    const res = await ok.service.renew('c1', {
-      ...input,
-      adjustment: { adjustmentType: 'IPC', adjustmentPeriod: 'Anual' },
-      guarantorPersonIds: [g],
-      fee: { amount: '96000', currency: 'ARS' },
-      signedAt: '2026-12-15',
+      const g = '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11';
+      const ok = build({ guarantors: [g] });
+      const res = await ok.service.renew('c1', {
+        ...input,
+        adjustment: { adjustmentType: 'IPC', adjustmentPeriod: 'Anual' },
+        guarantorPersonIds: [g],
+        fee: { amount: '96000', currency: 'ARS' },
+        signedAt: '2026-12-15',
+      });
+      const [, agreement] = ok.rules.createAgreement.mock.calls[0];
+      expect(agreement).toMatchObject({
+        kind: 'Renovacion',
+        effectiveFrom: utc(2027, 1, 1),
+        effectiveTo: utc(2028, 12, 31),
+        termsPatch: { rentOverride: '200000', adjustmentType: 'IPC', adjustmentPeriod: 'Anual' },
+      });
+      expect(ok.tx.contractPeriod.create.mock.calls[0][0].data).toMatchObject({
+        seq: 2,
+        kind: 'Renovacion',
+        initialRent: '200000',
+        feeAmount: '96000',
+        feeCurrency: 'ARS',
+        guarantorPersonIds: [g],
+        signedAt: utc(2026, 12, 15),
+      });
+      expect(ok.tx.contract.update.mock.calls[0][0].data).toEqual({ endDate: utc(2028, 12, 31), actualEndDate: null });
+      expect(ok.followUps.closeOpenForContract).toHaveBeenCalledWith(ok.tx, 'c1', 'Renovado');
+      expect(ok.audit.record.mock.calls[0][1].metadata.operation).toBe('renewal');
+      // El honorario pactado se carga como honorario de renovación del período nuevo.
+      expect(ok.fees.createRenewalFee).toHaveBeenCalledWith(ok.tx, 't1', {
+        contractId: 'c1',
+        contractPeriodId: 'p2',
+        amount: '96000',
+        currency: 'ARS',
+        firstDueDate: utc(2027, 1, 1),
+      });
+      expect(ok.audit.record.mock.calls[0][1].metadata.feeIds).toEqual(['fee-1']);
+      expect(ok.contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', ok.tx);
+      expect(res.period).toEqual({ seq: 2 });
     });
-    const [, agreement] = ok.rules.createAgreement.mock.calls[0];
-    expect(agreement).toMatchObject({
-      kind: 'Renovacion',
-      effectiveFrom: utc(2027, 1, 1),
-      effectiveTo: utc(2028, 12, 31),
-      termsPatch: { rentOverride: '200000', adjustmentType: 'IPC', adjustmentPeriod: 'Anual' },
-    });
-    expect(ok.tx.contractPeriod.create.mock.calls[0][0].data).toMatchObject({
-      seq: 2,
-      kind: 'Renovacion',
-      initialRent: '200000',
-      feeAmount: '96000',
-      feeCurrency: 'ARS',
-      guarantorPersonIds: [g],
-      signedAt: utc(2026, 12, 15),
-    });
-    expect(ok.tx.contract.update.mock.calls[0][0].data).toEqual({ endDate: utc(2028, 12, 31), actualEndDate: null });
-    expect(ok.followUps.closeOpenForContract).toHaveBeenCalledWith(ok.tx, 'c1', 'Renovado');
-    expect(ok.audit.record.mock.calls[0][1].metadata.operation).toBe('renewal');
-    // El honorario pactado se carga como honorario de renovación del período nuevo.
-    expect(ok.fees.createRenewalFee).toHaveBeenCalledWith(ok.tx, 't1', {
-      contractId: 'c1',
-      contractPeriodId: 'p2',
-      amount: '96000',
-      currency: 'ARS',
-      firstDueDate: utc(2027, 1, 1),
-    });
-    expect(ok.audit.record.mock.calls[0][1].metadata.feeIds).toEqual(['fee-1']);
-    expect(ok.contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', ok.tx);
-    expect(res.period).toEqual({ seq: 2 });
   });
 
   it('actualiza el alquiler vigente solo si la renovación ya rige', async () => {

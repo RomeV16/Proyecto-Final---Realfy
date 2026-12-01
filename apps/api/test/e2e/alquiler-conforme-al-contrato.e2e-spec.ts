@@ -14,9 +14,11 @@ import { TenantContextService } from '../../src/common/tenant/tenant-context.ser
 import { LiquidacionesService } from '../../src/modules/liquidaciones/liquidaciones.service';
 import { AdjustmentTrueUpService } from '../../src/modules/index-data/adjustment-trueup.service';
 import { rawPrisma } from '../helpers/raw-prisma';
-import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod } from '@realfy/shared';
+import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
 
 const PASSWORD = 'Password123!';
+/** Un vencimiento que siempre está por venir: el de una emitida que la prueba no quiere vencida (ni con multa). */
+const enTreintaDias = () => new Date(todayInAR().getTime() + 30 * 86_400_000);
 const NOT_CONFORMING = 'RENT_LINES_NOT_CONFORMING';
 
 /**
@@ -1010,7 +1012,8 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       await generate(admin, 12, 2026);
       const dec = await liquidacionOf(admin, contract.id, '2026-12');
       // Diciembre salió con 100.000 antes de que hubiera índice.
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date() } as any });
+      // Vence dentro de 30 días: vencida, enero llevaría además la multa de diciembre.
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date(), dueDate: enTreintaDias() } as any });
       await ipc(tenantId, '2026-10', '2.500000', true);
       await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
       await prisma.baseClient.indexData.updateMany({
@@ -1042,7 +1045,8 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
         ['Alquiler', '100000'],
         ['Descuento', '10000'],
       ]);
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '90000', approvedAt: new Date() } as any });
+      // Vence dentro de 30 días: vencida, enero llevaría además la multa de diciembre.
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '90000', approvedAt: new Date(), dueDate: enTreintaDias() } as any });
       await ipc(tenantId, '2026-10', '2.500000', true);
       await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
       // El cargo del ajuste tardío es neto de la bonificación: (104.550 − 100.000) × 0,9.
@@ -1146,7 +1150,8 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       await generate(admin, 1, 2027);
       const dec = await liquidacionOf(admin, contract.id, '2026-12');
       // Emitida después del cambio (con su base): la diferencia de un ajuste tardío se cobra como cargo.
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date() } as any });
+      // Vence dentro de 30 días: vencida, enero llevaría además la multa de diciembre.
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date(), dueDate: enTreintaDias() } as any });
       const service = app.get(LiquidacionesService) as any;
       const original = service.rentInput;
       const spy = jest.spyOn(service, 'rentInput').mockImplementation(async function (this: unknown, ...args: any[]) {
