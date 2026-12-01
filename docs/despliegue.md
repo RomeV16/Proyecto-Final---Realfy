@@ -1519,6 +1519,12 @@ borrarlos a mano con la copia previa, o decidir con la inmobiliaria:
 SELECT id, "tenantId", "indexType", period, value, "deletedAt" FROM index_data WHERE "deletedAt" IS NOT NULL ORDER BY 2, 3, 4;
 ```
 
+Y al revés: un período eliminado que se vuelve a cargar **con la imagen anterior** actualiza la fila sin limpiar
+`deletedAt` (el código anterior no la conoce), así que al volver a la nueva queda oculto y el cálculo cae al valor del
+sistema sin avisar. `index_data` no tiene `updatedAt`, así que una recarga no se distingue en la fila: después de
+volver a la nueva, listar con E3 los eliminados y revisarlos con la inmobiliaria (la auditoría de `POST /index-data`
+dice qué se cargó con la imagen anterior); el que corresponda se vuelve a cargar desde la pantalla.
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,
