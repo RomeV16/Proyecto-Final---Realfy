@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import sharp from 'sharp';
-import { MediaService, MAX_INPUT_PIXELS } from './media.service';
+import { MediaService, MAX_INPUT_PIXELS, IMAGE_DECODE_CONCURRENCY } from './media.service';
 import { DOCUMENT_IMAGE_FILE_TYPES } from './file-signature';
 
 describe('MediaService.processImage', () => {
@@ -82,5 +82,29 @@ describe('MediaService.processImage', () => {
     expect(upload).toHaveBeenCalledTimes(2);
     expect(media.originalKey).toBe('t/persons/p/d/original.jpg');
     expect(media.thumbnailUrl).toBe('http://s/t/persons/p/d/thumb.jpg');
+  });
+});
+
+describe('MediaService.processImage: concurrencia', () => {
+  it('CP-3934 a lo sumo dos decodificaciones a la vez; el resto espera su turno y todas terminan', async () => {
+    const service = new MediaService({} as never);
+    const slots = (service as unknown as { decodeSlots: { run: <T>(task: () => Promise<T>) => Promise<T> } }).decodeSlots;
+    const run = slots.run.bind(slots);
+    let active = 0;
+    let peak = 0;
+    slots.run = (task) =>
+      run(async () => {
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          return await task();
+        } finally {
+          active--;
+        }
+      });
+    const png = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#336699' } }).png().toBuffer();
+    const results = await Promise.all(Array.from({ length: 8 }, () => service.processImage({ buffer: png })));
+    expect(results).toHaveLength(8);
+    expect(peak).toBe(IMAGE_DECODE_CONCURRENCY);
   });
 });

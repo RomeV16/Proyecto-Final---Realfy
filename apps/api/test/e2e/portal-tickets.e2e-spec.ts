@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
 import {
   setupTestApp,
   cleanDatabase,
@@ -1291,7 +1292,8 @@ describe('Portal Tickets (e2e)', () => {
       // El inquilino del contrato la ve, también la miniatura.
       const own = await portalOpen(tokenA, fileId, '?disposition=inline').expect(200);
       expect(own.body.equals(staff.body)).toBe(true);
-      expect(own.headers['cache-control']).toBe('private, max-age=3600, immutable');
+      // El portal no deja copias en la caché: el inquilino pierde el acceso en cuanto el reclamo deja de serle visible.
+      expect(own.headers['cache-control']).toBe('no-store');
       expect(own.headers['x-content-type-options']).toBe('nosniff');
       await portalOpen(tokenA, fileId, '?variant=thumb').expect(200);
 
@@ -1397,8 +1399,108 @@ describe('Portal Tickets (e2e)', () => {
         const portal = await post(`/api/portal/tickets/${ticket.id}/comments`, tokenA, body, 'foto.jpg').expect(400);
         expect(portal.body.error).toBe(code);
       }
+      // Una imagen de más de 10 MB: la firma de un JPEG seguida de relleno, en las dos rutas.
+      const oversized = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(11 * 1024 * 1024)]);
+      const bigStaff = await post(`/api/tickets/${ticket.id}/comments`, setup.staff.accessToken, oversized, 'grande.jpg');
+      const bigPortal = await post(`/api/portal/tickets/${ticket.id}/comments`, tokenA, oversized, 'grande.jpg');
+      expect([bigStaff.status, bigPortal.status]).toEqual([413, 413]);
       expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: ticket.id } })).toBe(0);
       expect(storage().objects.size).toBe(before);
+    });
+
+    it('CP-3930 — revocación: el reclamo pasa a interno después de abrir la foto y el inquilino recibe 404 (y la respuesta no se guarda en caché)', async () => {
+      const { setup, tokenA } = await scenario('cp3930');
+      const ticket = await staffTicket(setup, true);
+      const { attachments } = await staffPhotoComment(setup.staff.accessToken, ticket.id, false);
+      const { fileId, thumbFileId } = attachments[0];
+      const opened = await portalOpen(tokenA, fileId).expect(200);
+      expect(opened.headers['cache-control']).toBe('no-store');
+      expect((await portalOpen(tokenA, fileId, '?variant=thumb').expect(200)).headers['cache-control']).toBe('no-store');
+      expect(thumbFileId).toBeDefined();
+
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ visibleToTenant: false })
+        .expect(200);
+      await portalOpen(tokenA, fileId).expect(404);
+      await portalOpen(tokenA, fileId, '?variant=thumb').expect(404);
+      await staffOpen(setup.staff.accessToken, fileId).expect(200);
+    });
+
+    it('CP-3931 — el portal solo abre fotos de reclamos: un documento de persona compartido, el Libro IVA y una boleta responden 404', async () => {
+      const { setup, tokenA } = await scenario('cp3931');
+      const make = (purpose: 'PersonDocument' | 'LibroIva' | 'BillPdf', ownerType: 'Person' | 'Tenant' | 'BillDocument', ownerId: string, mimeType: string) => {
+        const id = randomUUID();
+        return rawPrisma()
+          .storedFile.create({
+            data: {
+              id,
+              tenantId: setup.tenantId,
+              ownerType,
+              ownerId,
+              purpose,
+              dataClass: purpose === 'PersonDocument' ? 'Sensible' : 'Interno',
+              objectKey: `v1/${setup.tenantId}/${id}`,
+              mimeType,
+              sizeBytes: 10,
+              storedBytes: 40,
+              storedSha256: 'a'.repeat(64),
+              dekWrapped: new Uint8Array(67),
+              sharedWith: ['Inquilino', 'Propietario'],
+            },
+          })
+          .then((row) => row.id);
+      };
+      const ids = [
+        await make('PersonDocument', 'Person', setup.inquilino.id, 'image/jpeg'),
+        await make('LibroIva', 'Tenant', setup.tenantId, 'application/pdf'),
+        await make('BillPdf', 'BillDocument', randomUUID(), 'application/pdf'),
+      ];
+      const missing = errorOf(await portalOpen(tokenA, MISSING).expect(404));
+      for (const id of ids) {
+        expect(errorOf(await portalOpen(tokenA, id).expect(404))).toEqual(missing);
+        await portalOpen(tokenA, id, '?variant=thumb').expect(404);
+      }
+      const denied = await rawPrisma().sensitiveAccessLog.count({ where: { subjectId: { in: ids }, outcome: 'Denied' } });
+      expect(denied).toBeGreaterThanOrEqual(ids.length);
+    });
+
+    it('CP-3932 — el rechazo por origen no delata que el archivo existe: quien no es dueño recibe el mismo 404, el dueño el 403', async () => {
+      const { setup, tokenA, tokenB } = await scenario('cp3932');
+      const ticket = await staffTicket(setup, true);
+      const { attachments } = await staffPhotoComment(setup.staff.accessToken, ticket.id, false);
+      const { fileId } = attachments[0];
+      const crossSite = (token: string, id: string) =>
+        portalOpen(token, id).set('Sec-Fetch-Site', 'cross-site');
+      const foreign = await crossSite(tokenB, fileId).expect(404);
+      const missing = await crossSite(tokenB, MISSING).expect(404);
+      expect(errorOf(foreign)).toEqual(errorOf(missing));
+      await crossSite(tokenA, fileId).expect(403);
+    });
+
+    it('CP-3933 — el reclamo con foto es atómico: si el almacenamiento falla no queda el reclamo, y el reintento no lo duplica', async () => {
+      const { setup, tokenA } = await scenario('cp3933');
+      const count = () => prisma.baseClient.ticket.count({ where: { propertyId: setup.property.id, title: 'Atómico' } });
+      const send = async () =>
+        request(app.getHttpServer())
+          .post('/api/portal/tickets')
+          .set('Authorization', `Bearer ${tokenA}`)
+          .field('propertyId', setup.property.id)
+          .field('title', 'Atómico')
+          .attach('file', await photo(), { filename: 'a.jpg', contentType: 'image/jpeg' });
+      const put = jest.spyOn(storage(), 'put').mockRejectedValueOnce(new Error('almacenamiento caído'));
+      try {
+        expect((await send()).status).toBeGreaterThanOrEqual(500);
+      } finally {
+        put.mockRestore();
+      }
+      expect(await count()).toBe(0);
+      const ok = await send();
+      expect(ok.status).toBe(201);
+      expect(await count()).toBe(1);
+      const detail = await request(app.getHttpServer()).get(`/api/portal/tickets/${ok.body.id}`).set('Authorization', `Bearer ${tokenA}`).expect(200);
+      expect(detail.body.comments.flatMap((c: any) => c.attachments)).toHaveLength(1);
     });
   });
 });

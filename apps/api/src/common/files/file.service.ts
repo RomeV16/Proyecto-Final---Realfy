@@ -180,11 +180,16 @@ export class FileService {
    * del registro de accesos. `inTransaction` corre en esa misma transacción (la fila de negocio que apunta al
    * archivo): si falla, no queda ni el archivo ni la fila, y los objetos escritos se borran.
    */
-  async commit(prepared: PreparedUpload, inTransaction?: (tx: any, ids: StoredFileIds) => Promise<void>): Promise<StoredFileIds> {
+  async commit(
+    prepared: PreparedUpload,
+    inTransaction?: (tx: any, ids: StoredFileIds) => Promise<void>,
+    options: { ownerCreatedInTransaction?: boolean } = {},
+  ): Promise<StoredFileIds> {
     const { input, tenantId, rule, objects, sealed, ids } = prepared;
     const written: string[] = [];
     try {
-      await this.assertOwner(rule.ownerType, input.ownerId, tenantId);
+      // Si `inTransaction` crea al dueño, no existe todavía: la fila de negocio y el archivo entran juntos o no entran.
+      if (!options.ownerCreatedInTransaction) await this.assertOwner(rule.ownerType, input.ownerId, tenantId);
       for (const [i, o] of objects.entries()) {
         const key = privateObjectKey(tenantId, o.id);
         await this.storage.put('private', key, sealed[i].object, { contentType: 'application/octet-stream' });
@@ -253,7 +258,7 @@ export class FileService {
       return ids;
     } catch (err) {
       for (const key of written) {
-        await this.storage.delete('private', key).catch(() => this.logger.warn(`Quedó un objeto sin fila (clave=${key})`));
+        await this.storage.delete('private', key).catch(() => this.logger.warn(`OBJETO_HUERFANO bucket=private clave=${key}`));
       }
       throw err;
     } finally {

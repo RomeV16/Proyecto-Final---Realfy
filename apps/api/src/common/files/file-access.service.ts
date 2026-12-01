@@ -82,7 +82,17 @@ interface AccessMode {
   authorize: (file: StoredFile) => Promise<{ reason: AccessReason; error: Error } | null>;
   /** Usuario del personal que abre (para el tope de volumen de clase A); `null` si no es personal. */
   staffUserId: string | null;
+  /** Decide la política antes de mirar la clave maestra y el origen: lo que no es del actor es un 404, sin otra respuesta. */
+  authorizeFirst?: boolean;
+  /** Reemplaza la caché que corresponde a la clase del archivo. */
+  cacheControl?: string;
 }
+
+/**
+ * Propósitos que el portal abre hoy: solo las fotos de reclamos. Los documentos de personas se suman con la pantalla
+ * y la matriz de S4 (con su fila de negocio y su tope de volumen); hasta entonces el portal los trata como inexistentes.
+ */
+const PORTAL_OPEN_PURPOSES: ReadonlySet<StoredFile['purpose']> = new Set<StoredFile['purpose']>(['TicketPhoto']);
 
 const notFound = () => new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
 const originForbidden = () =>
@@ -151,10 +161,14 @@ export class FileAccessService {
     return this.openFile(request, {
       actor: { type: 'Portal', id: principal.personId, role: null },
       authorize: async (file) => {
+        if (!PORTAL_OPEN_PURPOSES.has(file.purpose)) return { reason: 'NOT_OWNER', error: notFound() };
         const decision = checkPortal(principal, file, await resolveFacts(file));
         return decision.allowed ? null : { reason: decision.reason, error: notFound() };
       },
       staffUserId: null,
+      authorizeFirst: true,
+      // El inquilino pierde el acceso en cuanto el reclamo deja de serle visible: ninguna copia en la caché del navegador.
+      cacheControl: 'no-store',
     });
   }
 
@@ -167,13 +181,17 @@ export class FileAccessService {
     if (!file) return log.deny(UUID.test(request.fileId) ? request.fileId : null, 'NOT_FOUND', notFound());
     if (file.deletedAt) return log.deny(file.id, 'DELETED', notFound());
 
+    // El portal decide antes la pertenencia: quien no es dueño recibe el mismo 404 que un id inexistente, no un 403 ni un 503.
+    const early = access.authorizeFirst ? await access.authorize(file) : null;
+    if (early) return log.deny(file.id, early.reason, early.error);
+
     const state = await this.keyring.verify();
     if (state !== 'ready') return log.deny(file.id, 'KEY_UNAVAILABLE', new FileKeyUnavailableError(state));
     if (!requestOriginAllowed(request.fetchSite, request.referer, allowedWebOrigins())) {
       return log.deny(file.id, 'ORIGIN', originForbidden());
     }
 
-    const denial = await access.authorize(file);
+    const denial = access.authorizeFirst ? null : await access.authorize(file);
     if (denial) return log.deny(file.id, denial.reason, denial.error);
     if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId)) || !(await this.owners.linked(file))) {
       return log.deny(file.id, 'NOT_OWNER', notFound());
@@ -236,7 +254,7 @@ export class FileAccessService {
         content,
         mimeType: target.mimeType,
         fileName: downloadName(name, target.mimeType),
-        cacheControl: cacheControlFor(dataClass, target.mimeType),
+        cacheControl: access.cacheControl ?? cacheControlFor(dataClass, target.mimeType),
         disposition,
         release: lease.release,
       };

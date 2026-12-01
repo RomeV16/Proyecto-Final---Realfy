@@ -549,6 +549,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-711 | La foto de un reclamo quedaba en el almacenamiento con una dirección que la abría sin sesión, y no se cifraba | Alta | seguridad | CP-3903, CP-3904 | — | Corregido (1 dic) |
 | DEF-712 | La foto de una nota interna o de un reclamo no visible no tenía una regla de lectura propia: bastaba tener la dirección | Alta | seguridad | CP-3905, CP-3906, CP-3908 | — | Corregido (1 dic) |
 | DEF-713 | Un comentario del portal con una foto ilegible sobre un reclamo ajeno daba 400 y no el 404 de un reclamo ajeno | Baja | seguridad | CP-3910 | — | Corregido (1 dic, antes de integrar) |
+| DEF-714 | La foto del portal se servía con caché privada de una hora: el inquilino la seguía viendo después de que el reclamo pasara a interno | Media | seguridad | CP-3904, CP-3930 | — | Corregido (1 dic, antes de integrar) |
+| DEF-715 | La ruta del portal podía abrir cualquier propósito compartido y, ante un pedido de otro sitio, respondía 403 solo si el archivo existía | Media | seguridad | CP-3931, CP-3932 | — | Corregido (1 dic, antes de integrar) |
 
 ---
 
@@ -7686,6 +7688,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** el original y la miniatura se subían en claro y la API devolvía su dirección (`url`, `thumbnailUrl`); quien la tuviera abría la foto sin sesión y sin que quedara registro.
 - **Corrección:** las fotos del backoffice y del portal pasan por `FileService`: se recodifican, se cifran y quedan en `StoredFile`; el adjunto guarda `fileId` y `thumbFileId`, y `url` queda en `null`. Se leen por `GET /files/:id` (personal) y `GET /portal/files/:id` (inquilino), con registro de accesos.
 - **Prueba de regresión:** CP-3903, CP-3904.
+- **Salvedad:** los adjuntos anteriores a este cambio conservan su `url` pública y siguen abiertos sin sesión hasta que la migración de lo existente (S8) los pase al almacén (CP-3909).
 - **Evidencia rojo/verde:** antes la respuesta traía `url` y el objeto era la imagen; ahora `url` es `null`, el objeto no empieza con la firma de una imagen y la foto solo se abre con sesión. Ejecutado en local (1 dic).
 
 ## DEF-712 — La foto de una nota interna o de un reclamo no visible no tenía regla de lectura
@@ -7709,3 +7712,23 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el comentario del portal no valida en el controlador: primero la pertenencia (404) y después el contenido. El alta del reclamo sí valida antes, porque no hay reclamo previo que proteger.
 - **Prueba de regresión:** CP-1461.
 - **Evidencia rojo/verde:** rojo en la primera corrida (400); verde con la corrección. Ejecutado en local (1 dic).
+
+## DEF-714 — La foto del portal quedaba en la caché del navegador una hora
+
+- **Requisito afectado:** revocación del acceso a las fotos de reclamos (ADR-0024).
+- **Origen:** revisión del PR #300.
+- **Casos que lo detectan:** CP-3904, CP-3930.
+- **Severidad:** media.
+- **Resultado obtenido:** la respuesta del portal llevaba `private, max-age=3600, immutable`: si el personal pasaba el reclamo a interno, el inquilino que ya había abierto la foto la seguía viendo hasta una hora, sin pedido ni registro.
+- **Corrección:** `GET /portal/files/:id` responde `Cache-Control: no-store`.
+- **Prueba de regresión:** CP-3930.
+
+## DEF-715 — El portal abría cualquier propósito compartido y el 403 por origen delataba la existencia
+
+- **Requisito afectado:** `GET /portal/files/:id` solo sirve fotos de reclamos hasta la pantalla de documentos (S4).
+- **Origen:** revisión del PR #300.
+- **Casos que lo detectan:** CP-3931, CP-3932.
+- **Severidad:** media.
+- **Resultado obtenido:** un archivo que no era foto de reclamo, pero estaba compartido con el inquilino, se decidía solo por la regla general sin la fila de negocio ni el tope de volumen. Además, un pedido de otro sitio recibía 403 si el id existía y 404 si no.
+- **Corrección:** el portal abre únicamente `TicketPhoto` (lista cerrada); la pertenencia se decide antes del origen y de la clave maestra, así que quien no es dueño siempre recibe el mismo 404.
+- **Prueba de regresión:** CP-3931, CP-3932.

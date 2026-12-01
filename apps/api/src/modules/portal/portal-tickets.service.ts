@@ -235,44 +235,45 @@ export class PortalTicketsService {
     const ticketId = randomUUID();
     const photo = file ? await this.prepareUpload(ticketId, file, personId) : null;
 
-    let ticket;
-    try {
-      ticket = await this.prisma.client.ticket.create({
-        data: {
-          id: ticketId,
-          tenantId,
-          propertyId: validated.propertyId,
-          contractId: activeContract.id,
-          categoryId: validated.categoryId ?? null,
-          createdByPersonId: personId,
-          title: validated.title,
-          description: validated.description ?? null,
-          status: 'Abierto',
-          priority: TicketPriority.Media,
-          slaDeadline,
-          visibleToTenant: true,
-        },
-        select: PORTAL_TICKET_SELECT,
-      });
-    } catch (err) {
-      photo?.discard();
-      throw err;
-    }
+    const ticketData = {
+      id: ticketId,
+      tenantId,
+      propertyId: validated.propertyId,
+      contractId: activeContract.id,
+      categoryId: validated.categoryId ?? null,
+      createdByPersonId: personId,
+      title: validated.title,
+      description: validated.description ?? null,
+      status: 'Abierto' as const,
+      priority: TicketPriority.Media,
+      slaDeadline,
+      visibleToTenant: true,
+    };
 
-    // If a photo was uploaded, create a comment with the attachment
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let ticket: any;
     if (photo) {
-      await this.files.commit(photo, async (tx, ids) => {
-        const comment = await tx.ticketComment.create({
-          data: {
-            tenantId,
-            ticketId: ticket.id,
-            personId,
-            content: 'Foto adjunta al crear el reclamo',
-            internalNote: false,
-          },
-        });
-        await tx.ticketAttachment.create({ data: attachmentData(tenantId, comment.id, ids, photo) });
-      });
+      // El reclamo, su comentario y la foto entran en la misma transacción del archivo: si falla cualquiera, no queda
+      // un reclamo sin su foto que el reintento duplicaría.
+      await this.files.commit(
+        photo,
+        async (tx, ids) => {
+          ticket = await tx.ticket.create({ data: ticketData, select: PORTAL_TICKET_SELECT });
+          const comment = await tx.ticketComment.create({
+            data: {
+              tenantId,
+              ticketId,
+              personId,
+              content: 'Foto adjunta al crear el reclamo',
+              internalNote: false,
+            },
+          });
+          await tx.ticketAttachment.create({ data: attachmentData(tenantId, comment.id, ids, photo) });
+        },
+        { ownerCreatedInTransaction: true },
+      );
+    } else {
+      ticket = await this.prisma.client.ticket.create({ data: ticketData, select: PORTAL_TICKET_SELECT });
     }
 
     this.logger.log(
