@@ -395,6 +395,13 @@ describe('Mensajería saliente (e2e)', () => {
 
   it('CP-2245 — una invitación pendiente y vieja no pasa por la retención: no vence', async () => {
     const { token, tenantId } = await agency('msg-inv');
+    // Desde CP-3656 la invitación solo sale si su enlace sigue sirviendo: hace falta la invitación abierta y la clave
+    // con el comienzo de su hash.
+    const admin = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId } });
+    const hash = 'a'.repeat(64);
+    const invitation = await prisma.baseClient.userInvitation.create({
+      data: { email: 'nuevo@correo.test', role: 'Ventas', tenantId, invitedByUserId: admin.id, token: hash, expiresAt: new Date(Date.now() + 86_400_000) },
+    });
     await prisma.baseClient.messageOutbox.create({
       data: {
         tenantId,
@@ -405,7 +412,9 @@ describe('Mensajería saliente (e2e)', () => {
         status: 'Pending',
         statusReason: 'MESSAGING_OFF',
         scheduledAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-        idempotencyKey: 'exp-inv',
+        relatedType: 'UserInvitation',
+        relatedId: invitation.id,
+        idempotencyKey: `UserInvitation:${invitation.id}:${hash.slice(0, 16)}`,
       } as any,
     });
     process.env.MESSAGING_MODE = 'live';
