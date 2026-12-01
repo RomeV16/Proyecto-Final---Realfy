@@ -26,6 +26,28 @@ describe('dashboard-calculations', () => {
 
       expect(months.map((m) => m.label)).toEqual(['2025-11', '2025-12', '2026-01']);
     });
+
+    describe('sin fecha, toma el mes de hoy en Buenos Aires', () => {
+      afterEach(() => jest.useRealTimers());
+
+      it('CP-3760 — a la 1 UTC del 1 de diciembre en Buenos Aires sigue siendo 30 de noviembre: el último mes es noviembre', () => {
+        jest.useFakeTimers({ now: new Date('2026-12-01T01:00:00Z') });
+
+        expect(buildMonthRange(3).map((m) => m.label)).toEqual(['2026-09', '2026-10', '2026-11']);
+      });
+
+      it('CP-3761 — a las 4 UTC del 1 de diciembre ya es diciembre en Buenos Aires', () => {
+        jest.useFakeTimers({ now: new Date('2026-12-01T04:00:00Z') });
+
+        expect(buildMonthRange(3).map((m) => m.label)).toEqual(['2026-10', '2026-11', '2026-12']);
+      });
+
+      it('CP-3762 — la noche del 31 de diciembre no adelanta el año', () => {
+        jest.useFakeTimers({ now: new Date('2027-01-01T02:30:00Z') });
+
+        expect(buildMonthRange(2).map((m) => m.label)).toEqual(['2026-11', '2026-12']);
+      });
+    });
   });
 
   describe('computeOccupancyPct', () => {

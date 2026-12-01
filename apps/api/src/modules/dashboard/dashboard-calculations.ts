@@ -1,3 +1,5 @@
+import { todayInAR } from '@realfy/shared';
+
 /**
  * Pure helper functions for dashboard aggregation logic.
  * Extracted for unit testing — no Prisma or service dependencies.
@@ -6,20 +8,23 @@
 /**
  * Build the array of end-of-month UTC DateTimes for the last N months.
  * The first entry is N-1 months ago; the last entry is the current month.
+ * El mes actual es el de hoy en Buenos Aires: entre las 0 y las 3 UTC del día 1
+ * en UTC ya es el mes siguiente, pero para la inmobiliaria todavía no.
  *
  * @param rangeMonths - How many months to include (inclusive of current month)
- * @param now - Reference date (defaults to today)
+ * @param now - Reference instant (defaults to now)
  */
 export function buildMonthRange(
   rangeMonths: number,
   now: Date = new Date(),
 ): Array<{ label: string; eom: Date }> {
   const result: Array<{ label: string; eom: Date }> = [];
+  const today = todayInAR(now);
 
   for (let i = rangeMonths - 1; i >= 0; i--) {
     // First day of the target month (UTC)
-    const year = now.getUTCFullYear();
-    const month = now.getUTCMonth() - i; // may be negative — Date normalises it
+    const year = today.getUTCFullYear();
+    const month = today.getUTCMonth() - i; // may be negative — Date normalises it
 
     // Last millisecond of the target month in UTC
     const eom = new Date(Date.UTC(year, month + 1, 1) - 1);
