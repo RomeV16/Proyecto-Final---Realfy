@@ -332,6 +332,8 @@ export async function createUserDirect(
     firstName: string;
     lastName: string;
     role: UserRole;
+    /** Varios roles: si viene, manda sobre `role` (la base deja `role` en el principal). */
+    roles: UserRole[];
     isActive: boolean;
   }> = {},
 ) {
@@ -344,7 +346,7 @@ export async function createUserDirect(
       passwordHash,
       firstName: overrides.firstName ?? 'Test',
       lastName: overrides.lastName ?? 'User',
-      role: overrides.role ?? UserRole.Admin,
+      ...(overrides.roles ? { roles: overrides.roles } : { role: overrides.role ?? UserRole.Admin }),
       tenantId,
       isActive: overrides.isActive ?? true,
     },

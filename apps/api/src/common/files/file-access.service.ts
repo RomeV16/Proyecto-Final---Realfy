@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { StoredFile } from '@prisma/client';
-import { UserRole, type ReadPolicy } from '@realfy/shared';
+import { UserRole, userRolesLabel, type ReadPolicy } from '@realfy/shared';
 import { FileIntegrityError, FileKeyUnavailableError } from '../file-crypto/errors';
 import { FileCryptoService, type FileRef } from '../file-crypto/file-crypto.service';
 import { KeyringService } from '../file-crypto/keyring.service';
@@ -257,7 +257,7 @@ export class FileAccessService {
       tenantId,
       resource: 'file',
       subjectId,
-      actor: { type: 'Staff', id: this.tenantContext.getUserId() ?? null, role: this.tenantContext.getUserRole() ?? null },
+      actor: { type: 'Staff', id: this.tenantContext.getUserId() ?? null, role: userRolesLabel(this.tenantContext.getUserRoles()) },
       action,
       outcome,
       reason: reason ?? null,
@@ -296,17 +296,17 @@ export class FileAccessService {
   }
 
   private async staffDenial(file: StoredFile): Promise<{ reason: 'ROLE' | 'POLICY'; error: Error } | null> {
-    const role = this.tenantContext.getUserRole() ?? null;
+    const roles = this.tenantContext.getUserRoles();
     const rule = PURPOSE_RULES[file.purpose];
     let policy: ReadPolicy | null = null;
-    if (rule.readResource && role && role !== UserRole.Admin) {
+    if (rule.readResource && roles.length && !roles.includes(UserRole.Admin)) {
       try {
         policy = await this.policies.getPolicy(file.tenantId);
       } catch (err) {
         this.logger.error(`No se pudo cargar la política de lectura (tenant=${file.tenantId}): ${(err as Error).message}`);
       }
     }
-    const decision = checkStaff({ role, policy }, file);
+    const decision = checkStaff({ roles, policy }, file);
     if (decision.allowed) return null;
     if (decision.reason === 'ROLE') {
       return { reason: 'ROLE', error: new ForbiddenException({ error: 'FORBIDDEN', message: 'No tenés permiso para hacer esto.' }) };
@@ -352,7 +352,7 @@ export class FileAccessService {
         select: { id: true },
       });
       if (already) return;
-      const admins = await db.user.findMany({ where: { tenantId, isActive: true, role: UserRole.Admin }, select: { id: true } });
+      const admins = await db.user.findMany({ where: { tenantId, isActive: true, roles: { has: UserRole.Admin } }, select: { id: true } });
       if (admins.length === 0) return;
       await db.notification.createMany({
         data: admins.map((admin) => ({

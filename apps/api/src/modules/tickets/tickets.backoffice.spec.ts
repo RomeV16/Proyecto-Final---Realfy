@@ -87,15 +87,15 @@ describe('TicketsService: responsable y listado', () => {
       response: { error: 'USER_NOT_FOUND' },
     });
     await expect(
-      make({ id: UID, isActive: false, role: 'Soporte' }).service.update(TICKET_ID, { assignedToUserId: UID }),
+      make({ id: UID, isActive: false, roles: ['Soporte'] }).service.update(TICKET_ID, { assignedToUserId: UID }),
     ).rejects.toMatchObject({ response: { error: 'USER_INACTIVE' } });
     await expect(
-      make({ id: UID, isActive: true, role: 'Lectura' }).service.update(TICKET_ID, { assignedToUserId: UID }),
+      make({ id: UID, isActive: true, roles: ['Lectura'] }).service.update(TICKET_ID, { assignedToUserId: UID }),
     ).rejects.toMatchObject({ response: { error: 'USER_CANNOT_MANAGE_TICKETS' } });
   });
 
   it('CP-1547 asignar pasa Abierto a Asignado y avisa; quitar el responsable no cambia el estado', async () => {
-    const m = make({ id: UID, isActive: true, role: 'Soporte' });
+    const m = make({ id: UID, isActive: true, roles: ['Lectura', 'Soporte'] });
     await m.service.update(TICKET_ID, { assignedToUserId: UID });
     expect(m.client.ticket.update.mock.calls[0][0].data.status).toBe('Asignado');
     expect(m.notifications.notifyAssignee).toHaveBeenCalledWith(expect.objectContaining({ id: TICKET_ID }), UID);
@@ -112,12 +112,15 @@ describe('TicketsService: responsable y listado', () => {
     expect(clear.notifications.notifyAssignee).not.toHaveBeenCalled();
   });
 
-  it('lista usuarios asignables activos con roles de gestión', async () => {
+  it('CP-3529 — lista usuarios asignables activos con algún rol de gestión de tickets entre los suyos, con sus roles en orden', async () => {
     const m = make(null);
-    await m.service.listAssignableUsers();
+    m.client.user.findMany.mockResolvedValue([{ id: UID, firstName: 'A', lastName: 'B', role: 'Soporte', roles: ['Ventas', 'Soporte'] }]);
+    await expect(m.service.listAssignableUsers()).resolves.toEqual([
+      { id: UID, firstName: 'A', lastName: 'B', role: 'Soporte', roles: ['Ventas', 'Soporte'] },
+    ]);
     const arg = m.client.user.findMany.mock.calls[0][0];
     expect(arg.where).toMatchObject({ tenantId: 't1', isActive: true });
-    expect(arg.where.role.in).toEqual(expect.arrayContaining(['Admin', 'Gerente', 'Soporte']));
+    expect(arg.where.roles.hasSome).toEqual(expect.arrayContaining(['Admin', 'Gerente', 'Soporte']));
   });
 
   it('el listado busca por texto y pagina sobre el orden global de grupos', async () => {

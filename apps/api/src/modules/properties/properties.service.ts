@@ -55,7 +55,7 @@ export class PropertiesService {
     const filters: any = parseOrThrow(PropertyFilterSchema, query, 'Invalid filter parameters');
 
     // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
-    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRoles(), MANAGEMENT_ROLES);
     const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.type) where.type = { in: filters.type };

@@ -18,11 +18,11 @@ export function deletedWhere(filter: DeletedFilter): Record<string, unknown> {
  */
 export function assertDeletedFilterAllowed(
   filter: DeletedFilter,
-  role: UserRole | string | undefined,
+  roles: readonly (UserRole | string)[],
   allowed: readonly (UserRole | string)[],
 ): void {
   if (filter !== 'only') return;
-  if (role && allowed.includes(role)) return;
+  if (roles.some((role) => allowed.includes(role))) return;
   throw new ForbiddenException({
     error: 'DELETED_VIEW_FORBIDDEN',
     message: 'Solo quien puede eliminar ve la lista de eliminados.',

@@ -137,6 +137,16 @@ export type {
   ShareableLink,
 } from './schemas/user.schema';
 
+// Roles del equipo: rol principal y unión de permisos
+export {
+  USER_ROLE_PRIORITY,
+  sortUserRoles,
+  primaryUserRole,
+  hasAnyUserRole,
+  userRolesOf,
+  userRolesLabel,
+} from './user-roles';
+
 // Schemas — inmobiliarias (tenants)
 export {
   CreateTenantSchema,

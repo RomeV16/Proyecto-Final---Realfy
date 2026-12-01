@@ -241,7 +241,7 @@ describe('ContractsController', () => {
       return {
         getHandler: () => handler,
         getClass: () => ContractsController,
-        switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
+        switchToHttp: () => ({ getRequest: () => ({ user: { roles: [role] } }) }),
       } as unknown as ExecutionContext;
     }
 
@@ -312,7 +312,7 @@ describe('ContractsController', () => {
         ({
           getHandler: () => handler,
           getClass: () => ContractsController,
-          switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
+          switchToHttp: () => ({ getRequest: () => ({ user: { roles: [role] } }) }),
         }) as unknown as ExecutionContext;
       const writes = [
         ContractsController.prototype.addLessor,
@@ -353,7 +353,7 @@ describe('ContractsController', () => {
       ({
         getHandler: () => handler,
         getClass: () => ContractsController,
-        switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
+        switchToHttp: () => ({ getRequest: () => ({ user: { roles: [role] } }) }),
       }) as unknown as ExecutionContext;
     const writes = [
       ContractsController.prototype.createAgreement,

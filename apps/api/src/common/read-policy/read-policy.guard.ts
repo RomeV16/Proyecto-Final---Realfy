@@ -6,15 +6,15 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { canReadResource, ReadResource, UserRole } from '@realfy/shared';
+import { canReadResource, ReadResource, UserRole, userRolesOf } from '@realfy/shared';
 import { READ_RESOURCE_KEY } from './read-resource.decorator';
 import { ReadPolicyService } from './read-policy.service';
 import { IS_PUBLIC_KEY } from '../auth/public.decorator';
 
 /**
  * Aplica @ReadResource: además del rol de @Roles, la política de lectura de
- * la inmobiliaria debe permitir al rol del usuario leer el recurso. Si la
- * política no se puede cargar, se deniega (falla cerrado), salvo al Admin, que lee todo.
+ * la inmobiliaria debe permitir leer el recurso a alguno de los roles del usuario (unión). Si la
+ * política no se puede cargar, se deniega (falla cerrado), salvo a quien tiene Admin, que lee todo.
  */
 @Injectable()
 export class ReadPolicyGuard implements CanActivate {
@@ -37,16 +37,17 @@ export class ReadPolicyGuard implements CanActivate {
     if (!resource) return true;
 
     const user = context.switchToHttp().getRequest().user as
-      | { role?: string; tenantId?: string }
+      | { roles?: unknown; tenantId?: string }
       | undefined;
-    if (!user?.role || !user.tenantId) throw this.forbidden(resource);
+    const roles = userRolesOf(user);
+    if (!roles.length || !user?.tenantId) throw this.forbidden(resource);
     // El Admin lee todo por esquema (`ReadPolicySchema` lo exige en cada recurso): no depende de que la política cargue.
-    if (user.role === UserRole.Admin) return true;
+    if (roles.includes(UserRole.Admin)) return true;
 
     let allowed = false;
     try {
       const policy = await this.policies.getPolicy(user.tenantId);
-      allowed = canReadResource(policy, resource, user.role);
+      allowed = canReadResource(policy, resource, roles);
     } catch (err) {
       this.logger.error(
         `No se pudo cargar la política de lectura (tenant=${user.tenantId}): ${(err as Error).message}`,

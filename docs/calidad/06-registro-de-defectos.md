@@ -6724,6 +6724,29 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** límite propio de 20 por minuto (`REFRESH_THROTTLE`), más holgado que el de las credenciales porque cada pestaña abierta renueva por su cuenta.
 - **Prueba de regresión:** CP-3653.
 - **Evidencia rojo/verde:** la prueba se escribió antes del código (no compilaba sin `REFRESH_THROTTLE`) y pasa con la corrección. Ejecutado en local (1 dic).
+## DEF-637 — Dos Admin que se quitaban el rol uno al otro a la vez dejaban a la inmobiliaria sin Admin
+
+- **Requisito afectado:** gestión del equipo (usuarios y roles), seguridad.
+- **Origen:** plan de personas y usuarios (§3.7), al revisar la regla del último Admin para los roles múltiples.
+- **Casos que lo detectan:** CP-3530.
+- **Severidad:** media: la inmobiliaria queda sin quien configure, invite o restablezca contraseñas, y solo se recupera desde la base. Requiere dos acciones simultáneas de dos Admin.
+- **Resultado obtenido:** `PATCH /users/:id` y `POST /users/:id/deactivate` contaban los demás Admin activos y escribían por separado. Dos pedidos a la vez contaban cada uno un Admin restante y los dos se aplicaban.
+- **Causa raíz:** la comprobación y la escritura no estaban en una transacción serializada por inmobiliaria.
+- **Corrección:** las dos operaciones corren en una transacción que primero toma `pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))` y recién después relee al usuario, cuenta a los activos con Admin entre sus `roles` y escribe (ADR-0025). El segundo pedido ve que ya no queda otro Admin y responde 409 `LAST_ADMIN`.
+- **Prueba de regresión:** CP-3530 (unitaria: el cerrojo se toma antes de contar; e2e: dos quitas a la vez dejan un Admin).
+- **Evidencia rojo/verde:** la unitaria falla contra el código anterior (no hay transacción ni cerrojo) y pasa con la corrección. La e2e de la carrera depende del orden en que llegan los pedidos: con el cerrojo pasa siempre; sin él puede pasar por casualidad, así que no se toma como evidencia del rojo. Ejecutado en local (30 nov).
+
+## DEF-638 — Una espera larga del cerrojo de los Admin terminaba en 500
+
+- **Requisito afectado:** gestión del equipo (usuarios y roles).
+- **Origen:** revisión independiente del PR de roles múltiples (m3).
+- **Casos que lo detectan:** CP-3547.
+- **Severidad:** baja: hace falta que otra operación del equipo retenga el cerrojo de la misma inmobiliaria más de 5 segundos.
+- **Resultado obtenido:** la transacción del cerrojo usaba los plazos por defecto de Prisma; una espera larga la vencía (P2028) y la API respondía 500.
+- **Causa raíz:** sin tope para la espera del cerrojo ni traducción del vencimiento a un error de negocio.
+- **Corrección:** `SET LOCAL lock_timeout = '5s'` antes de pedir el cerrojo, plazos explícitos (`maxWait` 5 s, `timeout` 15 s) y 409 `TEAM_CHANGE_BUSY` ante un 55P03 o un P2028 (ADR-0025).
+- **Prueba de regresión:** CP-3547.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del código; la unitaria no puede pasar sin el `SET LOCAL` y los plazos explícitos, y la e2e, sin `lock_timeout`, queda a merced del plazo por defecto de la transacción (P2028, 500). Pasan con la corrección. Ejecutado en local (30 nov).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 

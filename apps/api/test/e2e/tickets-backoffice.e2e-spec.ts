@@ -166,7 +166,7 @@ describe('Tickets backoffice (e2e)', () => {
       expect(emails).not.toContain(ids[UserRole.Lectura]);
       expect(emails).not.toContain(ids[UserRole.Ventas]);
       expect(list.body).toHaveLength(2);
-      expect(Object.keys(list.body[0]).sort()).toEqual(['firstName', 'id', 'lastName', 'role']);
+      expect(Object.keys(list.body[0]).sort()).toEqual(['firstName', 'id', 'lastName', 'role', 'roles']);
 
       const res = await patch(tokens[UserRole.Soporte], `/tickets/${ticket.id}`, {
         assignedToUserId: ids[UserRole.Admin],

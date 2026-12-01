@@ -1,0 +1,109 @@
+# ADR-0025: Roles múltiples del equipo
+
+## Estado
+
+Aceptado. Entra en tres pasos que se despliegan por separado:
+
+1. **Datos y lectura (este paso).** La base guarda la lista de roles y la API decide todo con ella. La web todavía
+   muestra y asigna un solo rol: el principal.
+2. **Asignación.** La pantalla del equipo y las invitaciones asignan varios roles, con su auditoría antes y después.
+3. **Retiro.** Después de un ciclo en el piloto se quitan la columna `role`, su disparador y el `role` del token.
+
+## Fecha
+
+2026-11-30.
+
+## Contexto
+
+La revisión de la tesis pidió que un usuario del equipo pueda tener varios roles, igual que una persona (decisión del
+responsable de producto del 28 de noviembre). En la inmobiliaria del piloto es habitual: quien atiende el mostrador
+también liquida, y el gerente también vende.
+
+Hasta ahora cada usuario tenía un solo `role`. Lo leían el guard de `@Roles`, la estrategia del token, la política de
+lectura y el enmascarado de datos sensibles, el reparto rotativo de interesados, los asignables de interesados y de
+reclamos, los avisos a gestión y la regla de que la inmobiliaria nunca quede sin un Admin.
+
+La política de lectura es una lista de permitidos por recurso, sin reglas que nieguen. Los grupos de roles de las
+rutas (`role-groups.ts`) también son listas de permitidos.
+
+## Decisión
+
+**Modelo.** `users.roles` y `user_invitations.roles` son un arreglo del enum `UserRole`, con un `CHECK`
+(`realfy_valid_roles`) que exige al menos un rol, sin nulos ni repetidos. No se usa una tabla de asignaciones:
+
+- hay siete valores fijos y la asignación no lleva datos propios;
+- la historia la guarda la auditoría;
+- las consultas quedan en una línea (`roles: { has }`, `roles: { hasSome }`);
+- no hace falta sumar otro modelo al aislamiento por inmobiliaria (ADR-0006).
+
+**Regla de permisos: unión.**
+
+- Un usuario puede hacer una acción si alguno de sus roles puede.
+- Lee un recurso sensible si alguno de sus roles está en la política.
+- Un campo se le enmascara solo si ninguno de sus roles puede leerlo.
+
+Con listas de permitidos, la unión y "el más permisivo" coinciden. Combinar roles solo suma: `Lectura` junto a otro
+rol no le resta nada.
+
+**Rol principal.** Es el primero de los roles del usuario en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte,
+Marketing, Lectura. La regla está escrita una vez en el código compartido (`USER_ROLE_PRIORITY`) y una vez en la base
+(`realfy_primary_role`). Solo sirve para mostrar y para la columna `role` de la transición: los permisos nunca se
+deciden con él.
+
+**Transición segura.**
+
+- La migración rellena `roles = [role]`.
+- Un disparador mantiene las dos columnas en los dos sentidos:
+  - quien escribe `roles` deja `role` en el principal;
+  - quien escribe solo `role` (el código anterior, o una prueba vieja) deja `roles = [role]`.
+- Si hay que volver al código anterior, un usuario con varios roles conserva el principal y pierde los otros: falla
+  cerrado, nunca escala.
+
+**Token.**
+
+- El del personal pasa a llevar `type: 'staff'`, `roles` y, mientras dure la transición, `role`.
+- La separación con el token del portal deja de depender de que falte `role`.
+- Un token emitido antes del cambio (sin `type` y con `role`) sigue sirviendo hasta que vence.
+- Los permisos siguen saliendo de la base en cada pedido: quitarle un rol a alguien rige desde su pedido siguiente,
+  sin cerrar su sesión.
+
+**`GET /auth/me`.** Devuelve los roles vigentes, para que la web actualice lo que muestra.
+
+**Archivos privados (ADR-0024).** La apertura de un archivo del almacén sigue la misma regla: alguno de los roles tiene
+que alcanzar el propósito y alguno tiene que estar en la política (`persons.files`, `invoices`). El registro de
+accesos anota todos los roles del usuario (`Liquidaciones,Ventas`) en `actorRole`.
+
+**Nunca sin un Admin.** Quitar Admin o dar de baja a quien lo tiene cuenta los demás usuarios activos con Admin entre
+sus roles. La cuenta y la escritura van en una transacción que primero toma el cerrojo
+`pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))`. Así, dos Admin que se quitan el rol uno al otro a la
+vez se turnan y el segundo recibe 409 `LAST_ADMIN`. Sin el cerrojo, los dos contaban un Admin restante y la
+inmobiliaria quedaba sin ninguno (DEF-637). La espera del cerrojo tiene tope (`lock_timeout` de 5 s, dentro de una
+transacción de 15 s): si otra operación del equipo lo retiene más, se responde 409 `TEAM_CHANGE_BUSY` en lugar de un
+500 por la transacción vencida (DEF-638).
+
+**Control de lo que se escapa.** Una prueba recorre la API y falla ante cualquier lectura del rol único:
+`getUserRole()`, `user.role`, una consulta por `role: { in: [...] }` o por `role: UserRole.X`. Su lista de excepciones
+está vacía.
+
+### Descartado
+
+- **Tabla `UserRoleAssignment`.** Es la forma de `PersonRoleAssignment`, pero ahí cada fila lleva datos propios (de
+  quién es garante, sobre qué propiedad). Acá no hay ninguno.
+- **"El más restrictivo" o la intersección.** No tienen sentido con listas de permitidos y dejarían a un Gerente con
+  Lectura sin poder trabajar.
+- **Cerrar las sesiones al cambiar roles.** No hace falta: la API ya relee el usuario en cada pedido.
+- **Una restricción diferida en la base para el último Admin.** Para un caso que solo ocurre en dos operaciones es más
+  difícil de explicar y de probar que el cerrojo.
+
+## Consecuencias
+
+- Asignar `Ventas` y `Liquidaciones` da acceso a lo comercial **y** a lo financiero. La pantalla de asignación (paso 2)
+  tiene que mostrar el resumen de lo que habilitan los roles marcados.
+- El reparto rotativo de interesados incluye a quien tiene `Ventas` entre sus roles, también si además es Gerente:
+  si tiene el rol, atiende.
+- Mientras dure la transición, las respuestas traen `roles` y el principal en `role`. La web que lee un solo rol sigue
+  funcionando sin cambios.
+- Prisma no describe ni el `CHECK` ni el disparador: el diff del esquema de la integración continua no los ve. Los
+  controla la verificación 57 del ensayo de migraciones.
+- La política de lectura sigue siendo por rol. Con varios roles vale la unión, y la pantalla de la política lo aclara
+  (paso 2).

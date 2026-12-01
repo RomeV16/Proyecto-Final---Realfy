@@ -104,7 +104,10 @@ export interface TeamMember {
   email: string;
   firstName: string | null;
   lastName: string | null;
+  /** Rol principal (el primero de `roles` por prioridad). Se mantiene mientras la web lea un solo rol. */
   role: UserRole;
+  /** Todos los roles: los permisos son la unión. */
+  roles: UserRole[];
   status: UserStatus;
   lastLoginAt: string | null;
   createdAt: string;
@@ -119,7 +122,9 @@ export interface TeamMember {
 export interface ShareableLink {
   id: string;
   email: string;
+  /** Rol principal de la invitación (ver `TeamMember.role`). */
   role?: UserRole;
+  roles?: UserRole[];
   expiresAt: string;
   /** Token en claro, visible una única vez. */
   token: string;

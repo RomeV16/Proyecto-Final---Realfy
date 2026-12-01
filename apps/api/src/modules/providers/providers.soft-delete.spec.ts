@@ -223,7 +223,7 @@ describe('ProvidersService: el perfil de una persona eliminada cae con ella y no
       },
       user: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1', getUserRole: () => 'Admin' };
+    const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1', getUserRoles: () => ['Admin'] };
     const service = new ProvidersService({ client } as any, tenantContext as any, { record: jest.fn() } as any);
     return { service, client };
   }

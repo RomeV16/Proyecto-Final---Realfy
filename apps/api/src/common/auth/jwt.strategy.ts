@@ -4,16 +4,37 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { Request } from 'express';
 import { TenantContextService } from '../tenant/tenant-context.service';
-import { UserRole } from '@realfy/shared';
+import { UserRole, userRolesOf } from '@realfy/shared';
 import { resolveJwtSecret } from './jwt-secret';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface JwtPayload {
   sub: string;       // userId
   tenantId: string;
-  role: UserRole;
+  /** Separa los tokens del personal de los del portal (`type: 'portal'`). */
+  type: 'staff';
+  /** Roles al emitirse: solo informan a la interfaz; los permisos se leen de la base en cada pedido. */
+  roles: UserRole[];
+  /** Rol principal, para el código anterior a los roles múltiples. Se retira con la columna `users.role`. */
+  role?: UserRole;
   iat?: number;
   exp?: number;
+}
+
+/** Lo que la estrategia deja en `request.user` para un pedido del personal. */
+export interface StaffRequestUser {
+  userId: string;
+  tenantId: string;
+  roles: UserRole[];
+}
+
+/**
+ * Un token del personal: `type: 'staff'`, o uno emitido antes de los roles múltiples, sin `type` y con `role`.
+ * Cualquier otro (el del portal, o uno sin tipo ni rol) no entra a las rutas del personal.
+ */
+function isStaffToken(payload: Record<string, unknown>): boolean {
+  if (payload.type === 'staff') return true;
+  return payload.type === undefined && typeof payload.role === 'string' && payload.role.length > 0;
 }
 
 /**
@@ -46,31 +67,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    * Called after token signature is verified.
    * Stores tenant context in CLS for downstream use.
    */
-  async validate(payload: JwtPayload) {
-    // Reject portal tokens — they have type: 'portal' and no role
-    if ((payload as any).type === 'portal' || !payload.role) {
+  async validate(payload: JwtPayload): Promise<StaffRequestUser | null> {
+    if (!isStaffToken(payload as unknown as Record<string, unknown>)) {
       return null;
     }
 
-    // La baja y el cambio de rol rigen desde el siguiente pedido: se lee el
-    // estado vigente en lugar de confiar en lo que dice un token de hasta
+    // La baja y el cambio de roles rigen desde el siguiente pedido: se leen los
+    // roles vigentes en lugar de confiar en lo que dice un token de hasta
     // 15 minutos.
     const current = await this.prisma.baseClient.user.findUnique({
       where: { id: payload.sub },
-      select: { isActive: true, role: true, tenantId: true },
+      select: { isActive: true, roles: true, tenantId: true },
     });
     if (!current || !current.isActive || current.tenantId !== payload.tenantId) {
+      return null;
+    }
+    const roles = userRolesOf(current);
+    if (roles.length === 0) {
       return null;
     }
 
     this.tenantContext.setTenantId(current.tenantId);
     this.tenantContext.setUserId(payload.sub);
-    this.tenantContext.setUserRole(current.role as UserRole);
+    this.tenantContext.setUserRoles(roles);
 
     return {
       userId: payload.sub,
       tenantId: current.tenantId,
-      role: current.role,
+      roles,
     };
   }
 }

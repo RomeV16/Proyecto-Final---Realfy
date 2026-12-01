@@ -26,6 +26,7 @@
   "src/modules/auth/auth.controller.ts#AuthController.requestPasswordReset": null,
   "src/modules/auth/auth.controller.ts#AuthController.confirmPasswordReset": null,
   "src/modules/auth/auth.controller.ts#AuthController.logout": null,
+  "src/modules/auth/auth.controller.ts#AuthController.me": null,
   "src/modules/bills-intake/bills-intake-mail.controller.ts#BillsIntakeMailController.emailIngest": null,
   "src/modules/bills-intake/bills-intake.controller.ts#BillsIntakeController.upload": [
     "Admin",

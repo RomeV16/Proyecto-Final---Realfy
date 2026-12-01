@@ -250,7 +250,7 @@ describe('Comercial y configuración (e2e)', () => {
       const res = await get(a.tokens[UserRole.Ventas], '/leads/assignable-users').expect(200);
       const roles = res.body.map((u: { role: string }) => u.role).sort();
       expect(roles).toEqual([UserRole.Admin, UserRole.Ventas].sort());
-      for (const u of res.body) expect(Object.keys(u).sort()).toEqual(['firstName', 'id', 'lastName', 'role']);
+      for (const u of res.body) expect(Object.keys(u).sort()).toEqual(['firstName', 'id', 'lastName', 'role', 'roles']);
       for (const role of [UserRole.Soporte, UserRole.Marketing, UserRole.Lectura]) {
         await get(a.tokens[role], '/leads/assignable-users').expect(403);
       }

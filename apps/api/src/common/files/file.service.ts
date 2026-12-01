@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
+import { userRolesLabel } from '@realfy/shared';
 import type { FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
 import { FileTooLargeError } from '../file-crypto/errors';
 import { FileCryptoService, type FileRef } from '../file-crypto/file-crypto.service';
@@ -153,7 +154,7 @@ export class FileService {
             subjectId: original.id,
             actorType: input.uploadedByPersonId ? 'Portal' : uploadedById ? 'Staff' : 'System',
             actorId: input.uploadedByPersonId ?? uploadedById,
-            actorRole: this.tenantContext.getUserRole() ?? null,
+            actorRole: userRolesLabel(this.tenantContext.getUserRoles()),
             action: 'Upload',
             outcome: 'Granted',
             ipAddress: this.tenantContext.getIpAddress() ?? null,
@@ -190,7 +191,7 @@ export class FileService {
           subjectId: fileId,
           actorType: userId ? 'Staff' : 'System',
           actorId: userId,
-          actorRole: this.tenantContext.getUserRole() ?? null,
+          actorRole: userRolesLabel(this.tenantContext.getUserRoles()),
           action: 'Delete',
           outcome: 'Granted',
           ipAddress: this.tenantContext.getIpAddress() ?? null,

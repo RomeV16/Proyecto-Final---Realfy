@@ -2,7 +2,7 @@
 
 Índice de las decisiones de arquitectura (ADR) del proyecto. Cada decisión vive en su propio archivo de esta carpeta, con contexto, decisión y consecuencias. Una decisión aceptada no se reescribe: si cambia, se escribe una nueva que la reemplaza y la anterior pasa a «Reemplazado»; las precisiones posteriores que no la cambian se agregan como addendum fechado al final del mismo archivo.
 
-Índice verificado el 30 de noviembre de 2026 contra los archivos de la carpeta: veinticuatro decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020, la 0021 y la 0024, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
+Índice verificado el 30 de noviembre de 2026 contra los archivos de la carpeta: veinticinco decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020, la 0021, la 0024 y la 0025, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
 
 ## Decisiones
 
@@ -32,6 +32,7 @@
 | [0022](0022-emision-con-reserva-y-conciliacion.md) | Emisión con reserva y conciliación | Aceptado | 2026-11-29 | Segunda revisión de la facturación electrónica |
 | [0023](0023-rescision-y-entrega-de-las-llaves.md) | La rescisión fija el fin de la facturación; la entrega de las llaves posterior no lo mueve | Aceptado | 2026-11-30 | Despliegue en el ambiente de demostración y su revisión |
 | [0024](0024-almacen-de-archivos-cifrados.md) | Almacén de archivos cifrados con descarga autenticada | Aceptado; entra el almacén con su descarga y su registro, y cada tipo de archivo se muda en pedidos posteriores | 2026-11-30 | Revisión de la tesis |
+| [0025](0025-roles-multiples-del-equipo.md) | Roles múltiples del equipo: permisos por unión | Aceptado; entran los datos y la lectura, la asignación y el retiro de `role` van en pedidos posteriores | 2026-11-30 | Revisión de la tesis |
 
 La fecha es la de aceptación que figura en cada archivo. El orden de los números no coincide con el de las fechas en el piloto porque los números se reservaron en el plan, antes de implementar, y cada decisión se aceptó en el pedido de incorporación que la implementa.
 
@@ -41,6 +42,7 @@ La fecha es la de aceptación que figura en cada archivo. El orden de los númer
 - La 0009 se apoya en la 0012: la cuenta corriente del locador lee el reparto que el cobro guardó, sin recalcularlo.
 - La 0018 se apoya en la 0008 (la boleta que da de alta es la misma `ServiceBill` y sale el mismo reparto) y en la 0013 (el ingreso de boletas por mail reutiliza la firma del ingreso de mails de la bandeja de consultas); su proceso diario corre con el contexto de cada inmobiliaria que fija la 0006.
 - La 0017 extiende la facturación con varios emisores de la primera versión a la emisión por cuenta del locador, con su delegación en ARCA.
+- La 0025 se apoya en la 0006: la estrategia del token relee el usuario en cada pedido y ahora lee sus roles; la política de lectura de datos sensibles sigue siendo por rol y con varios roles vale la unión.
 - La 0023 extiende a la rescisión las reglas del fin real de la entrega y decide que la rescisión fija el fin de la facturación aunque las llaves vuelvan después.
 - La 0022 endurece la 0017: la emisión por cuenta del locador pasa por la misma reserva, la huella del pedido y la conciliación que la propia.
 - La 0020 se monta junto a la 0006: la extensión de eliminación lógica va sobre el cliente base y la de inmobiliaria encima, así que también filtra con el bypass de inmobiliaria y en `baseClient`.

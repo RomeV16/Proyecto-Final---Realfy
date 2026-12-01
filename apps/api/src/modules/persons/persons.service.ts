@@ -115,7 +115,7 @@ export class PersonsService {
   private async canReadDocuments(): Promise<boolean> {
     if (!this.readPolicy) return true;
     const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
-    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRole());
+    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRoles());
   }
 
   // ─── List ───────────────────────────────────────────
@@ -124,7 +124,7 @@ export class PersonsService {
     const filters: any = parseOrThrow(PersonFilterSchema, query, 'Invalid filter parameters');
 
     // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
-    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRoles(), MANAGEMENT_ROLES);
     const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.fiscalCondition) where.fiscalCondition = filters.fiscalCondition;

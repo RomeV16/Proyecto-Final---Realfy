@@ -18,6 +18,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
         id: where.id,
         email: 'a@example.com',
         role: 'Ventas',
+        roles: ['Ventas'],
         isActive: true,
         ...data,
       })),
@@ -30,6 +31,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
         id: 'inv-1',
         email: 'a@example.com',
         role: 'Ventas',
+        roles: ['Ventas'],
         ...data,
       })),
     },
@@ -40,11 +42,16 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
     userInvitation: { findUnique: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   };
+  // La transacción del cerrojo de los Admin corre sobre el mismo cliente simulado.
+  (client as any).$queryRaw = jest.fn().mockResolvedValue([{ locked: '' }]);
+  (client as any).$executeRaw = jest.fn().mockResolvedValue(0);
+  (client as any).$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
   const prisma: any = { client, baseClient: base };
   const tenantContext: any = {
     getTenantId: () => 't1',
     getUserId: () => 'me',
-    getUserRole: () => opts.role ?? UserRole.Admin,
+    getUserRoles: () => [opts.role ?? UserRole.Admin],
+    hasAnyRole: (allowed: readonly string[]) => allowed.includes(opts.role ?? UserRole.Admin),
   };
   const config: any = {
     get: (k: string) => (k === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined),
@@ -67,11 +74,11 @@ describe('UsersService', () => {
       const { service, client } = build();
       const past = new Date('2020-01-01');
       client.user.findMany.mockResolvedValue([
-        { id: 'u1', email: 'a@x.com', firstName: 'A', lastName: 'B', role: 'Admin', isActive: true, lastLoginAt: null, createdAt: new Date('2026-01-01') },
-        { id: 'u2', email: 'b@x.com', firstName: 'C', lastName: 'D', role: 'Ventas', isActive: false, lastLoginAt: new Date('2026-02-01'), createdAt: new Date('2026-01-02') },
+        { id: 'u1', email: 'a@x.com', firstName: 'A', lastName: 'B', role: 'Admin', roles: ['Admin'], isActive: true, lastLoginAt: null, createdAt: new Date('2026-01-01') },
+        { id: 'u2', email: 'b@x.com', firstName: 'C', lastName: 'D', role: 'Ventas', roles: ['Ventas'], isActive: false, lastLoginAt: new Date('2026-02-01'), createdAt: new Date('2026-01-02') },
       ]);
       client.userInvitation.findMany.mockResolvedValue([
-        { id: 'i1', email: 'c@x.com', role: 'Lectura', expiresAt: past, createdAt: new Date('2026-01-03') },
+        { id: 'i1', email: 'c@x.com', role: 'Lectura', roles: ['Lectura'], expiresAt: past, createdAt: new Date('2026-01-03') },
       ]);
       const list = await service.findAll();
       expect(list.map((m) => m.status)).toEqual(['active', 'inactive', 'invited']);
@@ -157,7 +164,7 @@ describe('UsersService', () => {
   describe('resendInvitation', () => {
     it('rota el token y renueva el plazo', async () => {
       const { service, client } = build();
-      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas' });
+      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas', roles: ['Ventas'] });
       const res = await service.resendInvitation('inv-1');
       const data = client.userInvitation.update.mock.calls[0][0].data;
       expect(data.token).toBe(hashToken(res.token));
@@ -165,7 +172,7 @@ describe('UsersService', () => {
 
     it('cancela el correo anterior, que lleva un enlace vencido, y encola uno nuevo', async () => {
       const { service, client, outbox } = build({ mailConfigured: true });
-      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas' });
+      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas', roles: ['Ventas'] });
       const res = await service.resendInvitation('inv-1');
       expect(res.emailQueued).toBe(true);
       expect((client as any).messageOutbox.updateMany).toHaveBeenCalledWith({
@@ -205,7 +212,7 @@ describe('UsersService', () => {
     it('la reclamación concurrente perdedora no crea usuario', async () => {
       const { service, base } = build();
       base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
+        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
       });
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -223,7 +230,7 @@ describe('UsersService', () => {
     it('CP-3007 — bloquea primero, ordenadas por id, las invitaciones pendientes del correo y después vence las demás', async () => {
       const { service, base } = build();
       base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
+        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
       });
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -241,7 +248,7 @@ describe('UsersService', () => {
     it('crea el usuario con el rol de la invitación', async () => {
       const { service, base } = build();
       base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
+        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
       });
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -265,16 +272,52 @@ describe('UsersService', () => {
 
     it('no deja sin Admin a la inmobiliaria al cambiar el rol', async () => {
       const { service, client } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Admin', isActive: true });
+      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Admin', roles: ['Admin'], isActive: true });
       client.user.count.mockResolvedValue(0);
       await expect(service.updateRole('a', { role: 'Gerente' })).rejects.toMatchObject({ response: { error: 'LAST_ADMIN' } });
       client.user.count.mockResolvedValue(1);
       await expect(service.updateRole('a', { role: 'Gerente' })).resolves.toMatchObject({ role: 'Gerente' });
     });
 
+    it('CP-3530 — quitar Admin o dar de baja toma el cerrojo de los Admin de la inmobiliaria antes de contar, y cuenta a quien tiene Admin entre otros roles', async () => {
+      const { service, client } = build();
+      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Gerente', roles: ['Gerente', 'Admin'], isActive: true });
+      client.user.count.mockResolvedValue(1);
+      await expect(service.updateRole('a', { role: 'Gerente' })).resolves.toMatchObject({ roles: ['Gerente'], role: 'Gerente' });
+      const lock = (client as any).$queryRaw.mock.calls[0][0];
+      expect(lock.sql).toMatch(/pg_advisory_xact_lock\(hashtext\(\?\)\)/);
+      expect(lock.values).toEqual(['realfy:admins:t1']);
+      expect((client as any).$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.user.count.mock.invocationCallOrder[0]);
+      expect(client.user.count).toHaveBeenCalledWith({ where: { roles: { has: 'Admin' }, isActive: true, id: { not: 'a' } } });
+
+      await service.deactivate('a');
+      expect((client as any).$queryRaw).toHaveBeenCalledTimes(2);
+      expect(client.user.count).toHaveBeenCalledTimes(2);
+    });
+
+    it('CP-3547 — la espera del cerrojo tiene tope y la transacción un plazo explícito; agotarlos responde 409 TEAM_CHANGE_BUSY', async () => {
+      const { service, client } = build();
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true, tenantId: 't1' });
+      await service.updateRole('v', { role: 'Gerente' });
+      expect((client as any).$executeRaw.mock.calls[0][0].sql).toMatch(/SET LOCAL lock_timeout = '5s'/);
+      expect((client as any).$executeRaw.mock.invocationCallOrder[0]).toBeLessThan((client as any).$queryRaw.mock.invocationCallOrder[0]);
+      expect((client as any).$queryRaw.mock.calls[0][0].sql).toMatch(/pg_advisory_xact_lock/);
+      expect((client as any).$transaction.mock.calls[0][1]).toEqual({ maxWait: 5_000, timeout: 15_000 });
+
+      const lockTimeout = Object.assign(new Error('canceling statement due to lock timeout'), { code: 'P2010', meta: { code: '55P03' } });
+      (client as any).$transaction.mockRejectedValueOnce(lockTimeout);
+      await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toMatchObject({ response: { error: 'TEAM_CHANGE_BUSY' }, status: 409 });
+      const expired = Object.assign(new Error('Transaction already closed'), { code: 'P2028' });
+      (client as any).$transaction.mockRejectedValueOnce(expired);
+      await expect(service.deactivate('v')).rejects.toMatchObject({ response: { error: 'TEAM_CHANGE_BUSY' } });
+      // Otro error no se disfraza.
+      (client as any).$transaction.mockRejectedValueOnce(new Error('otra cosa'));
+      await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toThrow('otra cosa');
+    });
+
     it('promover o repetir el rol no consulta el último Admin', async () => {
       const { service, client } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Ventas', isActive: true });
+      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
       await service.updateRole('a', { role: 'Admin' });
       await service.updateRole('a', { role: 'Ventas' });
       expect(client.user.count).not.toHaveBeenCalled();
@@ -287,14 +330,14 @@ describe('UsersService', () => {
 
     it('no permite dar de baja al último Admin', async () => {
       const { service, client } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Admin', isActive: true });
+      client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Admin', roles: ['Admin'], isActive: true });
       client.user.count.mockResolvedValue(0);
       await expect(service.deactivate('a')).rejects.toMatchObject({ response: { error: 'LAST_ADMIN' } });
     });
 
     it('la baja cierra las sesiones y reactivar vuelve a habilitar', async () => {
       const { service, client, base } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', isActive: true });
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
       await expect(service.deactivate('v')).resolves.toMatchObject({ isActive: false });
       expect(base.refreshToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'v' }, data: { isRevoked: true } });
       await expect(service.reactivate('v')).resolves.toMatchObject({ isActive: true });

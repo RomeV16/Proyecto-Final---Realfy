@@ -7,7 +7,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { canReadResource } from '@realfy/shared';
+import { canReadResource, userRolesOf } from '@realfy/shared';
 import type { ReadResource as ReadResourceName } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -48,7 +48,7 @@ export class AuditLogsController {
   @ReadResource('audit')
   @Get()
   async findAll(
-    @Req() req: { user?: { role?: string; tenantId?: string } },
+    @Req() req: { user?: { roles?: unknown; tenantId?: string } },
     @Query('entity') entity?: string | string[],
     @Query('action') action?: string,
     @Query('userId') userId?: string,
@@ -142,12 +142,13 @@ export class AuditLogsController {
     return rows.map((r: { entity: string }) => r.entity);
   }
 
-  /** Recursos sensibles que el rol de quien consulta no puede leer; si la política no carga, falla cerrado. */
-  private async restrictedResources(user: { role?: string; tenantId?: string } | undefined): Promise<ReadResourceName[]> {
-    if (!user?.role || !user.tenantId) return [...AUDIT_MASKABLE_RESOURCES];
+  /** Recursos sensibles que ninguno de los roles de quien consulta puede leer; si la política no carga, falla cerrado. */
+  private async restrictedResources(user: { roles?: unknown; tenantId?: string } | undefined): Promise<ReadResourceName[]> {
+    const roles = userRolesOf(user);
+    if (!roles.length || !user?.tenantId) return [...AUDIT_MASKABLE_RESOURCES];
     try {
       const policy = await this.policies.getPolicy(user.tenantId);
-      return AUDIT_MASKABLE_RESOURCES.filter((r) => !canReadResource(policy, r, user.role));
+      return AUDIT_MASKABLE_RESOURCES.filter((r) => !canReadResource(policy, r, roles));
     } catch (err) {
       this.logger.error(`No se pudo cargar la política de lectura (tenant=${user.tenantId}): ${(err as Error).message}`);
       throw new ForbiddenException({
