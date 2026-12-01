@@ -3076,8 +3076,13 @@ model TicketAttachment {
   id           String   @id @default(uuid())
   tenantId     String
   commentId    String
-  url          String
+  /// Adjuntos anteriores al almacén cifrado (ADR-0024): una dirección del almacenamiento. Los nuevos la dejan en
+  /// `null` y apuntan a `StoredFile` por `fileId`; la columna se retira cuando se migre lo existente.
+  url          String?
   thumbnailUrl String?
+  /// Archivo cifrado del original y de su miniatura (`StoredFile`, sin clave foránea, como `uploadedById`).
+  fileId       String?  @unique
+  thumbFileId  String?  @unique
   mimeType     String
   sizeBytes    Int?
   width        Int?

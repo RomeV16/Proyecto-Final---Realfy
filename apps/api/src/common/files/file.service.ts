@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { userRolesLabel } from '@realfy/shared';
-import type { FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
+import type { FileOwnerType, FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
 import { FileTooLargeError } from '../file-crypto/errors';
 import { FileCryptoService, type FileRef } from '../file-crypto/file-crypto.service';
 import { MediaService } from '../media/media.service';
@@ -12,11 +12,11 @@ import { OBJECT_STORAGE, type ObjectStorage, privateObjectKey } from '../storage
 import { TenantContextService } from '../tenant/tenant-context.service';
 import type { PortalAudience } from './file-access.policy';
 import { FileOwners } from './file-owners';
-import { MAX_UPLOAD_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
+import { MAX_UPLOAD_BYTES, PURPOSE_RULES, type PurposeRule, maxBytesFor } from './file-purposes';
 import { downloadName } from './download-headers';
 import { PdfInspector } from './pdf-inspector';
 import { assertDecodedWithinBudget, DecodedBudgetExceededError } from './pdf-decode-budget';
-import { pdfRejection, pdfTooLargeUncompressedError, sniffFile } from './sniff';
+import { type Sniffed, pdfRejection, pdfTooLargeUncompressedError, sniffFile } from './sniff';
 import { PdfUploadLimiter } from './upload-limiter';
 
 export interface StoreFileInput {
@@ -45,6 +45,19 @@ interface PreparedObject {
   width: number | null;
   height: number | null;
   name?: string;
+}
+
+/** Un archivo validado, recodificado y cifrado, todavía sin guardar (ver `FileService.prepare`). */
+export interface PreparedUpload {
+  readonly input: StoreFileInput;
+  readonly tenantId: string;
+  readonly rule: (typeof PURPOSE_RULES)[FilePurpose];
+  readonly objects: PreparedObject[];
+  readonly sealed: SealedFile[];
+  /** Los ids que van a tener el archivo y su miniatura: se conocen antes de guardar. */
+  readonly ids: StoredFileIds;
+  /** Borra del proceso los bytes en claro si el archivo no se va a guardar. */
+  discard: () => void;
 }
 
 const IMAGE_INPUTS = ['jpeg', 'png', 'webp'] as const;
@@ -80,16 +93,41 @@ export class FileService {
   ) {}
 
   async store(input: StoreFileInput): Promise<StoredFileIds> {
-    const tenantId = this.requireTenant();
-    const rule = PURPOSE_RULES[input.purpose];
+    return this.commit(await this.prepare(input, { checkOwner: true }));
+  }
+
+  private async assertOwner(ownerType: FileOwnerType, ownerId: string, tenantId: string): Promise<void> {
+    if (!(await this.owners.exists(ownerType, ownerId, tenantId))) {
+      throw new NotFoundException({ error: 'FILE_OWNER_NOT_FOUND', message: 'No se encontró a quién pertenece el archivo.' });
+    }
+  }
+
+  /**
+   * El rechazo temprano y barato: el propósito, el tope y el tipo por contenido, sin recodificar ni cifrar. Lo llaman
+   * los controladores antes de buscar nada en la base; `prepare` lo repite.
+   */
+  validate(purpose: FilePurpose, content: Buffer | undefined | null): { rule: PurposeRule; sniffed: Sniffed } {
+    const rule = PURPOSE_RULES[purpose];
     if (!rule || rule.kinds.length === 0) {
       throw new BadRequestException({ error: 'FILE_PURPOSE_NOT_ENABLED', message: 'Este tipo de archivo todavía no se puede guardar.' });
     }
     // El tope mayor antes de mirar el contenido: no se recorre un archivo que de todos modos se rechaza.
-    if (input.content && input.content.length > MAX_UPLOAD_BYTES) throw new FileTooLargeError(MAX_UPLOAD_BYTES);
-    const sniffed = sniffFile(input.content, rule.kinds, rule.pdf);
+    if (content && content.length > MAX_UPLOAD_BYTES) throw new FileTooLargeError(MAX_UPLOAD_BYTES);
+    const sniffed = sniffFile(content, rule.kinds, rule.pdf);
     const limit = maxBytesFor(rule, sniffed.kind);
-    if (input.content.length > limit) throw new FileTooLargeError(limit);
+    if (content && content.length > limit) throw new FileTooLargeError(limit);
+    return { rule, sniffed };
+  }
+
+  /**
+   * Primera mitad de `store`: valida el contenido (tipo por contenido, tope, PDF), recodifica las imágenes y cifra,
+   * sin escribir nada ni mirar al dueño. Sirve a los flujos que crean al dueño en el mismo pedido (un reclamo con su
+   * foto): un archivo ilegible se rechaza antes de crear nada. El dueño puede no existir todavía (su id se fija de
+   * antemano), pero tiene que existir cuando se llama a `commit`. Si no se va a guardar, `discard()` borra los bytes.
+   */
+  async prepare(input: StoreFileInput, options: { checkOwner?: boolean } = {}): Promise<PreparedUpload> {
+    const tenantId = this.requireTenant();
+    const { rule, sniffed } = this.validate(input.purpose, input.content);
     if (sniffed.kind === 'pdf') {
       // Cada PDF ocupa un hilo de revisión: primero el límite por minuto (429), después el hilo (503 si está lleno).
       this.uploadLimiter.take(tenantId, this.actorKey(input));
@@ -106,11 +144,10 @@ export class FileService {
       const inspection = await this.pdfInspector.inspect(input.content, rule.pdf, { tenant: tenantId });
       if (!inspection.ok) throw pdfRejection(inspection.cause);
     }
-    if (!(await this.owners.exists(rule.ownerType, input.ownerId, tenantId))) {
-      throw new NotFoundException({ error: 'FILE_OWNER_NOT_FOUND', message: 'No se encontró a quién pertenece el archivo.' });
-    }
+    // Con el dueño ya existente (`store`), se comprueba antes de recodificar y cifrar.
+    if (options.checkOwner) await this.assertOwner(rule.ownerType, input.ownerId, tenantId);
 
-    const objects = await this.prepare(input, sniffed.isImage, sniffed.mimeType, rule.thumbnail);
+    const objects = await this.prepareObjects(input, sniffed.isImage, sniffed.mimeType, rule.thumbnail);
     const ref = (o: PreparedObject): FileRef => ({
       fileId: o.id,
       purpose: input.purpose,
@@ -119,10 +156,35 @@ export class FileService {
       ownerId: input.ownerId,
     });
     const sealed: SealedFile[] = [];
-    for (const o of objects) sealed.push(await this.crypto.seal(o.body, ref(o), o.name ? { name: o.name } : {}));
+    try {
+      for (const o of objects) sealed.push(await this.crypto.seal(o.body, ref(o), o.name ? { name: o.name } : {}));
+    } catch (err) {
+      for (const o of objects) o.body.fill(0);
+      throw err;
+    }
+    return {
+      input,
+      tenantId,
+      rule,
+      objects,
+      sealed,
+      ids: { id: objects[0].id, thumbnailId: objects[1]?.id ?? null },
+      discard: () => {
+        for (const o of objects) o.body.fill(0);
+      },
+    };
+  }
 
+  /**
+   * Segunda mitad de `store`: comprueba al dueño, escribe los objetos y después las filas, en una transacción con la
+   * del registro de accesos. `inTransaction` corre en esa misma transacción (la fila de negocio que apunta al
+   * archivo): si falla, no queda ni el archivo ni la fila, y los objetos escritos se borran.
+   */
+  async commit(prepared: PreparedUpload, inTransaction?: (tx: any, ids: StoredFileIds) => Promise<void>): Promise<StoredFileIds> {
+    const { input, tenantId, rule, objects, sealed, ids } = prepared;
     const written: string[] = [];
     try {
+      await this.assertOwner(rule.ownerType, input.ownerId, tenantId);
       for (const [i, o] of objects.entries()) {
         const key = privateObjectKey(tenantId, o.id);
         await this.storage.put('private', key, sealed[i].object, { contentType: 'application/octet-stream' });
@@ -186,15 +248,16 @@ export class FileService {
             },
           });
         }
+        if (inTransaction) await inTransaction(tx, ids);
       });
-      return { id: original.id, thumbnailId: objects[1]?.id ?? null };
+      return ids;
     } catch (err) {
       for (const key of written) {
         await this.storage.delete('private', key).catch(() => this.logger.warn(`Quedó un objeto sin fila (clave=${key})`));
       }
       throw err;
     } finally {
-      for (const o of objects) o.body.fill(0);
+      prepared.discard();
     }
   }
 
@@ -316,7 +379,7 @@ export class FileService {
   }
 
   /** Original (recodificado si es imagen) y, si corresponde, su miniatura. */
-  private async prepare(input: StoreFileInput, isImage: boolean, mimeType: string, withThumbnail: boolean): Promise<PreparedObject[]> {
+  private async prepareObjects(input: StoreFileInput, isImage: boolean, mimeType: string, withThumbnail: boolean): Promise<PreparedObject[]> {
     const id = randomUUID();
     const name = input.originalName ? downloadName(input.originalName, isImage ? 'image/jpeg' : mimeType) : undefined;
     if (!isImage) {

@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { TICKET_IMAGE_MAX_BYTES, TICKET_IMAGE_TYPES } from '@realfy/shared';
+import { FileService } from '../../common/files/file.service';
 import { TicketsService } from './tickets.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { BILLING_ROLES, SUPPORT_ROLES } from '../../common/auth/role-groups';
@@ -27,7 +28,7 @@ function imageFileFilter(_req: unknown, file: { mimetype: string }, cb: (err: Er
     cb(
       new BadRequestException({
         error: 'UNSUPPORTED_IMAGE_TYPE',
-        message: 'Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted',
+        message: 'Only JPEG, PNG or WebP images are accepted',
       }),
       false,
     );
@@ -42,6 +43,7 @@ export class TicketsController {
     private readonly ticketsService: TicketsService,
     private readonly quotes: TicketQuotesService,
     private readonly repairs: TicketRepairsService,
+    private readonly files: FileService,
   ) {}
 
   /**
@@ -156,6 +158,8 @@ export class TicketsController {
     @Body() body: Record<string, any>,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    // El tipo y el tamaño por contenido, antes de buscar nada: un archivo que no sirve se rechaza sin tocar la base.
+    if (file) this.files.validate('TicketPhoto', file.buffer);
     return this.ticketsService.addComment(id, body, file);
   }
 
@@ -175,6 +179,7 @@ export class TicketsController {
     if (!file) {
       throw new BadRequestException({ error: 'FILE_REQUIRED', message: 'An image is required' });
     }
+    this.files.validate('TicketPhoto', file.buffer);
     return this.ticketsService.addCreationPhoto(id, file);
   }
 

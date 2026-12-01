@@ -19,9 +19,9 @@ import { includeDeleted } from '../prisma/soft-delete';
 import { ReadPolicyService } from '../read-policy/read-policy.service';
 import { OBJECT_STORAGE, ObjectMissingError, type ObjectStorage, StorageUnavailableError } from '../storage/object-storage';
 import { TenantContextService } from '../tenant/tenant-context.service';
-import { type AccessAction, type AccessEntry, type AccessReason, AccessLogService } from './access-log.service';
+import { type AccessAction, type AccessActor, type AccessEntry, type AccessReason, AccessLogService } from './access-log.service';
 import { allowedWebOrigins, cacheControlFor, downloadName, requestOriginAllowed, volumeLimits } from './download-headers';
-import { checkStaff, type PortalAudience } from './file-access.policy';
+import { checkPortal, checkStaff, type PortalAudience, type PortalFacts, type PortalPrincipal } from './file-access.policy';
 import { FileOwners } from './file-owners';
 import { type FileDataClass, PURPOSE_RULES } from './file-purposes';
 import { FilesBusyError, type Lease, WeightedSemaphore } from './semaphore';
@@ -76,6 +76,14 @@ export interface FileSummary {
   originalName: string | null;
 }
 
+/** Quién abre y cómo se decide: el personal por rol y política, el portal por pertenencia. */
+interface AccessMode {
+  actor: AccessActor;
+  authorize: (file: StoredFile) => Promise<{ reason: AccessReason; error: Error } | null>;
+  /** Usuario del personal que abre (para el tope de volumen de clase A); `null` si no es personal. */
+  staffUserId: string | null;
+}
+
 const notFound = () => new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
 const originForbidden = () =>
   new ForbiddenException({ error: 'FILE_ORIGIN_FORBIDDEN', message: 'El archivo solo se abre desde la aplicación.' });
@@ -121,9 +129,39 @@ export class FileAccessService {
   }
 
   async open(request: OpenRequest): Promise<OpenedFile> {
+    return this.openFile(request, {
+      actor: this.staffActor(),
+      authorize: (file) => this.staffDenial(file),
+      staffUserId: this.tenantContext.getUserId() ?? null,
+    });
+  }
+
+  /**
+   * Apertura por el portal (plan de documentos, §4.1): los mismos pasos que la del personal, con la regla del portal
+   * (`checkPortal`). Quien resuelve los hechos del negocio (si el reclamo le es visible a la persona y si el
+   * comentario es una nota interna, las partes de un contrato) es quien llama, que conoce esas reglas. Hacia afuera
+   * todo rechazo es el mismo 404 de un archivo que no existe; en el registro queda el motivo. Los archivos de clase A
+   * del portal no cuentan para el tope de volumen del personal.
+   */
+  async openForPortal(
+    request: OpenRequest,
+    principal: PortalPrincipal,
+    resolveFacts: (file: StoredFile) => Promise<PortalFacts>,
+  ): Promise<OpenedFile> {
+    return this.openFile(request, {
+      actor: { type: 'Portal', id: principal.personId, role: null },
+      authorize: async (file) => {
+        const decision = checkPortal(principal, file, await resolveFacts(file));
+        return decision.allowed ? null : { reason: decision.reason, error: notFound() };
+      },
+      staffUserId: null,
+    });
+  }
+
+  private async openFile(request: OpenRequest, access: AccessMode): Promise<OpenedFile> {
     const tenantId = this.requireTenant();
     const wantsInline = request.disposition === 'inline';
-    const log = this.logger_(tenantId, wantsInline ? 'View' : 'Download', request.userAgent ?? null);
+    const log = this.logger_(tenantId, wantsInline ? 'View' : 'Download', request.userAgent ?? null, access.actor);
 
     const file = await this.findOriginal(request.fileId);
     if (!file) return log.deny(UUID.test(request.fileId) ? request.fileId : null, 'NOT_FOUND', notFound());
@@ -135,7 +173,7 @@ export class FileAccessService {
       return log.deny(file.id, 'ORIGIN', originForbidden());
     }
 
-    const denial = await this.staffDenial(file);
+    const denial = await access.authorize(file);
     if (denial) return log.deny(file.id, denial.reason, denial.error);
     if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId)) || !(await this.owners.linked(file))) {
       return log.deny(file.id, 'NOT_OWNER', notFound());
@@ -154,7 +192,7 @@ export class FileAccessService {
     }
 
     try {
-      const actorId = this.tenantContext.getUserId() ?? null;
+      const actorId = access.staffUserId;
       const limits = volumeLimits();
       const counted = dataClass === 'Sensible' && isOriginal && actorId !== null;
       if (dataClass === 'Sensible' || isOriginal) {
@@ -256,12 +294,12 @@ export class FileAccessService {
   }
 
   /** Arma las filas del registro de un pedido y registra los rechazos (los 404 de ids inexistentes, con tope). */
-  private logger_(tenantId: string, action: AccessAction, userAgent: string | null) {
+  private logger_(tenantId: string, action: AccessAction, userAgent: string | null, actor: AccessActor = this.staffActor()) {
     const entry = (subjectId: string | null, outcome: 'Granted' | 'Denied', reason?: AccessReason): AccessEntry => ({
       tenantId,
       resource: 'file',
       subjectId,
-      actor: { type: 'Staff', id: this.tenantContext.getUserId() ?? null, role: userRolesLabel(this.tenantContext.getUserRoles()) },
+      actor,
       action,
       outcome,
       reason: reason ?? null,
@@ -276,6 +314,10 @@ export class FileAccessService {
       throw error;
     };
     return { entry, deny };
+  }
+
+  private staffActor(): AccessActor {
+    return { type: 'Staff', id: this.tenantContext.getUserId() ?? null, role: userRolesLabel(this.tenantContext.getUserRoles()) };
   }
 
   private requireTenant(): string {

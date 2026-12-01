@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { MediaService } from '../../common/media/media.service';
+import { randomUUID } from 'node:crypto';
+import { FileService, type PreparedUpload } from '../../common/files/file.service';
 import { TicketNotificationService } from '../tickets/ticket-notification.service';
+import { attachmentData } from '../tickets/ticket-attachment';
 import { TicketsService } from '../tickets/tickets.service';
 import {
   CreatePortalTicketSchema,
@@ -55,7 +57,7 @@ const PORTAL_COMMENT_SELECT = {
   user: NAME_ONLY,
   person: NAME_ONLY,
   attachments: {
-    select: { id: true, url: true, thumbnailUrl: true, mimeType: true, width: true, height: true },
+    select: { id: true, url: true, thumbnailUrl: true, fileId: true, thumbFileId: true, mimeType: true, width: true, height: true },
   },
 } as const;
 
@@ -93,7 +95,7 @@ export class PortalTicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly media: MediaService,
+    private readonly files: FileService,
     private readonly ticketNotifications: TicketNotificationService,
     private readonly tickets: TicketsService,
   ) {}
@@ -143,6 +145,16 @@ export class PortalTicketsService {
         ...(contractIds.length > 0 ? [{ contractId: { in: contractIds }, visibleToTenant: true }] : []),
       ],
     };
+  }
+
+  /** Si el reclamo le es visible a la persona del pedido (la misma regla que el listado y el detalle). */
+  async isVisibleToCurrentPerson(ticketId: string): Promise<boolean> {
+    const { personId, contracts } = await this.getAccess();
+    const found = await this.prisma.client.ticket.findFirst({
+      where: { id: ticketId, ...this.visibleTo(personId, contracts) },
+      select: { id: true },
+    });
+    return found !== null;
   }
 
   private ticketNotFound(id: string): never {
@@ -219,53 +231,47 @@ export class PortalTicketsService {
 
     // La imagen se valida y se recodifica antes de escribir en la base: si no se puede leer,
     // no queda un reclamo o un comentario a medias que el reintento duplicaría
-    const image = file ? await this.media.processImage(file) : null;
-
     const slaDeadline = await this.tickets.computeSlaDeadline(TicketPriority.Media, tenantId);
+    const ticketId = randomUUID();
+    const photo = file ? await this.prepareUpload(ticketId, file, personId) : null;
 
-    const ticket = await this.prisma.client.ticket.create({
-      data: {
-        tenantId,
-        propertyId: validated.propertyId,
-        contractId: activeContract.id,
-        categoryId: validated.categoryId ?? null,
-        createdByPersonId: personId,
-        title: validated.title,
-        description: validated.description ?? null,
-        status: 'Abierto',
-        priority: TicketPriority.Media,
-        slaDeadline,
-        visibleToTenant: true,
-      },
-      select: PORTAL_TICKET_SELECT,
-    });
+    let ticket;
+    try {
+      ticket = await this.prisma.client.ticket.create({
+        data: {
+          id: ticketId,
+          tenantId,
+          propertyId: validated.propertyId,
+          contractId: activeContract.id,
+          categoryId: validated.categoryId ?? null,
+          createdByPersonId: personId,
+          title: validated.title,
+          description: validated.description ?? null,
+          status: 'Abierto',
+          priority: TicketPriority.Media,
+          slaDeadline,
+          visibleToTenant: true,
+        },
+        select: PORTAL_TICKET_SELECT,
+      });
+    } catch (err) {
+      photo?.discard();
+      throw err;
+    }
 
     // If a photo was uploaded, create a comment with the attachment
-    if (image) {
-      const comment = await this.prisma.client.ticketComment.create({
-        data: {
-          tenantId,
-          ticketId: ticket.id,
-          personId,
-          content: 'Foto adjunta al crear el reclamo',
-          internalNote: false,
-        },
-      });
-
-      const keyPrefix = `tenants/${tenantId}/tickets/${ticket.id}/comments/${comment.id}`;
-      const processed = await this.media.uploadProcessed(image, keyPrefix);
-
-      await this.prisma.client.ticketAttachment.create({
-        data: {
-          tenantId,
-          commentId: comment.id,
-          url: processed.url,
-          thumbnailUrl: processed.thumbnailUrl,
-          mimeType: 'image/jpeg',
-          sizeBytes: processed.sizeBytes,
-          width: processed.width,
-          height: processed.height,
-        },
+    if (photo) {
+      await this.files.commit(photo, async (tx, ids) => {
+        const comment = await tx.ticketComment.create({
+          data: {
+            tenantId,
+            ticketId: ticket.id,
+            personId,
+            content: 'Foto adjunta al crear el reclamo',
+            internalNote: false,
+          },
+        });
+        await tx.ticketAttachment.create({ data: attachmentData(tenantId, comment.id, ids, photo) });
       });
     }
 
@@ -332,37 +338,26 @@ export class PortalTicketsService {
 
     // La imagen se valida y se recodifica antes de escribir en la base: si no se puede leer,
     // no queda un reclamo o un comentario a medias que el reintento duplicaría
-    const image = file ? await this.media.processImage(file) : null;
+    const photo = file ? await this.prepareUpload(ticketId, file, personId) : null;
 
-    const comment = await this.prisma.client.ticketComment.create({
-      data: {
-        tenantId,
-        ticketId,
-        personId,
-        content: validated.content,
-        internalNote: false,
-      },
-      select: PORTAL_COMMENT_SELECT,
-    });
-
-    // Process photo attachment if provided
+    // El comentario y su adjunto se crean juntos: con foto, en la misma transacción que el archivo cifrado.
+    let comment: any;
     let attachment: any = null;
-    if (image) {
-      const keyPrefix = `tenants/${tenantId}/tickets/${ticketId}/comments/${comment.id}`;
-      const processed = await this.media.uploadProcessed(image, keyPrefix);
-
-      attachment = await this.prisma.client.ticketAttachment.create({
-        data: {
-          tenantId,
-          commentId: comment.id,
-          url: processed.url,
-          thumbnailUrl: processed.thumbnailUrl,
-          mimeType: 'image/jpeg',
-          sizeBytes: processed.sizeBytes,
-          width: processed.width,
-          height: processed.height,
-        },
+    const create = async (tx: any, ids?: { id: string; thumbnailId: string | null }) => {
+      comment = await tx.ticketComment.create({
+        data: { tenantId, ticketId, personId, content: validated.content, internalNote: false },
+        select: PORTAL_COMMENT_SELECT,
       });
+      if (photo && ids) {
+        attachment = await tx.ticketAttachment.create({ data: attachmentData(tenantId, comment.id, ids, photo) });
+      }
+    };
+    try {
+      if (photo) await this.files.commit(photo, create);
+      else await create(this.prisma.client);
+    } catch (err) {
+      photo?.discard();
+      throw err;
     }
 
     this.logger.log(
@@ -388,6 +383,8 @@ export class PortalTicketsService {
               id: attachment.id,
               url: attachment.url,
               thumbnailUrl: attachment.thumbnailUrl,
+              fileId: attachment.fileId,
+              thumbFileId: attachment.thumbFileId,
               mimeType: attachment.mimeType,
               width: attachment.width,
               height: attachment.height,
@@ -395,6 +392,17 @@ export class PortalTicketsService {
           ]
         : [],
     };
+  }
+
+  /** Valida, recodifica y cifra la foto antes de crear nada: una imagen ilegible no deja un reclamo a medias. */
+  private prepareUpload(ticketId: string, file: Express.Multer.File, personId: string): Promise<PreparedUpload> {
+    return this.files.prepare({
+      purpose: 'TicketPhoto',
+      ownerId: ticketId,
+      content: file.buffer,
+      originalName: file.originalname,
+      uploadedByPersonId: personId,
+    });
   }
 
   /**

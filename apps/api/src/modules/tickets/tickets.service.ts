@@ -11,7 +11,8 @@ import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { MediaService } from '../../common/media/media.service';
+import { FileService } from '../../common/files/file.service';
+import { attachmentData } from './ticket-attachment';
 import { TicketNotificationService } from './ticket-notification.service';
 import {
   CreateTicketSchema,
@@ -21,7 +22,6 @@ import {
   CreateTicketCommentSchema,
   AssignProviderSchema,
   UpdateTicketCostSchema,
-  TICKET_IMAGE_TYPES,
   ticketMachine,
   ticketTransitionBlock,
   getValidTicketTransitions,
@@ -59,7 +59,7 @@ export class TicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly media: MediaService,
+    private readonly files: FileService,
     private readonly ticketNotifications: TicketNotificationService,
   ) {}
 
@@ -666,51 +666,30 @@ export class TicketsService {
     // En un ticket interno todo comentario es una nota interna: no hay a quién mostrárselo.
     const internalNote = opts.inheritVisibility ? !ticket.visibleToTenant : validated.internalNote || !ticket.visibleToTenant;
 
-    // La imagen se procesa y se sube antes de crear nada: si falla no queda un comentario
-    // vacío, y el reintento del cliente no duplica el texto.
+    // La imagen se valida, se recodifica y se cifra antes de crear nada: si falla no queda un comentario
+    // vacío, y el reintento del cliente no duplica el texto. El archivo y su adjunto se guardan en la misma
+    // transacción que el comentario.
     const commentId = randomUUID();
-    let processed: Awaited<ReturnType<MediaService['processAndUpload']>> | null = null;
-    if (file) {
-      if (!TICKET_IMAGE_TYPES.includes(file.mimetype)) {
-        throw new BadRequestException({
-          error: 'UNSUPPORTED_IMAGE_TYPE',
-          message: 'Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted',
-        });
-      }
-      const keyPrefix = `tenants/${tenantId}/tickets/${ticketId}/comments/${commentId}`;
-      processed = await this.media.processAndUpload(file, keyPrefix);
-    }
+    const photo = file
+      ? await this.files.prepare({ purpose: 'TicketPhoto', ownerId: ticketId, content: file.buffer, originalName: file.originalname })
+      : null;
 
     let comment: any;
     let attachment: any = null;
-    try {
-      ({ comment, attachment } = await this.prisma.client.$transaction(async (tx: any) => {
-        const created = await tx.ticketComment.create({
-          data: { id: commentId, tenantId, ticketId, userId, content: validated.content, internalNote },
-          include: { user: { select: { id: true, firstName: true, lastName: true } } },
-        });
-        const att = processed
-          ? await tx.ticketAttachment.create({
-              data: {
-                tenantId,
-                commentId: created.id,
-                url: processed.url,
-                thumbnailUrl: processed.thumbnailUrl,
-                mimeType: 'image/jpeg',
-                sizeBytes: processed.sizeBytes,
-                width: processed.width,
-                height: processed.height,
-              },
-            })
-          : null;
-        return { comment: created, attachment: att };
-      }));
-    } catch (err) {
-      if (processed) {
-        await this.media
-          .deleteMedia(`tenants/${tenantId}/tickets/${ticketId}/comments/${commentId}`)
-          .catch((e) => this.logger.warn(`Orphan image not removed: ${(e as Error).message}`));
+    const create = async (tx: any, ids?: { id: string; thumbnailId: string | null }) => {
+      comment = await tx.ticketComment.create({
+        data: { id: commentId, tenantId, ticketId, userId, content: validated.content, internalNote },
+        include: { user: { select: { id: true, firstName: true, lastName: true } } },
+      });
+      if (photo && ids) {
+        attachment = await tx.ticketAttachment.create({ data: attachmentData(tenantId, comment.id, ids, photo) });
       }
+    };
+    try {
+      if (photo) await this.files.commit(photo, create);
+      else await this.prisma.client.$transaction((tx: any) => create(tx));
+    } catch (err) {
+      photo?.discard();
       throw err;
     }
 
