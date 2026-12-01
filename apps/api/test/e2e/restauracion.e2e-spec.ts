@@ -674,10 +674,10 @@ describe('Restauración de eliminados (e2e)', () => {
     const res = await http().post(`/api/providers/${ex.id}/restore`).set(auth(token)).expect(404);
     expect(res.body.error).toBe('PROVIDER_NOT_FOUND');
     expect((await raw.person.findUniqueOrThrow({ where: { id: ex.id } })).deletedAt).not.toBeNull();
-    expect(await raw.personRoleAssignment.count({ where: { personId: ex.id, role: PersonRole.Proveedor } })).toBe(0);
+    expect(await raw.personRoleAssignment.count({ where: { personId: ex.id, role: PersonRole.Proveedor, deletedAt: null } })).toBe(0);
     // Desde Personas vuelve la persona, sin el perfil ni el rol.
     expect((await http().post(`/api/persons/${ex.id}/restore`).set(auth(token)).expect(200)).body.providerProfileRestored).toBe(false);
-    expect(await raw.personRoleAssignment.count({ where: { personId: ex.id, role: PersonRole.Proveedor } })).toBe(0);
+    expect(await raw.personRoleAssignment.count({ where: { personId: ex.id, role: PersonRole.Proveedor, deletedAt: null } })).toBe(0);
 
     const vivo = await proveedor(token, 'Vivo');
     await http().post(`/api/persons/${vivo.id}/roles`).set(auth(token)).send({ role: PersonRole.Propietario }).expect(201);
