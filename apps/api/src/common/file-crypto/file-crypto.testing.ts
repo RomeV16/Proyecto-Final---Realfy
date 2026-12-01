@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { KeyCheckRow, KeyCheckStore } from './key-check.store';
 import { KeyringService } from './keyring.service';
+import { PiiKeyRegistry } from '../pii/pii-key-registry';
 
 /**
  * Ayudas de prueba del cifrado de archivos. Las claves se derivan de una
@@ -51,8 +52,10 @@ export class MemoryKeyCheckStore implements KeyCheckStore {
 export async function readyKeyring(
   env: NodeJS.ProcessEnv,
   store: KeyCheckStore = new MemoryKeyCheckStore(),
+  registry: PiiKeyRegistry = new PiiKeyRegistry(),
 ): Promise<KeyringService> {
-  const service = new KeyringService(store, env, async () => []);
+  // Registro propio: destruir un anillo de prueba no vacía el del proceso (y deja en 503 a otro del mismo worker).
+  const service = new KeyringService(store, env, async () => [], registry);
   const state = await service.verify();
   if (state !== 'ready') throw new Error(`el anillo de prueba quedó en ${state}`);
   return service;

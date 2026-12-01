@@ -30,6 +30,12 @@ describe('normalización para comparar personas', () => {
     expect(dniFromCuit('abc')).toBeNull();
   });
 
+  it('DNI: la misma regla que la identidad (CP-3878): 7 u 8 dígitos y los documentos con letras se comparan completos', () => {
+    expect(normalizeDni('123456')).toBeNull();
+    expect(normalizeDni('00000000')).toBeNull();
+    expect(normalizeDni('aab-123-456')).toBe('T:AAB123456');
+  });
+
   it('CBU: 22 dígitos', () => {
     expect(normalizeCbu('0170 0000 4000 0000 1234 56')).toBe('0170000040000000123456');
     expect(normalizeCbu('1234')).toBeNull();

@@ -1,0 +1,66 @@
+# ADR-0027: Datos personales cifrados e identidad por índice ciego
+
+## Estado
+
+Aceptado. Entra el núcleo: el cifrado de un campo, el índice ciego, las claves normalizadas de identidad y el sellado de la auditoría, con sus pruebas. Ninguna columna, consulta ni pantalla los usa todavía: las columnas cifradas, la escritura doble, la lectura transparente, los únicos de identidad, la política de lectura y el retiro del texto en claro se suman en pedidos posteriores sin volver a tocar los formatos.
+
+## Fecha
+
+2026-12-01.
+
+## Contexto
+
+La revisión de la tesis pidió proteger los datos personales que hoy están en claro en la base: el CUIT y el DNI de `persons`, y el CBU, el alias y el titular de `person_bank_accounts`. Quien tenga solo la base o una copia suya (ADR-0021) no debe poder leerlos ni cruzar a una misma persona entre inmobiliarias.
+
+El sistema también necesita reconocer a una persona repetida por su CUIT o su DNI. Hoy esa comparación se calcula al consultar, sobre el texto en claro, y hay dos reglas distintas de normalización: la de la calidad de datos (`data-quality/normalize.ts`, DNI de 7 u 8 dígitos) y la del alta (`MIN_DNI_DIGITS = 6`). Cifrar sin un índice rompería la búsqueda y los únicos de identidad.
+
+## Decisión
+
+**Cifrado de un campo con AES-256-GCM, directo con la subclave `fields`** que ya deriva el anillo de claves (ADR-0021), sin clave de datos por fila: el valor es chico, así que una clave por fila solo agrega bytes y rotar es volver a cifrar unos pocos bytes. El código vive en `apps/api/src/common/pii/`:
+
+- `field-cipher.ts`: `sealField` y `openField`, con relleno.
+- `blind-index.ts`: `tenantIndexKey` y `bidx`.
+- `identity-keys.ts`: la única regla de CUIT, DNI, CBU y alias.
+- `audit-seal.ts`: sellado y apertura de los valores sensibles de un registro de auditoría. Es puro.
+- `pii-key-registry.ts`: las subclaves de campos y de índice por versión, para el código sincrónico (los campos calculados de Prisma de un pedido posterior).
+
+**Formato `RFYV`** (va a una columna `bytea`):
+
+| Desde | Bytes | Contenido |
+|---|---|---|
+| 0 | 4 | Marca `RFYV` |
+| 4 | 1 | Formato `0x01` |
+| 5 | 2 | Versión de la clave maestra (u16, big-endian) |
+| 7 | 12 | Nonce |
+| 19 | n | AES-256-GCM del texto con relleno: `largo u16 ‖ valor UTF-8 ‖ ceros`, hasta un múltiplo de 32 bytes (n ≥ 32) |
+| 19 + n | 16 | Etiqueta |
+
+El relleno impide distinguir un DNI de 7 dígitos de uno de 8 por el largo. El valor en claro tiene un tope de 1024 bytes. Los datos asociados son `realfy/field/v1`, la inmobiliaria, la tabla, la columna, el id de la fila y la cabecera: copiar un CBU cifrado a otra fila, columna o inmobiliaria hace fallar la lectura con `DataIntegrityError` (500 `DATA_INTEGRITY_ERROR`, sin el valor).
+
+**Índice ciego.** `hex(HMAC-SHA256(K_t, dominio ‖ 0x00 ‖ clave))`, los primeros 32 hexadecimales (128 bits, sin colisiones prácticas, así que sirve para un índice único), con `K_t = HKDF-SHA256(raíz de la versión, salt = realfy/bidx/v1, info = inmobiliaria)`. La raíz es un uso nuevo del anillo, `blind-index` (`info` = `realfy/kek/blind-index`); ninguna subclave existente cambia, lo que cubren los vectores fijos de `keyring.spec.ts`. Los dominios son `cuit` y `dni`. Es por inmobiliaria: la misma persona en dos inmobiliarias da índices distintos y no se cruza en una copia de la base. Se calcula siempre sobre la clave normalizada, nunca sobre el texto cargado.
+
+**Claves normalizadas** (`identity-keys.ts`; `data-quality/normalize.ts` delega en ellas):
+
+- CUIT o CUIL: 11 dígitos; si no son 11, no hay clave.
+- DNI numérico (se ignoran espacios, puntos y guiones solo en las formas argentinas: DNI agrupado `12.345.678` o `12-345-678` y CUIT/CUIL `XX-XXXXXXXX-X`): sin ceros a la izquierda y de 7 u 8 dígitos; `00000000` y 6 dígitos no tienen clave.
+- Documento con letras o con un guion y un carácter final (`1.234.567-8`, `7.654.321-K`: verificador extranjero, no es un DNI): `T:` y el texto en mayúsculas, sin espacios, puntos ni guiones, con 6 caracteres o más. Nunca coincide con un DNI numérico.
+- DNI del CUIL: solo de una persona que no es jurídica y con prefijo 20, 23, 24 o 27: los dígitos 3 a 10, con la regla numérica.
+- Identidad por DNI: el propio y, si falta, el del CUIL. Una persona jurídica no tiene claves de DNI aunque tenga el campo cargado.
+- CBU o CVU: 22 dígitos. Alias: minúsculas, de 6 a 20 caracteres entre letras, dígitos, punto y guion.
+
+**Auditoría sellada.** Bajo las claves `cuit`, `dni`, `cbu`, `alias`, `holder` y `bankAlias` (a cualquier profundidad, también en listas y en `{ from, to }`), cada texto se reemplaza por `{"$sealed": "<base64>"}` con el mismo formato y relleno. Los datos asociados son `realfy/audit-field/v1`, la inmobiliaria, el id del registro de auditoría (la API lo genera antes de sellar), la ruta del valor (`dni.from`, `banks.0.cbu`) y la cabecera: un sellado copiado a otro registro, a otra posición o entre `from` y `to` no abre. Cada valor usa su propio nonce aleatorio (no se puede fijar fuera de pruebas). Saber que el CBU pasó de X a Y es la evidencia de un fraude: redactarlo la perdería. Sellar no confía en la forma de la entrada: un objeto con claves que empiezan con `$` se escapa, así que un `{"$sealed": …}` de afuera nunca se toma por sellado. Al leer, un sellado que no abre queda como un marcador `UNREADABLE` y no tumba el resto del documento. El marcador se reconoce por una marca de símbolo (`isUnreadable`), no por su forma: un `{"$unreadable": true}` cargado por un usuario no se confunde con él. Cada caso se registra como error con prefijo `SECURITY` y se entrega a un `onUnreadable` para que PR5 lo persista en el registro de seguridad.
+
+**Sin clave, falla cerrado.** `DataKeyUnavailableError` (503 `DATA_KEY_UNAVAILABLE`) cubre un registro vacío, una versión que el anillo no tiene y una clave que no abrió su testigo. `FileKeyUnavailableError` pasa a ser una subclase con su código histórico `FILES_KEY_UNAVAILABLE`. Devolver `null` emitiría un comprobante a «consumidor final» sin CUIT. `KeyringService` completa el registro al quedar `ready`, lo vacía si el estado deja de serlo y lo borra en `onModuleDestroy`.
+
+**El documento del receptor en comprobantes emitidos queda en claro.** El CUIT o DNI del receptor que viaja en el comprobante de ARCA y en su PDF no se cifra: es parte del comprobante fiscal emitido, que ARCA conserva y que la inmobiliaria debe poder reimprimir y exportar tal cual. Cifrar la ficha de la persona no cambia lo ya emitido, y esa excepción queda declarada acá. Lo mismo vale para el CUIT del emisor (`ArcaIssuer.cuit`), identidad fiscal pública atada a su certificado.
+
+## Consecuencias
+
+- Sin migración y sin variables nuevas: usa `DATA_MASTER_KEY_V<n>` y `DATA_MASTER_KEY_ACTIVE` de la ADR-0021. Una versión nueva de la clave deriva también la raíz del índice.
+- Cambia, solo en la calidad de datos, qué clave da un documento con guiones: un documento con guiones solo entre dígitos (`12-345-678`), con prefijo `DNI`, `LE` o `LC` o con dígitos de ancho completo da la misma clave numérica que sin ellos (NFKC primero). La regla de 7 u 8 dígitos y la del alta (6) siguen separadas hasta que el alta use `identity-keys` (DEF-705, abierto).
+- Requisito de PR5 (N1): al abrir una fila de auditoría sellada (`audit_logs.piiKeyVersion IS NOT NULL`), un texto o número en claro bajo una clave sensible no excluida debe tratarse como ilegible y registrarse, igual que un sellado que no abre; `openAudit` tiene que recibir si la fila está sellada y el `entityType`. Sin eso, quien escribe la base puede bajar un sellado a texto en claro sin dejar rastro. Las filas anteriores a PR5 no se marcan.
+- La integridad frente a quien tiene escritura en la base no es un objetivo del cifrado de campos: por ejemplo, el `personId` de una cuenta bancaria no entra en los datos asociados, y quien lo cambia en la base la mueve de persona sin que el CBU deje de abrir.
+- La búsqueda por fragmento de un documento no se podrá mantener cuando las columnas pasen a cifradas (es por igualdad exacta); se decide en el pedido que las use.
+- Rotar la clave del índice exige recalcular todos los índices de una inmobiliaria en una transacción; no hace falta nada de eso hasta que existan las columnas.
+- Los valores sellados de la auditoría y los campos cifrados se leen con la clave de su versión: mientras haya uno, esa versión de la clave maestra no se puede retirar.
+- Qué cumple y qué no: protege contra quien tiene solo la base o una copia. No protege contra quien tiene la base y la clave, ni contra quien administra el servicio en ejecución (ADR-0014).

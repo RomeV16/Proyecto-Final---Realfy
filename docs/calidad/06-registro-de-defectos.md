@@ -513,6 +513,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
 | DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
 | DEF-730 | Un PDF chico que se descomprime a miles de MB agota la memoria de la API al leer una boleta | Alta | — | CP-3995, CP-3996, CP-3997, CP-3998, CP-3999 | — | Corregido (1 dic) |
+| DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Corregido (1 dic) |
+| DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Abierto |
+| DEF-706 | El sellado de la auditoría tomaba por ya sellado cualquier `{"$sealed": …}` de la entrada: texto en claro, o un documento entero ilegible | Media | — | CP-3920, CP-3923 | — | Corregido (1 dic) |
+| DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
 
 ---
 
@@ -7152,3 +7156,37 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** tabla `access_link_sends` (un registro por envío reservado); tope global de 300 por día (`ACCESS_LINK_GLOBAL_DAILY_CAP`, 429 `ACCESS_GLOBAL_SEND_LIMIT`); 10 por día para inmobiliarias de menos de 7 días (`ACCESS_LINK_NEW_AGENCY_DAILY_CAP`); comprobar y anotar en una transacción con `pg_advisory_xact_lock` (global y por inmobiliaria), que también suma el `sendCount` del enlace.
 - **Prueba de regresión:** CP-4141 a CP-4144.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
+## DEF-705 — Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden
+
+- **Requisito afectado:** reconocimiento de personas repetidas (revisión del profesor); ADR-0027.
+- **Origen:** revisión del plan de identidad y cifrado, menor 3.
+- **Casos que lo detectan:** CP-3874, CP-3876, CP-3878.
+- **Severidad:** baja.
+- **Resultado obtenido:** la calidad de datos comparaba el DNI con 7 u 8 dígitos y descartaba todo carácter que no fuera un dígito, y el alta usaba 6 dígitos como mínimo y trataba un documento con letras o guiones por separado. Un mismo dato daba clave en un lado y no en el otro.
+- **Causa raíz:** la regla estaba escrita en dos lugares.
+- **Corrección:** una sola regla en `common/pii/identity-keys.ts` (DNI de 7 u 8 dígitos, `T:` para documentos con letras o guiones, DNI del CUIL solo de personas físicas, sin claves de DNI para una persona jurídica); `data-quality/normalize.ts` delega en ella.
+- **Prueba de regresión:** CP-3874, CP-3876 y CP-3878.
+- **Evidencia rojo/verde:** no se corrió en rojo: la regla del alta todavía no está en `main`, así que no hay una ejecución anterior que la distinga.
+- **Estado:** abierto. Se cierra cuando el alta (`persons/person-write.ts`, `person-restore.ts` y la comparación SQL) use `identity-keys` en la rama de duplicados; hasta entonces el alta conserva su regla de 6 dígitos y las dos siguen separadas. Diferencia con la rama de duplicados: su `normalizeDni` descartaba todo no-dígito (`1.234.567-8` daba `12345678`); al delegar en `identity-keys` esa entrada da `T:12345678` y deja de chocar con un DNI argentino.
+
+## DEF-706 — El sellado de la auditoría tomaba por ya sellado cualquier objeto con la forma `{"$sealed": …}`
+
+- **Requisito afectado:** auditoría sellada de valores sensibles (ADR-0027); revisión del PR de núcleo, hallazgo M1.
+- **Casos que lo detectan:** CP-3920, CP-3923.
+- **Severidad:** media.
+- **Resultado obtenido:** una entrada con `{"dni": {"$sealed": "texto"}}` quedaba guardada sin sellar, y con basura bajo una clave no sensible hacía fallar la apertura de todo el documento (una página de `GET /audit-logs` ilegible). Además un sellado copiado a otro registro o posición abría.
+- **Causa raíz:** se confiaba en la forma de la entrada para decidir que algo ya estaba sellado, y los datos asociados no llevaban el registro ni la ruta.
+- **Corrección:** todo objeto de la entrada con claves que empiezan con `$` se escapa al sellar; los datos asociados llevan el id del registro y la ruta del valor; un sellado que no abre queda como `{"$unreadable": true}` y el resto del documento se lee. Núcleo, aún sin consumidores.
+- **Prueba de regresión:** CP-3920 y CP-3923.
+- **Evidencia rojo/verde:** el núcleo todavía no está en `main`; verde en local (1 dic).
+
+## DEF-707 — La normalización del DNI se eludía con otras formas de escribir el mismo número
+
+- **Requisito afectado:** reconocimiento de personas repetidas; ADR-0027; revisión del PR de núcleo, hallazgo M5.
+- **Casos que lo detectan:** CP-3924.
+- **Severidad:** media.
+- **Resultado obtenido:** `12-345-678`, `DNI 12345678` y los dígitos de ancho completo daban la clave `T:` y no coincidían con el DNI numérico, así que el índice único de DNI se podía eludir escribiéndolo distinto.
+- **Causa raíz:** la regla solo ignoraba espacios y puntos, y no normalizaba Unicode.
+- **Corrección:** NFKC antes de todo; se quitan el prefijo `DNI`, `LE` o `LC` y los espacios, puntos y guiones entre dígitos; lo mismo para CUIT, CBU y alias.
+- **Prueba de regresión:** CP-3924.
+- **Evidencia rojo/verde:** el núcleo todavía no está en `main`; verde en local (1 dic).

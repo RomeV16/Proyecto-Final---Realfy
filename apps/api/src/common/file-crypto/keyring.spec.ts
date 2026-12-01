@@ -63,9 +63,9 @@ describe('clave maestra versionada', () => {
   });
 
   describe('CP-1713 — subclaves HKDF distintas por uso y por versión', () => {
-    it('files, fields y key-check no coinciden entre sí ni con la clave maestra', () => {
-      const derived = (['files', 'fields', 'key-check'] as const).map((usage) => deriveSubkey(KEY_V1, usage, 1).toString('hex'));
-      expect(new Set([...derived, KEY_V1.toString('hex')]).size).toBe(4);
+    it('files, fields, key-check y blind-index no coinciden entre sí ni con la clave maestra', () => {
+      const derived = (['files', 'fields', 'key-check', 'blind-index'] as const).map((usage) => deriveSubkey(KEY_V1, usage, 1).toString('hex'));
+      expect(new Set([...derived, KEY_V1.toString('hex')]).size).toBe(5);
       expect(deriveSubkey(KEY_V2, 'files', 1).equals(deriveSubkey(KEY_V1, 'files', 1))).toBe(false);
     });
 
@@ -81,16 +81,18 @@ describe('clave maestra versionada', () => {
       const keyring = loaded(loadKeyring(keyEnv({ 3: KEY_V1 }, 3)));
       expect(keyring.fingerprint(3)).toBe(id);
       expect(keyring.fingerprint(1)).toBeUndefined();
-      for (const usage of ['files', 'fields', 'key-check'] as const) {
+      for (const usage of ['files', 'fields', 'key-check', 'blind-index'] as const) {
         expect(deriveSubkey(KEY_V1, usage, 3).toString('hex').startsWith(id)).toBe(false);
       }
     });
 
-    it('vector fijo de la derivación y de la huella (si cambia, lo guardado deja de abrir)', () => {
+    it('CP-3884 — vector fijo de la derivación y de la huella (si cambia, lo guardado deja de abrir)', () => {
       const key = testMasterKey('vector-v7');
       expect(deriveSubkey(key, 'files', 7).toString('hex')).toBe('4198754a19e4a4311d674e9711ecbda470722735d5b790c7e4fcd078bda7f737');
       expect(deriveSubkey(key, 'fields', 7).toString('hex')).toBe('2680f3eb6b3ecd3a9122184815003c989438d6c3b6b28dba443374cbbdfdbb12');
       expect(deriveSubkey(key, 'key-check', 7).toString('hex')).toBe('bdd5f5d7c481cc06c57d2caf04ff3c42fc0fbee89db4e541d458850bae79e869');
+      // El uso nuevo no cambia ninguna de las tres subclaves anteriores.
+      expect(deriveSubkey(key, 'blind-index', 7).toString('hex')).toBe('8272db52377c60fffb9189e122b7981aa365718668d1108f04d518b0fbcc4bf0');
       expect(keyFingerprint(key)).toBe('076f4a89a1b6f3a7');
     });
   });

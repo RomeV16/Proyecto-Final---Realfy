@@ -1,5 +1,7 @@
+import { type KeyObject, createSecretKey } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { FileKeyUnavailableError } from './errors';
+import { PiiKeyRegistry, piiKeyRegistry } from '../pii/pii-key-registry';
 import type { FileKeySource } from './envelope';
 import { KEY_CHECK_STORE, type KeyCheckRow, type KeyCheckStore } from './key-check.store';
 import { type Keyring, MASTER_KEY_VAR, canaryMatches, loadKeyring, sealCanary } from './keyring';
@@ -25,7 +27,7 @@ import { type Keyring, MASTER_KEY_VAR, canaryMatches, loadKeyring, sealCanary } 
 export type KeyringState = 'ready' | 'key-missing' | 'key-invalid' | 'key-mismatch' | 'unverified';
 
 /** Entorno del que se leen las variables; en las pruebas se reemplaza. */
-const KEYRING_ENV = Symbol('KEYRING_ENV');
+export const KEYRING_ENV = Symbol('KEYRING_ENV');
 
 /** Ambientes donde el proveedor de versiones en uso puede faltar (pruebas aisladas del cifrado, desarrollo). */
 const DEVELOPMENT_ENVS = new Set(['test', 'development']);
@@ -62,6 +64,7 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     @Inject(KEY_CHECK_STORE) private readonly store: KeyCheckStore,
     @Optional() @Inject(KEYRING_ENV) env?: NodeJS.ProcessEnv,
     @Optional() @Inject(KEY_VERSIONS_IN_USE) private readonly versionsInUse?: KeyVersionsInUse,
+    @Optional() private readonly pii: PiiKeyRegistry = piiKeyRegistry,
   ) {
     this.env = env ?? process.env;
   }
@@ -71,6 +74,7 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
   }
 
   onModuleDestroy(): void {
+    this.pii.clear();
     this.keyring?.destroy();
     this.keyring = null;
   }
@@ -106,6 +110,26 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     const key = this.readyKeyring().subkey(version, 'files');
     if (!key) throw new FileKeyUnavailableError('version-not-configured');
     return key;
+  }
+
+  /** Subclave de campos de una versión, como `KeyObject` (igual que el registro: inmutable, no hay nada que borrar). */
+  fieldKey(version: number): KeyObject {
+    return this.secretKey(version, 'fields');
+  }
+
+  /** Raíz del índice ciego de una versión, como `KeyObject`. */
+  blindIndexRoot(version: number): KeyObject {
+    return this.secretKey(version, 'blind-index');
+  }
+
+  private secretKey(version: number, usage: 'fields' | 'blind-index'): KeyObject {
+    const bytes = this.readyKeyring().subkey(version, usage);
+    if (!bytes) throw new FileKeyUnavailableError('version-not-configured');
+    try {
+      return createSecretKey(bytes);
+    } finally {
+      bytes.fill(0);
+    }
   }
 
   private readyKeyring(): Keyring {
@@ -209,6 +233,9 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
 
   private settle(state: KeyringState): KeyringState {
     this.current = state;
+    // El registro sincrónico de las claves de campos solo tiene contenido mientras el anillo está listo.
+    if (state === 'ready' && this.keyring) this.pii.load(this.keyring);
+    else if (state !== 'unverified') this.pii.clear();
     if (state !== 'ready' && state !== 'unverified') {
       this.keyring?.destroy();
       this.keyring = null;

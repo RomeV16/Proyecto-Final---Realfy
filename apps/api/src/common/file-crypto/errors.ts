@@ -45,13 +45,45 @@ export type FileKeyUnavailableReason =
   /** El sobre pide una versión de clave maestra que no está configurada. */
   | 'version-not-configured';
 
-export class FileKeyUnavailableError extends ServiceUnavailableException {
-  constructor(readonly reason: FileKeyUnavailableReason) {
-    super({
+/**
+ * La clave de datos no está lista: ni los archivos ni los campos cifrados se
+ * pueden leer o escribir. Hacia afuera es un 503 con un código fijo.
+ */
+export class DataKeyUnavailableError extends ServiceUnavailableException {
+  constructor(
+    readonly reason: FileKeyUnavailableReason,
+    body: { error: string; message: string } = {
+      error: 'DATA_KEY_UNAVAILABLE',
+      message: 'Los datos protegidos no están disponibles en este momento.',
+    },
+  ) {
+    super(body);
+    this.name = 'DataKeyUnavailableError';
+  }
+}
+
+/** Mismo error para los archivos, con su código histórico `FILES_KEY_UNAVAILABLE`. */
+export class FileKeyUnavailableError extends DataKeyUnavailableError {
+  constructor(reason: FileKeyUnavailableReason) {
+    super(reason, {
       error: 'FILES_KEY_UNAVAILABLE',
       message: 'Los archivos no están disponibles en este momento.',
     });
     this.name = 'FileKeyUnavailableError';
+  }
+}
+
+/**
+ * Un campo cifrado no se pudo verificar (byte cambiado, otra inmobiliaria, otra
+ * tabla, columna o fila, o clave equivocada). Nunca lleva el valor.
+ */
+export class DataIntegrityError extends InternalServerErrorException {
+  constructor(readonly reason: FileIntegrityReason) {
+    super({
+      error: 'DATA_INTEGRITY_ERROR',
+      message: 'Un dato protegido no se pudo verificar y no se entrega.',
+    });
+    this.name = 'DataIntegrityError';
   }
 }
 
