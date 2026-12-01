@@ -3,7 +3,7 @@ import { API_BASE_URL } from './api-client';
 export interface FileUrlOptions {
   /** La miniatura del archivo (solo las imágenes la tienen). */
   thumb?: boolean;
-  /** Mostrar la imagen en la página en lugar de descargarla. */
+  /** Mostrar el archivo en la página en lugar de descargarlo. */
   inline?: boolean;
 }
 

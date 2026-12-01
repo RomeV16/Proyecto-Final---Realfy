@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { parentPort } from 'node:worker_threads';
 import { definePDFJSModule, getDocumentProxy } from 'unpdf';
 import { byCode } from '../compare';
+import { isAllowedLink } from './pdf-links';
 import {
   analyzePdfStructure,
   compareWithReader,
@@ -42,7 +43,6 @@ export interface InspectionRequest {
 
 export type InspectionResponse = { id: number; ok: true } | { id: number; ok: false; cause: PdfStructureCause; detail?: string };
 
-const SAFE_URL = /^(https?:)/i;
 const FILE_ATTACHMENT = 17;
 /** Objetos de la tabla de pdf.js que se comparan como máximo; con más, el PDF no se puede verificar. */
 const MAX_READER_OBJECTS = 100_000;
@@ -236,7 +236,7 @@ function outlineOpinion(items: OutlineItem[] | null, request: InspectionRequest)
   while (pending.length > 0) {
     const item = pending.pop() as OutlineItem;
     if (++seen > MAX_OUTLINE_ITEMS) return { cause: 'unverifiable', detail: 'demasiados marcadores' };
-    if (item.unsafeUrl && (!request.rules.allowWebLinks || !SAFE_URL.test(item.unsafeUrl))) return { cause: 'actions', detail: 'marcador con un enlace que no es web' };
+    if (item.unsafeUrl && !isAllowedLink(item.unsafeUrl, request.rules)) return { cause: 'actions', detail: 'marcador con un enlace que no es web' };
     if (item.action || item.setOCGState) return { cause: 'actions', detail: 'marcador con una acción' };
     if (sizeOf(item.attachment) > 0) return { cause: 'attachments', detail: 'marcador con un adjunto' };
     pending.push(...(item.items ?? []));
@@ -268,7 +268,7 @@ async function exposedContent(pdf: PdfJsDocument, request: InspectionRequest): P
     for (const a of list) {
       if (a.annotationType === FILE_ATTACHMENT || sizeOf(a.attachment) > 0) return { cause: 'attachments' };
       if (sizeOf(a.actions) > 0) return { cause: 'actions' };
-      if (a.unsafeUrl && (!request.rules.allowWebLinks || !SAFE_URL.test(a.unsafeUrl))) return { cause: 'actions' };
+      if (a.unsafeUrl && !isAllowedLink(a.unsafeUrl, request.rules)) return { cause: 'actions' };
     }
     page.cleanup();
   }

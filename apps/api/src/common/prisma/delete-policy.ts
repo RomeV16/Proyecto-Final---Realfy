@@ -206,6 +206,11 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     kind: 'internal',
     reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
   },
+  BillDocument: {
+    kind: 'internal',
+    reason:
+      'Si el PDF no entra al almacén por un fallo transitorio (límite por minuto, revisión ocupada, almacenamiento caído), el documento recién creado se deshace antes de que nadie lo vea, para que el reintento del mismo PDF se procese (bill-intake.service).',
+  },
 };
 
 /**

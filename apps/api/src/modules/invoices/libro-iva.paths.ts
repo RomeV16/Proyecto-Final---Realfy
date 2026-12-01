@@ -1,14 +1,3 @@
-/** Clave del archivo en el almacenamiento (nunca se entrega: se baja por la API). Cada versión tiene la suya. */
-export function libroIvaKey(
-  tenantId: string,
-  issuerId: string,
-  environment: string,
-  period: string,
-  version: number,
-): string {
-  return `fiscal/${tenantId}/libro-iva-ventas/${issuerId}/${environment}/${period}-v${version}.xlsx`;
-}
-
 /** Pantalla donde se ve y se baja el libro de un período. */
 export function libroIvaScreenPath(period: string): string {
   return `/configuracion/fiscal?tab=libroIva&period=${period}`;

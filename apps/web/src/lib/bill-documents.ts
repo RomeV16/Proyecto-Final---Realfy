@@ -52,6 +52,9 @@ export interface CreatedBill {
 export interface BillDocumentDetail extends Omit<BillDocumentRow, '_count'> {
   data: { lines?: ParsedBillLine[]; warnings?: string[] } | null;
   bills: CreatedBill[];
+  /** El PDF cifrado (se abre por `GET /files/:id`); `null` en un documento anterior al almacén o sin archivo. */
+  fileId: string | null;
+  /** Hay un PDF, cifrado o anterior (el anterior se ve por enlace temporal). */
   hasFile: boolean;
 }
 

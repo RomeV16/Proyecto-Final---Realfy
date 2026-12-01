@@ -2519,8 +2519,11 @@ model BillDocument {
   /// Remitente del mail, nombre del archivo subido o clave del conector.
   origin        String?
   fileName      String?
-  /// Clave del PDF en el almacenamiento de objetos; nula si el mensaje no traía adjunto.
+  /// Documentos anteriores al almacén cifrado (ADR-0024): clave del PDF en el almacenamiento de objetos. Los nuevos
+  /// la dejan en `null` y apuntan a `StoredFile` por `fileId`; se retira cuando se migre lo existente.
   storageKey    String?
+  /// Archivo cifrado del PDF (`StoredFile`, sin clave foránea); nulo si el mensaje no traía adjunto o se rechazó.
+  fileId        String?            @unique
   sizeBytes     Int?
   sha256        String
   /// Proveedor reconocido por las firmas del texto.
@@ -3441,8 +3444,12 @@ model LibroIvaExport {
   /// Cada generación es una versión nueva; el archivo anterior se conserva.
   version       Int             @default(1)
   rowCount      Int
-  s3Key         String
-  fileUrl       String
+  /// Libros anteriores al almacén cifrado (ADR-0024): clave y dirección del almacenamiento. Los nuevos las dejan en
+  /// `null` y apuntan a `StoredFile` por `fileId`; las columnas se retiran cuando se migre lo existente.
+  s3Key         String?
+  fileUrl       String?
+  /// Archivo cifrado del libro (`StoredFile`, sin clave foránea, como `uploadedById`).
+  fileId        String?         @unique
   /// Con fecha de presentación el proceso automático no lo regenera y a mano exige confirmar.
   presentedAt   DateTime?
   presentedById String?

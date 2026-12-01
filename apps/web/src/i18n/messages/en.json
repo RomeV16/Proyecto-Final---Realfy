@@ -10826,6 +10826,13 @@
    "NO_BILL_LINE": "No charge line was found in the document.",
    "NO_DUE_DATE": "No due date was found in the document.",
    "NO_PERIOD": "No period was found in the document.",
+   "FILE_REJECTED": "The PDF was not stored: it is not an accepted type or size, it is protected, or it contains active content. Ask the provider for the bill again.",
+   "PDF_ENCRYPTED": "The PDF is password-protected or encrypted.",
+   "PDF_ACTIVE_CONTENT": "The PDF contains actions or attached files.",
+   "PDF_UNVERIFIABLE": "The PDF could not be verified: it may be damaged.",
+   "FILE_TOO_LARGE": "The PDF is larger than 5 MB.",
+   "FILE_TYPE_NOT_ALLOWED": "The file is not a valid PDF.",
+   "EMPTY_FILE": "The file is empty.",
    "MULTIPLE_PERIODS": "The document has more than one period: check which one applies."
   },
   "columns": {
@@ -10851,6 +10858,8 @@
    "viewer": "Bill PDF",
    "viewerTitle": "PDF of the received bill",
    "openFile": "Open the PDF in another tab",
+   "storedFile": "The PDF is stored encrypted: it opens with your session, with no public links.",
+   "downloadFile": "Download the PDF",
    "noFile": "This document has no stored PDF.",
    "fileError": "Could not open the PDF",
    "read": "What was read",

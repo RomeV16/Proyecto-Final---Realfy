@@ -77,15 +77,22 @@ export class BillDocumentsService {
     return { items, total, page: filters.page, limit: filters.limit, totalPages: Math.ceil(total / filters.limit) };
   }
 
-  /** El documento con lo que se leyó de él y las boletas que dio de alta. */
+  /**
+   * El documento con lo que se leyó de él y las boletas que dio de alta. `fileId` es el PDF cifrado (se abre por
+   * `GET /files/:id`); `hasFile` también es verdadero en un documento anterior al almacén, que conserva su clave.
+   */
   async get(id: string) {
     const { storageKey, ...document } = await this.require(id);
-    return { ...document, hasFile: storageKey !== null };
+    return { ...document, hasFile: document.fileId !== null || storageKey !== null };
   }
 
-  /** Enlace temporal al PDF original. */
+  /**
+   * El PDF original. Un documento en el almacén cifrado devuelve su `fileId` (no hay enlace: se abre por la API, con el
+   * rol y el registro de acceso); uno anterior devuelve un enlace temporal, hasta que se migre (S8).
+   */
   async fileUrl(id: string) {
     const document = await this.require(id);
+    if (document.fileId) return { fileId: document.fileId };
     if (!document.storageKey) throw notFound('DOCUMENT_FILE_NOT_FOUND', 'The document has no file');
     return { url: await this.storage.urlFor(document.storageKey), expiresInSeconds: 600 };
   }

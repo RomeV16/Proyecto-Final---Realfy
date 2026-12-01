@@ -8,6 +8,8 @@ import {
   Body,
   Query,
   Res,
+  Headers,
+  StreamableFile,
   HttpCode,
   HttpStatus,
   BadRequestException,
@@ -19,6 +21,9 @@ import { IssuersService } from './issuers.service';
 import { CertificateService } from './certificate.service';
 import { FiscalPdfService } from './fiscal-pdf.service';
 import { LibroIvaService } from './libro-iva.service';
+import { FileAccessService } from '../../common/files/file-access.service';
+import { FilesBusyError } from '../../common/files/semaphore';
+import { sendOpenedFile } from '../files/send-opened-file';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { ArcaService } from './arca/arca.service';
 import { ArcaParamCacheService } from './arca/arca-param-cache.service';
@@ -52,6 +57,7 @@ export class InvoicesController {
     private readonly arcaParamCache: ArcaParamCacheService,
     private readonly tenantContext: TenantContextService,
     private readonly libroIva: LibroIvaService,
+    private readonly files: FileAccessService,
   ) {}
 
   // ─── Preview ───────────────────────────────────────────────────────────────
@@ -245,14 +251,42 @@ export class InvoicesController {
 
   /**
    * GET /invoices/libro-iva/:id/download
-   * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento.
+   * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento. Un libro guardado en el almacén
+   * cifrado lo abre `FileAccessService` (rol, política de lectura, misma inmobiliaria, origen y registro de acceso);
+   * uno anterior se lee de su clave, con el mismo rol.
    */
   @Roles(...BILLING_ROLES)
   @ReadResource('invoices')
   @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('libro-iva/:id/download')
-  async downloadLibroIva(@Param('id') id: string, @Res() res: Response) {
-    const { buffer, fileName } = await this.libroIva.download(id);
+  async downloadLibroIva(
+    @Param('id') id: string,
+    @Headers('user-agent') userAgent: string | undefined,
+    @Headers('sec-fetch-site') fetchSite: string | undefined,
+    @Headers('referer') referer: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { row, fileId, fileName } = await this.libroIva.locate(id);
+    if (fileId) {
+      let opened;
+      try {
+        opened = await this.files.open({
+          fileId,
+          variant: 'original',
+          disposition: 'attachment',
+          userAgent: userAgent ?? null,
+          fetchSite: fetchSite ?? null,
+          referer: referer ?? null,
+        });
+      } catch (err) {
+        if (err instanceof FilesBusyError) res.set('Retry-After', String(err.retryAfterSeconds));
+        throw err;
+      }
+      await this.libroIva.recordDownload(row);
+      return sendOpenedFile(res, opened);
+    }
+    const buffer = await this.libroIva.readLegacy(row);
+    await this.libroIva.recordDownload(row);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${fileName}"`,
@@ -260,7 +294,7 @@ export class InvoicesController {
       'Content-Length': buffer.length,
       'X-Content-Type-Options': 'nosniff',
     });
-    res.end(buffer);
+    return new StreamableFile(buffer);
   }
 
   // ─── Healthcheck ───────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   BILL_AUTO_CONFIDENCE,
@@ -9,10 +9,11 @@ import {
   type FetchedBillData,
   type ParsedBillLine,
 } from '@realfy/shared';
+import { FileTooLargeError } from '../../common/file-crypto/errors';
+import { FileService } from '../../common/files/file.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ServiceBillsService, defaultInstallmentLabel, parsePeriod } from '../services/service-bills.service';
-import { BillDocumentStorage } from './bill-document-storage.service';
 import { sanitizeDisplayFileName } from '../../common/media/file-signature';
 import { assertPdfDecodedSize, PdfTextService, PdfTooLargeUncompressedError } from './pdf-text.service';
 import { normalizeAccount, readBill } from './providers';
@@ -67,7 +68,7 @@ export class BillIntakeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly storage: BillDocumentStorage,
+    private readonly files: FileService,
     private readonly pdfText: PdfTextService,
     private readonly bills: ServiceBillsService,
   ) {}
@@ -79,9 +80,6 @@ export class BillIntakeService {
     const existing = await this.prisma.client.billDocument.findFirst({ where: { sha256 }, include: { bills: { select: { id: true } } } });
     if (existing) return this.result(existing, true);
 
-    const storageKey = this.storage.keyFor(tenantId, sha256);
-    await this.storage.put(storageKey, input.content);
-
     let document: any;
     try {
       document = await this.prisma.client.billDocument.create({
@@ -90,7 +88,6 @@ export class BillIntakeService {
           channel: input.channel,
           origin: input.origin,
           fileName: sanitizeDisplayFileName(input.fileName),
-          storageKey,
           sizeBytes: input.content.length,
           sha256,
           createdById: this.tenantContext.getUserId() ?? null,
@@ -104,7 +101,44 @@ export class BillIntakeService {
       }
       throw error;
     }
+
+    // El PDF entra al almacén cifrado antes de leerlo: lo que la revisión rechaza (cifrado, con acciones, no verificable)
+    // no se guarda ni se le extrae el texto, y el documento queda en revisión con el motivo.
+    const rejection = await this.storeFile(document.id, input);
+    if (rejection) {
+      await this.prisma.client.billDocument.update({
+        where: { id: document.id },
+        data: {
+          status: BillDocumentStatus.RequiereRevision,
+          reason: 'FILE_REJECTED' satisfies BillReviewReason,
+          data: { warnings: [rejection] } as Prisma.InputJsonValue,
+        },
+      });
+      this.logger.warn(`Bill document file rejected: documentId=${document.id} cause=${rejection}`);
+      return this.result({ ...document, status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', bills: [] }, false);
+    }
     return this.process(document, input.content, now);
+  }
+
+  /**
+   * Guarda el PDF cifrado y lo enlaza al documento. Devuelve el código del rechazo si el archivo no es admisible (tipo,
+   * tamaño, PDF cifrado o con contenido activo, no verificable); cualquier otro fallo (límite por minuto, revisión
+   * ocupada, almacenamiento caído) deshace el documento y se propaga, para que el reintento lo reciba de nuevo.
+   */
+  private async storeFile(documentId: string, input: IntakeInput): Promise<string | null> {
+    let fileId: string | null = null;
+    try {
+      const stored = await this.files.store({ purpose: 'BillPdf', ownerId: documentId, content: input.content, originalName: input.fileName });
+      fileId = stored.id;
+      await this.prisma.client.billDocument.update({ where: { id: documentId }, data: { fileId } });
+      return null;
+    } catch (error) {
+      if (fileId) await this.files.remove(fileId).catch(() => this.logger.warn(`Quedó un archivo de boleta sin documento (archivo=${fileId})`));
+      const code = rejectionCode(error);
+      if (code) return code;
+      await this.prisma.client.billDocument.deleteMany({ where: { id: documentId } });
+      throw error;
+    }
   }
 
   /** Un mensaje sin PDF adjunto: queda para revisión (idempotente por el identificador del mensaje). */
@@ -306,6 +340,16 @@ export class BillIntakeService {
       duplicate,
     };
   }
+}
+
+/** El código del rechazo si el error es de un archivo que no se admite (400 del tipo y del PDF, 413 del tamaño). */
+function rejectionCode(error: unknown): string | null {
+  if (error instanceof FileTooLargeError) return 'FILE_TOO_LARGE';
+  if (error instanceof BadRequestException) {
+    const code = (error.getResponse() as { error?: string }).error;
+    return typeof code === 'string' ? code : 'FILE_REJECTED';
+  }
+  return null;
 }
 
 /** La boleta ya estaba cargada (otra alta se adelantó): índice único o conflicto del alta. */

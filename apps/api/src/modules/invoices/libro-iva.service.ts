@@ -10,14 +10,14 @@ import { periodKey, todayInAR } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AuditService } from '../../common/audit/audit.service';
+import { FileService } from '../../common/files/file.service';
 import { S3Service } from '../../common/media/s3.service';
 import { isSimulated } from './arca/arca-environment';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
 import { buildLibroIvaExcel } from './libro-iva.builder';
-import { libroIvaFileName, libroIvaKey, libroIvaRange } from './libro-iva.paths';
+import { libroIvaFileName, libroIvaRange } from './libro-iva.paths';
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const ENVIRONMENTS: ArcaEnvironmentName[] = ['simulado', 'homologacion', 'produccion'];
 
 export interface LibroIvaItem {
@@ -35,6 +35,8 @@ export interface LibroIvaItem {
   legacy: boolean;
   /** Nombre con el que se baja el archivo: fijo y sin datos del cliente. */
   fileName: string;
+  /** Archivo cifrado del libro (se abre por `GET /files/:id` o por la descarga del libro); `null` en los libros anteriores. */
+  fileId: string | null;
 }
 
 export interface GenerateLibroIvaInput {
@@ -53,7 +55,9 @@ export function defaultLibroEnvironment(): ArcaEnvironmentName {
 /**
  * Los libros IVA Ventas: uno por emisor, período y ambiente, con una versión nueva en cada generación (el archivo
  * anterior se conserva). Un libro presentado no lo regenera el proceso automático y a mano se confirma. El
- * archivo sale por la API (autenticado y auditado): el enlace directo al almacenamiento no se entrega.
+ * archivo se guarda cifrado en el almacén (ADR-0024, propósito `LibroIva`) y sale por la API (autenticado, con el rol de
+ * facturación y registrado): el enlace directo al almacenamiento no se entrega. Los libros anteriores conservan su
+ * clave en el almacenamiento hasta que se migren (S8) y se siguen bajando por la misma ruta.
  */
 @Injectable()
 export class LibroIvaService {
@@ -64,6 +68,7 @@ export class LibroIvaService {
     private readonly tenantContext: TenantContextService,
     private readonly audit: AuditService,
     private readonly s3: S3Service,
+    private readonly files: FileService,
   ) {}
 
   private assertPeriod(period: string) {
@@ -177,9 +182,13 @@ export class LibroIvaService {
       let version = (latest?.version ?? 0) + 1;
       let row: any = null;
       for (let tryNumber = 0; tryNumber < 5 && !row; tryNumber++) {
-        const s3Key = libroIvaKey(tenantId, issuerId, options.environment, period, version);
+        const stored = await this.files.store({
+          purpose: 'LibroIva',
+          ownerId: tenantId,
+          content: buffer,
+          originalName: libroIvaFileName(period, issuer?.cuit ?? null, version, options.environment),
+        });
         try {
-          await this.s3.upload(s3Key, buffer, XLSX_CONTENT_TYPE);
           row = await this.prisma.client.libroIvaExport.create({
             data: {
               tenantId,
@@ -188,13 +197,14 @@ export class LibroIvaService {
               environment: options.environment,
               version,
               rowCount: vouchers.length,
-              s3Key,
-              fileUrl: '',
+              fileId: stored.id,
               generatedAt: new Date(),
             },
             include: { issuer: { select: { businessName: true, cuit: true } } },
           });
         } catch (err: any) {
+          // El archivo ya guardado queda sin libro: se elimina (el almacén conserva la fila hasta la purga).
+          await this.files.remove(stored.id).catch(() => this.logger.warn(`Quedó un archivo de libro sin fila (archivo=${stored.id})`));
           if (err?.code !== 'P2002') throw err;
           const newest = await this.prisma.client.libroIvaExport.findFirst({
             where: { issuerId, period, environment: options.environment },
@@ -231,10 +241,25 @@ export class LibroIvaService {
     return this.toItem(updated);
   }
 
-  /** El archivo de una versión, listo para entregar. Deja registrado quién lo bajó. */
-  async download(id: string): Promise<{ buffer: Buffer; fileName: string }> {
+  /**
+   * Qué entregar de una versión: el archivo cifrado (que abre `FileAccessService`, con su rol, su política y su
+   * registro) o, en un libro anterior al almacén, el contenido que se lee de la clave guardada.
+   */
+  async locate(id: string): Promise<{ row: any; fileId: string | null; fileName: string }> {
     const row = await this.requireRow(id);
-    const buffer = await this.s3.getObject(row.s3Key);
+    if (!row.fileId && !row.s3Key) {
+      throw new NotFoundException({ error: 'LIBRO_IVA_NOT_FOUND', message: 'The book was not found' });
+    }
+    return { row, fileId: row.fileId ?? null, fileName: this.fileNameOf(row) };
+  }
+
+  /** El contenido de un libro anterior al almacén cifrado. */
+  async readLegacy(row: { s3Key: string | null }): Promise<Buffer> {
+    return this.s3.getObject(row.s3Key as string);
+  }
+
+  /** Deja registrado quién lo bajó. */
+  async recordDownload(row: { id: string; period: string; version: number; rowCount: number }): Promise<void> {
     // El enum de la bitácora no tiene "lectura": la descarga queda como un registro creado.
     await this.audit.record(this.prisma.client, {
       action: 'CREATE',
@@ -242,7 +267,6 @@ export class LibroIvaService {
       entityId: row.id,
       metadata: { operation: 'libro-iva-download', period: row.period, version: row.version, rowCount: row.rowCount },
     });
-    return { buffer, fileName: this.fileNameOf(row) };
   }
 
   private async requireRow(id: string) {
@@ -274,6 +298,7 @@ export class LibroIvaService {
       presentedAt: row.presentedAt ?? null,
       legacy: Boolean(row.legacy),
       fileName: this.fileNameOf(row),
+      fileId: row.fileId ?? null,
     };
   }
 }
