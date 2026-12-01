@@ -29,6 +29,8 @@ export interface BankAccount {
   alias?: string | null;
   holder?: string | null;
   isDefault: boolean;
+  /** Cuenta quitada (ADR-0020): un locador que ya la tenía la sigue mostrando, marcada. */
+  deletedAt?: string | null;
 }
 
 export interface ContractLessor {

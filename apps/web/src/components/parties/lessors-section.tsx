@@ -67,9 +67,13 @@ export function LessorsSection({ contract, lessors, legacyOwners, canEdit, onSav
       header: t('columns.account'),
       render: (l) =>
         l.bankAccount ? (
-          [l.bankAccount.currency, l.bankAccount.bankName, l.bankAccount.alias ?? l.bankAccount.cbu?.slice(-6)]
-            .filter(Boolean)
-            .join(' · ')
+          <>
+            {[l.bankAccount.currency, l.bankAccount.bankName, l.bankAccount.alias ?? l.bankAccount.cbu?.slice(-6)]
+              .filter(Boolean)
+              .join(' · ')}
+            {/* Cuenta quitada después de elegirla: el locador la sigue nombrando como historia. */}
+            {l.bankAccount.deletedAt ? <span className="ml-1 text-[var(--color-muted)]">{t('accountDeleted')}</span> : null}
+          </>
         ) : l.bankAccountId ? (
           // Elegida pero sin datos: la política de lectura le oculta las cuentas al rol (no es «sin cuenta»).
           <span className="text-[var(--color-muted)]">{t('accountHidden')}</span>
