@@ -7770,3 +7770,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** todas las respuestas con `Content-Disposition` mandan `Cache-Control: no-store`.
 - **Prueba de regresión:** CP-3799 a CP-3801.
 - **Evidencia rojo/verde:** verde en local (1 dic).
+## DEF-720 — El rol de solo lectura podía abrir el Libro IVA por su id de archivo
+
+- **Requisito afectado:** acceso al Libro IVA (solo roles de facturación) y almacén de archivos (ADR-0024).
+- **Origen:** conectar el Libro IVA al almacén (S7).
+- **Casos que lo detectan:** CP-3973, CP-3982.
+- **Severidad:** media (el libro lista a los receptores y sus importes; Lectura no puede listarlo ni bajarlo por su ruta).
+- **Resultado obtenido:** la regla del propósito `LibroIva` incluía a Lectura (`BILLING_READ_ROLES`) mientras que `GET /invoices/libro-iva` y su descarga son de Admin, Gerente y Liquidaciones: con el id del archivo, Lectura lo habría abierto por `GET /files/:id`.
+- **Causa raíz:** la regla del propósito se escribió antes de que ningún flujo usara el almacén y copió la de las boletas.
+- **Corrección:** `LibroIva` usa `BILLING_ROLES`; la boleta conserva a Lectura, como su cola de revisión.
+- **Prueba de regresión:** CP-3973 y CP-3982.
+- **Evidencia rojo/verde:** la matriz de `file-access.policy.spec.ts` esperaba a Lectura en el libro y pasó a esperarla afuera; el e2e de CP-3982 da 403 a Lectura por las dos rutas (1 dic, local).
+
+## DEF-721 — Las boletas recibidas por correo se guardaban y se leían sin revisar el PDF
+
+- **Requisito afectado:** boletas que llegan por correo de remitentes externos (ADR-0018, ADR-0024).
+- **Origen:** revisión del PR #284 (condición previa a S7).
+- **Casos que lo detectan:** CP-3970, CP-3974 a CP-3976.
+- **Severidad:** alta (cualquiera que escriba a la casilla de boletas hacía que el servidor leyera y guardara su PDF; quien lo abriera con un lector de escritorio recibía un archivo no revisado).
+- **Resultado obtenido:** el PDF se guardaba en claro con solo comprobar la firma y se le extraía el texto antes de cualquier revisión; un PDF cifrado, con acciones o con adjuntos entraba igual.
+- **Causa raíz:** el circuito de boletas escribía en el almacenamiento anterior y no pasaba por `FileService`.
+- **Corrección:** el PDF entra por `FileService` (propósito `BillPdf`: revisión de la estructura y de pdf.js, tope de 5 MB, límite por minuto) antes de leerlo; lo que no pasa queda en revisión sin archivo (`FILE_REJECTED`) y sin extraer texto. Los pies de boleta con `mailto:` se admiten solo en un enlace y con parámetros seguros, para no dejar afuera boletas legítimas.
+- **Prueba de regresión:** CP-3970, CP-3971, CP-3974 a CP-3976.
+- **Evidencia rojo/verde:** el circuito anterior no tenía revisión que pudiera fallar, así que no hay un rojo ejecutable de antes; los casos nuevos pasan (1 dic, local): un PDF con `/JavaScript` por correo queda en revisión sin archivo ni texto leído.
+
+## DEF-722 — El aviso del Libro IVA llevaba a «Facturas» y no al libro
+
+- **Requisito afectado:** aviso del libro generado el primer día del mes.
+- **Origen:** conectar el Libro IVA al almacén (S7).
+- **Casos que lo detectan:** CP-3979.
+- **Severidad:** baja.
+- **Resultado obtenido:** el botón «Ver» del aviso abría `/invoices`, donde no se baja el libro; el texto del aviso nombraba la pantalla correcta pero sin enlace.
+- **Causa raíz:** el mapa de pantallas de los avisos apuntaba el tipo `LibroIvaExport` a una pantalla vieja.
+- **Corrección:** lleva a `/configuracion/fiscal?tab=libroIva&period=AAAA-MM` (el aviso trae el período como identificador).
+- **Prueba de regresión:** CP-3979.
+- **Evidencia rojo/verde:** el caso esperaba `/invoices` y pasó a esperar la pantalla fiscal (1 dic, local).

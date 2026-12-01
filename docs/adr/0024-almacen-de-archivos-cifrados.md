@@ -4,9 +4,10 @@
 
 Aceptado. Entran el almacén (tabla `stored_files`, bucket privado, clave opaca), la descarga autenticada
 `GET /api/files/:id` con su registro de accesos de solo inserción, el recurso `persons.files` de la política de
-lectura y la detección de tipo por contenido. Los documentos de persona y las fotos de propiedades (con su copia pública) ya
-guardan en el almacén (ver las adendas «documentos de persona» y «fotos de propiedades»); los del contrato, las fotos de
-reclamos, el Libro IVA y las boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Los
+lectura y la detección de tipo por contenido. Los documentos de persona, las fotos de propiedades (con su copia pública), el
+Libro IVA que genera el sistema y los PDF de boletas ya guardan en el almacén (ver las adendas «documentos de persona» y
+«fotos de propiedades» y la de 1 de diciembre; el Libro IVA y las boletas son S7); los del contrato y las fotos de reclamos
+se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Los
 documentos de persona cargados antes del almacén se siguen leyendo con su dirección directa, solo para quien puede abrir
 los archivos, hasta que el procedimiento de migración los pase.** Las tres pasadas de la revisión de seguridad del pedido (#284)
 cambiaron la revisión de los PDF, la memoria y el envío de las descargas, el registro y varias restricciones; este
@@ -118,9 +119,11 @@ versionada; falta dónde se guardan los objetos, cómo se leen y quién puede.
 
   Los rechazos dicen la causa (`cause`: `encrypted`, `actions`, `attachments`, `xfa`, `unverifiable`) y un mensaje
   que le dice al usuario qué hacer (quitar la contraseña, imprimirlo de nuevo como PDF). Las boletas (S7), que llegan
-  de empresas de servicios, tendrán que decidir su propia regla: rechazarlas deja la boleta sin cargar. `mailto:` se
-  rechaza; admitirlo queda para el pedido de las boletas, solo en un enlace, con a lo sumo `subject`, `body`, `cc` y
-  `bcc` y sin saltos de línea. Cada PDF ocupa un hilo: se admiten 20 por minuto por usuario y 60 por inmobiliaria
+  de empresas de servicios, usan la misma regla estricta (cifrado y contenido activo se rechazan) pero el documento
+  que no pasa no se pierde: queda en revisión sin archivo (`FILE_REJECTED`) y sin extraerle el texto. `mailto:` se
+  rechaza en todo propósito salvo las boletas, que lo admiten solo en un enlace (nunca en `/OpenAction` ni en un
+  evento), con a lo sumo `subject`, `body`, `cc` y `bcc` (también escritos con `%`) y sin saltos de línea
+  (`pdf-links.ts`, que comparten el analizador y la opinión de pdf.js). Cada PDF ocupa un hilo: se admiten 20 por minuto por usuario y 60 por inmobiliaria
   (429 `PDF_UPLOAD_RATE_LIMITED`).
 - **Topes**, en memoria (el cifrado es de una pasada, ADR-0021): 10 MB para imágenes; para un PDF, según el
   propósito: 10 MB un documento de persona (un DNI, recibos, una garantía), 15 MB un contrato escaneado de muchas
@@ -282,7 +285,15 @@ llegan por correo de remitentes externos (S7)— hace falta, en el pedido que lo
 3. **Ampliar la prueba diferencial**: comparar también los valores (direcciones, destinos, acciones siguientes), no
    solo la forma, y sumar al cuerpo de casos PDF reales de ese flujo.
 
-Hasta entonces, ningún flujo guarda PDF en el almacén.
+**Estado en S7 (boletas por correo).** El pedido conecta las boletas con la revisión completa y con `mailto:` según
+lo pedido, pero **no** cumple las condiciones 1 y 2: no se normaliza el PDF (la imagen no trae `qpdf`) y no se probó
+con un lector de escritorio. Lo que sí hace: ninguna boleta se lee ni se guarda antes de la revisión; el rechazo no
+pierde la boleta (queda en revisión); el archivo se entrega solo como descarga (`attachment`, `nosniff`, CSP
+`sandbox`) a Admin, Gerente, Liquidaciones y Lectura de la misma inmobiliaria, con registro de cada apertura; y la
+prueba diferencial ya compara las direcciones de los enlaces y de los marcadores con la misma regla que el
+analizador. **Queda como riesgo residual abierto**: un PDF armado para un lector de escritorio que pase la revisión lo
+abriría quien lo descargue. Cerrarlo (normalizar con `qpdf` en `Dockerfile.api` y probar con Acrobat) es la condición
+para dejar de aceptar el riesgo y para S3 (documentos de persona).
 
 ## Adenda: documentos de persona sobre el almacén
 
@@ -393,7 +404,8 @@ Las fotos de propiedades son el primer flujo del usuario que guarda en el almac�
 - El build deja dos archivos, `dist/main.js` y `dist/pdf-inspector.worker.js`, y la imagen tiene que llevar los dos: sin
   el segundo, la salud responde 503 (`pdf: unavailable`) y el despliegue no reemplaza al que funciona.
 - El pedido que conecte una subida de PDF al almacén tiene que cumplir antes las «Condiciones previas a conectar una
-  subida» (normalizar, probar con lectores de escritorio y ampliar la prueba diferencial).
+  subida» (normalizar, probar con lectores de escritorio y ampliar la prueba diferencial); S7 las dejó parcialmente
+  abiertas, como dice «Estado en S7».
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK
   fuera del almacén; se achica en cada mudanza y queda vacía cuando se retiren las direcciones.
 

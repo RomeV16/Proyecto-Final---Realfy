@@ -18,7 +18,7 @@ en el nombre del repositorio.
 | `api` | Backend NestJS. Expone todo bajo el prefijo `/api`. | `Dockerfile.api`, configurado por `apps/api/railway.json` |
 | `web` | Frontend Next.js con salida `standalone`. | `Dockerfile.web`, configurado por `apps/web/railway.json` |
 | `db` | PostgreSQL 16. Base única para todas las inmobiliarias. | Servicio de base de datos del proveedor |
-| `storage` | Almacenamiento de objetos compatible con S3: fotos de propiedades, documentos de personas, adjuntos de reclamos, PDF de boletas y Libro IVA. | MinIO como servicio del mismo proyecto (ver «Almacenamiento (MinIO)») |
+| `storage` | Almacenamiento de objetos compatible con S3: fotos de propiedades, documentos de personas, adjuntos de reclamos y, los anteriores al almacén cifrado, PDF de boletas y Libro IVA. | MinIO como servicio del mismo proyecto (ver «Almacenamiento (MinIO)») |
 
 Los dos servicios de aplicación se construyen desde la raíz del mismo repositorio;
 lo que los distingue es el archivo de configuración que cada uno tiene asignado. En
@@ -409,10 +409,13 @@ Desde este cambio existe el almacén de archivos privados (ADR-0024): cada archi
 clave de datos en un bucket privado aparte, con una clave opaca `v1/<inmobiliaria>/<archivo>`, y se lee solo por
 `GET /api/files/:id`, que comprueba la inmobiliaria, el origen del pedido, el rol, la política de lectura y la
 entidad dueña, y deja una fila en `sensitive_access_logs` por cada apertura concedida y por los rechazos (el detalle de
-qué se registra y qué no está en `docs/api.md`, «Archivos privados»). Hoy ningún flujo guarda todavía ahí: los
-documentos de persona, las fotos de reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los
-pedidos siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes» (los documentos de persona
-ya cargados los sigue viendo todo rol que ve la ficha: el permiso `persons.files` todavía no los alcanza).
+qué se registra y qué no está en `docs/api.md`, «Archivos privados»). Guardan ahí el Libro IVA que genera el sistema
+y los PDF de boletas (subidos o recibidos por correo); los documentos de persona, las fotos de reclamos y de
+propiedades pasan de a uno en los pedidos siguientes y, mientras tanto, siguen como describe «Almacenamiento de
+imágenes» (los documentos de persona ya cargados los sigue viendo todo rol que ve la ficha: el permiso
+`persons.files` todavía no los alcanza). Los libros y las boletas anteriores conservan su clave en el almacenamiento
+anterior y se siguen viendo (el libro por la API, la boleta por un enlace temporal) hasta que la migración de
+archivos (S8) los pase al almacén; a partir de entonces el aviso del libro ya no lleva ninguna dirección.
 
 **Variables** (servicio `api`):
 
@@ -1233,10 +1236,10 @@ Hoy se leen así:
 
 | Archivo | Cómo se lee |
 |---|---|
-| PDF de boletas (`bill-documents/<inmobiliaria>/<sha256>.pdf`) | URL firmada que vence a los 10 minutos, pedida a la API. Es lo único que se firma. |
+| PDF de boletas anteriores al almacén cifrado (`bill-documents/<inmobiliaria>/<sha256>.pdf`) | URL firmada que vence a los 10 minutos, pedida a la API. Es lo único que se firma. Las boletas nuevas están en el almacén cifrado y se abren por `GET /files/:id`. |
 | Fotos de propiedades nuevas | Cifradas en el bucket privado (`v1/<inmobiliaria>/<archivo>`); el personal las lee por `GET /api/files/:id` con su sesión. Solo mientras la propiedad está publicada hay una copia en claro en `realfy-public` (`m/<uuid>.jpg` y `m/<uuid>-t.jpg`), que se retira al dejar de estarlo. |
 | Fotos de propiedades anteriores (`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` y `thumb.jpg`) | URL directa y permanente (`S3_ENDPOINT/<bucket>/<clave>`), guardada en la base. Es lo único que el bucket deja leer sin firma. Se migran al almacén con `ops:migrate-files` (S8). |
-| Documentos de persona (DNI y otros), adjuntos y fotos de reclamos del personal y del portal, Libro IVA | URL directa y permanente guardada en la base (en el caso del Libro IVA, también escrita en el aviso). No se firma: con la política del bucket de abajo, un pedido anónimo a esa URL da 403. |
+| Documentos de persona (DNI y otros), adjuntos y fotos de reclamos del personal y del portal, Libro IVA anterior al almacén cifrado | URL directa y permanente guardada en la base. No se firma: con la política del bucket de abajo, un pedido anónimo a esa URL da 403. El Libro IVA nuevo está en el almacén cifrado (la API lo entrega autenticado) y su aviso no lleva dirección. |
 
 Como los enlaces de las fotos son permanentes y no se firman, el frontend no puede
 usar el optimizador de imágenes de Next.js sobre ellos: el host no se conoce al

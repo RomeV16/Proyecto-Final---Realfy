@@ -1119,7 +1119,8 @@ planilla, con un enlace para revisarlas.
    que quedó en revisión, escrito en palabras (por ejemplo «Ningún servicio cargado tiene
    esa cuenta», «La lectura no es lo bastante confiable para cargarla sola») y las
    boletas que dio de alta, con enlace al documento.
-3. **Revisar.** Al abrir un documento el PDF original se ve a un lado y, al otro, lo que
+3. **Revisar.** Al abrir un documento el PDF original se abre o se descarga desde el enlace de
+   un lado (se guarda cifrado y solo lo abre quien tiene acceso, con su sesión) y, al otro, lo que
    se leyó: proveedor, cuenta, servicio sugerido, avisos de la lectura y cada boleta
    (período, cuota, importe y vencimiento). Los documentos en revisión ofrecen dos
    acciones.
@@ -1876,7 +1877,8 @@ pestañas que puede usar):
   por cuenta de un locador va a su libro y no al de la inmobiliaria), generado solo el
   primer día del mes siguiente. *Generar libro* arma el de un mes y cada generación
   guarda una **versión nueva** (la anterior se conserva); *Descargar* baja el archivo
-  de Excel de esa versión. El libro lista a quién se le vendió, convierte los importes
+  de Excel de esa versión (se guarda cifrado y solo lo abren Admin, Gerente y Liquidaciones). El aviso
+  del libro generado lleva a esta pantalla. El libro lista a quién se le vendió, convierte los importes
   a pesos con la cotización de cada comprobante y las notas de crédito restan. Un libro
   de pruebas (simulado u homologación) lo dice en la lista y en la hoja, y los libros
   generados antes del cambio de emisores y ambientes figuran *Anterior al cambio* y no se
