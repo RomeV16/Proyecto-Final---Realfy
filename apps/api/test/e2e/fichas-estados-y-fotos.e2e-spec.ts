@@ -3,7 +3,7 @@ import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { MediaService } from '../../src/common/media/media.service';
+import sharp from 'sharp';
 import { PropertiesService } from '../../src/modules/properties/properties.service';
 import { ContractsService } from '../../src/modules/contracts/contracts.service';
 import * as removable from '../../src/common/errors/assert-person-removable';
@@ -53,23 +53,15 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
   let prisma: PrismaService;
   let token: string;
 
+  let jpeg: Buffer;
+
   beforeAll(async () => {
+    jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: 90, g: 120, b: 200 } } })
+      .jpeg()
+      .toBuffer();
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
-    // No hay almacenamiento en las pruebas: el procesamiento y el borrado de archivos se simulan.
-    const media = app.get(MediaService);
-    jest.spyOn(media, 'processAndUpload').mockImplementation(async (_file, prefix: string) => ({
-      originalKey: `${prefix}/original.jpg`,
-      thumbnailKey: `${prefix}/thumb.jpg`,
-      url: `http://archivos.test/${prefix}/original.jpg`,
-      thumbnailUrl: `http://archivos.test/${prefix}/thumb.jpg`,
-      width: 10,
-      height: 10,
-      sizeBytes: 1,
-    }));
-    jest.spyOn(media, 'deleteMedia').mockResolvedValue(undefined);
-
     // La barrera cruza los pedidos en dos puntos: al entrar a la sección crítica y en medio de la normalización.
     const proto = PropertiesService.prototype as any;
     const lock = proto.lockProperty;
@@ -264,7 +256,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       http()
         .post(`/api/properties/${propertyId}/media`)
         .set(auth())
-        .attach('file', Buffer.from('x'), { filename: name, contentType: 'image/jpeg' });
+        .attach('file', jpeg, { filename: name, contentType: 'image/jpeg' });
 
     const gallery = async (propertyId: string) =>
       rawPrisma().propertyMedia.findMany({ where: { propertyId }, orderBy: { sortOrder: 'asc' } });

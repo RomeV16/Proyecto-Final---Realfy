@@ -4,11 +4,11 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { PublicMediaService } from '../../common/files/public-media.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ensureRole } from '../persons/person-roles.service';
 import { randomUUID } from 'node:crypto';
 import {
-  ListingStatus,
   MICROSITE_PORTAL_KEY,
   resolveOperationalDefaults,
   PublicPropertyFilterSchema,
@@ -26,6 +26,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { InboxIngestService } from '../inbox/inbox-ingest.service';
+import { liveListingWhere } from '../listings/publication-state';
 import { lockLivePipeline } from '../pipelines/pipeline-lock';
 
 /**
@@ -48,6 +49,18 @@ const PROPERTY_LIST_SELECT = {
   garages: true,
 } as const;
 
+/** Solo las fotos que ya tienen su copia pública (las del almacén cifrado) o son anteriores a él. */
+const PUBLIC_MEDIA_WHERE = { OR: [{ fileId: null }, { file: { is: { publicKey: { not: null as null | string } } } }] };
+
+const PUBLIC_MEDIA_SELECT = {
+  url: true,
+  thumbnailUrl: true,
+  isPrimary: true,
+  fileId: true,
+  file: { select: { publicKey: true } },
+  thumbFile: { select: { publicKey: true } },
+} as const;
+
 @Injectable()
 export class PublicService {
   private readonly logger = new Logger(PublicService.name);
@@ -55,6 +68,7 @@ export class PublicService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inbox: InboxIngestService,
+    private readonly publicMedia: PublicMediaService,
   ) {}
 
   // ─── Properties: List ─────────────────────────────────
@@ -90,10 +104,10 @@ export class PublicService {
             select: { operationType: true, price: true, currency: true },
           },
           media: {
+            where: PUBLIC_MEDIA_WHERE,
             orderBy: { sortOrder: 'asc' },
-            select: { url: true, thumbnailUrl: true, isPrimary: true },
+            select: PUBLIC_MEDIA_SELECT,
           },
-          _count: { select: { media: true } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip,
@@ -146,8 +160,9 @@ export class PublicService {
               select: { operationType: true, price: true, currency: true },
             },
             media: {
+              where: PUBLIC_MEDIA_WHERE,
               orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-              select: { url: true, thumbnailUrl: true, sortOrder: true, isPrimary: true },
+              select: { ...PUBLIC_MEDIA_SELECT, sortOrder: true },
             },
           },
         })
@@ -176,12 +191,10 @@ export class PublicService {
         exposure.showMap && p.latitude != null && p.longitude != null
           ? { lat: Math.round(p.latitude * 1000) / 1000, lng: Math.round(p.longitude * 1000) / 1000 }
           : null,
-      media: property.media.map((m: any) => ({
-        url: m.url,
-        thumbnailUrl: m.thumbnailUrl,
-        sortOrder: m.sortOrder,
-        isPrimary: m.isPrimary,
-      })),
+      media: property.media.map((m: any) => {
+        const photo = this._photoOf(m);
+        return { url: photo.url, thumbnailUrl: photo.thumbnailUrl, sortOrder: m.sortOrder, isPrimary: m.isPrimary };
+      }),
     };
   }
 
@@ -319,8 +332,7 @@ export class PublicService {
       where: {
         tenantId,
         portal: MICROSITE_PORTAL_KEY,
-        status: ListingStatus.Publicado,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        ...liveListingWhere(new Date()),
         ...(opts.operation ? { operationType: opts.operation } : {}),
       },
       select: { propertyId: true, operationType: true },
@@ -352,11 +364,28 @@ export class PublicService {
     };
   }
 
+  // ─── Private: foto pública ────────────────────────────
+
+  /**
+   * Las direcciones de una foto del micrositio. Una foto del almacén cifrado se muestra con su copia pública (la
+   * tiene mientras la propiedad está publicada); una anterior al almacén, con la dirección que ya tenía.
+   */
+  private _photoOf(m: any): { url: string | null; thumbnailUrl: string | null } {
+    if (m.fileId) {
+      return {
+        url: this.publicMedia.publicUrl(m.file?.publicKey),
+        thumbnailUrl: this.publicMedia.publicUrl(m.thumbFile?.publicKey ?? m.file?.publicKey),
+      };
+    }
+    return { url: m.url ?? null, thumbnailUrl: m.thumbnailUrl ?? null };
+  }
+
   // ─── Private: shape a property row into the public list/detail item ────
 
   private _toListItem(row: any) {
     const availableOp = row.operations?.[0];
     const primaryMedia = row.media?.find((m: any) => m.isPrimary) ?? row.media?.[0] ?? null;
+    const cover = primaryMedia ? this._photoOf(primaryMedia) : null;
 
     return {
       id: row.id,
@@ -373,8 +402,8 @@ export class PublicService {
       bedrooms: row.bedrooms,
       bathrooms: row.bathrooms,
       garages: row.garages,
-      coverUrl: primaryMedia ? primaryMedia.thumbnailUrl ?? primaryMedia.url : null,
-      mediaCount: row._count?.media ?? row.media?.length ?? 0,
+      coverUrl: cover ? (cover.thumbnailUrl ?? cover.url) : null,
+      mediaCount: row.media?.length ?? 0,
     };
   }
 

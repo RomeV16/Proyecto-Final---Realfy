@@ -527,6 +527,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-740 | Una edición parcial de la identidad leía la ficha fuera de la transacción y podía pisar un CUIT o un DNI corregido al mismo tiempo | Baja | — | CP-4145 | — | Corregido (1 dic) |
 | DEF-741 | `/api/health`, público, informaba cuántas personas y cuentas tiene toda la plataforma pendientes de cifrar | Baja | — | CP-4148 | — | Corregido (1 dic) |
 
+| DEF-776 | Las fotos de propiedades que no estaban publicadas se podían leer con su dirección directa | Alta | — | CP-4386, CP-4387, CP-4391 | — | Corregido (1 dic) |
+| DEF-777 | Una foto de propiedad seguía abierta al despublicar el aviso, alquilar la propiedad, vencer el aviso o eliminarla | Alta | — | CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400 | — | Corregido (1 dic) |
+
 ---
 
 ## Contraste rojo / verde
@@ -7393,3 +7396,27 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la lectura sin máscara deja una fila `View` (`persons.bankAccounts`, la persona como sujeto). No se registra cada `GET /persons/:id`: la máscara por rol ya decide qué se ve.
 - **Prueba de regresión:** CP-4414, CP-4418.
 - **Evidencia rojo/verde:** antes del cambio, el registro quedaba vacío. Ejecutado en local (1 dic).
+
+## DEF-776 — Las fotos de propiedades sin publicar se podían leer con su dirección directa
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión de seguridad de documentos, fotos de propiedades.
+- **Casos que lo detectan:** CP-4386, CP-4387, CP-4391.
+- **Severidad:** alta.
+- **Resultado obtenido:** la política anónima del bucket dejaba leer todo `*/properties/*`: las fotos de interiores de una propiedad, publicada o no, alquilada o no, se leían con una dirección directa y permanente guardada en la base y entregada a cualquier rol.
+- **Causa raíz:** las fotos se guardaban en claro en un único bucket cuya política anónima no distinguía lo publicado.
+- **Corrección:** el original y la miniatura se guardan cifrados en el bucket privado y se leen solo por `GET /files/:id` con la sesión; el bucket público solo tiene la copia en claro, con una clave al azar, de las fotos de propiedades publicadas (`PublicMediaService`).
+- **Prueba de regresión:** CP-4386, CP-4387, CP-4391.
+- **Evidencia rojo/verde:** antes del cambio la respuesta de subida traía la dirección directa y no había forma de que una foto no publicada dejara de leerse. Ejecutado en local (1 dic).
+
+## DEF-777 — Una foto de propiedad seguía abierta después de dejar de estar publicada
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión de seguridad de documentos, fotos de propiedades.
+- **Casos que lo detectan:** CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400.
+- **Severidad:** alta.
+- **Resultado obtenido:** al pausar o vencer el aviso, alquilar o suspender la operación o eliminar la propiedad, las fotos seguían legibles con su dirección, porque la lectura nunca dependía del estado de la publicación.
+- **Causa raíz:** no existía el concepto de «publicada» para las fotos; solo lo evaluaba el micrositio al armar su listado.
+- **Corrección:** `listings/publication-state.ts` fija la regla (un aviso vigente de una operación disponible, de cualquier portal) y `PublicMediaService.syncProperty` retira las copias públicas al cambiar los avisos, el estado de la operación, las fotos o la propiedad, y una pasada cada 15 minutos cubre los vencimientos y los cambios que no pasan por la propiedad. Cada publicación nueva genera claves nuevas.
+- **Prueba de regresión:** CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).

@@ -9749,7 +9749,10 @@
    "copyPhotoLinks": "Copy photo links",
    "copyAll": "Copy title and description",
    "copied": "Copied",
-   "copyFailed": "We could not copy: select the text and copy it by hand."
+   "copyFailed": "We could not copy: select the text and copy it by hand.",
+   "privatePhotosNote": "Photos without a link are private: download them and upload them to the portal by hand. Public links appear once the ad is published.",
+   "downloadPhoto": "Download photo {position}",
+   "downloadFailed": "We could not download the photo."
   },
   "overview": {
    "title": "Listings",

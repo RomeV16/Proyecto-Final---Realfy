@@ -272,8 +272,14 @@ las coordenadas y, si la propiedad es una unidad, el edificio al que pertenece
 hasta la última comodidad.
 
 Guardada la propiedad, el detalle (`/properties/[id]`) es donde se completa el
-resto. Ahí se suben las fotos (se pueden elegir varias a la vez), que el servidor
-redimensiona a un original de 1920 píxeles de ancho y una miniatura de 400. La
+resto. Ahí se suben las fotos (se pueden elegir varias a la vez; JPEG, PNG o WebP),
+que el servidor redimensiona a un original de 1920 píxeles de ancho y una miniatura de 400.
+Las fotos son privadas: se guardan cifradas y solo las ve el personal con su sesión. Una
+foto se hace pública (con una copia en claro) únicamente mientras la propiedad está
+publicada, es decir, mientras tiene un aviso *Publicado* y vigente, en el micrositio o en
+cualquier portal, y su operación está *Disponible*; al pausar el aviso, vencerlo, alquilar o
+suspender la operación o eliminar la propiedad, la copia pública se retira (el navegador
+puede seguir mostrándola hasta una hora por su memoria). La
 primera foto es la portada: se cambia con *Establecer como principal* y las
 fotos se reordenan arrastrándolas o con los botones *Mover antes* y *Mover
 después*; si se elimina la portada, la siguiente pasa a serlo. En
@@ -350,7 +356,10 @@ el texto listo y lleva el registro de qué está publicado y dónde.
    escrito en la descripción y, mientras la inmobiliaria no cambie la
    configuración, muestra solo la zona y nunca la calle ni la altura. Si algo se
    acortó o falta (fotos, precio), el diálogo lo avisa arriba.
-2. **Publicar en el portal** con ese texto y esas fotos, a mano.
+2. **Publicar en el portal** con ese texto y esas fotos, a mano. Las fotos de una propiedad
+   ya publicada tienen un enlace público que se puede copiar. Las de una propiedad que
+   todavía no se publicó son privadas y no tienen enlace: el diálogo ofrece *Descargar foto*
+   para subirlas al portal a mano.
 3. **Registrar el aviso.** El botón *Editar* de la fila (Admin, Gerente, Ventas y
    Marketing) pasa el estado a *Publicado* y guarda la dirección del aviso o su
    código (si el portal tiene plantilla de dirección, con el código alcanza), la

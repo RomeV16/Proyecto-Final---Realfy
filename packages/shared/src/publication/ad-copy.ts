@@ -71,7 +71,13 @@ const OPERATION_LABELS: Record<string, string> = {
 
 export interface AdPhotoInput {
   id: string;
-  url: string;
+  /**
+   * Dirección pública de la foto: solo la tiene una foto con copia pública (propiedad publicada) o una anterior al
+   * almacén cifrado. Una foto privada no tiene dirección: el personal la descarga por su `fileId`.
+   */
+  url: string | null;
+  /** Archivo del almacén cifrado, si la foto ya está en él. */
+  fileId?: string | null;
   sortOrder: number;
   isPrimary: boolean;
 }
@@ -118,7 +124,7 @@ export interface AdCopyResult {
   description: string;
   limits: AdLimits;
   /** Las fotos que el portal admite, en el orden en que conviene subirlas. */
-  photos: { id: string; url: string; position: number }[];
+  photos: { id: string; url: string | null; fileId: string | null; position: number }[];
   omittedPhotos: number;
   warnings: AdCopyWarning[];
 }
@@ -305,7 +311,7 @@ export function buildAdCopy(input: AdCopyInput, options: AdCopyOptions): AdCopyR
     title,
     description,
     limits,
-    photos: kept.map((p, i) => ({ id: p.id, url: p.url, position: i + 1 })),
+    photos: kept.map((p, i) => ({ id: p.id, url: p.url, fileId: p.fileId ?? null, position: i + 1 })),
     omittedPhotos: ordered.length - kept.length,
     warnings,
   };

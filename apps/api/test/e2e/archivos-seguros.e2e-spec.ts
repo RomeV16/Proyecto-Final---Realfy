@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { PropertyType } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { S3Service } from '../../src/common/media/s3.service';
-import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, testObjectStorage } from '../helpers/test-utils';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n');
@@ -102,37 +102,38 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
     req.attach('file', content, { filename, contentType });
 
   describe('POST /properties/:id/media', () => {
-    it('CP-1644 — con nombres maliciosos la clave es <inmobiliaria>/properties/<propiedad>/<foto>/…', async () => {
+    it('CP-1644 — con nombres maliciosos la clave del almacén es v1/<inmobiliaria>/<archivo>, sin nada del nombre', async () => {
       const s = await setup('media-nombres');
       for (const name of MALICIOUS_NAMES) {
-        send.mockClear();
+        testObjectStorage.objects.clear();
         await attach(
           request(app.getHttpServer()).post(`/api/properties/${s.property.id}/media`).set(s.auth),
           png,
           name,
           'image/png',
         ).expect(201);
-        expect(keys()).toHaveLength(2);
-        for (const key of keys()) {
-          expect(key).toMatch(new RegExp(`^${s.tenantId}/properties/${s.property.id}/${UUID}/(original|thumb)\\.jpg$`));
+        const stored = [...testObjectStorage.objects.keys()];
+        expect(stored).toHaveLength(2);
+        for (const key of stored) {
+          expect(key).toMatch(new RegExp(`^private:v1/${s.tenantId}/${UUID}$`));
         }
       }
     });
 
-    it('CP-1635 — GIF, TIFF y AVIF se aceptan como foto y salen como JPEG con claves de ids', async () => {
+    it('CP-1635 — GIF, TIFF y AVIF ya no se aceptan como foto: el almacén admite JPEG, PNG y WebP (ADR-0024) y no guarda nada', async () => {
       const s = await setup('media-formatos');
       const base = { create: { width: 16, height: 16, channels: 3 as const, background: '#336699' } };
+      testObjectStorage.objects.clear();
       for (const content of [await sharp(base).gif().toBuffer(), await sharp(base).tiff().toBuffer(), await sharp(base).avif().toBuffer()]) {
-        send.mockClear();
-        await attach(
+        const res = await attach(
           request(app.getHttpServer()).post(`/api/properties/${s.property.id}/media`).set(s.auth),
           content,
           'foto.bin',
           'image/gif',
-        ).expect(201);
-        expect(keys()).toHaveLength(2);
-        expect(keys().every((k) => k.endsWith('.jpg'))).toBe(true);
+        ).expect(400);
+        expect(res.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
       }
+      expect(testObjectStorage.objects.size).toBe(0);
     });
 
     it('CP-1645 — un PDF, un SVG o HTML declarados como imagen dan 400 y no suben nada', async () => {

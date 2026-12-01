@@ -3,6 +3,7 @@ import { PropertiesService } from './properties.service';
 interface Media {
   id: string;
   propertyId: string;
+  fileId?: string | null;
   sortOrder: number;
   isPrimary: boolean;
   createdAt: Date;
@@ -36,24 +37,33 @@ function createFixture(initial: Media[]) {
     $queryRaw: jest.fn(async () => [{ id: 'p1' }]),
     $transaction: jest.fn(async (fn: (tx: any) => Promise<unknown>) => fn(client)),
   };
-  const media = {
-    deleteMedia: jest.fn(async () => undefined),
-    processAndUpload: jest.fn(async () => ({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 })),
+  // Una foto anterior al almacén se borra con el viejo `deleteMedia`; una del almacén, con `files.remove`.
+  const media = { deleteMedia: jest.fn(async () => undefined) };
+  const files = {
+    store: jest.fn(async () => ({ id: 'file-1', thumbnailId: 'file-1-t' })),
+    remove: jest.fn(async () => undefined),
   };
+  const publicMedia = { syncPropertyQuietly: jest.fn(async () => undefined) };
   const audit = { record: jest.fn(async () => undefined) };
   const service = new PropertiesService(
     { client } as any,
     { getTenantId: () => 't1' } as any,
     media as any,
+    files as any,
+    publicMedia as any,
     audit as any,
   );
   client.property = { findFirst: jest.fn(async () => ({ id: 'p1' })) };
-  return { service, rows, media, audit, client };
+  client.storedFile = {
+    findFirstOrThrow: jest.fn(async () => ({ sizeBytes: 100, width: 10, height: 8, mimeType: 'image/jpeg' })),
+  };
+  return { service, rows, media, files, publicMedia, audit, client };
 }
 
-const media = (id: string, sortOrder: number, isPrimary = false): Media => ({
+const media = (id: string, sortOrder: number, isPrimary = false, fileId: string | null = null): Media => ({
   id,
   propertyId: 'p1',
+  fileId,
   sortOrder,
   isPrimary,
   createdAt: new Date(2026, 0, sortOrder + 1),
@@ -94,14 +104,14 @@ describe('imágenes de la propiedad: portada y orden', () => {
   });
 
   it('CP-2155 — borrar una foto la quita primero de la base, la audita y recién después borra el archivo', async () => {
-    const { service, media: storage, audit, client } = createFixture([media('a', 0, true), media('b', 1)]);
+    const { service, files, audit, client } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
     const order: string[] = [];
     client.$transaction.mockImplementationOnce(async (fn: any) => {
       const result = await fn(client);
       order.push('base');
       return result;
     });
-    storage.deleteMedia.mockImplementationOnce(async () => {
+    files.remove.mockImplementationOnce(async () => {
       order.push('archivo');
     });
     await service.deleteMedia('p1', 'b');
@@ -110,12 +120,12 @@ describe('imágenes de la propiedad: portada y orden', () => {
   });
 
   it('CP-2155 — si el archivo no se puede borrar, la foto igual queda dada de baja y el archivo huérfano se registra con su clave', async () => {
-    const { service, rows, media: storage } = createFixture([media('a', 0, true), media('b', 1)]);
+    const { service, rows, files } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
     const logged = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
-    storage.deleteMedia.mockRejectedValueOnce(new Error('sin red'));
+    files.remove.mockRejectedValueOnce(new Error('sin red'));
     await expect(service.deleteMedia('p1', 'b')).resolves.toEqual({ deleted: true });
     expect(rows.map((r) => r.id)).toEqual(['a']);
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining('t1/properties/p1/b'), expect.any(String));
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('archivo=file-b'), expect.any(String));
   });
 
   it('CP-2155 — borrar una foto que no existe responde 404 y no audita', async () => {
@@ -140,19 +150,45 @@ describe('imágenes de la propiedad: portada y orden', () => {
     expect(rows.map((r) => r.sortOrder).sort()).toEqual([0, 1, 2]);
   });
 
-  it('CP-2156 — si la base falla después de subir el archivo, el archivo se quita', async () => {
-    const { service, media: storage, client } = createFixture([]);
+  it('CP-2156 — si la base falla después de guardar el archivo, el archivo se da de baja', async () => {
+    const { service, files, client } = createFixture([]);
     client.propertyMedia.create.mockRejectedValueOnce(new Error('base caída'));
     await expect(service.uploadMedia('p1', file)).rejects.toThrow('base caída');
-    expect(storage.deleteMedia).toHaveBeenCalled();
+    expect(files.remove).toHaveBeenCalledWith('file-1');
   });
 
-  it('CP-2156 — si además falla el borrado del archivo, queda registrado el archivo huérfano con su clave', async () => {
-    const { service, media: storage, client } = createFixture([]);
+  it('CP-2156 — si además falla la baja del archivo, queda registrado el archivo sin fila con su id', async () => {
+    const { service, files, client } = createFixture([]);
     const logged = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
     client.propertyMedia.create.mockRejectedValueOnce(new Error('base caída'));
-    storage.deleteMedia.mockRejectedValueOnce(new Error('sin red'));
+    files.remove.mockRejectedValueOnce(new Error('sin red'));
     await expect(service.uploadMedia('p1', file)).rejects.toThrow('base caída');
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining('t1/properties/p1/'), expect.any(String));
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('archivo=file-1'), expect.any(String));
+  });
+
+  it('CP-4382 — la foto subida se guarda en el almacén privado y la fila apunta a él, sin dirección directa', async () => {
+    const { service, files, rows } = createFixture([]);
+    const created = await service.uploadMedia('p1', file);
+    expect(files.store).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'PropertyPhoto', ownerId: 'p1', originalName: 'a.jpg' }),
+    );
+    expect(created).toMatchObject({ fileId: 'file-1', thumbFileId: 'file-1-t', mimeType: 'image/jpeg', sizeBytes: 100, width: 10, height: 8 });
+    expect(rows[0]).not.toHaveProperty('url');
+    expect(rows[0]).not.toHaveProperty('thumbnailUrl');
+  });
+
+  it('CP-4382 — subir y borrar una foto sincronizan la copia pública de la propiedad', async () => {
+    const { service, publicMedia } = createFixture([media('b', 1, true, 'file-b')]);
+    await service.uploadMedia('p1', file);
+    await service.deleteMedia('p1', 'b');
+    expect(publicMedia.syncPropertyQuietly).toHaveBeenCalledTimes(2);
+    expect(publicMedia.syncPropertyQuietly).toHaveBeenCalledWith('p1');
+  });
+
+  it('CP-4382 — una foto anterior al almacén (sin archivo) se borra con su objeto en claro, como hasta ahora', async () => {
+    const { service, files, media: storage } = createFixture([media('a', 0, true)]);
+    await service.deleteMedia('p1', 'a');
+    expect(files.remove).not.toHaveBeenCalled();
+    expect(storage.deleteMedia).toHaveBeenCalledWith('t1/properties/p1/a');
   });
 });

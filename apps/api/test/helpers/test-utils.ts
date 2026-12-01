@@ -5,7 +5,9 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole, TenantTier } from '@realfy/shared';
+import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { rawPrisma } from './raw-prisma';
+import { FakeObjectStorage } from './fake-object-storage';
 
 /**
  * E2E test utilities — provides a real NestJS app + PostgreSQL test database
@@ -14,6 +16,9 @@ import { rawPrisma } from './raw-prisma';
 
 let app: INestApplication;
 let prisma: PrismaService;
+
+/** Almacenamiento de objetos en memoria de la app compartida: CI no tiene un bucket, y lo guardado se puede inspeccionar. */
+export const testObjectStorage = new FakeObjectStorage();
 
 /**
  * Centinela de datos personales cifrados (ADR-0027): ninguna respuesta de ningún e2e puede llevar una columna cifrada ni un
@@ -46,7 +51,10 @@ export async function setupTestApp(): Promise<{
 
   const moduleFixture: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
-  }).compile();
+  })
+    .overrideProvider(OBJECT_STORAGE)
+    .useValue(testObjectStorage)
+    .compile();
 
   // rawBody como en main.ts: los webhooks verifican la firma sobre el cuerpo crudo.
   app = moduleFixture.createNestApplication({ rawBody: true });
@@ -82,6 +90,8 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   // Almacén de archivos (ADR-0024): las miniaturas antes que sus originales. El registro de accesos es de solo
   // inserción (la base rechaza borrarlo) y no tiene relación con nada: sus filas quedan, separadas por inmobiliaria.
   await db.personDocument.deleteMany();
+  // Las fotos de propiedades apuntan a sus archivos (Restrict): primero ellas.
+  await db.propertyMedia.deleteMany();
   await db.storedFile.deleteMany({ where: { parentId: { not: null } } });
   await db.storedFile.deleteMany();
   // Order matters — delete children before parents

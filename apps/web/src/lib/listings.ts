@@ -47,7 +47,8 @@ export interface AdCopy {
   title: string;
   description: string;
   limits: { title: number; description: number; photos: number };
-  photos: { id: string; url: string; position: number }[];
+  /** `url` solo la tiene una foto pública; una privada se descarga por su `fileId`. */
+  photos: { id: string; url: string | null; fileId: string | null; position: number }[];
   omittedPhotos: number;
   warnings: string[];
 }

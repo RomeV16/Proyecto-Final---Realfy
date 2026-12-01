@@ -9749,7 +9749,10 @@
    "copyPhotoLinks": "Copiar enlaces de las fotos",
    "copyAll": "Copiar título y descripción",
    "copied": "Copiado",
-   "copyFailed": "No pudimos copiar: seleccioná el texto y copialo a mano."
+   "copyFailed": "No pudimos copiar: seleccioná el texto y copialo a mano.",
+   "privatePhotosNote": "Las fotos sin enlace son privadas: se descargan y se suben a mano al portal. Los enlaces públicos aparecen cuando el aviso está publicado.",
+   "downloadPhoto": "Descargar foto {position}",
+   "downloadFailed": "No pudimos descargar la foto."
   },
   "overview": {
    "title": "Publicaciones",

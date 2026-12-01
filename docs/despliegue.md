@@ -185,6 +185,7 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `S3_BUCKET` | `realfy-media` | Se usa ese nombre; el servicio crea el bucket al iniciar si no existe. |
 | `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket del almacén de archivos cifrados (ver «Almacén de archivos cifrados»). No se crea solo. |
 | `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas. No se crea solo. |
+| `PUBLIC_MEDIA_BASE_URL` | `<S3_ENDPOINT>/<S3_PUBLIC_BUCKET>` | Origen público desde el que se leen las copias de las fotos publicadas (por ejemplo `https://media.realfy.app`, o el dominio público del servicio `storage` con el bucket); con ella se arman las direcciones que reciben el micrositio y el aviso para copiar. Es la misma variable que lee la web para la política de contenido: tiene que valer lo mismo en la API y en la web. Sin ella y con `S3_ENDPOINT` interno, el navegador no puede cargar las fotos. |
 | `FILES_A_HOURLY_ALERT` | `30` | Umbral por hora de documentos abiertos por un usuario antes de avisar a los Admin. |
 | `FILES_A_DAILY_LIMIT` | `150` | Tope de documentos distintos por usuario en 24 horas (429 `FILE_VOLUME_LIMIT`). |
 | `RESEND_API_KEY` | sin valor | No se envía ningún correo: los mensajes por mail quedan pendientes en la bandeja de salida con el motivo «falta configurar el proveedor» y la gerencia recibe un aviso por día. |
@@ -449,6 +450,25 @@ mc anonymous set-json publica.json realfy/realfy-public
    lista `sensitive_access_logs_no_update` y `sensitive_access_logs_no_truncate`. El registro es de solo inserción:
    un `UPDATE`, `DELETE` o `TRUNCATE` sobre esa tabla falla. El dueño de la base puede quitar el disparador; por eso
    el registro también viaja en la copia diaria cifrada de la base.
+
+**Fotos públicas de las propiedades.** La API copia en claro al bucket `realfy-public` las fotos de las propiedades
+publicadas y las retira al dejar de estarlo (ADR-0024, adenda S6); la web, el micrositio y el aviso para copiar usan
+`PUBLIC_MEDIA_BASE_URL` para armar la dirección. Antes de desplegar este cambio, en cada ambiente (piloto y demo):
+
+1. Los dos buckets existen (`realfy-files`, privado, y `realfy-public`, con la política de arriba). **La demo también
+   los necesita**: sin ellos la subida de fotos responde 502 `FILE_STORAGE_UNAVAILABLE`.
+2. `PUBLIC_MEDIA_BASE_URL` está definida en la API y en la web con el origen público del bucket de copias (el dominio
+   de medios o el dominio público del servicio `storage` más `/realfy-public`), y ese origen sirve `m/*` sin sesión.
+3. La API tiene credenciales de escritura y borrado sobre `realfy-public` (no necesita crear ni listar).
+
+Se comprueba subiendo una foto a una propiedad sin publicar (el bucket público no gana ningún objeto), publicando su
+aviso en el micrositio (`m/<uuid>.jpg` y `m/<uuid>-t.jpg` aparecen y el micrositio las muestra) y pausando el aviso
+(desaparecen). Un `HEAD` anónimo a `<PUBLIC_MEDIA_BASE_URL>/m/<uuid>.jpg` de una publicada da 200 y, retirada, 403 o
+404. Una pasada cada 15 minutos (`public-media-sync`, en la API) retira las copias de avisos vencidos y de operaciones
+que dejaron de estar disponibles; sus líneas de registro son `Public media sync: ...` y solo aparecen si hubo algo
+que publicar, retirar o reintentar. Las fotos anteriores al almacén siguen con su dirección directa hasta que corra
+`ops:migrate-files`; después de las fotos, la migración corre `PublicMediaScheduler.syncAll()` para las propiedades
+publicadas.
 
 **Versiones de la clave maestra en uso.** Con el almacén, la API se niega a quedar lista si falta una versión de la
 clave maestra que todavía envuelve la clave de algún archivo guardado (también de uno eliminado en forma lógica, que
@@ -1205,7 +1225,8 @@ Hoy se leen así:
 | Archivo | Cómo se lee |
 |---|---|
 | PDF de boletas (`bill-documents/<inmobiliaria>/<sha256>.pdf`) | URL firmada que vence a los 10 minutos, pedida a la API. Es lo único que se firma. |
-| Fotos de propiedades (`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` y `thumb.jpg`) | URL directa y permanente (`S3_ENDPOINT/<bucket>/<clave>`), guardada en la base. Es lo único que el bucket deja leer sin firma. |
+| Fotos de propiedades nuevas | Cifradas en el bucket privado (`v1/<inmobiliaria>/<archivo>`); el personal las lee por `GET /api/files/:id` con su sesión. Solo mientras la propiedad está publicada hay una copia en claro en `realfy-public` (`m/<uuid>.jpg` y `m/<uuid>-t.jpg`), que se retira al dejar de estarlo. |
+| Fotos de propiedades anteriores (`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` y `thumb.jpg`) | URL directa y permanente (`S3_ENDPOINT/<bucket>/<clave>`), guardada en la base. Es lo único que el bucket deja leer sin firma. Se migran al almacén con `ops:migrate-files` (S8). |
 | Documentos de persona (DNI y otros), adjuntos y fotos de reclamos del personal y del portal, Libro IVA | URL directa y permanente guardada en la base (en el caso del Libro IVA, también escrita en el aviso). No se firma: con la política del bucket de abajo, un pedido anónimo a esa URL da 403. |
 
 Como los enlaces de las fotos son permanentes y no se firman, el frontend no puede
@@ -1240,10 +1261,10 @@ de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
 desde el navegador, hasta que la descarga pase por la API (está planificado).
 
 Lo que sigue pendiente: el almacén de archivos cifrados con descarga por la API
-ya existe (ADR-0024, «Almacén de archivos cifrados»), pero estos archivos todavía
-no pasan por él: los documentos de persona, las fotos de reclamos y de
-propiedades, el Libro IVA y las boletas se mudan de a uno en los pedidos
-siguientes, y hasta entonces se leen como dice la tabla de arriba.
+ya existe (ADR-0024, «Almacén de archivos cifrados») y las fotos de propiedades nuevas
+ya pasan por él, con su copia pública (ver «Fotos públicas de las propiedades» más abajo);
+los documentos de persona, las fotos de reclamos, el Libro IVA y las boletas se mudan de
+a uno en los pedidos siguientes, y hasta entonces se leen como dice la tabla de arriba.
 
 En producción hay que apuntar las variables `S3_*` a un servicio durable. Si
 quedan sin definir, la carga de imágenes falla; es la única parte del sistema que

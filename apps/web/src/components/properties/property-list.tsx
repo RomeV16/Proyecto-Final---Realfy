@@ -20,6 +20,7 @@ import { inputStyles } from '@/components/ui/input';
 import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 import { ExportButtons } from '../import/export-buttons';
 import { formatMoney } from '@/lib/format';
+import { hasPhoto, usePhotoSrc } from '@/lib/property-photo';
 import { useCan } from '@/lib/permissions';
 import { useQueryClient } from '@tanstack/react-query';
 import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
@@ -38,8 +39,10 @@ interface PropertyOperation {
 
 interface PropertyMedia {
   id: string;
-  url: string;
-  thumbnailUrl?: string;
+  /** Dirección directa de una foto anterior al almacén cifrado; las nuevas traen solo `fileId`. */
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }
@@ -117,8 +120,10 @@ function PropertyCard({
   const t = useTranslations('properties');
   const primaryOp = pickOperation(property.operations, operationTypes, states);
   const photos = property.media || [];
-  const cover =
-    photos.find((m) => m.isPrimary)?.thumbnailUrl || photos[0]?.thumbnailUrl || null;
+  const coverPhoto = photos.find((m) => m.isPrimary) ?? photos[0] ?? null;
+  const cover = hasPhoto(coverPhoto);
+  // Una foto del almacén cifrado se baja con la sesión; una anterior usa su dirección directa.
+  const coverSrc = usePhotoSrc(coverPhoto, 'thumb');
 
   // "Guatemala 4521, CABA": calle con altura, y la provincia solo si no repite la ciudad.
   const address = [
@@ -151,7 +156,7 @@ function PropertyCard({
   return (
     <EntityCard href={href} label={property.title} featured>
       <EntityCard.Cover
-        src={cover}
+        src={coverSrc ?? null}
         alt={property.title}
         seed={property.id}
         icon="properties"

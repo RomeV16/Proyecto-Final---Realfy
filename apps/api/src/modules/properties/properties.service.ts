@@ -8,6 +8,8 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
+import { FileService } from '../../common/files/file.service';
+import { PublicMediaService } from '../../common/files/public-media.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { lockPropertyRow } from './property-lock';
 import { auditJson } from '../cash/cash.errors';
@@ -46,6 +48,8 @@ export class PropertiesService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly media: MediaService,
+    private readonly files: FileService,
+    private readonly publicMedia: PublicMediaService,
     private readonly audit: AuditService,
   ) {}
 
@@ -354,7 +358,7 @@ export class PropertiesService {
     // propiedad eliminada, y así se distingue un servicio pausado a mano de uno de una baja.
     // `isActive = false` por la escritura doble de la transición (ADR-0020). La comprobación y la
     // baja van en la misma transacción.
-    return this.prisma.client.$transaction(async (tx: any) => {
+    const removed = await this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'properties', existing.tenantId, id);
       await assertPropertyRemovable(tx, id);
       return tx.property.update({
@@ -362,6 +366,9 @@ export class PropertiesService {
         data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
       });
     });
+    // Una propiedad eliminada no se publica: sus fotos dejan el bucket público.
+    await this.publicMedia.syncPropertyQuietly(id);
+    return removed;
   }
 
   // ─── Restore ────────────────────────────────────────
@@ -455,6 +462,8 @@ export class PropertiesService {
         parentDeleted: !!property.parent?.deletedAt,
       };
     });
+    // Los avisos vuelven pausados, así que no hay copias públicas; la pasada deja el estado coherente igual.
+    await this.publicMedia.syncPropertyQuietly(id);
     this.logger.log(`Property restored: propertyId=${id} listingsPaused=${outcome.listingsPaused.length}`);
     return { ...outcome, property: await this.findOne(id) };
   }
@@ -555,6 +564,8 @@ export class PropertiesService {
     this.logger.log(
       `State transition: operationId=${operationId} ${fromState} → ${toState}`,
     );
+    // Una operación que deja de estar disponible retira las fotos públicas; una que vuelve a estarlo las publica.
+    await this.publicMedia.syncPropertyQuietly(propertyId);
 
     return updated;
   }
@@ -607,28 +618,32 @@ export class PropertiesService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Generate a unique media ID for the S3 key prefix
-    const mediaId = crypto.randomUUID();
-    const keyPrefix = `${tenantId}/properties/${propertyId}/${mediaId}`;
-
-    // Upload to S3 BEFORE creating DB record — prevents orphan records on upload failure
-    const processed = await this.media.processAndUpload(file, keyPrefix, { propertyPhoto: true });
+    // El archivo se guarda cifrado en el almacén ANTES de crear la fila: así una imagen ilegible no deja registros a medias.
+    const stored = await this.files.store({
+      purpose: 'PropertyPhoto',
+      ownerId: propertyId,
+      content: file.buffer,
+      originalName: file.originalname,
+    });
 
     try {
-      return await this.prisma.client.$transaction(async (tx: any) => {
+      const created = await this.prisma.client.$transaction(async (tx: any) => {
         await this.lockProperty(tx, propertyId);
+        const original = await tx.storedFile.findFirstOrThrow({
+          where: { id: stored.id },
+          select: { sizeBytes: true, width: true, height: true, mimeType: true },
+        });
         // Siguiente posición: el máximo + 1 (no la cantidad, que se repite después de un borrado).
         const last = await tx.propertyMedia.aggregate({ where: { propertyId }, _max: { sortOrder: true } });
-        const created = await tx.propertyMedia.create({
+        const row = await tx.propertyMedia.create({
           data: {
-            id: mediaId,
             propertyId,
-            url: processed.url,
-            thumbnailUrl: processed.thumbnailUrl,
-            mimeType: 'image/jpeg',
-            sizeBytes: processed.sizeBytes,
-            width: processed.width,
-            height: processed.height,
+            fileId: stored.id,
+            thumbFileId: stored.thumbnailId,
+            mimeType: original.mimeType,
+            sizeBytes: original.sizeBytes,
+            width: original.width,
+            height: original.height,
             sortOrder: (last._max.sortOrder ?? -1) + 1,
             isPrimary: false,
             tenantId,
@@ -636,24 +651,23 @@ export class PropertiesService {
         });
         // La portada es siempre la primera y es única: si la galería estaba vacía (o sin portada), la fija acá.
         await this.normalizeGallery(tx, propertyId);
-        return tx.propertyMedia.findFirstOrThrow({ where: { id: created.id } });
+        return tx.propertyMedia.findFirstOrThrow({ where: { id: row.id } });
       });
+      // Si la propiedad está publicada, la foto nueva también tiene su copia pública.
+      await this.publicMedia.syncPropertyQuietly(propertyId);
+      return created;
     } catch (err) {
-      // Sin fila en la base el archivo subido queda huérfano: se quita.
-      await this.media.deleteMedia(keyPrefix).catch((cleanupErr: unknown) => {
-        // Queda un archivo sin fila: se registra con la clave (inmobiliaria/propiedad/foto, sin datos personales) para el barrido.
-        this.logger.error(`Archivo huérfano de foto (la base falló y no se pudo borrar): ${keyPrefix}`, String(cleanupErr));
+      // Sin fila en la base el archivo queda sin dueño: se da de baja (no se puede abrir sin su fila de negocio).
+      await this.files.remove(stored.id).catch((cleanupErr: unknown) => {
+        this.logger.error(`Archivo de foto sin fila (la base falló y no se pudo dar de baja): archivo=${stored.id}`, String(cleanupErr));
       });
       throw err;
     }
   }
 
   async deleteMedia(propertyId: string, mediaId: string) {
-    const tenantId = this.tenantContext.getTenantId()!;
-    const keyPrefix = `${tenantId}/properties/${propertyId}/${mediaId}`;
-
-    // Primero la base (con la portada ya reasignada y la auditoría) y recién después el almacenamiento.
-    await this.prisma.client.$transaction(async (tx: any) => {
+    // Primero la base (con la portada ya reasignada y la auditoría) y recién después el almacén.
+    const removed = await this.prisma.client.$transaction(async (tx: any) => {
       await this.lockProperty(tx, propertyId);
       const mediaRecord = await tx.propertyMedia.findFirst({ where: { id: mediaId, propertyId } });
       if (!mediaRecord) {
@@ -668,13 +682,23 @@ export class PropertiesService {
         before: auditJson(mediaRecord),
         metadata: { operation: 'property-media-delete', propertyId },
       });
+      return mediaRecord;
     });
 
-    // Best-effort: si el almacenamiento falla la foto ya no existe para el producto.
-    await this.media.deleteMedia(keyPrefix).catch((err: unknown) => {
-      // La foto ya no existe en la base y el archivo quedó huérfano: se registra la clave para el barrido.
-      this.logger.error(`Archivo huérfano de foto (borrada en la base, el almacenamiento falló): ${keyPrefix}`, String(err));
-    });
+    // La foto ya no existe para el producto. El archivo se da de baja (la baja lógica incluye la miniatura) y su copia
+    // pública se retira. Una foto anterior al almacén (sin `fileId`) conserva su objeto: lo migra o purga S8/S9.
+    if (removed.fileId) {
+      await this.files.remove(removed.fileId).catch((err: unknown) => {
+        this.logger.error(`Archivo de foto sin dar de baja (borrada en la base): archivo=${removed.fileId}`, String(err));
+      });
+    } else {
+      // Foto anterior al almacén: su objeto en claro se quita como hasta ahora hasta que S8 migre las existentes.
+      const keyPrefix = `${this.tenantContext.getTenantId()!}/properties/${propertyId}/${mediaId}`;
+      await this.media.deleteMedia(keyPrefix).catch((err: unknown) => {
+        this.logger.error(`Archivo huérfano de foto (borrada en la base, el almacenamiento falló): ${keyPrefix}`, String(err));
+      });
+    }
+    await this.publicMedia.syncPropertyQuietly(propertyId);
 
     return { deleted: true };
   }

@@ -17,7 +17,8 @@ import { PropertyMediaUpload } from './property-media-upload';
 
 interface Item {
   id: string;
-  url: string;
+  url?: string | null;
+  fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }
