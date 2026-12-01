@@ -92,6 +92,11 @@ describe('PersonDocuments (S3)', () => {
     expect(await screen.findByText('No se pudo descargar el documento')).toBeTruthy();
   });
 
+  it('CP-4333 — el selector de archivos acepta PDF además de imágenes', () => {
+    setup([]);
+    expect((document.getElementById('doc-upload') as HTMLInputElement).accept).toContain('.pdf');
+  });
+
   it('CP-4330 — sube con el tipo elegido y con quién se comparte, y suma el documento devuelto', async () => {
     const created = stored({ id: 'd-2', kind: 'Garantia' as never, sharedWith: ['Propietario' as never] });
     apiClient.mockResolvedValue(created);

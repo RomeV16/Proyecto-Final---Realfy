@@ -883,7 +883,7 @@
    "FILE_ORIGIN_FORBIDDEN": "El archivo solo se abre desde la aplicación.",
    "ACCESS_LOG_UNAVAILABLE": "No se pudo registrar el acceso: el archivo no se entrega.",
    "FILE_VOLUME_LIMIT": "Abriste demasiados documentos hoy. Probá de nuevo mañana.",
-   "PDF_UPLOADS_DISABLED": "Los PDF todavía no se pueden guardar: subí una foto del documento.",
+   "PDF_UPLOADS_DISABLED": "Esta inmobiliaria no admite PDF por ahora: subí una foto del documento.",
    "DOCUMENT_NOT_SHAREABLE": "Este documento todavía no está en el almacén cifrado: no se puede compartir.",
    "FILE_CHANGED_CONCURRENTLY": "El archivo cambió mientras se unía: volvé a intentarlo.",
    "FILE_PURPOSE_NOT_ENABLED": "Este tipo de archivo todavía no se puede guardar.",
@@ -1848,7 +1848,7 @@
   "documents": {
    "title": "Documentos adjuntos",
    "upload": "Subir documento",
-   "uploadHint": "Foto del documento en JPG, PNG o WebP — máx. 10 MB. Se guarda cifrada.",
+   "uploadHint": "Foto del documento en JPG, PNG o WebP, o un PDF — máx. 10 MB. Se guarda cifrada.",
    "noDocuments": "No hay documentos cargados",
    "delete": "Eliminar documento",
    "deleteConfirm": "¿Eliminar este documento?",

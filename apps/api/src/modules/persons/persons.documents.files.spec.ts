@@ -63,12 +63,12 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     expect(res).toMatchObject({ fileId: 'f-1', fileName: null, url: null, sharedWith: ['Inquilino'], canOpen: true });
   });
 
-  it('CP-4354 — el PDF no entra sin FILES_PDF_UPLOADS=on y no llega al almacén; con on, sí', async () => {
-    delete process.env.FILES_PDF_UPLOADS;
+  it('CP-4354 — el PDF entra por defecto; con FILES_PDF_UPLOADS=off no llega al almacén', async () => {
+    process.env.FILES_PDF_UPLOADS = 'off';
     const off = build();
     await expect(off.service.uploadDocument('p-1', file(PDF), { kind: 'Otro' })).rejects.toMatchObject({ response: { error: 'PDF_UPLOADS_DISABLED' } });
     expect(off.files.store).not.toHaveBeenCalled();
-    process.env.FILES_PDF_UPLOADS = 'on';
+    delete process.env.FILES_PDF_UPLOADS;
     const on = build();
     await on.service.uploadDocument('p-1', file(PDF), { kind: 'Otro' });
     expect(on.files.store).toHaveBeenCalled();

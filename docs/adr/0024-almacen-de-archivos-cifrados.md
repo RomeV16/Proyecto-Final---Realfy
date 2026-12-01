@@ -303,10 +303,10 @@ Los documentos de persona (DNI, recibos, garantías) pasaron al almacén:
   dueño eliminado); al restaurarla vuelven a abrirse. No se sube ni se cambia nada en una persona eliminada.
 - **Transición.** Las filas anteriores (`fileId` nulo) siguen con su nombre y su `url`, esta última solo para quien puede
   abrir los archivos; eliminar una limpia su objeto en claro; no se comparten. `url` pasó a aceptar nulo.
-- **PDF apagados por defecto.** La condición previa de esta decisión (normalizar el PDF con una herramienta como `qpdf`,
-  probar contra lectores de escritorio reales y ampliar la prueba diferencial) no se cumplió en este pedido, así que la
-  subida de PDF de una persona responde 400 `PDF_UPLOADS_DISABLED` mientras `FILES_PDF_UPLOADS` no valga `on`. Las
-  imágenes no dependen de esto. Encenderla es una decisión de operación posterior al cumplimiento de esas tres condiciones.
+- **PDF de persona.** La condición previa de esta decisión (normalizar el PDF con una herramienta como `qpdf`, probar
+  contra lectores de escritorio reales y ampliar la prueba diferencial) no se cumplió en este pedido. Ver la adenda del
+  1 de diciembre de 2026 más abajo: la subida de PDF queda encendida por defecto y `FILES_PDF_UPLOADS=off` la apaga
+  (400 `PDF_UPLOADS_DISABLED`).
 
 ## Alternativas descartadas## Alternativas descartadas
 
@@ -358,3 +358,17 @@ Los documentos de persona (DNI, recibos, garantías) pasaron al almacén:
   subida» (normalizar, probar con lectores de escritorio y ampliar la prueba diferencial).
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK
   fuera del almacén; se achica en cada mudanza y queda vacía cuando se retiren las direcciones.
+
+## Adenda del 1 de diciembre de 2026: PDF de documentos de persona
+
+Las inmobiliarias suben los DNI escaneados como PDF; apagar la subida sería una regresión funcional. Por eso los PDF de
+documentos de persona se aceptan por defecto, **sin normalizar con `qpdf`**, y el riesgo residual se acepta (R-16, que
+alcanza ahora también a los documentos de persona además de los PDF recibidos por correo):
+
+- Se mantiene la validación estructural y de tamaño ya vigente (tope de 10 MB, páginas, bomba de descompresión, contenido
+  activo).
+- Un PDF de afuera se sirve siempre como adjunto: `Content-Disposition: attachment` aunque se pida `inline`,
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy` con `sandbox`, y sin miniatura.
+- `FILES_PDF_UPLOADS=off` apaga la subida (400 `PDF_UPLOADS_DISABLED`).
+- Pendientes: normalización con `qpdf`, pruebas con lectores de escritorio reales y prueba diferencial ampliada. Revisión
+  de la aceptación del riesgo a más tardar en marzo de 2027.

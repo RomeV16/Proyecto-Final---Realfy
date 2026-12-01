@@ -883,7 +883,7 @@
    "FILE_ORIGIN_FORBIDDEN": "The file can only be opened from the application.",
    "ACCESS_LOG_UNAVAILABLE": "The access could not be logged: the file is not delivered.",
    "FILE_VOLUME_LIMIT": "You opened too many documents today. Try again tomorrow.",
-   "PDF_UPLOADS_DISABLED": "PDFs cannot be stored yet: upload a photo of the document.",
+   "PDF_UPLOADS_DISABLED": "PDFs are not accepted at the moment: upload a photo of the document.",
    "DOCUMENT_NOT_SHAREABLE": "This document is not in the encrypted store yet: it cannot be shared.",
    "FILE_CHANGED_CONCURRENTLY": "The file changed while it was being merged: try again.",
    "FILE_PURPOSE_NOT_ENABLED": "This type of file cannot be saved yet.",
@@ -1848,7 +1848,7 @@
   "documents": {
    "title": "Attached documents",
    "upload": "Upload document",
-   "uploadHint": "Photo of the document as JPG, PNG or WebP — max 10 MB. Stored encrypted.",
+   "uploadHint": "Photo of the document as JPG, PNG or WebP, or a PDF — max 10 MB. Stored encrypted.",
    "noDocuments": "No documents uploaded",
    "delete": "Delete document",
    "deleteConfirm": "Delete this document?",

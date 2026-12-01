@@ -604,8 +604,8 @@ export class PersonsService {
   /**
    * Sube un documento de una persona (ADR-0024): el contenido se guarda cifrado en el almacén de archivos, sin
    * miniatura y sin dirección pública; la fila guarda el tipo y el vínculo al archivo. El tipo sale del contenido
-   * (imagen o PDF reales, nunca el declarado) y las imágenes se recodifican. Un PDF entra solo con
-   * `FILES_PDF_UPLOADS=on` (condición previa del ADR-0024); sin eso, 400 `PDF_UPLOADS_DISABLED`.
+   * (imagen o PDF reales, nunca el declarado) y las imágenes se recodifican. Un PDF entra salvo que
+   * `FILES_PDF_UPLOADS=off`; con eso, 400 `PDF_UPLOADS_DISABLED`.
    * `fields` trae `kind` (obligatorio) y `sharedWith`; compartir con el portal exige poder abrir los archivos.
    */
   async uploadDocument(
@@ -629,7 +629,7 @@ export class PersonsService {
     if (isPdf(file.buffer) && !pdfUploadsEnabled()) {
       throw new BadRequestException({
         error: 'PDF_UPLOADS_DISABLED',
-        message: 'Los PDF todavía no se pueden guardar: subí una imagen del documento.',
+        message: 'Los PDF están desactivados: subí una imagen del documento.',
       });
     }
 

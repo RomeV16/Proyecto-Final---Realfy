@@ -148,18 +148,23 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect(await rawPrisma().personDocument.count({ where: { personId } })).toBe(1);
     });
 
-    it('CP-4333 — un PDF se rechaza mientras FILES_PDF_UPLOADS no esté en on (condición del ADR-0024) y con ese valor se guarda cifrado', async () => {
+    it('CP-4333 — un PDF se guarda cifrado por defecto y se sirve solo como adjunto (nosniff, sandbox); con FILES_PDF_UPLOADS=off se rechaza', async () => {
       const personId = await newPerson();
+      process.env.FILES_PDF_UPLOADS = 'off';
       const refused = await upload(UserRole.Admin, personId, { kind: 'ContratoFirmado' }, PDF, 'contrato.pdf').expect(400);
       expect(refused.body.error).toBe('PDF_UPLOADS_DISABLED');
       expect(await rawPrisma().storedFile.count({ where: { ownerId: personId } })).toBe(0);
-      process.env.FILES_PDF_UPLOADS = 'on';
+      delete process.env.FILES_PDF_UPLOADS;
       const ok = await upload(UserRole.Admin, personId, { kind: 'ContratoFirmado' }, PDF, 'contrato.pdf').expect(201);
       expect(ok.body).toMatchObject({ kind: 'ContratoFirmado', mimeType: 'application/pdf' });
       const downloaded = await download(UserRole.Admin, ok.body.fileId).expect(200);
       expect(downloaded.body.equals(PDF)).toBe(true);
       expect(downloaded.headers['content-disposition']).toContain('attachment');
       expect(downloaded.headers['content-disposition']).toContain('contrato.pdf');
+      expect(downloaded.headers['x-content-type-options']).toBe('nosniff');
+      expect(downloaded.headers['content-security-policy']).toContain('sandbox');
+      const inline = await api().get(`/api/files/${ok.body.fileId}?disposition=inline`).set(auth(UserRole.Admin)).expect(200);
+      expect(inline.headers['content-disposition']).toContain('attachment');
     });
 
     it('CP-4334 — subir deja una fila Upload en el registro de accesos y el documento aparece en la ficha con su tipo, tamaño y fecha', async () => {

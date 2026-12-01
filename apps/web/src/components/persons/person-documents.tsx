@@ -267,7 +267,7 @@ export function PersonDocuments({ personId, documents, onDocumentsChange, canEdi
           <input
             ref={fileInputRef}
             type="file"
-            accept=".jpg,.jpeg,.png,.webp"
+            accept=".jpg,.jpeg,.png,.webp,.pdf"
             onChange={(e) => void handleFileChange(e)}
             className="hidden"
             id="doc-upload"
