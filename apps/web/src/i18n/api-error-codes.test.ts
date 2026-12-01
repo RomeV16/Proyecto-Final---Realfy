@@ -20,6 +20,8 @@ const SIN_TRADUCCION: Record<string, string> = {
   EXPIRED_DELIVERY_DEDUCED: 'es un aviso de una fila de la importación (`ImportRowNotice`), no un error: viaja en la respuesta de la API y la web no lo muestra',
 };
 
+const SHARED_SRC = fileURLToPath(new URL('../../../../packages/shared/src/', import.meta.url));
+
 const CODE = `'([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)'`;
 // El cuerpo del error (`error:`, `errorCode:`, `code:`) o el primer argumento de las funciones que arman un error HTTP.
 const EMIT = new RegExp(
@@ -35,8 +37,16 @@ function sources(dir: string): string[] {
   });
 }
 
+// Los códigos que lanza `packages/shared` (`SettlementError`) y la API reenvía tal cual con `rethrowSettlement`.
+const SHARED_EMIT = new RegExp(`\\bSettlementError\\(\\s*${CODE}`, 'g');
+
 function emittedCodes(): Map<string, string> {
   const found = new Map<string, string>();
+  for (const file of sources(SHARED_SRC)) {
+    for (const match of readFileSync(file, 'utf8').matchAll(SHARED_EMIT)) {
+      if (!found.has(match[1])) found.set(match[1], `shared/${path.relative(SHARED_SRC, file)}`);
+    }
+  }
   for (const file of sources(API_SRC)) {
     for (const match of readFileSync(file, 'utf8').matchAll(EMIT)) {
       const code = match[1] ?? match[2];
@@ -56,6 +66,10 @@ describe('errors.codes cubre todos los códigos de la API (CP-3490)', () => {
     expect(emitted.size).toBeGreaterThan(500);
     for (const code of ['INVALID_CREDENTIALS', 'LIQUIDACION_NOT_FOUND', 'FILE_INTEGRITY_ERROR', 'CONTRACT_NOT_ACTIVE', 'VALIDATION_ERROR'])
       expect(emitted.has(code)).toBe(true);
+  });
+
+  it('CP-3504: incluye los códigos de packages/shared', () => {
+    for (const code of ['SETTLEMENT_INVALID_AMOUNT', 'SETTLEMENT_LESSOR_SHARES', 'SETTLEMENT_NEGATIVE_SHARE']) expect(emitted.has(code)).toBe(true);
   });
 
   it.each([

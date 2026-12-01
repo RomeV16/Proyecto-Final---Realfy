@@ -77,7 +77,9 @@ describe('los huecos de las traducciones de errores (CP-3497)', () => {
           const before = text.slice(Math.max(0, start - 60), start);
           if (!/(error:\s*|\(\s*(?:\w+,\s*)?)$/.test(before)) continue;
           found += 1;
-          const absent = names.filter((name) => !new RegExp(`\\b${name}\\b\\s*[:,}]|\\b${name}\\b\\s*$|\\b${name}\\s*\\}`).test(area));
+          // Un dato escrito en el texto del mensaje (`${input.period}`) no cuenta: tiene que viajar en `params`.
+          const sinTexto = area.replaceAll(/\$\{[^}]*\}/g, '');
+          const absent = names.filter((name) => !new RegExp(`\\b${name}\\b\\s*[:,}]|\\b${name}\\b\\s*$|\\b${name}\\s*\\}`).test(sinTexto));
           // Otro lugar de la API lanza el mismo código por otro motivo y sin datos: tiene su texto sin huecos en los dos idiomas.
           const excused = code in SIN_DATOS || Boolean(fallbackOf(es)[code] && fallbackOf(en)[code]);
           if (absent.length > 0 && !excused) missing.push(`${code} (${file}): falta ${absent.join(', ')}`);
@@ -86,6 +88,28 @@ describe('los huecos de las traducciones de errores (CP-3497)', () => {
       if (found === 0) missing.push(`${code}: la API no lo lanza`);
     }
     expect(missing).toEqual([]);
+  });
+
+  // Quien lee el cuerpo de un error y no lo devuelve a la pantalla, con su razón.
+  const NO_REENVIAN: Record<string, string> = {
+    'common/filters/all-exceptions.filter.ts': 'es el filtro que arma la respuesta HTTP: deja pasar `params` y `detail` tal cual',
+    'modules/invoices/lessor-invoicing.service.ts': '`describeError` arma el texto del registro de un trabajo, no una respuesta a la pantalla',
+  };
+
+  it('CP-3503: quien reenvía el error de otro (código y mensaje) copia también `params` y `detail`', () => {
+    const lost: string[] = [];
+    for (const file of sources(API_SRC)) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/getResponse\??\.?\(\)/g)) {
+        // El reenvío: desde la lectura del cuerpo hasta el cierre de la función (acotado).
+        const rest = text.slice(m.index, m.index + 1200);
+        const end = rest.search(/\n {0,4}\}\n/);
+        const area = end > 0 ? rest.slice(0, end) : rest;
+        const forwardsMessage = /\b(?:body|response|resp)\??\.message\b/.test(area);
+        if (forwardsMessage && !NO_REENVIAN[path.relative(API_SRC, file)] && !(/\bparams\b/.test(area) && /\bdetail\b/.test(area))) lost.push(path.relative(API_SRC, file));
+      }
+    }
+    expect(lost).toEqual([]);
   });
 
   describe('errores por fila de la importación (CP-3499)', () => {

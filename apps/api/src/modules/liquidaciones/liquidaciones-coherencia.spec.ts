@@ -1,3 +1,4 @@
+import { withDetail, withParams } from '../../common/errors/error-params';
 import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -141,8 +142,30 @@ describe('Aprobar en lote (DEF-252, CP-1813, CP-1883)', () => {
     const service = build(client);
     const step = jest.spyOn(service as any, 'transitionInTx');
     const result = await service.bulkApprove(['l-1']);
-    expect(result.failures).toEqual([{ id: 'l-1', error: 'BULK_DISCOUNT_EXCESS', message: expect.stringContaining('20.000,00') }]);
+    expect(result.failures).toEqual([
+      {
+        id: 'l-1',
+        error: 'BULK_DISCOUNT_EXCESS',
+        message: expect.stringContaining('20.000,00'),
+        params: { excessMoney: '20000', currency: 'ARS' },
+      },
+    ]);
     expect(step).not.toHaveBeenCalled();
     expect(statuses['l-1']).toBe('Borrador');
+  });
+
+  it('CP-3500 — la falla de una fila lleva los datos (`params`) y el texto de un tercero (`detail`) del error original', async () => {
+    const client = txClient({ 'l-1': 'Borrador' });
+    const service = build(client);
+    jest.spyOn(service as any, 'transitionInTx').mockImplementation(async () => {
+      throw withDetail(
+        withParams(new ConflictException({ error: 'SETTLEMENT_AFTER_CONTRACT_END', message: 'm' }), { endDate: '2026-10-31' }),
+        'motivo de un tercero',
+      );
+    });
+    const result = await service.bulkApprove(['l-1']);
+    expect(result.failures).toEqual([
+      { id: 'l-1', error: 'SETTLEMENT_AFTER_CONTRACT_END', message: 'm', params: { endDate: '2026-10-31' }, detail: 'motivo de un tercero' },
+    ]);
   });
 });
