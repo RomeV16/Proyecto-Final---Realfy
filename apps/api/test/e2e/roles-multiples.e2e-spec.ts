@@ -210,15 +210,16 @@ describe('Roles múltiples del equipo (e2e)', () => {
       expect(res.body).toMatchObject({ roles: [Gerente], role: Gerente });
     });
 
-    it('CP-3530 — dos Admin que se quitan el rol uno al otro a la vez: uno recibe 409 LAST_ADMIN y queda un Admin', async () => {
+    it('CP-3530 — dos Admin que se quitan el rol uno al otro a la vez: uno pasa, el otro es rechazado (403 o 409 LAST_ADMIN) y queda un Admin', async () => {
       const { tenantId, admin, users } = await agency('carrera', { segundo: [Admin] });
       const [a, b] = await Promise.all([
         http().patch(`/api/users/${users.segundo.id}`).set(auth(admin.accessToken)).send({ role: Ventas }),
         http().patch(`/api/users/${admin.user.id}`).set(auth(users.segundo.token)).send({ role: Ventas }),
       ]);
       const statuses = [a.status, b.status].sort();
-      expect(statuses[1]).toBe(409);
-      expect([a.body.error, b.body.error]).toContain('LAST_ADMIN');
+      // El segundo en el cerrojo ya no es Admin (403, quien actúa se relee) o ve que no queda otro (409 LAST_ADMIN).
+      expect(statuses[0]).toBe(200);
+      expect([403, 409]).toContain(statuses[1]);
       const admins = await prisma.baseClient.user.count({ where: { tenantId, isActive: true, roles: { has: Admin } } });
       expect(admins).toBe(1);
     });
@@ -246,6 +247,33 @@ describe('Roles múltiples del equipo (e2e)', () => {
       expect(await prisma.baseClient.user.findUnique({ where: { id: users.vendedor.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
       // Liberado el cerrojo, el mismo cambio entra.
       await http().patch(`/api/users/${users.vendedor.id}`).set(auth(admin.accessToken)).send({ role: Gerente }).expect(200);
+    }, 30_000);
+
+    it('CP-3548 — un Admin degradado mientras su pedido esperaba el cerrojo recibe 403 y no se devuelve el rol', async () => {
+      const { tenantId, admin, users } = await agency('actor', { segundo: [Admin] });
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let locked: () => void = () => undefined;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+      const holder = prisma.baseClient.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`;
+          locked();
+          await held;
+        },
+        { timeout: 30_000 },
+      );
+      await lockTaken;
+      // El segundo Admin pasa el guard (todavía es Admin) y queda esperando el cerrojo; mientras tanto lo degradan.
+      const queued = http().patch(`/api/users/${users.segundo.id}/roles`).set(auth(users.segundo.token)).send({ roles: [Admin, Ventas] }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 700));
+      await prisma.baseClient.user.update({ where: { id: users.segundo.id }, data: { roles: [Ventas] } });
+      release();
+      await holder;
+      const res = await queued;
+      expect(res.status).toBe(403);
+      expect(await prisma.baseClient.user.findUnique({ where: { id: users.segundo.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
+      expect(admin.user.id).toBeTruthy();
     }, 30_000);
 
     it('CP-3530 — desactivar a un usuario con Admin entre otros roles cuenta como quitar un Admin', async () => {
@@ -368,13 +396,16 @@ describe('Roles múltiples del equipo (e2e)', () => {
   });
 
   describe('asignar varios roles (CP-3541)', () => {
+    // Espera a la primera fila y después un margen fijo: la fila genérica del interceptor se escribe sin esperar la
+    // respuesta, así que una regresión que duplique la fila aparece en el conteo y no se escapa por llegar tarde.
     async function auditRows(tenantId: string, entityId: string) {
       for (let i = 0; i < 40; i++) {
-        const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'User', entityId }, orderBy: { createdAt: 'asc' } });
-        if (rows.length) return rows;
+        const found = await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'User', entityId } });
+        if (found) break;
         await new Promise((r) => setTimeout(r, 50));
       }
-      return [];
+      await new Promise((r) => setTimeout(r, 300));
+      return prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'User', entityId }, orderBy: { createdAt: 'asc' } });
     }
 
     it('CP-3541 — el Admin asigna varios roles: rigen desde el pedido siguiente y la auditoría guarda antes y después', async () => {
@@ -397,10 +428,11 @@ describe('Roles múltiples del equipo (e2e)', () => {
         changes: { operation: 'role-change', before: { roles: [Ventas] }, after: { roles: [Liquidaciones, Ventas] } },
       });
 
-      // El mismo conjunto en otro orden no es un cambio: responde igual y no deja otro cambio de roles con antes y después.
+      expect(rows[0].ipAddress).toBeTruthy();
+
+      // El mismo conjunto en otro orden no es un cambio: responde igual y no deja ninguna fila más (ni la genérica).
       await http().patch(`/api/users/${users.vendedor.id}/roles`).set(auth(admin.accessToken)).send({ roles: [Liquidaciones, Ventas] }).expect(200);
-      const all = await prisma.baseClient.auditLog.findMany({ where: { tenantId } });
-      expect(all.filter((r) => (r.changes as { before?: unknown } | null)?.before !== undefined && r.entityId === users.vendedor.id)).toHaveLength(1);
+      expect(await auditRows(tenantId, users.vendedor.id)).toHaveLength(1);
 
       const team = await get(admin.accessToken, '/users').expect(200);
       expect(team.body.find((m: { id: string }) => m.id === users.vendedor.id)).toMatchObject({ roles: [Liquidaciones, Ventas], role: Liquidaciones });
@@ -415,6 +447,10 @@ describe('Roles múltiples del equipo (e2e)', () => {
         expect(res.body.error).toBe('VALIDATION_ERROR');
       }
       await patch(users.gerente.token, users.otro.id, { roles: [Gerente] }).expect(403);
+      // La escalada canónica: un Gerente no se da Admin ni suma Liquidaciones a sí mismo.
+      await patch(users.gerente.token, users.gerente.id, { roles: [Admin] }).expect(403);
+      await patch(users.gerente.token, users.gerente.id, { roles: [Gerente, Liquidaciones] }).expect(403);
+      expect(await prisma.baseClient.user.findUnique({ where: { id: users.gerente.id }, select: { roles: true } })).toEqual({ roles: [Gerente] });
 
       const alone = await patch(admin.accessToken, admin.user.id, { roles: [Gerente, Ventas] });
       expect(alone.status).toBe(409);
@@ -434,6 +470,14 @@ describe('Roles múltiples del equipo (e2e)', () => {
       const rows = await auditRows(tenantId, users.vendedor.id);
       expect(rows).toHaveLength(1);
       expect(rows[0].changes).toMatchObject({ operation: 'role-change', before: { roles: [Ventas, Soporte] }, after: { roles: [Gerente] } });
+    });
+
+    it('CP-3549 — el alias de un solo rol rechaza con código si además trae `roles`', async () => {
+      const { admin, users } = await agency('aliasroles', { vendedor: [Ventas] });
+      const res = await http().patch(`/api/users/${users.vendedor.id}`).set(auth(admin.accessToken)).send({ role: Ventas, roles: [Admin, Ventas] });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('ROLES_NOT_ACCEPTED_HERE');
+      expect(await prisma.baseClient.user.findUnique({ where: { id: users.vendedor.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
     });
   });
 

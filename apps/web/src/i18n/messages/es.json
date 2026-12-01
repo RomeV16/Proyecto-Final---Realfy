@@ -931,7 +931,12 @@
    "body": "Roles de {name}",
    "submit": "Guardar roles",
    "success": "Roles actualizados",
-   "error": "No se pudieron cambiar los roles"
+   "error": "No se pudieron cambiar los roles",
+   "selfAdmin": {
+    "title": "Quitarte el rol de Administrador",
+    "body": "Vas a dejar de poder gestionar el equipo, los roles y la configuración. Solo otro Administrador puede devolvértelo.",
+    "confirm": "Quitarme Administrador"
+   }
   },
   "rolesMulti": {
    "required": "Elegí al menos un rol",

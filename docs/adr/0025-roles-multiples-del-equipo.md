@@ -80,7 +80,7 @@ accesos anota todos los roles del usuario (`Liquidaciones,Ventas`) en `actorRole
 **Nunca sin un Admin.** Quitar Admin o dar de baja a quien lo tiene cuenta los demás usuarios activos con Admin entre
 sus roles. La cuenta y la escritura van en una transacción que primero toma el cerrojo
 `pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))`. Así, dos Admin que se quitan el rol uno al otro a la
-vez se turnan y el segundo recibe 409 `LAST_ADMIN`. Sin el cerrojo, los dos contaban un Admin restante y la
+vez se turnan y el segundo recibe 409 `LAST_ADMIN` (o 403 si, al entrar, ya no es Admin: dentro del cerrojo se relee que quien actúa sigue activo y con Admin, para que un pedido que esperó en la cola no se ejecute con una autoridad ya perdida). Sin el cerrojo, los dos contaban un Admin restante y la
 inmobiliaria quedaba sin ninguno (DEF-637). La espera del cerrojo tiene tope (`lock_timeout` de 5 s, dentro de una
 transacción de 15 s): si otra operación del equipo lo retiene más, se responde 409 `TEAM_CHANGE_BUSY` en lugar de un
 500 por la transacción vencida (DEF-638).

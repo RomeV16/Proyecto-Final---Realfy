@@ -490,6 +490,15 @@ export class UsersService {
           // equipo lo retiene más, se responde 409 en lugar de agotar la transacción con un 500.
           await tx.$executeRaw(Prisma.sql`SET LOCAL lock_timeout = '5s'`);
           await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`);
+          // Quien hace el cambio se relee con el cerrojo ya tomado: si mientras esperaba lo degradaron o lo dieron de
+          // baja, el cambio ya no es suyo y se rechaza.
+          const actor = await tx.user.findFirst({
+            where: { id: this.tenantContext.getUserId(), isActive: true, roles: { has: UserRole.Admin } },
+            select: { id: true },
+          });
+          if (!actor) {
+            throw new ForbiddenException({ error: 'FORBIDDEN', message: 'Only an Admin can change the team' });
+          }
           return fn(tx);
         },
         ADMINS_LOCK_TX_OPTIONS,
@@ -527,6 +536,12 @@ export class UsersService {
    * uno, con su cerrojo y su auditoría.
    */
   async updateRole(userId: string, data: unknown) {
+    if (data && typeof data === 'object' && 'roles' in data) {
+      throw new BadRequestException({
+        error: 'ROLES_NOT_ACCEPTED_HERE',
+        message: 'This route takes a single `role`; use PATCH /users/:id/roles to assign several roles',
+      });
+    }
     const { role } = parseOrThrow(UpdateUserSchema, data, 'Invalid role');
     return this.applyRoles(userId, [role]);
   }
@@ -552,6 +567,8 @@ export class UsersService {
       const user = await this.findUserOrThrow(userId, tx);
       const current = sortUserRoles(user.roles);
       if (current.length === roles.length && current.every((r, i) => r === roles[i])) {
+        // Sin cambio no hay fila del servicio: se anota para que el interceptor tampoco escriba una genérica.
+        this.tenantContext.noteServiceAudit();
         return { before: current, updated: user, changed: false };
       }
       if (!roles.includes(UserRole.Admin)) {
@@ -565,6 +582,7 @@ export class UsersService {
         before: { roles: current },
         after: { roles },
         metadata: { operation: 'role-change' },
+        ipAddress: this.tenantContext.getIpAddress(),
       });
       return { before: current, updated: saved, changed: true };
     });

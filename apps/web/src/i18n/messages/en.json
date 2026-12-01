@@ -931,7 +931,12 @@
    "body": "Roles of {name}",
    "submit": "Save roles",
    "success": "Roles updated",
-   "error": "The roles could not be changed"
+   "error": "The roles could not be changed",
+   "selfAdmin": {
+    "title": "Remove your Administrator role",
+    "body": "You will no longer be able to manage the team, roles or settings. Only another Administrator can give it back.",
+    "confirm": "Remove my Administrator role"
+   }
   },
   "rolesMulti": {
    "required": "Choose at least one role",
