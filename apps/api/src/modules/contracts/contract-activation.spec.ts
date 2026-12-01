@@ -75,7 +75,7 @@ function buildMocks() {
     },
     propertyOwnership: { findMany: jest.fn().mockResolvedValue([]) },
     contractFollowUp: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+    personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
     contractGuarantee: { create: jest.fn().mockResolvedValue({}) },
     contractPeriod: { create: jest.fn().mockResolvedValue({}) },
     contractTermsVersion: { create: jest.fn().mockResolvedValue({}) },

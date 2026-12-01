@@ -113,15 +113,20 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /ticket-categories/:id': 'TicketCategory',
   }),
 
-  // Adjuntos y datos de persona y propiedad
+  // Datos de persona: una cuenta de cobro de un locador vigente de un contrato abierto no se quita; lo que ya los
+  // nombraba (un locador, un contrato) los sigue mostrando. Asignar otra vez un rol reactiva la fila.
+  ...soft({
+    'DELETE /persons/:id/bank-accounts/:accountId': 'PersonBankAccount',
+    'DELETE /persons/:id/powers/:powerId': 'PowerOfAttorney',
+    'DELETE /persons/:id/roles/:roleId': 'PersonRoleAssignment',
+  }),
+
+  // Adjuntos y datos de propiedad
   ...pending('borrado físico y del archivo', 6, {
     'DELETE /properties/:id/media/:mediaId': 'PropertyMedia',
     'DELETE /persons/:id/documents/:docId': 'PersonDocument',
   }),
   ...pending('borrado físico', 6, {
-    'DELETE /persons/:id/bank-accounts/:accountId': 'PersonBankAccount',
-    'DELETE /persons/:id/powers/:powerId': 'PowerOfAttorney',
-    'DELETE /persons/:id/roles/:roleId': 'PersonRoleAssignment',
     'DELETE /properties/:id/ownerships/:ownershipId': 'PropertyOwnership',
     'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
   }),

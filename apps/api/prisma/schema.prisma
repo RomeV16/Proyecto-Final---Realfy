@@ -773,23 +773,28 @@ model Person {
 }
 
 model PersonBankAccount {
-  id        String   @id @default(uuid())
-  tenantId  String
-  personId  String
-  currency  Currency
-  bankName  String?
-  cbu       String?
-  alias     String?
-  holder    String?
-  isDefault Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String    @id @default(uuid())
+  tenantId    String
+  personId    String
+  currency    Currency
+  bankName    String?
+  cbu         String?
+  alias       String?
+  holder      String?
+  isDefault   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea. Un locador que la nombra la sigue
+  /// mostrando (relación a-uno); una cuenta quitada no es destino de cobro de un locador nuevo.
+  deletedAt   DateTime?
+  deletedById String?
 
   person  Person           @relation(fields: [personId], references: [id], onDelete: Restrict)
   lessors ContractLessor[]
 
   @@index([tenantId])
   @@index([personId, currency])
+  @@index([tenantId, deletedAt])
   @@map("person_bank_accounts")
 }
 
@@ -825,12 +830,16 @@ model PersonRoleAssignment {
   propertyId           String?
   // for Garante: which Propietario person they guarantee
   guarantorForPersonId String?
+  /// Eliminación lógica (ADR-0020). El único (personId, role) sigue completo: asignar otra vez el rol reactiva la fila.
+  deletedAt            DateTime?
+  deletedById          String?
 
   person   Person    @relation(fields: [personId], references: [id], onDelete: Restrict)
   property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
 
   @@unique([personId, role])
   @@index([tenantId])
+  @@index([tenantId, deletedAt])
   @@map("person_role_assignments")
 }
 
@@ -1135,6 +1144,9 @@ model PowerOfAttorney {
   documentUrl   String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
+  /// Revocación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea. Un poder revocado no habilita cobros nuevos.
+  deletedAt     DateTime?
+  deletedById   String?
 
   principal Person    @relation("PowerPrincipal", fields: [principalId], references: [id], onDelete: Restrict)
   agent     Person    @relation("PowerAgent", fields: [agentId], references: [id], onDelete: Restrict)
@@ -1144,6 +1156,7 @@ model PowerOfAttorney {
   @@index([tenantId, principalId])
   @@index([tenantId, agentId])
   @@index([contractId])
+  @@index([tenantId, deletedAt])
   @@map("powers_of_attorney")
 }
 

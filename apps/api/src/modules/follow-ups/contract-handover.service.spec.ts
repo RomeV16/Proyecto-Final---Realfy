@@ -23,6 +23,9 @@ interface Over {
   afterHandover?: any[];
   /** Otro alquiler que ocupa la propiedad en los días que agregaría la entrega. */
   occupant?: { id: string; startDate: Date } | null;
+  /** Locadores vigentes con cuenta de cobro y, de esas cuentas, las que están quitadas. */
+  lessors?: any[];
+  removedAccounts?: any[];
 }
 
 function build(over: Over = {}) {
@@ -42,6 +45,9 @@ function build(over: Over = {}) {
       : over.contract;
   const tx: any = {
     $queryRaw: jest.fn().mockResolvedValue([]),
+    // Locadores vigentes con cuenta de cobro: ninguno (la prueba de la cuenta quitada trae los suyos).
+    contractLessor: { findMany: jest.fn().mockResolvedValue(over.lessors ?? []) },
+    personBankAccount: { findMany: jest.fn().mockResolvedValue(over.removedAccounts ?? []) },
     contract: {
       // La lectura del contrato bloqueado, o la de otro alquiler que ocupa la propiedad (excluye al contrato: ninguno).
       findFirst: jest.fn().mockImplementation((args: any) => Promise.resolve(args?.where?.id?.not ? (over.occupant ?? null) : contract)),
@@ -217,6 +223,17 @@ describe('ContractHandoverService — deshacer la entrega (CP-2664)', () => {
     expect(occupyRentalOperation).toHaveBeenCalledWith(tx, 't1', 'p1', 'Alquiler');
     expect(liquidaciones.recalculateDraftRent).toHaveBeenCalledWith(tx, 't1', 'c1', utc(2026, 11, 1), 'handover-undo');
     expect(audit.record.mock.calls[0][1].metadata).toMatchObject({ operation: 'handover-undo', scheduleRestored: 2, followUpsReopened: 1 });
+  });
+
+  it('CP-3827 — no se deshace la entrega si un locador vigente cobra en una cuenta quitada: 409 LESSOR_BANK_ACCOUNT_DELETED', async () => {
+    const lessors = [{ id: 'l1', bankAccountId: 'acc-1', person: { firstName: 'Ana', lastName: 'Prueba' } }];
+    const { service, tx } = build({ contract: closed, endEvent: event, lessors, removedAccounts: [{ id: 'acc-1' }] });
+    await expect(service.undoHandover('c1')).rejects.toMatchObject({
+      response: { error: 'LESSOR_BANK_ACCOUNT_DELETED', params: { count: 1 }, items: [{ entity: 'ContractLessor', id: 'l1', label: 'Ana Prueba' }] },
+    });
+    expect(tx.contract.update).not.toHaveBeenCalled();
+    // Con la cuenta viva, sí.
+    await expect(build({ contract: closed, endEvent: event, lessors }).service.undoHandover('c1')).resolves.not.toThrow();
   });
 
   it('se rechaza sin entrega que deshacer, si lo último no es la entrega o con liquidaciones generadas después', async () => {

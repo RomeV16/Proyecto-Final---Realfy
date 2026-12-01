@@ -116,6 +116,21 @@ describe('LessorsEditor', () => {
     mockApi();
   });
 
+  it('CP-3836 — la cuenta de un locador que se quitó después sigue en su fila como «(eliminada)», no como «Sin cuenta», y se manda tal cual', async () => {
+    const quitada: BankAccount = { id: '00000000-0000-4000-8000-0000000000b9', currency: 'ARS', bankName: 'Banco Viejo', alias: 'ana.vieja', isDefault: false, deletedAt: '2026-11-30T00:00:00.000Z' };
+    const lessors = [lessor('00000000-0000-4000-8000-0000000000a1', ANA, '60.0000', { bankAccountId: quitada.id, bankAccount: quitada }), LESSORS[1]];
+    const user = userEvent.setup();
+    renderEditor(lessors);
+    await waitFor(() => expect(screen.getAllByLabelText('Cuenta de cobro')[0]).toHaveValue(quitada.id));
+    const select = screen.getAllByLabelText('Cuenta de cobro')[0];
+    expect(within(select).getByRole('option', { name: /ana\.vieja.*\(eliminada\)/ })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: 'Sin cuenta' })).toBeInTheDocument();
+    await user.click(saveButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const put = apiClient.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(JSON.stringify(put[1].body ?? put[1])).toContain(quitada.id);
+  });
+
   it('muestra la suma de los locadores vigentes y habilita guardar cuando es exactamente 100', async () => {
     renderEditor();
     const status = screen.getByRole('status');

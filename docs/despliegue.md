@@ -1596,6 +1596,27 @@ UPDATE) son pausas.
 muestra dadas de baja y reactivables. El único parcial de categorías tiene que volver a ser completo: antes, renombrar o
 borrar (con la copia previa) las categorías eliminadas cuyo nombre repite el de una viva.
 
+### Eliminación lógica de cuentas bancarias, poderes y roles
+
+La migración `20261201001408_eliminacion_logica_cuentas_poderes_y_roles` agrega `deletedAt` y `deletedById` a
+`person_bank_accounts`, `powers_of_attorney` y `person_role_assignments`. No transforma datos: lo quitado antes ya no
+existe, ninguna fila nace eliminada y la cuenta predeterminada no cambia (verificación 68). No hace falta revisar nada
+antes. Desde el despliegue, la cuenta de cobro de un locador vigente de un contrato abierto no se puede quitar
+(409 `BANK_ACCOUNT_IN_USE`). Una cuenta quitada deja `isDefault` en falso: al volver a la imagen anterior, que no filtra `deletedAt`, no hay dos predeterminadas por moneda.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: las cuentas, poderes y roles quitados
+después del despliegue vuelven a verse vivos (un poder revocado volvería a habilitar un cobrador y un rol quitado
+volvería a filtrar a la persona). Antes de volver atrás, listarlos (solo lectura) y borrarlos a mano con la copia
+previa, o decidir con la inmobiliaria:
+
+```sql
+-- E5. Cuentas, poderes y roles quitados desde el despliegue.
+SELECT 'person_bank_accounts' AS tabla, id, "tenantId", "personId" AS persona, "deletedAt" FROM person_bank_accounts WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'powers_of_attorney', id, "tenantId", "principalId", "deletedAt" FROM powers_of_attorney WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'person_role_assignments', id, "tenantId", "personId", "deletedAt" FROM person_role_assignments WHERE "deletedAt" IS NOT NULL
+ORDER BY 1, 3, 5;
+```
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,

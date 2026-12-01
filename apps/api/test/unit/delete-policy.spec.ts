@@ -103,10 +103,17 @@ function treatmentViolations(endpoints: Endpoints, models: ReadonlySet<string>):
 
 const DELEGATES = new Map(Object.values(Prisma.ModelName).map((m) => [m.charAt(0).toLowerCase() + m.slice(1), m as string]));
 
-/** Archivos con borrados sobre un delegado dinámico (`tx[rule.delegate]`) y los modelos que pueden alcanzar. */
+/**
+ * Archivos con borrados sobre un delegado dinámico (`tx[rule.delegate]`) y los modelos que pueden alcanzar. La unión
+ * de personas marca los repetidos de un modelo con eliminación lógica en lugar de borrarlos (`isSoftDeleteRule`).
+ */
 const DYNAMIC_DELETES: Record<string, string[]> = {
   'modules/data-quality/person-merge.service.ts': [
-    ...new Set(MERGE_RULES.filter((r) => r.kind === 'dedupe').map((r) => MERGE_MODELS[r.delegate])),
+    ...new Set(
+      MERGE_RULES.filter((r) => r.kind === 'dedupe')
+        .map((r) => MERGE_MODELS[r.delegate])
+        .filter((m) => !SOFT_DELETE_MODELS.has(m as never)),
+    ),
   ],
 };
 

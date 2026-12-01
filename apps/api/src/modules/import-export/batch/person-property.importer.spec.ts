@@ -61,7 +61,7 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'new', ...data })),
         update: jest.fn().mockResolvedValue({}),
       },
-      personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+      personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
       personBankAccount: {
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'acc', ...data })),
         update: jest.fn().mockResolvedValue({}),

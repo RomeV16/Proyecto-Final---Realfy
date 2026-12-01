@@ -2,15 +2,21 @@ import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 import { PersonRole } from '@realfy/shared';
 import { ensureRole } from './person-roles.service';
 
-function createClient(person: { tenantId: string } | null = { tenantId: 'tenant-1' }) {
+function createClient(
+  person: { tenantId: string } | null = { tenantId: 'tenant-1' },
+  existing: { id: string; deletedAt: Date | null } | null = null,
+) {
   return {
     person: { findFirst: jest.fn().mockResolvedValue(person) },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({ id: 'r1' }) },
+    personRoleAssignment: {
+      findFirst: jest.fn().mockResolvedValue(existing),
+      upsert: jest.fn().mockResolvedValue({ id: 'r1' }),
+    },
   };
 }
 
 describe('ensureRole', () => {
-  it('crea el rol con la inmobiliaria de la persona y no toca uno existente', async () => {
+  it('CP-3704 — crea el rol con la inmobiliaria de la persona, reactiva uno quitado y no toca uno vivo', async () => {
     const client = createClient();
 
     await ensureRole(client, 'p1', PersonRole.Apoderado);
@@ -28,8 +34,19 @@ describe('ensureRole', () => {
         tenantId: 'tenant-1',
         guarantorForPersonId: null,
       },
-      update: {},
+      // El único persona y rol es completo: un rol quitado vuelve en la misma fila; en uno vivo no cambia nada.
+      update: { deletedAt: null, deletedById: null },
     });
+  });
+
+  it('CP-3830 — no escribe si el rol ya existe vivo; reactiva uno quitado', async () => {
+    const live = createClient(undefined, { id: 'r1', deletedAt: null });
+    await ensureRole(live, 'p1', PersonRole.Propietario);
+    expect(live.personRoleAssignment.upsert).not.toHaveBeenCalled();
+
+    const removed = createClient(undefined, { id: 'r1', deletedAt: new Date() });
+    await ensureRole(removed, 'p1', PersonRole.Propietario);
+    expect(removed.personRoleAssignment.upsert).toHaveBeenCalledTimes(1);
   });
 
   it('guarda a quién garantiza cuando es garante', async () => {
@@ -38,6 +55,7 @@ describe('ensureRole', () => {
     await ensureRole(client, 'p1', PersonRole.Garante, { guarantorForPersonId: 'p9' });
 
     expect(client.personRoleAssignment.upsert.mock.calls[0][0].create.guarantorForPersonId).toBe('p9');
+    expect(client.personRoleAssignment.upsert.mock.calls[0][0].update).toEqual({ deletedAt: null, deletedById: null, guarantorForPersonId: 'p9' });
   });
 
   it('falla si la persona no existe', async () => {

@@ -14,7 +14,7 @@ import {
   UpdatePowerOfAttorneySchema,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -201,7 +201,11 @@ export class PersonPowersService {
   async remove(principalId: string, powerId: string) {
     const current = await this.findPower(principalId, powerId);
     await this.assertNotInUse(current);
-    await this.prisma.client.powerOfAttorney.delete({ where: { id: powerId } });
+    // Revocación lógica (ADR-0020): queda con quién y cuándo, sale de los listados y ya no habilita a un cobrador.
+    await this.prisma.client.powerOfAttorney.update({
+      where: { id: powerId },
+      data: softDeleteData(this.tenantContext.getUserId()),
+    });
     this.logger.log(`Power removed: principalId=${principalId} powerId=${powerId}`);
     return { deleted: true };
   }

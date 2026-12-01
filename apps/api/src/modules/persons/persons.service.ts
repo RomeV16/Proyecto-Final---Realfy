@@ -36,7 +36,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { documentSearchConditions } from './document-search';
 import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from './person-removal';
@@ -479,13 +479,16 @@ export class PersonsService {
         // Rol suelto, sin perfil vivo (dato anterior o rol agregado a mano): solo se quita el rol, con auditoría.
         await this.prisma.client.$transaction(async (tx: any) => {
           await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
-          await tx.personRoleAssignment.delete({ where: { id: roleId } });
+          const removed = await tx.personRoleAssignment.update({
+            where: { id: roleId },
+            data: softDeleteData(this.tenantContext.getUserId()),
+          });
           await this.audit.record(tx, {
             action: 'DELETE',
             entity: 'PersonRoleAssignment',
             entityId: roleId,
             before: auditJson(assignment),
-            after: null,
+            after: auditJson(removed),
             metadata: { operation: 'provider-role-without-profile', personId },
           });
         });
@@ -503,10 +506,15 @@ export class PersonsService {
     }
 
     // Quitar cualquier otro rol también bloquea antes la fila de la persona: una quita simultánea de Proveedor
-    // recalcula sus roles con esta ya confirmada.
+    // recalcula sus roles con esta ya confirmada. Es una eliminación lógica (ADR-0020): la fila queda con quién y
+    // cuándo, y asignar otra vez el rol la reactiva. El rol es la etiqueta de la persona: los contratos vigentes donde
+    // figura no dependen de él y no cambian; sumarla a uno nuevo con ese rol sí lo exige.
     await this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
-      await tx.personRoleAssignment.delete({ where: { id: roleId } });
+      await tx.personRoleAssignment.update({
+        where: { id: roleId },
+        data: softDeleteData(this.tenantContext.getUserId()),
+      });
     });
 
     this.logger.log(

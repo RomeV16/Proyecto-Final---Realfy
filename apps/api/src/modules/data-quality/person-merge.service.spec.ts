@@ -16,6 +16,10 @@ const matches = (row: Row, where: Row = {}): boolean =>
       ? true
       : v && typeof v === 'object' && 'in' in v
         ? (v.in as unknown[]).includes(row[k])
+        : v && typeof v === 'object' && 'notIn' in v
+          ? !(v.notIn as unknown[]).includes(row[k])
+        : v && typeof v === 'object' && 'not' in v
+          ? (row[k] ?? null) !== v.not
         : v && typeof v === 'object' && 'hasSome' in v
           ? ((row[k] ?? []) as unknown[]).some((x) => (v.hasSome as unknown[]).includes(x))
           : row[k] === v,
@@ -53,7 +57,13 @@ function fakeDb(seed: Record<string, Row[]>) {
     };
   }
   // El control de que un CUIT o DNI copiado no sea de otra persona es SQL directo: acá nadie más lo tiene.
-  db.$queryRaw = async () => [];
+  // El cerrojo de las cuentas de la unión devuelve las filas vivas que nombra; el resto no devuelve nada.
+  db.$queryRaw = async (q: { sql?: string; values?: unknown[] } = {}) =>
+    q.sql?.includes('person_bank_accounts')
+      ? (q.values ?? [])
+          .filter((v) => typeof v === 'string' && tables.personBankAccount.some((a) => a.id === v && !a.deletedAt))
+          .map((id) => ({ id }))
+      : [];
   db.$transaction = async (fn: (tx: any) => Promise<any>) => {
     const snapshot = JSON.stringify(tables);
     try {
@@ -82,7 +92,7 @@ const person = (id: string, extra: Row = {}): Row => ({
 function setup(seed: Record<string, Row[]>) {
   const db = fakeDb({ person: [person(KEEP), person(A), person(B)], ...seed });
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1' } as any);
+  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any);
   return { db, audit, service };
 }
 
@@ -135,18 +145,23 @@ describe('PersonMergeService', () => {
 
     expect(result.merged).toBe(2);
     const t = db.tables;
-    expect(t.personRoleAssignment.map((r: Row) => `${r.personId === KEEP ? 'K' : r.personId}:${r.role}`).sort()).toEqual([
+    const alive = (rows: Row[]) => rows.filter((r) => !r.deletedAt);
+    expect(alive(t.personRoleAssignment).map((r: Row) => `${r.personId === KEEP ? 'K' : r.personId}:${r.role}`).sort()).toEqual([
       'K:Garante',
       'K:Inquilino',
       'K:Propietario',
     ]);
+    // El rol repetido no se borra: queda marcado con la unida (eliminación lógica, ADR-0020).
+    expect(t.personRoleAssignment.find((r: Row) => r.id === 'r2')).toMatchObject({ personId: A, deletedById: 'u-1' });
+    expect(t.personRoleAssignment.find((r: Row) => r.id === 'r2')!.deletedAt).toBeInstanceOf(Date);
     expect(t.personRoleAssignment.find((r: Row) => r.id === 'r4')!.guarantorForPersonId).toBe(KEEP);
     expect(t.contractPerson.map((r: Row) => `${r.id}:${r.personId === KEEP ? 'K' : r.personId}`).sort()).toEqual(['cp1:K', 'cp3:K']);
     expect(t.propertyOwnership.every((r: Row) => r.personId === KEEP)).toBe(true);
     expect(t.contractLessor.find((r: Row) => r.id === 'l1')).toMatchObject({ personId: KEEP, payeePersonId: KEEP, bankAccountId: 'acc-k' });
     expect(t.contractLessor.find((r: Row) => r.id === 'l2')!.payeePersonId).toBe(KEEP);
-    // La cuenta repetida se descarta; la otra pasa a la conservada sin volverse la predeterminada.
-    expect(t.personBankAccount.map((r: Row) => r.id).sort()).toEqual(['acc-b', 'acc-k']);
+    // La cuenta repetida se descarta (queda marcada con la unida); la otra pasa a la conservada sin volverse la predeterminada.
+    expect(alive(t.personBankAccount).map((r: Row) => r.id).sort()).toEqual(['acc-b', 'acc-k']);
+    expect(t.personBankAccount.find((r: Row) => r.id === 'acc-a')).toMatchObject({ personId: A, deletedById: 'u-1' });
     expect(t.personBankAccount.find((r: Row) => r.id === 'acc-b')).toMatchObject({ personId: KEEP, isDefault: false });
 
     const keep = t.person.find((r: Row) => r.id === KEEP);
@@ -184,6 +199,30 @@ describe('PersonMergeService', () => {
       entityId: A,
       after: { isActive: false, cuit: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
     });
+  });
+
+  it('CP-3707 — un rol quitado de la conservada vuelve con el vivo repetido de una unida; uno quitado de la unida pasa como historia si la clave está libre', async () => {
+    const gone = new Date('2026-11-01T00:00:00Z');
+    const { db, service } = setup({
+      personRoleAssignment: [
+        { id: 'k-gar', personId: KEEP, role: 'Garante', deletedAt: gone, deletedById: 'u-9', guarantorForPersonId: null },
+        { id: 'a-gar', personId: A, role: 'Garante', deletedAt: null, guarantorForPersonId: 'p-otra' },
+        { id: 'a-com', personId: A, role: 'Comprador', deletedAt: gone, guarantorForPersonId: null },
+        { id: 'b-com', personId: B, role: 'Comprador', deletedAt: gone, guarantorForPersonId: null },
+      ],
+    });
+    const plan = await service.preview({ keepId: KEEP, mergeIds: [A, B] });
+    expect(plan.discarded).toEqual([{ entity: 'personRoleAssignment', field: 'personId', count: 1 }]);
+    expect(plan.items).toEqual([{ entity: 'personRoleAssignment', field: 'personId', count: 1 }]);
+
+    await service.merge({ keepId: KEEP, mergeIds: [A, B] });
+    const rows = new Map<string, Row>(db.tables.personRoleAssignment.map((r: Row) => [r.id, r]));
+    expect(rows.get('k-gar')).toMatchObject({ personId: KEEP, deletedAt: null, deletedById: null, guarantorForPersonId: 'p-otra' });
+    expect(rows.get('a-gar')).toMatchObject({ personId: A, deletedById: 'u-1' });
+    expect(rows.get('a-gar')!.deletedAt).toBeInstanceOf(Date);
+    // Solo un Comprador quitado puede pasar (el único es completo); el otro queda con su unida.
+    expect(rows.get('a-com')).toMatchObject({ personId: KEEP, deletedAt: gone });
+    expect(rows.get('b-com')).toMatchObject({ personId: B, deletedAt: gone });
   });
 
   it('la vista previa cuenta sin cambiar nada', async () => {
@@ -426,5 +465,40 @@ describe('PersonMergeService: la fecha de la nota es la de Buenos Aires (DEF-561
     const merged = db.tables.person.find((r: Row) => r.id === A);
     expect(merged.notes).toContain(`(${KEEP}) el ${DIA_BUENOS_AIRES}`);
     expect(merged.notes).not.toContain('2026-12-01');
+  });
+
+  it('CP-3835 — la vista previa no cuenta las cuentas quitadas, que pasan como historia sin ser predeterminadas; las repetidas se toman con cerrojo', async () => {
+    const gone = new Date('2026-11-01T00:00:00Z');
+    const { db, service } = setup({
+      personBankAccount: [
+        { id: 'viva', personId: A, currency: 'ARS', cbu: '0000000000000000000009', isDefault: false, deletedAt: null },
+        { id: 'quitada', personId: A, currency: 'USD', cbu: null, isDefault: true, deletedAt: gone },
+      ],
+    });
+    const plan = await service.preview({ keepId: KEEP, mergeIds: [A] });
+    expect(plan.items.find((i) => i.entity === 'personBankAccount')).toEqual({ entity: 'personBankAccount', field: 'personId', count: 1 });
+    await service.merge({ keepId: KEEP, mergeIds: [A] });
+    const quitada = db.tables.personBankAccount.find((r: Row) => r.id === 'quitada');
+    expect([quitada.personId, quitada.isDefault]).toEqual([KEEP, false]);
+  });
+
+  it('CP-3835 — si una cuenta que la unión conserva se quitó mientras tanto, la unión responde 409 BANK_ACCOUNT_DELETED y no cambia nada', async () => {
+    const { db, service } = setup({
+      personBankAccount: [
+        { id: 'k', personId: KEEP, currency: 'ARS', cbu: '0000000000000000000009', isDefault: true, deletedAt: null },
+        { id: 'd', personId: A, currency: 'ARS', cbu: '0000000000000000000009', isDefault: true, deletedAt: null },
+      ],
+      contractLessor: [{ id: 'l1', personId: 'x', bankAccountId: 'd' }],
+    });
+    // La cuenta que queda se quita después de planear la unión: el cerrojo ya no la encuentra viva.
+    const original = db.$queryRaw;
+    db.$queryRaw = async (q: any) => {
+      if (q.sql?.includes('person_bank_accounts')) {
+        db.tables.personBankAccount.find((r: Row) => r.id === 'k').deletedAt = new Date();
+      }
+      return original(q);
+    };
+    await expect(service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toMatchObject({ response: { error: 'BANK_ACCOUNT_DELETED' } });
+    expect(db.tables.contractLessor[0].bankAccountId).toBe('d');
   });
 });

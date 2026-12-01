@@ -37,6 +37,13 @@ describe('ErrorNotice', () => {
     expect(screen.queryByRole('link', { name: 'Ver las emisiones sin resolver' })).not.toBeInTheDocument();
   });
 
+  it('CP-3837 — un locador que cobra en una cuenta quitada se explica en el idioma, con la cantidad que trae `params`', () => {
+    const error = new ApiRequestError(409, 'LESSOR_BANK_ACCOUNT_DELETED', 'x', { message: 'x', params: { count: 2 }, items: [] });
+    renderEs(<ErrorNotice error={error} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('cobra en una cuenta eliminada');
+    expect(screen.getByRole('alert')).toHaveTextContent('Locadores afectados: 2');
+  });
+
   it('CP-1740 — el alta con el CUIT o la referencia de un eliminado muestra el texto localizado', () => {
     const cuit = new ApiRequestError(409, 'PERSON_CUIT_BELONGS_TO_DELETED', 'A deleted record already uses that cuit', {
       message: 'A deleted record already uses that cuit',

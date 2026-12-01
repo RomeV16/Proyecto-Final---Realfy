@@ -8,11 +8,15 @@ type Account = {
   [k: string]: unknown;
 };
 
-/** Cuentas en memoria con la misma semántica de filtros que usa el servicio. */
-function createFixture(initial: Account[] = []) {
+/**
+ * Cuentas en memoria con la misma semántica de filtros que usa el servicio. Como la extensión de eliminación lógica
+ * (ADR-0020), las lecturas y actualizaciones no ven las cuentas quitadas.
+ */
+function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: string; property: { title: string } | null }> = []) {
   const accounts: Account[] = [...initial];
   let seq = 0;
   const matches = (a: Account, where: Record<string, any> = {}) =>
+    !a.deletedAt &&
     Object.entries(where).every(([k, v]) =>
       v && typeof v === 'object' && 'not' in v ? a[k] !== v.not : a[k] === v,
     );
@@ -51,7 +55,7 @@ function createFixture(initial: Account[] = []) {
     }),
   };
 
-  const prisma = {
+  const prisma: any = {
     client: {
       person: {
         findFirst: jest.fn(async ({ where }: any) =>
@@ -59,12 +63,19 @@ function createFixture(initial: Account[] = []) {
         ),
       },
       personBankAccount: model,
-      $transaction: jest.fn(async (ops: PromiseLike<unknown>[]) => Promise.all(ops)),
+      // Contratos abiertos con un locador vigente que cobra en la cuenta (el `where` lo arma el servicio).
+      contract: { findMany: jest.fn(async () => payoutContracts) },
+      $transaction: jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma.client) : Promise.all(arg))),
+      // El cerrojo de la cuenta (FOR UPDATE): devuelve la fila si está viva.
+      $queryRaw: jest.fn(async (query: any) => {
+        const id = query.values?.[0];
+        return accounts.some((a) => a.id === id && !a.deletedAt) ? [{ id }] : [];
+      }),
     },
   };
-  const tenantContext = { getTenantId: () => 't1' };
+  const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1' };
   const service = new PersonBankAccountsService(prisma as any, tenantContext as any);
-  return { service, accounts };
+  return { service, accounts, prisma };
 }
 
 const validCbu = '0000000000000000000001';
@@ -121,13 +132,30 @@ describe('PersonBankAccountsService', () => {
     });
   });
 
-  it('allows deleting the only account of a currency and non-default accounts', async () => {
+  it('CP-3700 — allows removing the only account of a currency and non-default accounts: marked, never deleted', async () => {
     const { service, accounts } = createFixture();
     const first = await service.create('p1', { currency: 'ARS', alias: 'a' });
     const second = await service.create('p1', { currency: 'ARS', alias: 'b' });
     await service.remove('p1', second.id);
     await service.remove('p1', first.id);
-    expect(accounts).toHaveLength(0);
+    expect(accounts).toHaveLength(2);
+    expect(accounts.every((a) => a.deletedAt instanceof Date && a.deletedById === 'u-1')).toBe(true);
+    // CP-3829: la cuenta quitada deja de ser predeterminada.
+    expect(accounts.some((a) => a.isDefault)).toBe(false);
+    await expect(service.list('p1')).resolves.toEqual([]);
+    // La próxima de la moneda es la predeterminada: las quitadas no cuentan.
+    expect((await service.create('p1', { currency: 'ARS', alias: 'c' })).isDefault).toBe(true);
+  });
+
+  it('CP-3701 — refuses to remove the payout account of a current lessor of an open contract (BANK_ACCOUNT_IN_USE)', async () => {
+    const { service, accounts, prisma } = createFixture([], [{ id: 'c-1', property: { title: 'Casa' } }]);
+    const only = await service.create('p1', { currency: 'ARS', alias: 'a' });
+    await expect(service.remove('p1', only.id)).rejects.toMatchObject({
+      response: { error: 'BANK_ACCOUNT_IN_USE', items: [{ entity: 'Contract', id: 'c-1', label: 'Casa', href: '/contracts/c-1' }] },
+    });
+    expect(accounts[0].deletedAt).toBeUndefined();
+    const where = (prisma.client.contract.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.lessors).toEqual({ some: { bankAccountId: only.id, OR: [{ validTo: null }, { validTo: { gt: expect.any(Date) } }] } });
   });
 
   it('rejects a malformed CBU and an unknown person or account', async () => {
@@ -141,5 +169,20 @@ describe('PersonBankAccountsService', () => {
     await expect(service.update('p1', 'missing', { alias: 'x' })).rejects.toMatchObject({
       response: { error: 'BANK_ACCOUNT_NOT_FOUND' },
     });
+  });
+
+  it('CP-3834 — quitar toma la cuenta con FOR UPDATE antes de mirar a los locadores; si ya está quitada, 404 sin escribir', async () => {
+    const { service, accounts, prisma } = createFixture();
+    const first = await service.create('p1', { currency: 'ARS', alias: 'a' });
+    await service.remove('p1', first.id);
+    const sql = (prisma.client.$queryRaw as jest.Mock).mock.calls[0][0] as { strings: string[] };
+    expect(sql.strings.join('?')).toContain('FOR UPDATE');
+    expect((prisma.client.$queryRaw as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      (prisma.client.contract.findMany as jest.Mock).mock.invocationCallOrder[0],
+    );
+    const updates = (prisma.client.personBankAccount.update as jest.Mock).mock.calls.length;
+    await expect(service.remove('p1', first.id)).rejects.toMatchObject({ response: { error: 'BANK_ACCOUNT_NOT_FOUND' } });
+    expect((prisma.client.personBankAccount.update as jest.Mock).mock.calls.length).toBe(updates);
+    expect(accounts[0].isDefault).toBe(false);
   });
 });

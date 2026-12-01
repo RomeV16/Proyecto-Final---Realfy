@@ -422,7 +422,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const person = await rawPrisma().person.findUniqueOrThrow({ where: { id: provider.id } });
       expect(person.deletedAt).toBeNull();
       expect(person.isActive).toBe(true);
-      const left = await rawPrisma().personRoleAssignment.findMany({ where: { personId: provider.id } });
+      const left = await rawPrisma().personRoleAssignment.findMany({ where: { personId: provider.id, deletedAt: null } });
       const rejected = results.filter((r) => r.status === 409);
       if (rejected.length > 0) {
         // La quita de Proveedor vio que solo quedaba ese rol: 409 y exactamente un rol.

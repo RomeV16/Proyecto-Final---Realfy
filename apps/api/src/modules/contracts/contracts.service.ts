@@ -62,7 +62,7 @@ import {
   rethrowLockContention,
 } from './contract-editable-fields';
 import { getApoderadosAt } from './contract-parties';
-import { assertLessorRefs } from './lessor-rules';
+import { assertLessorAccountsAlive, assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
 import {
   EDITABLE_SETTLEMENT,
@@ -405,13 +405,6 @@ export class ContractsService {
             }));
           })();
 
-    for (const row of lessorRows) {
-      await assertLessorRefs(this.prisma.client, row, {
-        propertyId: validated.propertyId,
-        at: row.validFrom,
-      });
-    }
-
     // Validate persons exist and have correct roles
     for (const cp of otherEntries) {
       const person = await this.prisma.client.person.findFirst({
@@ -458,6 +451,10 @@ export class ContractsService {
         await this.lockRentalProperty(tx, validated.propertyId, validated.contractType);
       }
       await assertPropertyActive(tx, validated.propertyId);
+      // Dentro de la transacción: la cuenta de cobro elegida queda tomada y no se puede quitar a la vez.
+      for (const row of lessorRows) {
+        await assertLessorRefs(tx, row, { propertyId: validated.propertyId, at: row.validFrom });
+      }
       await assertPersonsActive(tx, [
         ...otherEntries.map((cp: { personId: string }) => cp.personId),
         ...lessorRows.flatMap((row) => [row.personId, row.payeePersonId]),
@@ -1099,7 +1096,12 @@ export class ContractsService {
     if (startChanged || propertyId !== existing.propertyId) {
       const lessors = await tx.contractLessor.findMany({ where: { contractId: id } });
       for (const row of lessors) {
-        await assertLessorRefs(tx, row, { contractId: id, propertyId, at: row.validFrom });
+        await assertLessorRefs(tx, row, {
+          contractId: id,
+          propertyId,
+          at: row.validFrom,
+          savedBankAccountId: row.bankAccountId,
+        });
       }
     }
     return touched;
@@ -1241,6 +1243,8 @@ export class ContractsService {
           });
         }
         this.assertTransition(locked.status, ContractStatus.Activo);
+        // Defensa: un locador vigente no puede cobrar en una cuenta quitada.
+        await assertLessorAccountsAlive(tx, id);
         // Orden de bloqueos: contrato (ya tomado) → contrato anterior que se cierra, si lo hay → propiedad → lecturas
         // FOR SHARE de personas → liquidación (la del mes de la entrega del anterior).
         if (close) await lockContract(tx, tenantId, close.contractId);
@@ -1391,6 +1395,8 @@ export class ContractsService {
       ...parties.map((p: { personId: string }) => p.personId),
       ...lessors.flatMap((l: { personId: string; payeePersonId: string | null }) => [l.personId, l.payeePersonId]),
     ]);
+    // La cuenta de un locador vigente pudo quitarse mientras el contrato estaba cerrado.
+    await assertLessorAccountsAlive(tx, contract.id);
     await this.assertNoOverlap(tx, {
       id: contract.id,
       propertyId: contract.propertyId,

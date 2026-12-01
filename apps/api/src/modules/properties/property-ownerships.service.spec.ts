@@ -14,7 +14,7 @@ function setup() {
       create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'o1', ...data })),
       delete: jest.fn().mockResolvedValue({}),
     },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+    personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new PropertyOwnershipsService(

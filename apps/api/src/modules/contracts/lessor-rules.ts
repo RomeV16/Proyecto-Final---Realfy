@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import {
   findInvalidShareDates,
   LessorShareRow,
@@ -25,7 +26,13 @@ export interface LessorRefs {
 export async function assertLessorRefs(
   db: Db,
   refs: LessorRefs,
-  ctx: { contractId?: string; propertyId: string; at: Date },
+  ctx: {
+    contractId?: string;
+    propertyId: string;
+    at: Date;
+    /** La cuenta que la fila ya tenía guardada: si no cambia, se acepta aunque esté quitada (historia). */
+    savedBankAccountId?: string | null;
+  },
 ): Promise<void> {
   // Existencia también entre lo eliminado: si está eliminada, el error es PERSON_INACTIVE
   // (assertPersonsActive) y no un 404.
@@ -38,14 +45,37 @@ export async function assertLessorRefs(
   }
 
   if (refs.bankAccountId) {
+    // Se busca también entre las quitadas: la cuenta guardada que no cambia es historia y no traba al resto
+    // de la fila; elegir o cambiar a una quitada se rechaza con su propio código.
     const account = await db.personBankAccount.findFirst({
-      where: { id: refs.bankAccountId, personId: refs.personId },
+      where: { id: refs.bankAccountId, personId: refs.personId, ...includeDeleted() },
     });
     if (!account) {
       throw new BadRequestException({
         error: 'BANK_ACCOUNT_NOT_OF_LESSOR',
         message: 'The bank account does not belong to the lessor',
       });
+    }
+    if (refs.bankAccountId !== ctx.savedBankAccountId) {
+      if (account.deletedAt) {
+        throw new BadRequestException({
+          error: 'BANK_ACCOUNT_DELETED',
+          message: 'The chosen bank account was deleted; choose another one',
+        });
+      }
+      // Con la cuenta tomada en compartido hasta el fin de la transacción, quitarla a la vez espera o falla.
+      if (typeof db.$queryRaw === 'function') {
+        const locked: unknown[] = await db.$queryRaw(
+          Prisma.sql`SELECT id FROM person_bank_accounts WHERE id = ${account.id} AND "tenantId" = ${person.tenantId} AND "deletedAt" IS NULL FOR SHARE`,
+        );
+        // Quitada entre la lectura y el cerrojo: la asignación no sigue.
+        if (Array.isArray(locked) && locked.length === 0) {
+          throw new BadRequestException({
+            error: 'BANK_ACCOUNT_DELETED',
+            message: 'The chosen bank account was deleted; choose another one',
+          });
+        }
+      }
     }
   }
 
@@ -104,4 +134,36 @@ export async function assertLessorShares(
   });
   const invalid = findInvalidShareDates(rows, contract.startDate, contract.endDate);
   if (invalid.length > 0) throwLessorSharesInvalid(invalid);
+}
+
+/**
+ * Un contrato que vuelve a abrirse (prórroga de palabra, renovación de un vencido, deshacer la entrega) no puede
+ * dejar a un locador vigente cobrando en una cuenta quitada mientras estaba cerrado: 409 con los locadores en `items`.
+ */
+export async function assertLessorAccountsAlive(db: Db, contractId: string, at: Date = new Date()): Promise<void> {
+  const current: Array<{ id: string; bankAccountId: string; person: { firstName?: string | null; lastName?: string | null } | null }> =
+    await db.contractLessor.findMany({
+      where: { contractId, bankAccountId: { not: null }, OR: [{ validTo: null }, { validTo: { gt: at } }] },
+      select: { id: true, bankAccountId: true, person: { select: { firstName: true, lastName: true } } },
+    });
+  const withAccount = current.filter((l) => l.bankAccountId);
+  if (withAccount.length === 0) return;
+  const removed: Array<{ id: string }> = await db.personBankAccount.findMany({
+    where: { id: { in: withAccount.map((l) => l.bankAccountId) }, ...onlyDeleted() },
+    select: { id: true },
+  });
+  const removedIds = new Set(removed.map((a) => a.id));
+  const rows = withAccount.filter((l) => removedIds.has(l.bankAccountId));
+  if (rows.length === 0) return;
+  throw new ConflictException({
+    error: 'LESSOR_BANK_ACCOUNT_DELETED',
+    message: 'A current lessor is paid to a deleted bank account; change the lessor account first',
+    params: { count: rows.length },
+    items: rows.map((r) => ({
+      entity: 'ContractLessor',
+      id: r.id,
+      label: [r.person?.firstName, r.person?.lastName].filter(Boolean).join(' ') || r.id,
+      href: `/contracts/${contractId}`,
+    })),
+  });
 }

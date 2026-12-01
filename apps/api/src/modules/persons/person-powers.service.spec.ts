@@ -24,12 +24,12 @@ function setup() {
       delete: jest.fn().mockResolvedValue({}),
     },
     contractLessor: { count: jest.fn().mockResolvedValue(0) },
-    personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
+    personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new PersonPowersService(
     { client } as any,
-    { getTenantId: () => TENANT_ID } as any,
+    { getTenantId: () => TENANT_ID, getUserId: () => 'u-1' } as any,
   );
   return { client, service };
 }
@@ -198,11 +198,16 @@ describe('PersonPowersService', () => {
       ).toBe('POWER_IN_USE');
     });
 
-    it('sin uso se revoca', async () => {
+    it('CP-3703 — sin uso se revoca en forma lógica: se marca con quién y cuándo y no se borra', async () => {
       const { client, service } = setup();
       client.powerOfAttorney.findFirst.mockResolvedValue(power);
 
       await expect(service.remove(PRINCIPAL, 'w1')).resolves.toEqual({ deleted: true });
+      expect(client.powerOfAttorney.update).toHaveBeenCalledWith({
+        where: { id: 'w1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'u-1' },
+      });
+      expect(client.powerOfAttorney.delete).not.toHaveBeenCalled();
     });
 
     it('404 si el poder no es de esa persona', async () => {

@@ -113,7 +113,11 @@ export async function removeProvider(
         where: { id: existing.providerProfile.id },
         data: softDeleteData(ids.userId),
       });
-      await tx.personRoleAssignment.deleteMany({ where: { personId, role: PersonRole.Proveedor } });
+      // El rol también se quita en forma lógica: darlo de alta otra vez por CUIT lo reactiva (`ensureRole`).
+      await tx.personRoleAssignment.updateMany({
+        where: { personId, role: PersonRole.Proveedor },
+        data: softDeleteData(ids.userId),
+      });
     }
 
     const after = await tx.person.findFirst({
