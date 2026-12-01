@@ -8,7 +8,7 @@ import { FileService } from './file.service';
 import type { FileOwners } from './file-owners';
 import { PURPOSE_RULES } from './file-purposes';
 import type { PdfInspector } from './pdf-inspector';
-import { plainPdf } from './pdf-samples.testing';
+import { decompressionBombPdf, plainPdf } from './pdf-samples.testing';
 import { FilesBusyError } from './semaphore';
 import { PdfUploadLimiter, UploadRateLimitedError } from './upload-limiter';
 
@@ -99,4 +99,14 @@ describe('CP-3411 — el almacén aplica el tope del propósito, el límite por 
     expect(inspect).not.toHaveBeenCalled();
     expect(take).not.toHaveBeenCalled();
   });
+});
+
+describe('CP-3999 — el almacén rechaza el PDF que se descomprime a más del tope antes de revisarlo (H1)', () => {
+  it('responde 400 FILE_TOO_LARGE_UNCOMPRESSED y no ocupa el hilo de revisión', async () => {
+    const { files, inspect, exists } = service();
+    const bomb = await decompressionBombPdf(PURPOSE_RULES.BillPdf.pdf.maxDecodedBytes! + MB);
+    expect(await failureOf(files.store({ purpose: 'BillPdf', ownerId: 'b1', content: bomb }))).toMatchObject({ status: 400, error: 'FILE_TOO_LARGE_UNCOMPRESSED' });
+    expect(inspect).not.toHaveBeenCalled();
+    expect(exists).not.toHaveBeenCalled();
+  }, 60_000);
 });

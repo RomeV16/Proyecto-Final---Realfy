@@ -14,7 +14,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { ServiceBillsService, defaultInstallmentLabel, parsePeriod } from '../services/service-bills.service';
 import { BillDocumentStorage } from './bill-document-storage.service';
 import { sanitizeDisplayFileName } from '../../common/media/file-signature';
-import { PdfTextService } from './pdf-text.service';
+import { assertPdfDecodedSize, PdfTextService, PdfTooLargeUncompressedError } from './pdf-text.service';
 import { normalizeAccount, readBill } from './providers';
 
 type Db = any;
@@ -143,8 +143,13 @@ export class BillIntakeService {
   private async process(document: any, content: Buffer, now: Date): Promise<IntakeResult> {
     let text: string;
     try {
+      await assertPdfDecodedSize(content);
       text = await this.pdfText.extract(content);
-    } catch {
+    } catch (error) {
+      if (error instanceof PdfTooLargeUncompressedError) {
+        this.logger.warn(`Bill document rejected: decoded size over the limit documentId=${document.id}`);
+        return this.finish(document.id, { status: BillDocumentStatus.RequiereRevision, reason: 'FILE_TOO_LARGE_UNCOMPRESSED', serviceId: null, lines: [], existingBillIds: [] }, null);
+      }
       return this.finish(document.id, { status: BillDocumentStatus.RequiereRevision, reason: 'UNREADABLE', serviceId: null, lines: [], existingBillIds: [] }, null);
     }
     if (text.trim() === '') {

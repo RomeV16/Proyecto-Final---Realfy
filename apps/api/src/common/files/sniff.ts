@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { detectFileType, isHeic } from '../media/file-signature';
+import { MAX_DECODED_PDF_BYTES } from './pdf-decode-budget';
 import type { PdfStructureCause, PdfStructureRules } from './pdf-structure';
 
 /**
@@ -31,7 +32,7 @@ export interface Sniffed {
  */
 export type PdfRules = PdfStructureRules;
 
-export const STRICT_PDF_RULES: PdfRules = { rejectEncrypted: true, rejectActive: true, allowWebLinks: true };
+export const STRICT_PDF_RULES: PdfRules = { rejectEncrypted: true, rejectActive: true, allowWebLinks: true, maxDecodedBytes: MAX_DECODED_PDF_BYTES };
 
 const INFO: Record<StoredFileKind, Omit<Sniffed, 'kind'>> = {
   jpeg: { mimeType: 'image/jpeg', extension: 'jpg', isImage: true },
@@ -101,6 +102,12 @@ export const pdfUnverifiableError = (): BadRequestException =>
     error: 'PDF_UNVERIFIABLE',
     cause: 'unverifiable',
     message: 'No se pudo verificar el PDF: puede estar dañado o tener un formato que no se admite. Exportalo de nuevo como PDF y volvé a subirlo.',
+  });
+
+export const pdfTooLargeUncompressedError = (): BadRequestException =>
+  new BadRequestException({
+    error: 'FILE_TOO_LARGE_UNCOMPRESSED',
+    message: 'El PDF ocupa demasiado al descomprimirse y no se acepta. Exportalo de nuevo como PDF más liviano y volvé a subirlo.',
   });
 
 export const pdfEncryptedError = (): BadRequestException =>

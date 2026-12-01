@@ -512,6 +512,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
 | DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
+| DEF-730 | Un PDF chico que se descomprime a miles de MB agota la memoria de la API al leer una boleta | Alta | — | CP-3995, CP-3996, CP-3997, CP-3998, CP-3999 | — | Corregido (1 dic) |
 
 ---
 
@@ -6886,3 +6887,14 @@ Las suites unitarias de la API y las de la web se corrieron con `Date` fijo (sol
 
 Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis pruebas de la web (que fijan su propio reloj o esperan temporizadores) aparecen también con la fecha de hoy: son del reloj falso del barrido, no de la fecha.
 
+## DEF-730 — Un PDF chico que se descomprime a miles de MB agota la memoria de la API
+
+- **Requisito afectado:** obtención automática de boletas (correo y subida) y almacén de archivos.
+- **Origen:** revisión del almacén de archivos y del Libro IVA (hallazgo H1).
+- **Casos que lo detectan:** CP-3995, CP-3996, CP-3997, CP-3998, CP-3999.
+- **Severidad:** alta (cualquiera que pueda mandar un PDF a la casilla de boletas podía reiniciar la API de todas las inmobiliarias).
+- **Resultado obtenido:** la lectura del texto descomprimía el contenido de las páginas entero en el proceso de la API, con memoria lineal a lo que expande el archivo.
+- **Causa raíz:** ningún camino que lee PDF de terceros acotaba los bytes descomprimidos; el analizador del almacén no descomprime el contenido de las páginas.
+- **Corrección:** tope de 128 MB descomprimidos por documento, medido en streaming y con corte al pasarlo, antes de la revisión del almacén y de la lectura de texto. La boleta queda en revisión con `FILE_TOO_LARGE_UNCOMPRESSED`; el almacén responde 400 con el mismo código; el registro no lleva datos personales.
+- **Prueba de regresión:** CP-3995 a CP-3999.
+- **Evidencia rojo/verde:** sin el tope, la lectura de la bomba de CP-3995 no termina de forma acotada; con la corrección las pruebas pasan. Ejecutado en local (1 dic).

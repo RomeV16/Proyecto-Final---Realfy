@@ -1,6 +1,8 @@
 import { BillChannel, BillDocumentStatus } from '@realfy/shared';
 import { Prisma } from '@prisma/client';
 import { BillIntakeService, toBillInput, toStoredData } from './bill-intake.service';
+import { MAX_DECODED_PDF_BYTES } from '../../common/files/pdf-decode-budget';
+import { decompressionBombPdf } from '../../common/files/pdf-samples.testing';
 import { simplePdf } from './bill-pdf.testing';
 import { NodePdfTextService } from './bill-pdf.testing';
 import {
@@ -224,6 +226,13 @@ describe('BillIntakeService: circuito único', () => {
     const broken = await service.intake(upload([], { content: Buffer.from('%PDF-1.4 roto') }), NOW);
     expect(broken.document.reason).toBe('UNREADABLE');
   });
+
+  it('CP-3995 un PDF que se descomprime a más del tope queda en revisión como FILE_TOO_LARGE_UNCOMPRESSED y no se lee', async () => {
+    const { service } = build();
+    const bomb = await decompressionBombPdf(MAX_DECODED_PDF_BYTES + 1024 * 1024);
+    const result = await service.intake(upload([], { content: bomb }), NOW);
+    expect(result.document).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_TOO_LARGE_UNCOMPRESSED' });
+  }, 60_000);
 
   it('un proveedor reconocido del que no se pudo leer ninguna boleta va a revisión como UNREADABLE', async () => {
     const { service } = build();
