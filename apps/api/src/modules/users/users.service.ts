@@ -13,6 +13,7 @@ import {
   InviteUserSchema,
   MessageChannel,
   MessageStatus,
+  UpdateUserRolesSchema,
   UpdateUserSchema,
   UserRole,
   primaryUserRole,
@@ -25,6 +26,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
 import { OutboxService } from '../../common/messaging/outbox.service';
+import { AuditService } from '../../common/audit/audit.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
 import {
@@ -68,6 +70,7 @@ export class UsersService {
     private readonly config: ConfigService,
     private readonly email: CommonEmailService,
     private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -297,7 +300,7 @@ export class UsersService {
       ? await this.prisma.client.userInvitation.update({
           where: { id: pending.id },
           data: {
-            roles: [validated.role],
+            roles: validated.roles,
             token: tokenHash,
             expiresAt,
             invitedByUserId: userId,
@@ -308,8 +311,8 @@ export class UsersService {
             email,
             tenantId,
             // `role` lo exige el modelo mientras exista la columna; el disparador lo deja en el principal de `roles`.
-            role: validated.role,
-            roles: [validated.role],
+            role: primaryUserRole(validated.roles) ?? UserRole.Lectura,
+            roles: validated.roles,
             invitedByUserId: userId,
             token: tokenHash,
             expiresAt,
@@ -318,7 +321,7 @@ export class UsersService {
 
     const link = this.acceptLink(token);
     const emailQueued = await this.mailInvitation(invitation, link, tokenHash);
-    this.logger.log(`User invited: invitationId=${invitation.id} role=${validated.role}`);
+    this.logger.log(`User invited: invitationId=${invitation.id} roles=${validated.roles.join(',')}`);
 
     return {
       id: invitation.id,
@@ -487,6 +490,15 @@ export class UsersService {
           // equipo lo retiene más, se responde 409 en lugar de agotar la transacción con un 500.
           await tx.$executeRaw(Prisma.sql`SET LOCAL lock_timeout = '5s'`);
           await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`);
+          // Quien hace el cambio se relee con el cerrojo ya tomado: si mientras esperaba lo degradaron o lo dieron de
+          // baja, el cambio ya no es suyo y se rechaza.
+          const actor = await tx.user.findFirst({
+            where: { id: this.tenantContext.getUserId(), isActive: true, roles: { has: UserRole.Admin } },
+            select: { id: true },
+          });
+          if (!actor) {
+            throw new ForbiddenException({ error: 'FORBIDDEN', message: 'Only an Admin can change the team' });
+          }
           return fn(tx);
         },
         ADMINS_LOCK_TX_OPTIONS,
@@ -520,27 +532,62 @@ export class UsersService {
   }
 
   /**
-   * Cambia el rol de un usuario. Admin only, own tenant. Mientras no exista la asignación de varios roles, `{ role }`
-   * deja al usuario con ese único rol (`roles = [role]`).
+   * `PATCH /users/:id {role}`: deja al usuario con ese único rol. Es el mismo cambio que `updateRoles` con una lista de
+   * uno, con su cerrojo y su auditoría.
    */
   async updateRole(userId: string, data: unknown) {
+    if (data && typeof data === 'object' && 'roles' in data) {
+      throw new BadRequestException({
+        error: 'ROLES_NOT_ACCEPTED_HERE',
+        message: 'This route takes a single `role`; use PATCH /users/:id/roles to assign several roles',
+      });
+    }
     const { role } = parseOrThrow(UpdateUserSchema, data, 'Invalid role');
-    const roles = [role];
+    return this.applyRoles(userId, [role]);
+  }
 
-    const { before, updated } = await this.withAdminsLock(async (tx) => {
+  /**
+   * `PATCH /users/:id/roles {roles}`: reemplaza todos los roles del usuario (los permisos son la unión, ADR-0025).
+   * Admin only, own tenant.
+   */
+  async updateRoles(userId: string, data: unknown) {
+    const { roles } = parseOrThrow(UpdateUserRolesSchema, data, 'Invalid roles');
+    return this.applyRoles(userId, roles);
+  }
+
+  /**
+   * Escribe los roles con el cerrojo de los Admin tomado: quitar Admin a quien lo tenía exige que quede otro Admin
+   * activo. El mismo conjunto (en cualquier orden) no es un cambio: no escribe ni audita. Un cambio deja en la misma
+   * transacción una fila de auditoría con los roles antes y después.
+   */
+  private async applyRoles(userId: string, wanted: readonly UserRole[]) {
+    const roles = sortUserRoles(wanted);
+    const { before, updated, changed } = await this.withAdminsLock(async (tx) => {
       // Se relee dentro del cerrojo: otro pedido pudo cambiarlo mientras tanto.
       const user = await this.findUserOrThrow(userId, tx);
       const current = sortUserRoles(user.roles);
       if (current.length === roles.length && current.every((r, i) => r === roles[i])) {
-        return { before: current, updated: user };
+        // Sin cambio no hay fila del servicio: se anota para que el interceptor tampoco escriba una genérica.
+        this.tenantContext.noteServiceAudit();
+        return { before: current, updated: user, changed: false };
       }
-      if (role !== UserRole.Admin) {
+      if (!roles.includes(UserRole.Admin)) {
         await this.assertNotLastAdmin(tx, { ...user, roles: current });
       }
-      return { before: current, updated: await tx.user.update({ where: { id: userId }, data: { roles } }) };
+      const saved = await tx.user.update({ where: { id: userId }, data: { roles } });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: userId,
+        before: { roles: current },
+        after: { roles },
+        metadata: { operation: 'role-change' },
+        ipAddress: this.tenantContext.getIpAddress(),
+      });
+      return { before: current, updated: saved, changed: true };
     });
 
-    this.logger.log(`User roles updated: userId=${userId} from=${before.join(',')} to=${roles.join(',')}`);
+    if (changed) this.logger.log(`User roles updated: userId=${userId} from=${before.join(',')} to=${roles.join(',')}`);
     return { id: updated.id, email: updated.email, ...rolesView(updated.roles) };
   }
 

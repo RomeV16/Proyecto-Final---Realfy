@@ -482,7 +482,8 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
       expect(rows.find((r: any) => r.changes?.operation === 'role-change')).toMatchObject({
         userId: t.admin.user.id,
         entityId: t.Ventas.user.id,
-        changes: { role: 'Gerente' },
+        // Desde los roles múltiples la fila la escribe el servicio, con los roles antes y después (CP-3541).
+        changes: { operation: 'role-change', before: { roles: ['Ventas'] }, after: { roles: ['Gerente'] } },
       });
 
       const all = JSON.stringify(await prisma.baseClient.auditLog.findMany({ where: { tenantId: t.admin.user.tenantId } }));

@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ShareableLink, TeamMember } from '@realfy/shared';
+import { sortUserRoles, type ShareableLink, type TeamMember } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { formatDate, formatDateTime } from '@/lib/format';
-import { useCan } from '@/lib/permissions';
+import { useCan, userRoles } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { Badge } from '@/components/ui/badge';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -99,7 +99,20 @@ export function TeamManager() {
       ),
     },
     { key: 'email', header: t('table.email'), render: (m) => m.email },
-    { key: 'role', header: t('table.role'), render: (m) => roleLabel(m.role) },
+    {
+      key: 'role',
+      header: t('table.role'),
+      // Un distintivo por rol, en orden de prioridad: con varios, los permisos se suman.
+      render: (m) => (
+        <span className="flex flex-wrap gap-1">
+          {sortUserRoles(userRoles(m)).map((role) => (
+            <Badge key={role} data-testid="role-chip">
+              {roleLabel(role)}
+            </Badge>
+          ))}
+        </span>
+      ),
+    },
     {
       key: 'status',
       header: t('table.status'),

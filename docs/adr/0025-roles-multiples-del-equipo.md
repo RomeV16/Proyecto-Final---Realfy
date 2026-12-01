@@ -7,7 +7,10 @@ Aceptado. Entra en tres pasos que se despliegan por separado:
 1. **Datos y lectura.** La base guarda la lista de roles y la API decide todo con ella. La web lee la lista para el
    menú, las pantallas y los botones, la muestra en el perfil y la vuelve a pedir (`GET /auth/me`) al montar, al
    volver el foco a la pestaña y después de un 403. Todavía asigna un solo rol.
-2. **Asignación.** La pantalla del equipo y las invitaciones asignan varios roles, con su auditoría antes y después.
+2. **Asignación.** `PATCH /users/:id/roles` y las invitaciones asignan varios roles; cada cambio deja una fila de
+   auditoría con los roles antes y después, escrita por el servicio en la misma transacción del cerrojo. La pantalla
+   del equipo usa casillas con lo que habilita cada rol y un resumen de las áreas que suma la combinación (las que
+   tienen una acción en el menú), y la de permisos de lectura aclara que con varios roles vale la unión.
 3. **Retiro.** Después de un ciclo en el piloto se quitan la columna `role`, su disparador y el `role` del token.
 
 ## Fecha
@@ -77,7 +80,7 @@ accesos anota todos los roles del usuario (`Liquidaciones,Ventas`) en `actorRole
 **Nunca sin un Admin.** Quitar Admin o dar de baja a quien lo tiene cuenta los demás usuarios activos con Admin entre
 sus roles. La cuenta y la escritura van en una transacción que primero toma el cerrojo
 `pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))`. Así, dos Admin que se quitan el rol uno al otro a la
-vez se turnan y el segundo recibe 409 `LAST_ADMIN`. Sin el cerrojo, los dos contaban un Admin restante y la
+vez se turnan y el segundo recibe 409 `LAST_ADMIN` (o 403 si, al entrar, ya no es Admin: dentro del cerrojo se relee que quien actúa sigue activo y con Admin, para que un pedido que esperó en la cola no se ejecute con una autoridad ya perdida). Sin el cerrojo, los dos contaban un Admin restante y la
 inmobiliaria quedaba sin ninguno (DEF-637). La espera del cerrojo tiene tope (`lock_timeout` de 5 s, dentro de una
 transacción de 15 s): si otra operación del equipo lo retiene más, se responde 409 `TEAM_CHANGE_BUSY` en lugar de un
 500 por la transacción vencida (DEF-638).

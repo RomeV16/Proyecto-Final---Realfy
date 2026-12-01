@@ -9,7 +9,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
-import { RoleSelect } from './role-select';
+import { RoleCheckboxes } from './role-checkboxes';
 
 interface InviteDialogProps {
   open: boolean;
@@ -17,7 +17,7 @@ interface InviteDialogProps {
   onCreated: (link: ShareableLink) => void;
 }
 
-const INITIAL = { email: '', role: UserRole.Ventas as string };
+const INITIAL = { email: '', roles: [UserRole.Ventas] as string[] };
 
 export function InviteDialog({ open, onClose, onCreated }: InviteDialogProps) {
   const t = useTranslations('users.modal');
@@ -63,12 +63,11 @@ export function InviteDialog({ open, onClose, onCreated }: InviteDialogProps) {
               />
             )}
           </FormField>
-          <RoleSelect
-            label={t('role')}
-            placeholder={t('rolePlaceholder')}
-            value={values.role}
-            onChange={(v) => set('role', v)}
-            error={errors.role}
+          <RoleCheckboxes
+            legend={t('role')}
+            value={values.roles}
+            onChange={(v) => set('roles', v)}
+            error={errors.roles}
             disabled={submitting}
           />
           {formError != null && <ErrorNotice error={formError} fallback={t('error')} />}

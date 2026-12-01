@@ -9,10 +9,31 @@ export const CreateUserSchema = z.object({
   role: z.nativeEnum(UserRole),
 });
 
-export const InviteUserSchema = z.object({
-  email: z.string().trim().email(),
-  role: z.nativeEnum(UserRole),
-});
+/** Los roles de un usuario del equipo: entre uno y siete, del enum y sin repetidos. Los permisos son la unión. */
+export const UserRolesSchema = z
+  .array(z.nativeEnum(UserRole))
+  .min(1)
+  .max(Object.values(UserRole).length)
+  .refine((roles) => new Set(roles).size === roles.length, { message: 'Roles must not repeat' });
+
+/** `PATCH /users/:id/roles`: reemplaza todos los roles del usuario. */
+export const UpdateUserRolesSchema = z.object({ roles: UserRolesSchema }).strict();
+
+/**
+ * Invitar: `roles`, o el `role` único de antes (que vale como lista de uno). Devuelve siempre `{ email, roles }`; mandar
+ * los dos es ambiguo y se rechaza.
+ */
+export const InviteUserSchema = z
+  .object({
+    email: z.string().trim().email(),
+    role: z.nativeEnum(UserRole).optional(),
+    roles: UserRolesSchema.optional(),
+  })
+  .refine((data) => (data.role === undefined) !== (data.roles === undefined), {
+    message: 'Send either roles or role',
+    path: ['roles'],
+  })
+  .transform(({ email, role, roles }) => ({ email, roles: roles ?? [role as UserRole] }));
 
 /** Mínimo y máximo de una contraseña nueva, en un solo lugar para API y web. */
 export const PASSWORD_MIN_LENGTH = 8;
@@ -66,7 +87,9 @@ export const PasswordResetConfirmSchema = z.object({
 /** Formularios de la web: los mismos campos que la API más la confirmación de la contraseña. */
 export const InviteUserFormSchema = z.object({
   email,
-  role: z.nativeEnum(UserRole, { errorMap: () => ({ message: 'users.modal.roleRequired' }) }),
+  roles: z
+    .array(z.nativeEnum(UserRole, { errorMap: () => ({ message: 'users.rolesMulti.required' }) }))
+    .min(1, { message: 'users.rolesMulti.required' }),
 });
 
 export const AcceptInvitationFormSchema = withConfirmation(

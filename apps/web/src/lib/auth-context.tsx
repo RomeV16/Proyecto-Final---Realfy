@@ -70,6 +70,8 @@ interface AuthContextValue {
   }) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (partial: Partial<User>) => void;
+  /** Vuelve a leer el usuario de la sesión (`GET /auth/me`): por ejemplo, tras cambiar sus propios roles. */
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -249,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         logout,
         updateUser,
+        refreshUser,
       }}
     >
       {children}
