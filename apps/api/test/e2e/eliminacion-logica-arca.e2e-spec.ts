@@ -251,4 +251,56 @@ describe('Eliminación lógica de emisor, punto de venta y certificado ARCA (e2e
     expect((await base.arcaPuntoDeVenta.findFirst({ where: { id: pdv.id, ...includeDeleted() } }))?.id).toBe(pdv.id);
     expect((await base.arcaCertificate.findFirst({ where: { tenantId, ...includeDeleted() } }))?.id).toBe(cert.id);
   });
+
+  it('CP-3623 — lo emitido en un punto de venta eliminado se sigue acreditando: «Anular» y la nota de crédito parcial salen en ese punto', async () => {
+    const { token } = await admin();
+    const issuerId = await emisor(token, MONO_CUIT, FiscalCondition.Monotributista, 1);
+    await http().post(`/api/invoices/issuers/${issuerId}/pdv`).set(auth(token)).send({ number: 2 }).expect(201);
+    const a = (await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId, 1)).expect(201)).body;
+    const b = (await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId, 1)).expect(201)).body;
+    const uno = (await http().get(`/api/invoices/issuers/${issuerId}/pdv`).set(auth(token)).expect(200)).body.find((p: any) => p.number === 1);
+    await http().delete(`/api/invoices/pdv/${uno.id}`).set(auth(token)).expect(200);
+
+    // «Anular»: nota de crédito por lo pendiente, en el punto del original.
+    const anulada = await http().post(`/api/invoices/${a.id}/void`).set(auth(token)).send({ clientRequestId: randomUUID() });
+    expect([anulada.status, anulada.body.error]).toEqual([201, undefined]);
+    expect([anulada.body.cbteTipo, anulada.body.puntoDeVenta]).toEqual([13, 1]);
+
+    // Nota de crédito parcial (la de la web): también en el punto del original.
+    const parcial = {
+      ...facturaC(issuerId, 1),
+      cbteTipo: 13,
+      impTotal: '1000.00',
+      impNeto: '1000.00',
+      description: 'Devolución parcial',
+      renglones: [{ descripcion: 'Devolución parcial', cantidad: '1', precioUnitario: '1000.00', alicuotaId: 5 }],
+      cbtesAsoc: [{ tipo: 11, ptoVta: 1, nro: b.numero }],
+    };
+    const nc = await http().post('/api/invoices/emit-nc').set(auth(token)).send(parcial);
+    expect([nc.status, nc.body.error]).toEqual([201, undefined]);
+    expect(nc.body.puntoDeVenta).toBe(1);
+
+    // Una factura nueva en ese punto sigue rechazándose.
+    const nueva = await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId, 1));
+    expect([nueva.status, nueva.body.error]).toEqual([400, 'PDV_DELETED']);
+  });
+
+  it('CP-3624 — el reintento de algo ya autorizado devuelve lo guardado aunque después se haya eliminado su punto de venta', async () => {
+    const { token } = await admin();
+    const issuerId = await emisor(token, MONO_CUIT, FiscalCondition.Monotributista, 1);
+    const pedido = facturaC(issuerId, 1);
+    const primera = (await http().post('/api/invoices/emit').set(auth(token)).send(pedido).expect(201)).body;
+    const pdv = (await http().get(`/api/invoices/issuers/${issuerId}/pdv`).set(auth(token)).expect(200)).body[0];
+    await http().delete(`/api/invoices/pdv/${pdv.id}`).set(auth(token)).expect(200);
+
+    const otra = await http().post('/api/invoices/emit').set(auth(token)).send(pedido);
+    expect([otra.status, otra.body.id, otra.headers['x-idempotent-replay']]).toEqual([201, primera.id, 'true']);
+    // Lo mismo con «Anular»: autorizada con el punto vivo, reintentada después de eliminarlo.
+    await http().post(`/api/invoices/issuers/${issuerId}/pdv`).set(auth(token)).send({ number: 1 }).expect(201);
+    const clave = randomUUID();
+    const nc = (await http().post(`/api/invoices/${primera.id}/void`).set(auth(token)).send({ clientRequestId: clave }).expect(201)).body;
+    await http().delete(`/api/invoices/pdv/${pdv.id}`).set(auth(token)).expect(200);
+    const otraNc = await http().post(`/api/invoices/${primera.id}/void`).set(auth(token)).send({ clientRequestId: clave });
+    expect([otraNc.status, otraNc.body.id, otraNc.headers['x-idempotent-replay']]).toEqual([201, nc.id, 'true']);
+  });
 });

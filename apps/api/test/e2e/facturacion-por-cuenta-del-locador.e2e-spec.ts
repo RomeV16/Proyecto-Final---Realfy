@@ -272,6 +272,26 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     ]);
   });
 
+  it('CP-3625 — la nota de crédito automática del locador sale aunque se haya eliminado el punto de venta de la factura', async () => {
+    const { token, tokens } = await agency('fac-pdv');
+    const { contract, a } = await contractWithLessors(token);
+    const issuerId = await delegatedIssuer(token, a);
+    await put(token, `/persons/${a}/invoicing-settings`, { when: 'AlEmitirEstado' }).expect(200);
+    await paidJanuary(token, contract.id);
+    await post(token, '/owner-statements/generate?period=2026-01', { personId: a }).expect(200);
+    const st = (await get(token, `/owner-statements?period=2026-01&personId=${a}`).expect(200)).body.items[0];
+    await post(tokens[UserRole.Liquidaciones], `/owner-statements/${st.id}/issue`).expect(200);
+    expect((await post(token, '/invoices/pending/run').expect(200)).body).toMatchObject({ emitted: 1, failed: 0 });
+    const invoice = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { ownerStatementId: st.id } });
+
+    const pdv = (await get(token, `/invoices/issuers/${issuerId}/pdv`).expect(200)).body[0];
+    await http().delete(`/api/invoices/pdv/${pdv.id}`).set(auth(token)).expect(200);
+    await post(tokens[UserRole.Gerente], `/owner-statements/${st.id}/annul`, { reason: 'faltaba un gasto' }).expect(200);
+    expect((await post(token, '/invoices/pending/run').expect(200)).body).toMatchObject({ emitted: 1, failed: 0 });
+    const nc = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { originalComprobanteId: invoice.id } });
+    expect(nc).toMatchObject({ cbteTipo: 13, issuerId, puntoDeVenta: invoice.puntoDeVenta });
+  });
+
   it('CP-604 — aislamiento entre inmobiliarias y permisos de la cola', async () => {
     const one = await agency('fac-5a');
     const two = await agency('fac-5b');
