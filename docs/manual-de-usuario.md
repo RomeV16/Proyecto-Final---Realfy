@@ -1349,7 +1349,7 @@ Está disponible para Admin, Gerente y Liquidaciones.
 Un borrador (o una liquidación en revisión) que no sirve se elimina con *Eliminar*, con su
 confirmación (Admin y Gerente): no se borra, pero deja de verse y de contar en cualquier
 listado o total, y las boletas, cargos y punitorios que traía vuelven a quedar pendientes
-para la próxima. Se puede generar el mes otra vez y queda como estaba. No se recupera. Una
+para la próxima. Se puede generar el mes otra vez: se arma con lo que corresponde hoy por contrato, y lo cargado a mano en el borrador eliminado no vuelve. No se recupera. Una
 liquidación ya emitida no se elimina: se anula.
 
 Antes de armar el mes, el sistema aplica los ajustes de alquiler que vencen dentro

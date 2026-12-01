@@ -1017,7 +1017,7 @@ describe('Liquidaciones (e2e)', () => {
   });
 
   describe('Borrar un borrador', () => {
-    it('CP-1609: se borra con sus renglones; con un pago registrado responde 409 y no borra nada', async () => {
+    it('CP-1609: se elimina de forma lógica, con sus renglones colgados de la fila eliminada; con un pago registrado responde 409 y no borra nada', async () => {
       const { user, liquidacion } = await setupFullLiquidacion('borrar-borrador');
       const auth = { Authorization: `Bearer ${user.accessToken}` };
       const items = await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } });
@@ -1040,7 +1040,7 @@ describe('Liquidaciones (e2e)', () => {
 
       await prisma.baseClient.payment.deleteMany({ where: { liquidacionId: liquidacion.id } });
       await request(app.getHttpServer()).delete(`/api/liquidaciones/${liquidacion.id}`).set(auth).expect(200);
-      // Eliminación lógica (ADR-0020): la fila y sus renglones quedan, marcados, y no se ven.
+      // Eliminación lógica (ADR-0020): la fila queda marcada y no se ve; los renglones quedan sin marca propia, colgados de la fila eliminada.
       expect(await prisma.baseClient.liquidacion.count({ where: { id: liquidacion.id } })).toBe(0);
       expect(await rawPrisma().liquidacion.count({ where: { id: liquidacion.id, deletedAt: { not: null } } })).toBe(1);
       expect(await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } })).toBe(items);

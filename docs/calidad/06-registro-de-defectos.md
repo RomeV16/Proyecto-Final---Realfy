@@ -516,7 +516,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
 | DEF-708 | Eliminar un borrador de liquidación lo borra en duro con sus renglones: no queda el borrador, solo la auditoría | Media | RF-14 | CP-3885, CP-3886, CP-3889, CP-3892, CP-3893 | — | Corregido (1 dic) |
 | DEF-709 | Con la eliminación lógica, el único completo de contrato y período dejaría el mes ocupado por el borrador eliminado y no se podría generar | Alta | RF-14 | CP-3887, CP-3888, CP-3896 | — | Corregido (1 dic) |
-| DEF-710 | Los renglones de un borrador eliminado seguirían contando en las diferencias de alquiler y en el mantenimiento | Alta | RF-14 | CP-3886 | — | Corregido (1 dic) |
+| DEF-710 | Los renglones de un borrador eliminado seguirían contando en las diferencias de alquiler y en el mantenimiento | Alta | RF-14 | CP-3897 | — | Corregido (1 dic) |
 | DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
 | DEF-730 | Un PDF chico que se descomprime a miles de MB agota la memoria de la API al leer una boleta | Alta | — | CP-3995, CP-3996, CP-3997, CP-3998, CP-3999 | — | Corregido (1 dic) |
 | DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Corregido (1 dic) |
@@ -7642,10 +7642,10 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 
 - **Requisito afectado:** dinero: nada eliminado cuenta en un total.
 - **Origen:** revisión de las consultas sobre liquidaciones y renglones del PR 7.
-- **Casos que lo detectan:** CP-3886.
+- **Casos que lo detectan:** CP-3897 (diferencias de alquiler con el borrador eliminado) y CP-3898 (ninguna lectura de renglones sin acotar).
 - **Severidad:** alta (cambia importes de las diferencias de alquiler).
-- **Resultado obtenido:** dos consultas de diferencias de alquiler leen renglones por la relación a-uno `liquidacion` (que la extensión no filtra) y habrían contado los de un borrador eliminado; el SQL directo de candidatos a revisión leía `liquidaciones` sin filtro.
+- **Resultado obtenido:** dos consultas de diferencias de alquiler leen renglones por la relación a-uno `liquidacion` (que la extensión no filtra) y habrían contado los de un borrador eliminado.
 - **Causa raíz:** la extensión solo filtra relaciones a-muchos y lecturas directas del modelo.
-- **Corrección:** esas consultas piden `liquidacion: { deletedAt: null }` y el SQL directo agrega `"deletedAt" IS NULL`. El resto de las lecturas de renglones pasa por una liquidación viva (a-muchos o por id bloqueado).
-- **Prueba de regresión:** CP-3886 (humo de las consultas en el motor real).
-- **Evidencia rojo/verde:** sin prueba roja propia: el caso con diferencias de un borrador eliminado no se armó; la corrección se verificó por lectura de todas las consultas y el humo corre en verde. Ejecutado en local (1 dic).
+- **Corrección:** esas consultas piden `liquidacion: { deletedAt: null }` y el SQL directo de candidatos a revisión (que ya excluía Borrador y En Revisión, donde siempre está lo eliminado) agrega `"deletedAt" IS NULL` por defensa; no cambia su resultado. El resto de las lecturas de renglones pasa por una liquidación viva (a-muchos o por id bloqueado).
+- **Prueba de regresión:** CP-3897 y CP-3898; CP-3886 queda como humo de las consultas en el motor real.
+- **Evidencia rojo/verde:** CP-3897 da rojo al quitar `deletedAt: null` de la consulta de diferencias de alquiler (se esperaba 1 renglón pendiente y no vuelve ninguno) y verde con el filtro. Ejecutado en local (1 dic).

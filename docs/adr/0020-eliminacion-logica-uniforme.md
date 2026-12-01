@@ -53,10 +53,10 @@ volver a cargarse como titular; el honorario de una tasación eliminada conserva
 importador de propiedades, que reemplazaba el conjunto de titulares borrando, los marca y deja un `UPDATE`
 con `batchId` en la auditoría. Y los borradores de liquidación (en Borrador o En Revisión; la emitida solo se anula): la fila y sus
 renglones quedan con la marca, sin restauración, y el único por contrato y período pasa a
-parcial para poder generar el mes otra vez con el mismo resultado. Los renglones no llevan
+parcial para poder generar el mes otra vez (con lo que corresponde hoy; lo cargado a mano no vuelve). Los renglones no llevan
 marca propia: las consultas que los leen sin pasar por la liquidación filtran por
 `liquidacion: { deletedAt: null }` y el SQL directo de liquidaciones agrega
-`"deletedAt" IS NULL`.
+`"deletedAt" IS NULL` (defensivo). Una prueba guardiana exige que toda lectura de renglones se acote.
 Siguen pendientes los adjuntos (fotos y documentos de personas y propiedades).
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya

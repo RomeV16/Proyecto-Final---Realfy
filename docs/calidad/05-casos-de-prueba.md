@@ -3029,13 +3029,13 @@ Banda CP-3613 a CP-3639 (usados aquí CP-3623 a CP-3626). Origen: revisión inde
 
 ## Eliminación lógica de borradores de liquidación (DEF-708 a DEF-710)
 
-Banda CP-3885 a CP-3899 (usados CP-3885 a CP-3896). Origen: plan de eliminación lógica, PR 7. Datos sintéticos. Los casos e2e se escribieron primero y fallaron contra la rama anterior (la fila no tenía las columnas); todo lo marcado verde se ejecutó en local. Cambia por este pedido CP-1603.
+Banda CP-3885 a CP-3899 (usados CP-3885 a CP-3898). Origen: plan de eliminación lógica, PR 7. Datos sintéticos. Los casos e2e se escribieron primero y fallaron contra la rama anterior (la fila no tenía las columnas); todo lo marcado verde se ejecutó en local. Cambia por este pedido CP-1603.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
 | CP-3885 | Eliminar un borrador | la fila queda con `deletedAt` y `deletedById` y su estado, y sus renglones siguen en la base | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3885` | verde (1 dic, local); rojo antes |
 | CP-3886 | Borrador eliminado oculto | no aparece en el listado ni en la ficha (404); sus renglones, la transición y una segunda eliminación responden 404; el panel, la revisión de diferencias de alquiler y el mantenimiento siguen respondiendo | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3886` | verde (1 dic, local); rojo antes |
-| CP-3887 | Generar el mes otra vez | tras eliminar, generar el mismo mes da una liquidación viva con el mismo total, subtotal y renglones; la eliminada queda aparte y solo hay una viva | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3887` | verde (1 dic, local); rojo antes |
+| CP-3887 | Generar el mes otra vez | tras eliminar, generar el mismo mes da una liquidación viva con el mismo total, subtotal y renglones (lo cargado a mano en la eliminada no vuelve); la eliminada queda aparte y solo hay una viva | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3887` | verde (1 dic, local); rojo antes |
 | CP-3888 | Único parcial | la base rechaza (P2002) un segundo borrador vivo del mismo contrato y período, y lo acepta si el anterior está eliminado | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3888` | verde (1 dic, local); rojo antes |
 | CP-3889 | Auditoría y orígenes | la auditoría guarda el borrador con sus renglones; el cargo que traía vuelve a Pendiente y entra una sola vez al generar de nuevo | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3889` | verde (1 dic, local); rojo antes |
 | CP-3890 | En revisión | una liquidación en revisión también se elimina de forma lógica | `e2e/eliminacion-logica-borradores.e2e-spec.ts::CP-3890` | verde (1 dic, local); rojo antes |
@@ -3045,6 +3045,8 @@ Banda CP-3885 a CP-3899 (usados CP-3885 a CP-3896). Origen: plan de eliminación
 | CP-3894 | Bloqueo y auditoría | se elimina bajo el bloqueo de la fila y la auditoría guarda el borrador con sus renglones | `liquidaciones/liquidaciones-cargos.spec.ts::CP-3894` | verde (1 dic, local); rojo antes |
 | CP-3895 | Cambió de estado | si bajo el bloqueo ya no es un borrador, 409 `LIQUIDACION_NOT_DRAFT` y no se marca nada | `liquidaciones/liquidaciones-cargos.spec.ts::CP-3895` | verde (1 dic, local); rojo antes |
 | CP-3896 | Ensayo de la migración | con la semilla: ninguna fila nace eliminada, los conteos no cambian, el único de contrato y período es parcial y no queda uno completo | `test/migration-data/checks/70_eliminacion_logica_borradores_de_liquidacion.sql` | verde (1 dic, local) |
+| CP-3897 | Diferencia de alquiler con borrador eliminado | el borrador eliminado que traía la diferencia de un mes no cuenta como cobrada: la diferencia vuelve a quedar pendiente (DEF-710) | `liquidaciones/liquidaciones-alquiler.spec.ts::CP-2400` | verde (1 dic, local); rojo sin `deletedAt: null` |
+| CP-3898 | Lecturas de renglones acotadas | ninguna lectura de `liquidacionLineItem` queda sin acotar por `liquidacionId` o por `liquidacion: { deletedAt: null }`, salvo las revisadas | `test/unit/liquidacion-line-reads.spec.ts::CP-3898` | verde (1 dic, local) |
 
 ## Eliminación lógica de servicios y categorías de reclamo (DEF-653)
 

@@ -2049,7 +2049,7 @@ export class LiquidacionesService implements OnModuleInit {
           where: { liquidacionId: id },
           orderBy: { sortOrder: 'asc' },
         });
-        await this.releaseSources(tx, id, 'deleted', status);
+        await this.releaseSources(tx, id, 'deleted', draft.status as LiquidacionStatus);
         // La fila y sus renglones quedan con la marca: no cuentan en ningún listado ni total y el mes se puede generar de nuevo.
         await tx.liquidacion.update({ where: { id }, data: softDeleteData(this.tenantContext.getUserId()) });
         await this.audit.record(tx, {
@@ -2057,7 +2057,7 @@ export class LiquidacionesService implements OnModuleInit {
           entity: 'Liquidacion',
           entityId: id,
           before: { ...(auditJson(draft) as object), lineItems: auditJson(lineItems) },
-          metadata: { operation: 'liquidacion.draft.remove', fromStatus: status },
+          metadata: { operation: 'liquidacion.draft.remove', fromStatus: draft.status },
         });
       });
       this.logger.log('Liquidación deleted', { liquidacionId: id, status });
