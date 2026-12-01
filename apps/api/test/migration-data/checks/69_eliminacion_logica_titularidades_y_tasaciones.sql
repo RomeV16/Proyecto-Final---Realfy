@@ -1,7 +1,7 @@
 -- migracion: 20261201135406_eliminacion_logica_titularidades_y_tasaciones
 -- Eliminación lógica de titularidades y tasaciones, sin relleno: hasta acá quitar un titular o una tasación borraba la
 -- fila, así que no hay nada eliminado que marcar. Ninguna fila nace con marca de eliminación, no se pierde ni se
--- duplica ninguna (las tres tasaciones sembradas y las titularidades que derivó la migración de locadores siguen),
+-- duplica ninguna (las tres titularidades y las tres tasaciones sembradas siguen),
 -- y las dos tablas siguen sin índice único que impida volver a cargar lo mismo.
 -- Devuelve filas SOLO si algo salió mal.
 
@@ -17,8 +17,8 @@ SELECT 'tasaciones: conteo inesperado', 'esperado 3, hay ' || (SELECT count(*) F
 WHERE (SELECT count(*) FROM "property_valuations") <> 3
 
 UNION ALL
-SELECT 'sin titularidades', 'la migración de locadores deja al menos una'
-WHERE (SELECT count(*) FROM "property_ownerships") = 0
+SELECT 'titularidades: conteo inesperado', 'esperado 3, hay ' || (SELECT count(*) FROM "property_ownerships")
+WHERE (SELECT count(*) FROM "property_ownerships") <> 3
 
 UNION ALL
 SELECT 'tasación movida de propiedad', v."id"

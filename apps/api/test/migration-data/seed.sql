@@ -325,8 +325,13 @@ INSERT INTO "person_bank_accounts" ("id", "tenantId", "personId", "currency", "b
 INSERT INTO "powers_of_attorney" ("id", "tenantId", "principalId", "agentId", "scopes", "validFrom", "updatedAt") VALUES
   ('poa-1', 'tenant-a', 'p01', 'p09', ARRAY['Cobrar'], '2026-07-01 00:00:00', '2026-07-15 10:00:00');
 
--- Tasaciones, para su eliminación lógica (verificación 69): dos de prop-1 y una de prop-b1. Las titularidades de la
--- verificación 69 son las que la migración de locadores deriva de las asignaciones de rol de arriba.
+-- Titularidades y tasaciones, para su eliminación lógica (verificación 69): una titularidad por cada asignación
+-- Propietario con propiedad de arriba (como las deriva la migración de locadores), y tres tasaciones, dos de prop-1 y
+-- una de prop-b1.
+INSERT INTO "property_ownerships" ("id", "tenantId", "propertyId", "personId", "updatedAt") VALUES
+  ('own-a1', 'tenant-a', 'prop-1',  'p01', '2026-01-10 10:00:00'),
+  ('own-a2', 'tenant-a', 'prop-2',  'p05', '2026-01-10 10:00:00'),
+  ('own-b1', 'tenant-b', 'prop-b1', 'pb1', '2026-01-10 10:00:00');
 INSERT INTO "property_valuations" ("id", "tenantId", "propertyId", "valuationDate", "value", "currency", "method", "updatedAt") VALUES
   ('val-a1', 'tenant-a', 'prop-1', '2026-02-10 00:00:00', 90000.00, 'USD', 'Comparativo', '2026-02-10 10:00:00'),
   ('val-a2', 'tenant-a', 'prop-1', '2026-06-10 00:00:00', 120000.00, 'USD', 'Comparativo', '2026-06-10 10:00:00'),
