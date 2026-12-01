@@ -58,7 +58,9 @@ describe('ReadPolicyManager', () => {
     expect(screen.getAllByText('Auditoría')[0]).toBeInTheDocument();
     expect(box('Cuentas bancarias', 'Administrador')).toBeChecked();
     expect(box('Cuentas bancarias', 'Administrador')).toBeDisabled();
-    expect(box('Cuentas bancarias', 'Ventas')).toBeChecked();
+    // Por defecto las cuentas las leen Admin, Gerente y Liquidaciones (D2); Ventas no.
+    expect(box('Cuentas bancarias', 'Liquidaciones')).toBeChecked();
+    expect(box('Cuentas bancarias', 'Ventas')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
   });
 
@@ -80,7 +82,7 @@ describe('ReadPolicyManager', () => {
     await screen.findAllByText('Auditoría');
 
     await user.click(box('Cuentas bancarias', 'Ventas'));
-    expect(box('Cuentas bancarias', 'Ventas')).not.toBeChecked();
+    expect(box('Cuentas bancarias', 'Ventas')).toBeChecked();
     expect(screen.getByText('Hay cambios sin guardar')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -89,9 +91,9 @@ describe('ReadPolicyManager', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Permisos guardados'));
     const put = apiClient.mock.calls.find(([, init]) => init?.method === 'PUT');
     const sent = JSON.parse(put![1].body);
-    expect(sent['persons.bankAccounts']).not.toContain(UserRole.Ventas);
+    expect(sent['persons.bankAccounts']).toContain(UserRole.Ventas);
     expect(sent['persons.bankAccounts']).toContain(UserRole.Admin);
-    expect(sent['persons.document']).toContain(UserRole.Ventas);
+    expect(sent['persons.document']).not.toContain(UserRole.Ventas);
     expect(invalidate).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
   });
