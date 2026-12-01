@@ -12,7 +12,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { trimmed } from '../../common/auth/trim-transform';
-import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
+import { CREDENTIALS_THROTTLE, REFRESH_THROTTLE } from '../../common/auth/credentials-throttle';
 import { PortalAuthService } from './portal-auth.service';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
@@ -61,6 +61,7 @@ export class PortalAuthController {
   }
 
   @Public()
+  @Throttle(REFRESH_THROTTLE)
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(@Body() dto: PortalRefreshDto) {

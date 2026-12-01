@@ -3048,6 +3048,13 @@ Banda CP-3640 a CP-3699 (usados CP-3640 a CP-3642). Origen: observación del pro
 | CP-3640 | Esquema del alta | `CreatePersonSchema` acepta `roles` del enum sin repetidos (los de proveedor e interesado pasan el esquema y los rechaza la API); `PERSON_CREATE_ROLES` es Propietario, Inquilino, Garante, Comprador y Apoderado; `UpdatePersonSchema` no tiene `roles` (se descarta) | `shared/schemas/person.schema.spec.ts::CP-3640` | verde (30 nov, local); rojo antes |
 | CP-3641 | Alta con roles | `POST /persons` con `[Propietario, Garante]` responde 201 con los dos roles, guardados en la inmobiliaria de la persona; sin `roles`, ninguno; `Proveedor` o `Lead` responden 400 `ROLE_REQUIRES_OWN_FLOW` con el rol y no crean a nadie; repetidos, 400 `VALIDATION_ERROR`; un alta que falla por el CUIT de otra persona no deja roles; `PATCH` con `roles` no los cambia; Lectura recibe 403 | `e2e/personas-roles-en-el-alta.e2e-spec.ts::CP-3641` | verde (30 nov, local); rojo antes |
 | CP-3642 | Casillas en el formulario | el alta muestra el grupo *Roles* con Titular, Inquilino, Garante, Comprador y Apoderado y manda los marcados en ese orden (cumple `CreatePersonSchema`); sin marcar no manda `roles`; la edición no muestra las casillas | `components/persons/person-form.test.tsx::CP-3642` | verde (30 nov, local); rojo antes |
+## Límite de la renovación de la sesión del portal (DEF-656)
+
+Banda CP-3640 a CP-3699 (usado CP-3653). Origen: plan de personas y usuarios (§0.6 y §8.2, paso A0).
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3653 | Límite de la renovación del portal | `POST /portal/auth/refresh` lleva `REFRESH_THROTTLE` (20 intentos por minuto); el ingreso y la definición de contraseña del portal siguen con el de las credenciales (5) y la renovación del personal sin límite propio | `test/unit/credentials-throttle.spec.ts::CP-3653` | verde (1 dic, local); rojo antes |
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)
