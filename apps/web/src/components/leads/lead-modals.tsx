@@ -8,7 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import { readPositiveAmount } from '@/lib/cash';
 import { editableAmount, MONEY_POSITIVE, type NumberLocale } from '@/lib/amount-input';
 import { AmountInput } from '@/components/ui/amount-input';
-import { can } from '@/lib/permissions';
+import { can, userRoles } from '@/lib/permissions';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -18,6 +18,8 @@ export interface UserOption {
   firstName: string;
   lastName: string;
   role: string;
+  /** Todos sus roles (la API los manda desde los roles múltiples). */
+  roles?: string[];
 }
 
 /** Lo que los diálogos necesitan saber del interesado. */
@@ -69,7 +71,7 @@ export function ReassignModal({ open, lead, users, onClose, onDone }: {
           <select required value={userId} onChange={e => setUserId(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
             <option value="">{t('reassignPlaceholder')}</option>
-            {users.filter(u => can(u.role, 'leads.assignable')).map(u => (
+            {users.filter(u => can(userRoles(u), 'leads.assignable')).map(u => (
               <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
             ))}
           </select>

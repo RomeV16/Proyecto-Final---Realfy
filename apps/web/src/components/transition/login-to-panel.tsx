@@ -65,7 +65,7 @@ export function LoginToPanel() {
   const { active, data, runId } = useTransitionState();
   const reduceMotion = useReducedMotion();
   const t = useTranslations('nav') as unknown as (key: string) => string;
-  const sections = useVisibleNavSections(data.role);
+  const sections = useVisibleNavSections(data.roles);
   const { isCollapsed } = useNavCollapse();
   const arrived = isPanelPath(usePathname());
   const [held, setHeld] = useState(false);

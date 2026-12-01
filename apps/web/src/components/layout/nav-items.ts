@@ -3,7 +3,7 @@
 import type { IconName } from '@/components/ui/icon';
 import { useOptionalAuth } from '@/lib/auth-context';
 import type { ReadResource } from '@realfy/shared';
-import { can, type Action } from '@/lib/permissions';
+import { can, userRoles, type Action, type Roles } from '@/lib/permissions';
 import { useReadAccess, type ReadAccess } from '@/lib/read-access';
 
 export interface NavItem {
@@ -128,25 +128,25 @@ export const navItems: NavItem[] = navSections.flatMap((section) => section.item
  * deja leer; sin él (todavía no se consultó) no se oculta nada por recurso.
  */
 export function visibleNavItems(
-  role: string | null | undefined,
+  roles: Roles,
   items: readonly NavItem[] = navItems,
   access?: ReadAccess | null,
 ): NavItem[] {
   return items.filter(
     (item) =>
-      (!item.action || can(role, item.action)) &&
+      (!item.action || can(roles, item.action)) &&
       (!item.readResource || !access || access[item.readResource]),
   );
 }
 
 /** Las secciones con los ítems que el rol puede ver; las que quedan vacías no se muestran. */
 export function visibleNavSections(
-  role: string | null | undefined,
+  roles: Roles,
   access?: ReadAccess | null,
   sections: readonly NavSection[] = navSections,
 ): NavSection[] {
   return sections
-    .map((section) => ({ ...section, items: visibleNavItems(role, section.items, access) }))
+    .map((section) => ({ ...section, items: visibleNavItems(roles, section.items, access) }))
     .filter((section) => section.items.length > 0);
 }
 
@@ -155,17 +155,17 @@ export function useVisibleNavItems(): NavItem[] {
   const user = useOptionalAuth()?.user;
   const access = useReadAccess();
   // Sin sesión (la transición de ingreso) no hay política que consultar.
-  return visibleNavItems(user?.role, navItems, user ? access : null);
+  return visibleNavItems(userRoles(user), navItems, user ? access : null);
 }
 
 /**
- * Las secciones de navegación del usuario de la sesión. `roleOverride` sirve a la
+ * Las secciones de navegación del usuario de la sesión. `rolesOverride` sirve a la
  * transición de ingreso, que se dibuja fuera del proveedor de sesión.
  */
-export function useVisibleNavSections(roleOverride?: string): NavSection[] {
+export function useVisibleNavSections(rolesOverride?: readonly string[]): NavSection[] {
   const user = useOptionalAuth()?.user;
   const access = useReadAccess();
-  return visibleNavSections(user?.role ?? roleOverride, user ? access : null);
+  return visibleNavSections(user ? userRoles(user) : rolesOverride, user ? access : null);
 }
 
 /**

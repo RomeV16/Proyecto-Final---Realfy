@@ -7,7 +7,7 @@ let currentUser: { role: string } | null = null;
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: currentUser }),
   useOptionalAuth: () => ({ user: currentUser }) }));
 
-import { ACTION_ROLES, can, useCan, type Action } from './permissions';
+import { ACTION_ROLES, can, useCan, userRoles, type Action } from './permissions';
 import { navItems, useVisibleNavItems, visibleNavItems, type NavItem } from '@/components/layout/nav-items';
 
 const ALL_ROLES = Object.values(UserRole);
@@ -199,5 +199,40 @@ describe('menú por rol', () => {
     }
     render(<List />);
     expect(screen.getByText(String(navItems.filter((i) => !i.action || can('Lectura', i.action)).length))).toBeInTheDocument();
+  });
+});
+
+describe('roles múltiples (CP-3534)', () => {
+  it('CP-3534 — can con varios roles es la unión; un rol suelto vale como lista de uno; sin roles, nada', () => {
+    expect(can(['Ventas', 'Liquidaciones'], 'liquidaciones.generate')).toBe(true);
+    expect(can(['Ventas', 'Liquidaciones'], 'persons.manage')).toBe(true);
+    expect(can(['Ventas', 'Liquidaciones'], 'persons.delete')).toBe(false);
+    expect(can(['Lectura', 'Gerente'], 'persons.delete')).toBe(true);
+    expect(can('Gerente', 'persons.delete')).toBe(true);
+    expect(can([], 'persons.manage')).toBe(false);
+    expect(can(null, 'persons.manage')).toBe(false);
+  });
+
+  it('CP-3534 — los roles de la sesión salen de `roles`; un usuario con el formato viejo cuenta con su `role`', () => {
+    expect(userRoles({ roles: ['Ventas', 'Liquidaciones'], role: 'Liquidaciones' })).toEqual(['Ventas', 'Liquidaciones']);
+    expect(userRoles({ role: 'Gerente' })).toEqual(['Gerente']);
+    expect(userRoles({ roles: [], role: 'Gerente' })).toEqual([]);
+    expect(userRoles(null)).toEqual([]);
+  });
+
+  it('CP-3534 — useCan y el menú suman los permisos de todos los roles', () => {
+    currentUser = { role: 'Ventas', roles: ['Ventas', 'Liquidaciones'] } as never;
+    function Probe() {
+      const keys = useVisibleNavItems().map((i) => i.key);
+      return (
+        <p>
+          {useCan('liquidaciones.generate') ? 'genera' : 'no genera'} {useCan('persons.manage') ? 'personas' : 'sin personas'}{' '}
+          {keys.includes('users') ? 'equipo' : 'sin equipo'}
+        </p>
+      );
+    }
+    render(<Probe />);
+    expect(screen.getByText('genera personas sin equipo')).toBeInTheDocument();
+    expect(visibleNavItems(['Ventas', 'Gerente']).some((i) => i.key === 'users')).toBe(true);
   });
 });

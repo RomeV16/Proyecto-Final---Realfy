@@ -7,12 +7,12 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
   apiClient: vi.fn(),
 }));
+const { session } = vi.hoisted(() => ({
+  session: { user: { id: 'u', role: 'Ventas', roles: ['Ventas'], firstName: 'Ana', lastName: 'Prueba', email: 'ana@example.test' } as Record<string, unknown> },
+}));
 vi.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({
-    user: { id: 'u', role: 'Ventas', firstName: 'Ana', lastName: 'Prueba', email: 'ana@example.test' },
-    updateUser: vi.fn(),
-  }),
-  useOptionalAuth: () => ({ user: { id: 'u', role: 'Ventas' } }),
+  useAuth: () => ({ user: session.user, updateUser: vi.fn() }),
+  useOptionalAuth: () => ({ user: session.user }),
 }));
 
 import PerfilPage from './page';
@@ -23,5 +23,12 @@ describe('/perfil', () => {
     expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Contraseña' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Contraseña actual/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Rol')).toHaveValue('Ventas');
+  });
+
+  it('CP-3539 — con varios roles muestra todos, traducidos y en orden de prioridad, bajo «Roles»', () => {
+    session.user = { ...session.user, role: 'Liquidaciones', roles: ['Ventas', 'Lectura', 'Liquidaciones'] };
+    renderEs(<PerfilPage />);
+    expect(screen.getByLabelText('Roles')).toHaveValue('Liquidaciones, Ventas, Solo lectura');
   });
 });

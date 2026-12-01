@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderEs } from '@/components/index-data/test-utils';
 
-const { auth, nav } = vi.hoisted(() => ({ auth: { role: 'Ventas' as string | null }, nav: { path: '/pagos' } }));
+const { auth, nav } = vi.hoisted(() => ({
+  auth: { role: 'Ventas' as string | null, roles: undefined as string[] | undefined },
+  nav: { path: '/pagos' },
+}));
 
+const sessionUser = () => (auth.role ? { role: auth.role, ...(auth.roles ? { roles: auth.roles } : {}) } : null);
 vi.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: auth.role ? { role: auth.role } : null }),
-  useOptionalAuth: () => ({ user: auth.role ? { role: auth.role } : null }),
+  useAuth: () => ({ user: sessionUser() }),
+  useOptionalAuth: () => ({ user: sessionUser() }),
 }));
 vi.mock('@/i18n/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/i18n/navigation')>()),
@@ -30,6 +34,20 @@ describe('RouteGuard', () => {
   beforeEach(() => {
     nav.path = '/pagos';
     auth.role = 'Ventas';
+    auth.roles = undefined;
+  });
+
+  it('CP-3534 — con varios roles abre la pantalla si alguno puede: Ventas con Liquidaciones entra a Pagos', () => {
+    // `role` dice Ventas a propósito: la pantalla tiene que decidir con la lista completa.
+    auth.roles = ['Ventas', 'Liquidaciones'];
+    nav.path = '/pagos';
+    auth.role = 'Ventas';
+    renderEs(
+      <RouteGuard>
+        <p>Contenido de la pantalla</p>
+      </RouteGuard>,
+    );
+    expect(screen.getByText('Contenido de la pantalla')).toBeInTheDocument();
   });
 
   it.each([

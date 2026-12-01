@@ -15,10 +15,10 @@ vi.mock('./api-client', async (importOriginal) => ({
   apiClient,
 }));
 
-import { getStoredUser, safeRedirectTarget, setStoredUser } from './api-client';
+import { STAFF_FORBIDDEN_EVENT, getStoredUser, safeRedirectTarget, setStoredUser } from './api-client';
 import { AuthProvider, useAuth, useOptionalAuth } from './auth-context';
 
-const ana = { id: 'u1', email: 'ana@example.test', firstName: 'Ana', lastName: 'Prueba', role: 'Admin', tenantId: 't1' };
+const ana = { id: 'u1', email: 'ana@example.test', firstName: 'Ana', lastName: 'Prueba', role: 'Admin', roles: ['Admin'], tenantId: 't1' };
 
 function Probe() {
   const { user, isLoading, isAuthenticated, updateUser, login, logout } = useAuth();
@@ -72,7 +72,14 @@ describe('AuthProvider', () => {
     localStorage.setItem('user', '"texto"');
     expect(getStoredUser()).toBeNull();
     localStorage.setItem('user', JSON.stringify({ id: 'u1', role: 'Admin' }));
-    expect(getStoredUser()).toEqual({ id: 'u1', role: 'Admin', email: '', firstName: '', lastName: '', tenantId: '' });
+    // Formato anterior a los roles múltiples: `role` solo vale como lista de uno (CP-3535).
+    expect(getStoredUser()).toEqual({ id: 'u1', role: 'Admin', roles: ['Admin'], email: '', firstName: '', lastName: '', tenantId: '' });
+    localStorage.setItem('user', JSON.stringify({ id: 'u1', role: 'Liquidaciones', roles: ['Ventas', 'Liquidaciones', 7] }));
+    expect(getStoredUser()).toMatchObject({ role: 'Liquidaciones', roles: ['Ventas', 'Liquidaciones'] });
+    localStorage.setItem('user', JSON.stringify({ id: 'u1', roles: ['Ventas'] }));
+    expect(getStoredUser()).toMatchObject({ role: 'Ventas', roles: ['Ventas'] });
+    localStorage.setItem('user', JSON.stringify({ id: 'u1', roles: [] }));
+    expect(getStoredUser()).toBeNull();
     localStorage.setItem('user', '{roto');
     render(
       <AuthProvider>
@@ -118,7 +125,7 @@ describe('AuthProvider', () => {
     expect(screen.getByRole('status')).toBeInTheDocument();
     expect(screen.getByText('Ana Prueba')).toBeInTheDocument();
     expect(assignLocation).not.toHaveBeenCalled();
-    expect(apiClient).toHaveBeenCalledTimes(1);
+    expect(apiClient.mock.calls.filter(([path]) => path === '/auth/logout')).toHaveLength(1);
 
     await act(async () => finish());
     expect(assignLocation).toHaveBeenCalledWith('/es/auth/login');
@@ -146,6 +153,73 @@ describe('AuthProvider', () => {
     await screen.findByText('Ana Prueba');
     act(() => screen.getByText('salir').click());
     await waitFor(() => expect(assignLocation).toHaveBeenCalledWith('/es/auth/login'));
+  });
+
+  describe('roles vigentes desde /auth/me (CP-3535)', () => {
+    const me = { id: 'u1', email: 'ana@example.test', firstName: 'Ana', lastName: 'Prueba', role: 'Liquidaciones', roles: ['Liquidaciones', 'Ventas'], tenantId: 't1' };
+
+    function Roles() {
+      const { user } = useAuth();
+      return <p>roles:{user?.roles.join(',') ?? '-'}</p>;
+    }
+
+    const mount = () =>
+      render(
+        <AuthProvider>
+          <Roles />
+        </AuthProvider>,
+      );
+
+    it('CP-3535 — al montar con un usuario guardado (también del formato viejo) consulta /auth/me y guarda los roles vigentes', async () => {
+      localStorage.setItem('user', JSON.stringify({ id: 'u1', email: 'ana@example.test', firstName: 'Ana', lastName: 'Prueba', role: 'Ventas', tenantId: 't1' }));
+      apiClient.mockResolvedValue(me);
+      mount();
+      expect(screen.getByText('roles:Ventas')).toBeInTheDocument();
+      expect(await screen.findByText('roles:Liquidaciones,Ventas')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledWith('/auth/me');
+      expect(getStoredUser()).toMatchObject({ role: 'Liquidaciones', roles: ['Liquidaciones', 'Ventas'] });
+    });
+
+    it('CP-3535 — al volver el foco vuelve a consultar, como mucho una vez cada 30 segundos', async () => {
+      setStoredUser(ana);
+      apiClient.mockResolvedValue({ ...ana });
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      mount();
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(1));
+      apiClient.mockResolvedValue(me);
+      now += 10_000;
+      act(() => void window.dispatchEvent(new Event('focus')));
+      expect(apiClient).toHaveBeenCalledTimes(1);
+      now += 30_000;
+      act(() => void window.dispatchEvent(new Event('focus')));
+      expect(await screen.findByText('roles:Liquidaciones,Ventas')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledTimes(2);
+      clock.mockRestore();
+    });
+
+    it('CP-3535 — tras un 403 de la API vuelve a consultar enseguida (sin esperar el plazo del foco)', async () => {
+      setStoredUser(ana);
+      apiClient.mockResolvedValue({ ...ana });
+      mount();
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(1));
+      apiClient.mockResolvedValue({ ...me, roles: ['Lectura'], role: 'Lectura' });
+      act(() => void window.dispatchEvent(new CustomEvent(STAFF_FORBIDDEN_EVENT, { detail: { code: 'FORBIDDEN' } })));
+      expect(await screen.findByText('roles:Lectura')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledTimes(2);
+    });
+
+    it('CP-3535 — una respuesta fallida o con otra forma no cambia el usuario', async () => {
+      setStoredUser(ana);
+      apiClient.mockRejectedValueOnce(new Error('sin red'));
+      mount();
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(1));
+      apiClient.mockResolvedValueOnce({ id: 'u1', roles: 'Admin' });
+      act(() => void window.dispatchEvent(new CustomEvent(STAFF_FORBIDDEN_EVENT)));
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(2));
+      expect(screen.getByText('roles:Admin')).toBeInTheDocument();
+      expect(getStoredUser()).toMatchObject({ roles: ['Admin'] });
+    });
   });
 
   it('useAuth exige el proveedor y useOptionalAuth no', () => {

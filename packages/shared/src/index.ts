@@ -936,15 +936,21 @@ export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
 }
+/** El usuario del personal como lo devuelven el ingreso, el registro y `GET /auth/me`. */
+export interface SessionUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  /** Rol principal (el primero de `roles` por prioridad): solo para mostrar. */
+  role: string;
+  /** Todos los roles: los permisos son la unión. */
+  roles: string[];
+  tenantId: string;
+}
+
 export interface AuthResponse {
-  user: {
-    id: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    role: string;
-    tenantId: string;
-  };
+  user: SessionUser;
   tokens: AuthTokens;
 }
 
