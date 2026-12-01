@@ -1546,7 +1546,8 @@ Un emisor de la lista con comprobantes (no debería haber: la baja los rechazaba
 conviene revisarlo con la inmobiliaria.
 
 **Volver a la imagen anterior.** La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
-mismo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
+mismo. Si con la imagen anterior se reactiva un emisor por CUIT (pone `isActive = true` sin conocer `deletedAt`), al volver
+a la nueva la reparación del arranque le limpia la marca y queda vivo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
 anterior (el certificado, sin material: no se puede usar y hay que subirlo otra vez). Listarlos antes de volver atrás:
 
 ```sql

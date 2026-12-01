@@ -500,6 +500,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-650 | Eliminar un índice cargado a mano lo borra en duro: no queda quién eliminó el valor que movía los ajustes | Media | RF-14 | CP-3599, CP-3601, CP-3602 | — | Corregido (30 nov) |
 | DEF-651 | Eliminar un punto de venta o el certificado ARCA los borra en duro (el certificado, con su registro de accesos), y la baja de un emisor no guarda quién ni cuándo | Media | facturación | CP-3605, CP-3607, CP-3608, CP-3609 | — | Corregido (30 nov) |
 | DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
+| DEF-654 | Eliminar un punto de venta impide anular o acreditar lo emitido con él, y su reintento | Alta | facturación | CP-3623, CP-3624, CP-3625 | — | Corregido (1 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -6687,6 +6688,17 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `deletedAt` y `deletedById` en las tres tablas (migración `20261130225206_eliminacion_logica_emisor_punto_de_venta_y_certificado`, con el relleno de los emisores dados de baja desde su estado); los modelos en la lista y sus rutas en `soft`. El emisor mantiene `isActive` por la escritura doble y la reparación al arrancar; las búsquedas de un emisor para emitir, consultar o recuperar lo ya emitido lo encuentran también dado de baja y la emisión responde `ISSUER_INACTIVE`; los altas reactivan la fila (emisor, emisor delegado, punto de venta, sincronización con ARCA, certificado). Emitir con un punto de venta eliminado responde 400 `PDV_DELETED`. El certificado eliminado vacía su material cifrado y conserva su registro de accesos (`certificate:deleted`). La excepción de borrado del registro de accesos sale de la política.
 - **Prueba de regresión:** CP-3605 a CP-3612.
 - **Evidencia rojo/verde:** los 5 casos e2e fallaron contra la rama anterior (las filas no existían o no tenían las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-654 — Eliminar un punto de venta impide anular o acreditar lo emitido con él
+
+- **Requisito afectado:** facturación electrónica: lo emitido se puede anular siempre; ADR-0020.
+- **Origen:** revisión independiente de la eliminación lógica de ARCA (bloqueo B1).
+- **Casos que lo detectan:** CP-3623, CP-3624, CP-3625.
+- **Severidad:** alta (una factura de un cobro anulado quedaba viva sin poder acreditarse).
+- **Resultado obtenido:** con el punto de venta eliminado, «Anular», la nota de crédito parcial y la nota automática del locador respondían 400 `PDV_DELETED`, y el reintento de algo ya autorizado también (el control iba antes de buscar el reintento).
+- **Corrección:** el emisor y el punto de venta se controlan después de buscar el reintento; una nota de crédito no controla `PDV_DELETED` (sale en el punto del comprobante que acredita). De paso: la baja de un emisor espera sus emisiones sin resolver (409 `ISSUER_HAS_PENDING_EMISSIONS`), la sincronización no revive un punto eliminado a mano, la falta de certificado tiene código propio (409 `ARCA_CERTIFICATE_MISSING`, es/en), el tablero nombra a los emisores históricos y la reparación al arrancar cubre la reactivación de la versión anterior.
+- **Prueba de regresión:** CP-3623 a CP-3626.
+- **Evidencia rojo/verde:** CP-3623 a CP-3625 fallaron contra la rama revisada (400 `PDV_DELETED`; el trabajo del locador quedaba Fallido) y pasan con la corrección. Ejecutado en local (1 dic).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 

@@ -3016,6 +3016,17 @@ Banda CP-3580 a CP-3639 (usados aquí CP-3605 a CP-3612). Origen: plan de elimin
 | CP-3611 | Servicio del certificado | eliminar lo marca con `update` (fecha, autor y material vacío) y no borra ni el certificado ni su registro de accesos | `modules/invoices/certificate.service.spec.ts::CP-1604 y CP-3611`, `certificate.service.extra.spec.ts` | verde (30 nov, local) |
 | CP-3612 | Ensayo de la migración | con la semilla ampliada (dos emisores dados de baja, uno con su DELETE en la auditoría y otro anterior a su alta, y un punto de venta): `isActive` y `deletedAt` coherentes, la fecha y el autor del DELETE posterior al alta, `updatedAt` sin autor sin auditoría, los vivos, puntos de venta y certificados sin marca, ningún comprobante sin emisor y los conteos iguales | `test/migration-data/checks/63_eliminacion_logica_emisor_punto_de_venta_y_certificado.sql` | verde (30 nov, local: el ensayo contra `main` pasó con 55 verificaciones) |
 
+## Revisión de la eliminación lógica de ARCA: lo emitido se sigue anulando (DEF-654)
+
+Banda CP-3613 a CP-3639 (usados aquí CP-3623 a CP-3626). Origen: revisión independiente de la eliminación lógica de ARCA (bloqueo B1 y menores). Los casos e2e se escribieron primero y fallaron contra la rama revisada (3 de 3); todo lo marcado verde se ejecutó en local.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3623 | Anular y acreditar en un punto eliminado | con el punto 1 eliminado, «Anular» una factura emitida en él y una nota de crédito parcial salen en el punto 1 (201); una factura nueva en ese punto sigue respondiendo 400 `PDV_DELETED` | `e2e/eliminacion-logica-arca.e2e-spec.ts::CP-3623` | verde (1 dic, local); rojo antes |
+| CP-3624 | Reintento de algo autorizado | repetir la emisión o «Anular» con la misma clave después de eliminar el punto devuelve el comprobante guardado (`X-Idempotent-Replay: true`) | `e2e/eliminacion-logica-arca.e2e-spec.ts::CP-3624` | verde (1 dic, local); rojo antes |
+| CP-3625 | Nota de crédito automática del locador | con el punto de su factura eliminado, anular el estado de cuenta emite la nota de crédito en ese punto (el trabajo no queda Fallido) | `e2e/facturacion-por-cuenta-del-locador.e2e-spec.ts::CP-3625` | verde (1 dic, local); rojo antes |
+| CP-3626 | Menores de la revisión | sin certificado, 409 `ARCA_CERTIFICATE_MISSING` (es/en); la reparación al arrancar devuelve vivo al emisor reactivado con la versión anterior | `modules/invoices/arca/arca-client.factory.spec.ts::CP-3626`, `wsaa/wsaa.service.spec.ts::CP-3626`, `common/prisma/soft-delete-coherence.spec.ts::CP-1752` | verde (1 dic, local) |
+
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 
 Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3764 y CP-3766). Origen: el 1 de diciembre a las 0 UTC el pipeline de `main` quedó en rojo en tres pruebas e2e que daban por futura una fecha fija o armaban el mes con la hora de la máquina (DEF-678); dos de ellas mostraban además que el panel y las reglas vigentes de un contrato tomaban el día de UTC y no el de Buenos Aires (DEF-676, DEF-677). Los casos fijan el reloj con `jest.useFakeTimers` a la 1 y a las 4 UTC del 1 de diciembre: a la 1 en Buenos Aires todavía es 30 de noviembre.

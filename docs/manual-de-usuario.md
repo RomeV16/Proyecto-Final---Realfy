@@ -1771,8 +1771,9 @@ pestañas que puede usar):
   sus puntos de venta). La baja no borra al emisor: queda guardado con quién y cuándo.
 - **Puntos de venta.** Se sincronizan desde ARCA, se agregan a mano o se dan de baja.
   Cada acción muestra su error si falla. Un punto de venta dado de baja no se usa para
-  emitir, pero lo ya emitido con él conserva su número; cargarlo otra vez (o
-  sincronizarlo) lo recupera.
+  facturas nuevas, pero lo ya emitido con él conserva su número y se puede anular o
+  acreditar (la nota de crédito sale en ese punto). Se recupera cargándolo otra vez a
+  mano; *Sincronizar* no lo revive.
 - **Eliminar el certificado** (solo Admin) deja de facturar hasta que se suba otro. Queda
   registrado quién lo eliminó y cuándo, pero no se guarda la clave privada: para volver a
   facturar hay que subir el certificado y su clave otra vez.
