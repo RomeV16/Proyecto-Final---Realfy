@@ -6907,6 +6907,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** cada falla copia `params` y `detail` del error original. Además, la prueba de códigos incluye los de `packages/shared` (se tradujeron los seis `SETTLEMENT_*`), la prueba de huecos ya no da por enviado un dato que solo aparece en el texto del mensaje, y una prueba estática detecta los reenvíos que descartan `params`.
 - **Prueba de regresión:** CP-3500 a CP-3505.
 - **Evidencia rojo/verde:** 4 pruebas de API y 3 de web en rojo antes de la corrección; verde después. Ejecutado en local (1 dic).
+## DEF-657 — El control de duplicados de personas tenía cuatro fallas: un oráculo de DNI, una ficha repetida que no se podía guardar, un bloqueo sin salida y documentos con letras mal comparados
+
+- **Requisito afectado:** RF-02 (personas); integridad de los datos de clientes y protección de documentos.
+- **Origen:** revisión de la rama de duplicados de personas (ADR-0026).
+- **Casos que lo detectan:** CP-3662 a CP-3668.
+- **Severidad:** alta (la primera, que revelaba de quién es un DNI a quien no puede leer documentos) y media (las otras).
+- **Resultado obtenido:** (1) `POST /persons/match` con un `excludeId` elegido por quien consulta confirmaba, por la diferencia de respuesta, de quién era un DNI o un CUIT a un rol sin lectura de documentos; (2) la edición de una ficha con un DNI, CUIT, correo o teléfono repetido de antes consultaba los valores guardados y quedaba bloqueada o pedía confirmar; (3) un varón y una mujer con el mismo número de libreta y CUIL distintos no tenían forma de darse de alta; (4) los pasaportes se comparaban por sus dígitos (dos extranjeros con `AAB123456` y `AAC123456` chocaban, y una CI uruguaya con el DNI argentino de las mismas cifras) y el umbral era de 6 dígitos, no de 7 a 8 como la calidad de datos.
+- **Causa raíz:** `match` usaba `excludeId` sin mirar si el rol lee documentos; la web mandaba todos los campos y no solo los que cambian; la coincidencia por DNI no miraba el CUIL; la clave descartaba las letras.
+- **Corrección:** a quien no lee documentos se le ignora `excludeId` en el bloqueo; en la edición la web consulta solo lo que cambió y la casilla dice «guardar igual»; con CUIL distintos la coincidencia por DNI solo advierte; un documento con letras se compara completo y el DNI numérico cuenta con 7 u 8 dígitos (ADR-0026).
+- **Prueba de regresión:** CP-3662 a CP-3668.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron contra el código anterior; pasan con la corrección. Ejecutado en local (1 dic).
+
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).
