@@ -1470,6 +1470,8 @@
    "updating": "Actualizando persona…",
    "error": "No se pudo guardar la persona. Intentá nuevamente.",
    "partyData": "Identidad y domicilio",
+   "roles": "Roles",
+   "rolesHint": "Podés marcar varios. Proveedor e interesado se cargan desde sus propias pantallas.",
    "personType": "Tipo de persona",
    "personTypePlaceholder": "Seleccioná un tipo",
    "dni": "Documento (DNI)",

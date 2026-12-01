@@ -223,6 +223,8 @@ export type { TransitionOperationBody } from './schemas/property.schema';
 // Schemas — personas
 export {
   CreatePersonSchema,
+  PersonFieldsSchema,
+  PERSON_CREATE_ROLES,
   UpdatePersonSchema,
   PersonFilterSchema,
   AssignPersonRoleSchema,
