@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import { comparableDni } from '../persons/person-write';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
 import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
+import { byCode } from '../../common/compare';
 
 /**
  * Las filas eliminadas de la persona unida también pasan a la conservada (un interesado
@@ -558,7 +559,7 @@ export class PersonMergeService {
     if (dupes.length) {
       // Cerrojo entre la unión y quitar una cuenta: las repetidas y las que quedan se toman en el mismo orden que al
       // quitar; si una que queda se quitó antes, la unión no repunta locadores a una cuenta quitada.
-      const ids = [...new Set(dupes.flatMap((d) => [d.id, d.keepAccountId]))].sort();
+      const ids = [...new Set(dupes.flatMap((d) => [d.id, d.keepAccountId]))].sort(byCode);
       const locked: { id: string }[] = await tx.$queryRaw(
         Prisma.sql`SELECT id FROM person_bank_accounts WHERE id IN (${Prisma.join(ids)}) AND "tenantId" = ${this.tenantContext.getTenantId()} AND "deletedAt" IS NULL ORDER BY id FOR UPDATE`,
       );
