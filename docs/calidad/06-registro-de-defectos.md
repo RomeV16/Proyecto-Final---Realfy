@@ -495,6 +495,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-574 | Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada | Media | — | CP-3102, CP-3117, CP-3124 | — | Corregido (30 nov) |
 | DEF-646 | Eliminar una plantilla de contrato, una plantilla de correo o un envío programado los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3580, CP-3583, CP-3584, CP-3585 | — | Corregido (30 nov) |
 | DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
+| DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762 | — | Corregido (1 dic) |
+| DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
+| DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
 
 ---
 
@@ -6620,3 +6623,40 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** solo pasa a Vencido con un contrato posterior ya vigente que empezó después del fin real; la entrega anterior a su fin real sigue las reglas de la entrega de un activo (con su deshacer) y deshacer la prórroga lo acepta (sigue Vencido con el fin anterior); al pasar se cierran sus seguimientos abiertos sin resultado, como en la rescisión. El portal lo muestra con el criterio de cualquier contrato inactivo (liquidaciones impagas o de los últimos 60 días).
 - **Prueba de regresión:** CP-3456, CP-3460 a CP-3463.
 - **Evidencia rojo/verde:** CP-3456, CP-3460, CP-3461, CP-3462 y CP-3463 fallaron contra el código anterior y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
+
+- **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).
+- **Origen:** el rojo del pipeline del 1 de diciembre (DEF-678): con la prueba del contrato que todavía no empezó arreglada, seguía fallando a las 0:25 UTC.
+- **Casos que lo detectan:** CP-3760, CP-3761, CP-3762; e2e `dashboard.e2e-spec.ts` («no cuenta un contrato que todavia no habia empezado»).
+- **Severidad:** baja (tres horas por mes, solo lectura).
+- **Resultado obtenido:** a las 0:25 UTC del 1 de diciembre (21:25 del 30 de noviembre en Buenos Aires) la serie terminaba en diciembre y contaba como ocupado un contrato que empieza el 1 de diciembre.
+- **Causa raíz:** `buildMonthRange` tomaba el mes con `getUTCMonth()` del instante, no del día de Buenos Aires.
+- **Corrección:** el mes actual sale de `todayInAR` (el mismo día que usan las tarjetas de vencimientos y cobranza del panel).
+- **Prueba de regresión:** CP-3760 a CP-3762.
+- **Evidencia rojo/verde:** CP-3760 y CP-3762 fallaron contra el código anterior y pasan con la corrección; la e2e del contrato que todavía no empezó, con la prueba ya corregida, falló a las 0:25 UTC contra el código anterior y pasa con la corrección. Ejecutado en local (1 dic).
+
+## DEF-677 — Sin fecha, las reglas vigentes de un contrato se leen al instante UTC
+
+- **Requisito afectado:** reglas versionadas y convenios del contrato (pantalla de reglas).
+- **Origen:** el rojo del pipeline del 1 de diciembre (DEF-678): CP-396, con el convenio a partir del mes siguiente, seguía fallando a las 0:25 UTC.
+- **Casos que lo detectan:** CP-3763, CP-3764, CP-396.
+- **Severidad:** baja (solo la lectura sin `at`; la facturación y el centro de carga piden las reglas a la fecha del hecho).
+- **Resultado obtenido:** entre las 21 y las 24 de Buenos Aires, `GET /contracts/:id/terms` mostraba vigente un convenio que rige desde el día siguiente.
+- **Causa raíz:** sin `at`, `listTerms` usaba `new Date()`; las vigencias son días sin hora guardados a medianoche UTC.
+- **Corrección:** sin `at` usa `todayInAR()`.
+- **Prueba de regresión:** CP-3763, CP-3764, CP-396.
+- **Evidencia rojo/verde:** CP-3763 y CP-3764 fallaron contra el código anterior y pasan con la corrección; CP-396, con la prueba ya corregida, falló a las 0:25 UTC contra el código anterior. Ejecutado en local (1 dic).
+
+## DEF-678 — Tres pruebas e2e dependían de la fecha y dejaron en rojo el pipeline de `main`
+
+- **Requisito afectado:** proceso de pruebas (pipeline de integración continua).
+- **Origen:** ejecución 46540010777 del pipeline de `main` (1 dic, 0:09 UTC).
+- **Casos que lo detectan:** CP-396; e2e `dashboard.e2e-spec.ts` («collection aggregation correct…» y «no cuenta un contrato que todavia no habia empezado»).
+- **Severidad:** media (bloquea todos los merges).
+- **Resultado obtenido:** (1) CP-396 cargaba un convenio desde el 01/12/2026 y esperaba que todavía no rigiera; (2) la prueba de cobranza generaba la liquidación del mes de la máquina (UTC), y a las 0 UTC del día 1 el panel, que cuenta el mes de Buenos Aires, no la veía; (3) la del contrato que todavía no empezó lo hacía empezar dentro de 30 días, que el día 1 de un mes de 31 caen en el mismo mes.
+- **Causa raíz:** fechas fijas dadas por futuras y fechas armadas con la hora de la máquina en lugar del día de Buenos Aires.
+- **Corrección:** las tres pruebas arman sus fechas desde `todayInAR()`: el convenio y el contrato empiezan el 1 del mes siguiente y la liquidación es la del mes de hoy en Buenos Aires.
+- **Prueba de regresión:** las mismas pruebas.
+- **Evidencia rojo/verde:** rojo en la ejecución 46540010777; verde en local a las 0:20 UTC del 1 de diciembre, dentro de la franja en que fallaban (1 dic).
+
