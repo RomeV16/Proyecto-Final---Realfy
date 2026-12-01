@@ -42,6 +42,13 @@ describe('dashboard-calculations', () => {
         expect(buildMonthRange(3).map((m) => m.label)).toEqual(['2026-10', '2026-11', '2026-12']);
       });
 
+      it('CP-3766 — el cierre de cada mes como instante es la medianoche de Buenos Aires: lo cerrado el 30/11 a las 22 queda adentro de noviembre', () => {
+        const [noviembre] = buildMonthRange(1, new Date('2026-12-01T01:00:00Z'));
+
+        expect(noviembre.eom.toISOString()).toBe('2026-11-30T23:59:59.999Z');
+        expect(noviembre.eomInstant.toISOString()).toBe('2026-12-01T02:59:59.999Z');
+      });
+
       it('CP-3762 — la noche del 31 de diciembre no adelanta el año', () => {
         jest.useFakeTimers({ now: new Date('2027-01-01T02:30:00Z') });
 
