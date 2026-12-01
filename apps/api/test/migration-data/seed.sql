@@ -304,3 +304,13 @@ INSERT INTO "arca_puntos_de_venta" ("id", "tenantId", "issuerId", "number", "upd
 INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
   ('aud-iss-1', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-05-01 10:00:00'),
   ('aud-iss-2', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-06-20 10:00:00');
+
+-- Servicios y categorías dados de baja antes de separar pausa y eliminación (verificación 67): svc-2 apagado por
+-- DELETE (con su auditoría) y una categoría apagada; todos tienen que quedar vivos y pausados.
+UPDATE "services" SET "isActive" = false WHERE "id" = 'svc-2';
+INSERT INTO "ticket_categories" ("id", "tenantId", "name", "isActive", "sortOrder", "updatedAt") VALUES
+  ('tc-a1', 'tenant-a', 'Plomería', true, 1, '2026-07-01 10:00:00'),
+  ('tc-a2', 'tenant-a', 'Electricidad', false, 2, '2026-07-02 10:00:00'),
+  ('tc-b1', 'tenant-b', 'Electricidad', true, 1, '2026-07-03 10:00:00');
+INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
+  ('aud-svc-2', 'tenant-a', 'user-a', 'DELETE', 'Service', 'svc-2', NULL, '2026-07-05 10:00:00');
