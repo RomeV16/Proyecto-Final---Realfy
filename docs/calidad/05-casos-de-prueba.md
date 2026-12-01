@@ -3505,3 +3505,26 @@ Banda CP-4380 a CP-4409 (usados todos). Origen: plan de seguridad de documentos,
 | CP-4407 | Imagen de propiedad | muestra la dirección de una foto anterior, un esqueleto y después la imagen bajada de una del almacén, y lo de reemplazo si no se puede leer | `components/properties/photo-image.test.tsx::CP-4407` | verde (1 dic, local) |
 | CP-4408 | Aviso para copiar en la web | una foto privada tiene su botón de descarga y la pública su enlace; solo los enlaces públicos se copian; si la descarga falla avisa; con todas públicas no hay aviso de privadas | `components/listings/ad-copy-dialog.test.tsx::CP-4408` | verde (1 dic, local) |
 | CP-4409 | Portada y galería en la web | la tarjeta de la lista baja la miniatura de una foto del almacén y la galería baja el original en el visor y la miniatura en la tira, junto con fotos anteriores | `components/properties/property-list.screen.test.tsx::CP-4409`, `components/properties/property-gallery.test.tsx::CP-4409` | verde (1 dic, local) |
+
+
+## Alta rápida de personas desde contratos y titulares (DEF-773)
+
+Banda CP-4360 a CP-4374 (CP-4375 a CP-4379 sin usar). Origen: plan de identidad de personas, PR 7 (P5b). Solo web, sin migración.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4360 | Diálogo de alta rápida | crea la persona con los roles obligatorios y los de `defaultRoles` (en el orden del catálogo), entrega `{ id, nombre, apellido }` a `onSelected` y se cierra sin navegar; el cuerpo cumple `CreatePersonSchema` | `components/persons/person-quick-create-dialog.test.tsx::CP-4360` | verde (1 dic, local) |
+| CP-4361 | Texto del buscador | lo escrito se reparte entre nombre y apellido, o va al CUIT (11 dígitos, con guiones) o al DNI si son dígitos | `components/persons/person-quick-create-dialog.test.tsx::CP-4361` | verde (1 dic, local) |
+| CP-4362 | Más datos | los campos extra están ocultos hasta pulsar *Más datos*; los datos vacíos y los roles no obligatorios no se mandan | `components/persons/person-quick-create-dialog.test.tsx::CP-4362` | verde (1 dic, local) |
+| CP-4363 | Duplicado que advierte | el mismo correo avisa dentro del diálogo, *Crear persona* queda deshabilitado hasta marcar *Es otra persona* y se mandan los ids en `acknowledgeDuplicates` | `components/persons/person-quick-create-dialog.test.tsx::CP-4363` | verde (1 dic, local) |
+| CP-4364 | 409 al guardar | un `PERSON_POSSIBLE_DUPLICATE` nuevo rearma el aviso con la respuesta, sin cerrar | `components/persons/person-quick-create-dialog.test.tsx::CP-4364` | verde (1 dic, local) |
+| CP-4365 | Usar esta persona | no crea nada: pide la ficha, agrega con `POST /persons/:id/roles` solo el rol obligatorio que falta y la entrega | `components/persons/person-quick-create-dialog.test.tsx::CP-4365` | verde (1 dic, local) |
+| CP-4366 | Falla al usar | si el pedido falla, lo dice y el diálogo sigue abierto sin entregar nada | `components/persons/person-quick-create-dialog.test.tsx::CP-4366` | verde (1 dic, local) |
+| CP-4367 | Duplicado que bloquea | un DNI repetido impide crear, ofrece *Usar esta persona* y la ficha abre en otra pestaña | `components/persons/person-quick-create-dialog.test.tsx::CP-4367` | verde (1 dic, local) |
+| CP-4368 | Error de la API | un error como `PERSON_CUIT_EXISTS` se muestra en el diálogo y no cierra ni entrega | `components/persons/person-quick-create-dialog.test.tsx::CP-4368` | verde (1 dic, local) |
+| CP-4369 | Validación y cancelar | sin nombre ni apellido no se manda nada; *Cancelar* cierra | `components/persons/person-quick-create-dialog.test.tsx::CP-4369` | verde (1 dic, local) |
+| CP-4370 | Buscador de personas | con `onCreateNew` ofrece *+ Nueva persona «texto»* junto a los resultados y cuando no hay ninguno; sin la prop, o antes de buscar, no | `components/parties/person-picker.test.tsx::CP-4370` | verde (1 dic, local) |
+| CP-4371 | Titulares de la propiedad | el diálogo anidado crea con rol `Propietario`, deja elegida a la persona y su envío no guarda la titularidad; recién *Guardar* la manda con su `personId` | `components/parties/property-ownerships.test.tsx::CP-4371` | verde (1 dic, local) |
+| CP-4372 | Asistente de contrato | crear un inquilino desde el paso 2 lo agrega con su rol y conserva el paso, el locador elegido y los datos del paso 1 | `components/contracts/contract-form.test.tsx::CP-4372` | verde (1 dic, local) |
+| CP-4373 | Asistente de contrato | el botón del locador crea con `Propietario` y el del garante con `Garante` | `components/contracts/contract-form.test.tsx::CP-4373` | verde (1 dic, local) |
+| CP-4374 | Aviso de duplicados | con `onUse`, lo que bloquea (si no está eliminada) también ofrece *Usar esta persona*; con `newTab` los enlaces abren aparte | `components/persons/duplicate-notice.test.tsx::CP-4374` | verde (1 dic, local) |

@@ -15,6 +15,7 @@ import {
 } from '@/lib/liquidation-conventions';
 import { Link, useRouter } from '@/i18n/navigation';
 import { PersonPicker } from '@/components/parties/person-picker';
+import { PersonQuickCreateDialog } from '@/components/persons/person-quick-create-dialog';
 import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
 import type { PartyPerson } from '@/components/parties/parties';
 import {
@@ -319,6 +320,19 @@ export function ContractForm() {
     setDraftRestored(false);
     setDraftDropped([]);
     setStepErrors({});
+  }
+
+  // Alta rápida de una persona desde el paso 2: se agrega a la parte que corresponde sin salir del asistente.
+  const [quickCreate, setQuickCreate] = useState<{ role: string; text: string } | null>(null);
+  const quickTitles: Record<string, string> = {
+    [PersonRole.Propietario]: t('step2.quickCreate.propietario'),
+    [PersonRole.Inquilino]: t('step2.quickCreate.inquilino'),
+    [PersonRole.Garante]: t('step2.quickCreate.garante'),
+  };
+  function addQuickCreated(person: PartyPerson) {
+    if (!quickCreate) return;
+    if (quickCreate.role === PersonRole.Propietario) addLessor(person);
+    else addPerson(person, quickCreate.role);
   }
 
   function selectProperty(property: PickerProperty | null) {
@@ -673,13 +687,7 @@ export function ContractForm() {
             </div>
 
             <p className="max-w-lg text-xs text-slate-400">{t('step2.roleHint')}</p>
-            <p className="max-w-lg text-xs text-slate-500">
-              {t('step2.missingPerson')}{' '}
-              <Link href={'/persons/new'} className="text-brand-600 underline-offset-2 hover:underline">
-                {t('step2.createPerson')}
-              </Link>{' '}
-              {t('step1.draftKept')}
-            </p>
+            <p className="max-w-lg text-xs text-slate-500">{t('step2.missingPerson')}</p>
             {stepErrors.parties && <p className="text-xs text-red-600">{stepErrors.parties}</p>}
 
             {/* Selected persons */}
@@ -692,6 +700,7 @@ export function ContractForm() {
                     label={t('step2.addPropietario')}
                     value={null}
                     onChange={(person) => person && addLessor(person)}
+                    onCreateNew={(text) => setQuickCreate({ role: PersonRole.Propietario, text })}
                     excludeIds={form.lessors.map((l) => l.personId)}
                   />
                 </div>
@@ -749,6 +758,7 @@ export function ContractForm() {
                     role={PersonRole.Inquilino}
                     value={null}
                     onChange={(person) => person && addPerson(person, PersonRole.Inquilino)}
+                    onCreateNew={(text) => setQuickCreate({ role: PersonRole.Inquilino, text })}
                   />
                 </div>
                 {form.persons.filter((p) => p.role === 'Inquilino').map((p) => (
@@ -779,6 +789,7 @@ export function ContractForm() {
                     role={PersonRole.Garante}
                     value={null}
                     onChange={(person) => person && addPerson(person, PersonRole.Garante)}
+                    onCreateNew={(text) => setQuickCreate({ role: PersonRole.Garante, text })}
                     excludeIds={form.persons.filter((p) => p.role === PersonRole.Garante).map((p) => p.personId)}
                   />
                 </div>
@@ -1075,6 +1086,15 @@ export function ContractForm() {
           )}
         </div>
       </form>
+      {/* Fuera del <form>: un envío del diálogo no debe tocar el del asistente. */}
+      <PersonQuickCreateDialog
+        open={quickCreate !== null}
+        onClose={() => setQuickCreate(null)}
+        onSelected={addQuickCreated}
+        requiredRoles={quickCreate ? [quickCreate.role] : []}
+        initialText={quickCreate?.text}
+        title={quickCreate ? quickTitles[quickCreate.role] : ''}
+      />
     </div>
   );
 }

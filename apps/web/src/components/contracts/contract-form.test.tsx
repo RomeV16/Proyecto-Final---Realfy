@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
@@ -53,7 +53,9 @@ async function pickPerson(user: ReturnType<typeof userEvent.setup>, label: strin
   const input = screen.getByLabelText(label);
   await user.clear(input);
   await user.type(input, query);
-  await user.click(await screen.findByRole('button', { name }));
+  // «+ Nueva persona «texto»» repite lo escrito: el resultado es el otro botón con ese nombre.
+  const matches = await screen.findAllByRole('button', { name });
+  await user.click(matches.find((b) => !/Nueva persona/.test(b.textContent ?? ''))!);
 }
 
 const pickLessor = (user: ReturnType<typeof userEvent.setup>, query: string, name: RegExp) =>
@@ -306,6 +308,61 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     return user;
   }
+
+  it('CP-4372 — crear un inquilino desde el paso 2 lo agrega con su rol y conserva el paso, las partes y los datos del paso 1', async () => {
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return Promise.resolve({ id: 'n-1', firstName: 'Nora', lastName: 'Nueva' });
+      if (path === '/tenants/me/operational-defaults') return Promise.resolve({});
+      if (path.startsWith('/properties')) return Promise.resolve({ items: [PROPERTY] });
+      if (path === '/persons/match') return Promise.resolve({ blocking: [], warnings: [] });
+      if (path.startsWith('/persons')) {
+        const q = decodeURIComponent(path.split('search=')[1].split('&')[0]);
+        return Promise.resolve({ items: PERSONS.filter((p) => p.lastName.toLowerCase().startsWith(q.toLowerCase())) });
+      }
+      return Promise.resolve({});
+    });
+    const user = await toPersonsStep();
+    await addLessor(user, 'Propietaria');
+    await user.type(screen.getByLabelText('Agregar inquilino'), 'Nora Nueva');
+    await user.click(await screen.findByRole('button', { name: '+ Nueva persona «Nora Nueva»' }));
+    const dialog = await screen.findByRole('dialog', { name: /Nuevo inquilino/ });
+    await user.click(within(dialog).getByRole('button', { name: 'Crear persona' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const post = apiClient.mock.calls.find(([p, o]) => p === '/persons' && o?.method === 'POST')!;
+    expect(JSON.parse(post[1].body)).toMatchObject({ firstName: 'Nora', lastName: 'Nueva', roles: ['Inquilino'] });
+    // Sigue en el paso 2, con el locador ya elegido y el inquilino nuevo agregado; el envío no avanzó el asistente.
+    expect(screen.getByText('Partes del contrato')).toBeInTheDocument();
+    expect(screen.getByText('Ana Propietaria')).toBeInTheDocument();
+    expect(screen.getByText('Nora Nueva')).toBeInTheDocument();
+    expect(screen.getByLabelText('Agregar inquilino')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(screen.getByDisplayValue('2026-01-01')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('2027-12-31')).toBeInTheDocument();
+  });
+
+  it('CP-4373 — el locador y el garante se crean con su propio rol', async () => {
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return Promise.resolve({ id: 'n-2', firstName: 'Lola', lastName: 'Nueva' });
+      if (path === '/tenants/me/operational-defaults') return Promise.resolve({});
+      if (path.startsWith('/properties')) return Promise.resolve({ items: [PROPERTY] });
+      if (path === '/persons/match') return Promise.resolve({ blocking: [], warnings: [] });
+      return Promise.resolve({ items: [] });
+    });
+    const user = await toPersonsStep();
+    for (const [label, title, role] of [
+      ['Agregar locador', /Nuevo locador/, 'Propietario'],
+      ['Agregar garante', /Nuevo garante/, 'Garante'],
+    ] as const) {
+      await user.type(screen.getByLabelText(label), 'Lola Nueva');
+      await user.click((await screen.findAllByRole('button', { name: '+ Nueva persona «Lola Nueva»' })).at(-1)!);
+      const dialog = await screen.findByRole('dialog', { name: title });
+      await user.click(within(dialog).getByRole('button', { name: 'Crear persona' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const last = apiClient.mock.calls.filter(([p, o]) => p === '/persons' && o?.method === 'POST').at(-1)!;
+      expect(JSON.parse(last[1].body).roles).toEqual([role]);
+    }
+  });
 
   async function addLessor(user: ReturnType<typeof userEvent.setup>, query: string) {
     await pickLessor(user, query, new RegExp(query));

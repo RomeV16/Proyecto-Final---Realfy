@@ -183,3 +183,51 @@ describe('PropertyOwnerships', () => {
     expect(await screen.findByText('No se encontró la titularidad.')).toBeInTheDocument();
   });
 });
+
+describe('PropertyOwnerships — alta rápida del titular (CP-4371)', () => {
+  const NUEVA = '00000000-0000-4000-8000-0000000000aa';
+
+  beforeEach(() => {
+    apiClient.mockReset();
+    toast.success.mockReset();
+    items = [];
+    mutate = (path, init) =>
+      Promise.resolve(path === '/persons' ? { id: NUEVA, firstName: 'Nora', lastName: 'Nueva' } : { id: 'o-9', body: init.body });
+    mockApi();
+    apiClient.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+      if (init?.method && init.method !== 'GET') return mutate(path, init as { method: string; body?: string });
+      if (path === `/properties/${PROPERTY}/ownerships`) return Promise.resolve(items);
+      if (path.startsWith('/persons?search=')) return Promise.resolve({ items: [] });
+      return Promise.resolve({ blocking: [], warnings: [] });
+    });
+  });
+
+  it('CP-4371 — el diálogo anidado crea a la persona con rol Propietario, la deja elegida y recién entonces se guarda la titularidad', async () => {
+    renderEs(<PropertyOwnerships propertyId={PROPERTY} canEdit />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Agregar titular' }));
+    await user.type(screen.getByLabelText('Persona'), 'Nora Nueva');
+    await user.click(await screen.findByRole('button', { name: '+ Nueva persona «Nora Nueva»' }));
+
+    const nested = await screen.findByRole('dialog', { name: /Nuevo titular/ });
+    expect(within(nested).getByLabelText(/^Nombre/)).toHaveValue('Nora');
+    expect(within(nested).getByLabelText(/^Apellido/)).toHaveValue('Nueva');
+    await user.click(within(nested).getByRole('button', { name: 'Crear persona' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Nuevo titular/ })).not.toBeInTheDocument());
+    const created = apiClient.mock.calls.filter(([p, o]) => p === '/persons' && o?.method === 'POST');
+    expect(created).toHaveLength(1);
+    expect(JSON.parse(created[0][1].body)).toMatchObject({ firstName: 'Nora', lastName: 'Nueva', roles: ['Propietario'] });
+    // El envío del diálogo anidado no guarda la titularidad: sigue abierto el de titulares, con la persona elegida.
+    expect(apiClient.mock.calls.some(([p]) => String(p).includes('/ownerships') && String(p).includes('POST'))).toBe(false);
+    expect(mutationsOf('/ownerships')).toHaveLength(0);
+    expect(screen.getByText('Nora Nueva')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(mutationsOf('/ownerships')).toHaveLength(1));
+    expect(JSON.parse(mutationsOf('/ownerships')[0][1].body)).toMatchObject({ personId: NUEVA });
+  });
+});
+
+const mutationsOf = (fragment: string) =>
+  apiClient.mock.calls.filter(([path, init]) => String(path).includes(fragment) && init?.method === 'POST');

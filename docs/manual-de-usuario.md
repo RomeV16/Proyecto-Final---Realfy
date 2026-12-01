@@ -599,6 +599,19 @@ de contrato (alquiler, alquiler temporario o venta), las fechas de inicio y fin,
 el monto inicial, las partes con su rol en el contrato, las garantías y el
 esquema de ajuste.
 
+**Alta rápida de una persona desde el paso de partes.** Si el locador, el inquilino
+o el garante todavía no está cargado, no hace falta salir del formulario: se
+escribe su nombre en el buscador del rol y, al final de los resultados (o cuando
+no hay ninguno), aparece *+ Nueva persona «texto»*. Abre un diálogo con lo
+básico (nombre, apellido, tipo, CUIT, DNI, correo y teléfono; *Más datos*
+despliega el resto) y lo escrito en el buscador ya viene puesto. La persona se
+crea con el rol del botón desde el que se abrió y se suma a la parte que
+corresponde; el paso, las partes y los datos del paso 1 quedan como estaban. Si
+otra persona tiene el mismo CUIT o DNI, el diálogo no deja crearla; si tiene el mismo correo o
+teléfono, avisa y hay que marcar *Es otra persona: crearla igual*. En los dos casos
+ofrece *Usar esta persona*, que elige a la ya existente y le agrega el rol que le
+falte sin crear nada nuevo. *Ver ficha* abre en otra pestaña para no perder el formulario.
+
 El ajuste se define por tipo y por periodicidad. Los tipos disponibles son IPC,
 ICL, UVA, CCP, porcentaje fijo y personalizado (el escalonado no se ofrece: necesita cargar sus escalones); la periodicidad va de
 mensual a anual. Con eso el sistema arma el cronograma de ajustes del contrato.
@@ -1237,6 +1250,10 @@ informativo: no decide pagos (el reparto del cobro se define en cada contrato) y
 no se exige que los porcentajes sumen 100. Si los porcentajes cargados no suman
 100 %, aparece un aviso que no impide guardar. Agregar y quitar titulares es de
 Admin, Gerente y Ventas; quitar pide confirmación.
+Si el titular no está cargado, al buscarlo aparece *+ Nueva persona «texto»*: se
+crea en un diálogo sobre el de titulares, con el rol *Propietario*, queda elegida
+y se sigue cargando el porcentaje y las fechas sin perder nada. El aviso de
+duplicados y *Usar esta persona* funcionan igual que en el contrato.
 
 ### Ventas, señas y llaves
 

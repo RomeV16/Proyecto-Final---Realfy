@@ -21,10 +21,12 @@ interface PersonPickerProps {
   role?: string;
   /** También ofrece las personas eliminadas, marcadas (para sacar sus históricos, por ejemplo en un reporte). */
   includeInactive?: boolean;
+  /** Si se da, la búsqueda ofrece «+ Nueva persona» con lo escrito, para darla de alta sin salir de la pantalla. */
+  onCreateNew?: (text: string) => void;
 }
 
 /** Selector de persona con búsqueda: escribe, elige un resultado y queda fijada hasta que se cambia. */
-export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [], role, includeInactive }: PersonPickerProps) {
+export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [], role, includeInactive, onCreateNew }: PersonPickerProps) {
   const t = useTranslations('parties.picker');
   const deletedLabel = useDeletedLabel();
   const named = (p: PartyPerson) => deletedLabel(personName(p), p.deletedAt);
@@ -75,6 +77,16 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
     );
   }
 
+  const canCreate = !!onCreateNew && results !== null && !searching && query.trim().length >= 2;
+  const createNew = canCreate ? (
+    <button
+      type="button"
+      onClick={() => onCreateNew?.(query.trim())}
+      className="mt-1 text-sm font-medium text-brand-600 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500"
+    >
+      {t('createNew', { text: query.trim() })}
+    </button>
+  ) : null;
   const visible = (results ?? []).filter((p) => !excludeIds.includes(p.id));
 
   return (
@@ -120,6 +132,7 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
           ))}
         </ul>
       )}
+      {createNew}
     </div>
   );
 }

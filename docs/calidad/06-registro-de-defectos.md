@@ -7445,3 +7445,14 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la fila y el archivo se dan de baja en una sola transacción (`FileService.remove` acepta la transacción de quien llama) y `GET /files/:id` exige una foto viva que apunte al archivo.
 - **Prueba de regresión:** CP-4398.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).
+## DEF-773 — Dar de alta a un locador, inquilino o titular obligaba a salir de la pantalla en la que se estaba
+
+- **Requisito afectado:** carga de contratos y de titulares de una propiedad.
+- **Origen:** revisión del profesor, observación sobre el flujo de partes del contrato.
+- **Casos que lo detectan:** CP-4371, CP-4372, CP-4373.
+- **Severidad:** baja.
+- **Resultado obtenido:** si la persona no estaba cargada, el paso de partes enviaba a `/persons/new` y el buscador de titulares no ofrecía alta; había que crearla, volver y buscarla, y para sumarla como inquilino o garante tenía que tener ya ese rol.
+- **Causa raíz:** el buscador de personas no tenía alta propia y el formulario de persona era una pantalla completa.
+- **Corrección:** `PersonQuickCreateDialog` (alta con los roles obligatorios, aviso de duplicados y *Usar esta persona* que agrega el rol faltante) abierto desde `PersonPicker` con `onCreateNew`; el formulario completo y el diálogo comparten `PersonFields` y `usePersonDuplicates`.
+- **Prueba de regresión:** CP-4360 a CP-4374.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic), con `next build` sin errores de prerender.
