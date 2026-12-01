@@ -496,6 +496,8 @@
    "INVALID_SHARE_PCT": "The tenant's share goes from 0 to 100.",
    "AGREEMENT_KIND_MISMATCH": "The agreement must be a charge-change agreement.",
    "INTERNAL_ERROR": "The server ran into a problem. Try again in a few minutes.",
+   "DATA_KEY_UNAVAILABLE": "Encrypted data is not available right now. Try again in a few minutes; if it continues, tell your administrator.",
+   "DATA_INTEGRITY_ERROR": "A stored value failed its integrity check and is not shown. Tell your administrator.",
    "UNAUTHORIZED": "Your session has expired. Sign in again.",
    "FORBIDDEN": "You do not have permission to do this.",
    "ROLE_REQUIRES_OWN_FLOW": "The {role} role is assigned from its own screen (provider profile or lead), not when creating a person.",

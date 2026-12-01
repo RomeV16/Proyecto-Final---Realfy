@@ -496,6 +496,8 @@
    "INVALID_SHARE_PCT": "El porcentaje del inquilino va de 0 a 100.",
    "AGREEMENT_KIND_MISMATCH": "El acuerdo tiene que ser de cambio de cargo.",
    "INTERNAL_ERROR": "El servidor tuvo un problema. Intentá de nuevo en unos minutos.",
+   "DATA_KEY_UNAVAILABLE": "Los datos cifrados no están disponibles en este momento. Intentá de nuevo en unos minutos; si sigue, avisale al administrador.",
+   "DATA_INTEGRITY_ERROR": "Un dato guardado no pasó la verificación de integridad y no se muestra. Avisale al administrador.",
    "UNAUTHORIZED": "Tu sesión venció. Iniciá sesión de nuevo.",
    "FORBIDDEN": "No tenés permiso para hacer esto.",
    "ROLE_REQUIRES_OWN_FLOW": "El rol {role} se asigna desde su propia pantalla (ficha de proveedor o interesado), no al crear la persona.",
