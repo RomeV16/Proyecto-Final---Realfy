@@ -17,7 +17,7 @@ export class DecodedBudgetExceededError extends Error {
 
 const unescapeName = (raw: string): string => raw.replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
 
-const ABBREVIATIONS: Record<string, string> = { Fl: 'FlateDecode', A85: 'ASCII85Decode', AHx: 'ASCIIHexDecode' };
+const ABBREVIATIONS: Record<string, string> = { Fl: 'FlateDecode', A85: 'ASCII85Decode', AHx: 'ASCIIHexDecode', LZW: 'LZWDecode', RL: 'RunLengthDecode' };
 
 /** Los filtros del diccionario del flujo, en orden y con los nombres abreviados ya resueltos. Sin `/Filter`: vacío. */
 function filtersOf(dict: string): string[] {
@@ -84,6 +84,8 @@ export async function assertDecodedWithinBudget(content: Buffer, max: number = M
     const declared = filtersOf(dict);
     // Sin `/Filter` legible se prueba igual como Flate: un diccionario ofuscado no escapa del tope.
     const filters = declared.length > 0 ? declared : ['FlateDecode'];
+    // PDF.js también decodifica LZW y RunLength y no se pueden medir con el mismo tope: no se admiten (ninguna boleta los usa hoy).
+    if (filters.some((f) => f === 'LZWDecode' || f === 'RunLengthDecode')) throw new DecodedBudgetExceededError(max);
     let bytes = data;
     for (let i = 0; i < filters.length; i++) {
       const name = filters[i];

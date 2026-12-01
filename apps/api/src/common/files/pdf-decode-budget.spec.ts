@@ -35,4 +35,11 @@ describe('tope de bytes descomprimidos de un PDF (H1)', () => {
     expect(await assertDecodedWithinBudget(underLimit, 4 * MB)).toBe(4 * MB);
     await expect(assertDecodedWithinBudget(underLimit, 4 * MB - 1)).rejects.toBeInstanceOf(DecodedBudgetExceededError);
   }, 60_000);
+
+  it('CP-3999 los filtros LZW y RunLength (también abreviados, encadenados o con #xx) se rechazan', async () => {
+    for (const entry of ['/Filter /LZWDecode', '/Filter /LZW', '/Filter [/RL]', '/Filter [/ASCII85Decode /RunLengthDecode]', '/Filter /Run#4CengthDecode', '/Filter [/FlateDecode /LZWDecode]']) {
+      const pdf = await decompressionBombPdf(MB, entry);
+      await expect(assertDecodedWithinBudget(pdf)).rejects.toBeInstanceOf(DecodedBudgetExceededError);
+    }
+  }, 60_000);
 });
