@@ -513,6 +513,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-699 | La cuenta quitada seguía marcada predeterminada, la vista previa de la unión contaba las quitadas y `ensureRole` escribía en cada alta | Baja | — | CP-3829, CP-3830, CP-3835 | — | Corregido (1 dic) |
 | DEF-725 | Generar liquidaciones era secuencial por contrato (27 s para 110 contratos en la prueba de estrés) | Alta | — | CP-4090, CP-4091, CP-4098 | — | Corregido (1 dic) |
 | DEF-726 | Registrar un cobro serializaba por inmobiliaria y respondía 500 bajo carga | Alta | — | CP-4092 a CP-4102 | — | Corregido (1 dic) |
+| DEF-727 | No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae | Alta | RNF de desempeño | CP-4110 a CP-4122 | — | Corregido (1 dic) |
+| DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -7176,6 +7178,10 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** una réplica, sin tiempo máximo de pedido ni límite de concurrencia por inmobiliaria o por tipo de endpoint, y sin `connection_limit` explícito en Prisma (pico de 66 conexiones de 100; con una segunda réplica podrían superar el máximo).
 - **Corrección propuesta:** `connection_limit` explícito por réplica, 2 réplicas, tiempo máximo de pedido de 15 s con 503 y `Retry-After`, cola de trabajos pesados con concurrencia por inmobiliaria.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
+- **Causa raíz:** una réplica, sin tiempo máximo de pedido ni límite de concurrencia, y sin `connection_limit` explícito en Prisma (pico de 66 conexiones de 100; con una segunda réplica podrían superar el máximo).
+- **Corrección:** límite de concurrencia con cola acotada (503 `SERVER_BUSY` con `Retry-After` antes de empezar el pedido), tiempo máximo de 25 s por lectura (503 `REQUEST_TIMEOUT` sobre la respuesta, sin matar el trabajo ni cortar escrituras), salud siempre exenta, valores configurables por variable de entorno, `connection_limit` y `pool_timeout` documentados y la web con el mensaje de reintentar en español e inglés. Queda fuera, como trabajo de DEF-723 a DEF-726, el costo de los pedidos pesados y la concurrencia por inmobiliaria.
+- **Prueba de regresión:** CP-4110 a CP-4123.
+- **Estado:** corregido (1 dic).
 
 ## DEF-728 — El inicio de sesión se encola en el grupo de 4 hilos de libuv
 
@@ -7914,3 +7920,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4071, CP-4072, CP-4088.
 - **Evidencia rojo/verde:** CP-4071 y CP-4072 se fijaron contra el código anterior y siguen verdes. Medido en local (un pedido / ocho a la vez): deuda 34 ms / 195 ms antes y 26 ms / 161 ms después (la salida lista cada deuda, así que su tamaño sigue creciendo con lo que se debe); morosidad 20 ms / 24 ms y 7 ms / 21 ms (de 26 consultas a 2: con la base en otra máquina la diferencia es la de 24 viajes de ida y vuelta). Ejecutado en local (1 dic).
 - **Estado:** corregido (1 dic).
+- **Corrección:** `UV_THREADPOOL_SIZE=8` en `Dockerfile.api`, documentado en `despliegue.md`; el costo de bcrypt se revisó y se mantiene en 12 (piso admitido: 10). La medición con la prueba de estrés queda pendiente del próximo despliegue.
+- **Prueba de regresión:** CP-4124 (la imagen fija el tamaño del grupo).
+- **Estado:** corregido (1 dic).
+

@@ -196,6 +196,11 @@ Las opcionales, con su valor por defecto:
 | `JWT_REFRESH_DAYS` | `7` | Vida del token de refresco. |
 | `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión. Se usa cuando la API y la web comparten dominio padre. |
 | `RATE_LIMIT_DISABLED` | vacío | En `1` apaga el límite de peticiones. Se ignora cuando `NODE_ENV=production`, a propósito, para que un entorno mal cargado no deje la API sin límite. |
+| `MAX_CONCURRENT_REQUESTS` | `40` | Pedidos que la réplica atiende a la vez. Con `0` no hay límite ni cola. Ver «Protección contra la saturación». |
+| `MAX_QUEUED_REQUESTS` | `80` | Pedidos que esperan lugar; con la cola llena el siguiente recibe 503 `SERVER_BUSY` al instante. |
+| `QUEUE_WAIT_MS` | `8000` | Cuánto espera un pedido en la cola antes de recibir 503 `SERVER_BUSY`. |
+| `REQUEST_TIMEOUT_MS` | `25000` | Tiempo máximo de una lectura (GET/HEAD): pasado, 503 `REQUEST_TIMEOUT`. Con `0` no hay tope. Las escrituras no se cortan. |
+| `RETRY_AFTER_SECONDS` | `5` | Segundos que se sugieren en `Retry-After` de los dos 503 anteriores. |
 
 Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 
@@ -234,6 +239,62 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `AI_REASONING_EFFORT` | `none` | Esfuerzo de razonamiento pedido al proveedor. Con razonamiento activo, esos tokens salen del mismo presupuesto que la respuesta y la cortan. Vacío omite el campo. |
 | `AI_API_KEY` | vacío | Sin credencial la API levanta igual y las funciones que consultan al modelo resuelven por sus propias reglas. |
 | `AI_TIMEOUT_MS` | `20000` | Espera máxima por respuesta del modelo. |
+
+### Protección contra la saturación
+
+La prueba de estrés ([`prueba-de-estres.md`](./prueba-de-estres.md)) mostró que, pasado el máximo de unos 7 pedidos por
+segundo de una réplica, el rendimiento baja a 3 y los pedidos cuelgan hasta que el cliente se rinde a los 30 s
+(DEF-727). La API se defiende con cuatro piezas, todas con valores por defecto prudentes y sin tocar la base:
+
+| Pieza | Qué hace | Dónde se ajusta |
+|---|---|---|
+| Límite de concurrencia con cola | Atiende `MAX_CONCURRENT_REQUESTS` pedidos a la vez; el resto espera en una cola de `MAX_QUEUED_REQUESTS` lugares, como mucho `QUEUE_WAIT_MS`. Con la cola llena o la espera vencida, 503 `SERVER_BUSY` con `Retry-After`, **antes** de empezar el pedido (por eso es seguro también para escrituras). | Variables del servicio `api` |
+| Tiempo máximo por lectura | Una lectura (GET/HEAD) que no respondió a los `REQUEST_TIMEOUT_MS` recibe 503 `REQUEST_TIMEOUT` con `Retry-After`. El corte es sobre la **respuesta**: el trabajo no se mata, así que no queda ninguna transacción a medias. Lo que el trabajo escriba después se ignora. | Variables del servicio `api` |
+| Escrituras sin corte | Un POST/PUT/PATCH/DELETE (cobros, caja, comprobantes) nunca recibe `REQUEST_TIMEOUT`: un 503 sobre algo que después se confirma engañaría al cliente. Quedan acotadas por el límite de concurrencia y por el tiempo de la transacción de Prisma (5 s). | — |
+| Salud | `/api/health` nunca se rechaza, no espera en la cola y no tiene tope de tiempo: es lo que mira la plataforma. | — |
+
+Ambos 503 usan el mismo envoltorio de error que el resto de la API (`errorCode`, `correlationId`, `timestamp`) más
+`retryAfterSeconds`, y la web los muestra con un mensaje de «esperá unos segundos y volvé a intentar».
+Un valor que no es un entero mayor o igual que 0 no arranca la API. Cuando un pedido se rechaza queda una línea
+`SERVER_BUSY` o `REQUEST_TIMEOUT` en el registro con los pedidos en curso y en cola.
+
+**Cómo elegir los valores.** El tope de concurrencia tiene que quedar por debajo del pool de conexiones a la base
+(más abajo): con 40 pedidos a la vez y 15 conexiones, los pedidos esperan conexión y no hay ganancia en subirlo. La cola
+no es un lugar para guardar trabajo: su espera máxima (8 s) más el tiempo máximo (25 s) tiene que quedar por debajo del
+tiempo de espera del proxy de la plataforma y del cliente (30 s), para que el 503 llegue antes que el corte del proxy.
+Si aparece `SERVER_BUSY` de forma sostenida con la base ociosa, el límite es el trabajo de la aplicación (DEF-723 a
+DEF-726): se corrige ahí o se agrega una réplica, no se sube el límite.
+
+**Pool de conexiones de Prisma.** Sin parámetros, Prisma abre `2 × núcleos + 1` conexiones por réplica, y lo que ve
+como «núcleos» depende del contenedor (la rampa llegó a 66 de 100 con una sola réplica). Se fija en la propia
+`DATABASE_URL`:
+
+```
+postgresql://…/realfy?connection_limit=15&pool_timeout=10
+```
+
+- `connection_limit=15`: por réplica. Con 2 réplicas son 30 conexiones, lejos de las 100 de `max_connections` (queda lugar
+  para las migraciones, el proceso diario y las herramientas). La cuenta es `réplicas × connection_limit + 10 < max_connections`.
+- `pool_timeout=10`: segundos que un pedido espera una conexión libre antes de fallar (por defecto 10; se escribe para que
+  sea explícito). Tiene que ser menor que `REQUEST_TIMEOUT_MS`.
+- La transacción interactiva de Prisma (5 s) no se cambia aquí: subirla solo con medición (DEF-726).
+
+**Grupo de hilos de libuv (`UV_THREADPOOL_SIZE`).** El hash de contraseñas (bcrypt) y otras tareas de Node corren en un
+grupo de 4 hilos: 12 inicios de sesión a la vez se resolvían en tres tandas (DEF-728). `Dockerfile.api` fija
+`UV_THREADPOOL_SIZE=8`. Es una variable de entorno que Node lee al arrancar, así que se puede cambiar en el servicio sin
+reconstruir la imagen; no conviene superar el número de núcleos que ve el contenedor, porque los hilos extra solo se
+turnan la misma CPU.
+
+**Costo de bcrypt: se mantiene en 12.** El costo se evaluó y no se baja: 12 es el valor que se usa en todo el código
+(altas, cambio y recupero de contraseña, portal) y la rutina que iguala los tiempos (`timing-hash`), y bajarlo a 10
+quitaría un cuarto del tiempo por inicio de sesión a cambio de reducir 4 veces el trabajo de un atacante con la base
+robada. El mínimo seguro que se admite es 10 (el piso de la guía de OWASP); por debajo de ese valor no se baja. La
+capacidad de inicio de sesión se gana con los hilos (arriba) y con que el cliente reutilice el token de refresco, no
+debilitando el hash.
+
+**Cómo comprobarlo** después de cambiar valores: con `RATE_LIMIT_DISABLED=1` en un ambiente que no sea producción,
+`k6 run apps/api/test/stress/journey.js` con `SCENARIO=ramp`; pasado el máximo tienen que aparecer 503 con `Retry-After`
+en lugar de pedidos sin respuesta a los 30 s, y `GET /api/health` tiene que seguir respondiendo en menos de 1 s.
 
 ### Clave maestra de datos
 

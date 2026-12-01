@@ -281,6 +281,8 @@
    "READ_FORBIDDEN": "Your role cannot read the data of this export, or the read access could not be verified."
   },
   "codes": {
+   "REQUEST_TIMEOUT": "The request took too long to respond. Wait a few seconds and try again.",
+   "SERVER_BUSY": "The server is handling a lot of requests. Wait a few seconds and try again.",
    "ACTIVATION_REQUIRED": "To activate a contract use the Activate action: the status is not changed from the edit screen.",
    "ADJUSTMENT_ALREADY_APPLIED": "That adjustment is already applied.",
    "ADJUSTMENT_NOT_FOUND": "The adjustment was not found.",
