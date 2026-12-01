@@ -1,0 +1,2742 @@
+{
+  "A.stats": {
+    "currency": "ARS",
+    "byCurrency": [
+      {
+        "currency": "EUR",
+        "monthlyRentRoll": 0,
+        "portfolioValue": 0,
+        "activeContracts": 0,
+        "collections": {
+          "total": 0,
+          "pagada": 0,
+          "pendiente": 0,
+          "vencida": 0,
+          "rate": 0
+        },
+        "delinquency": {
+          "overdueAmount": 0
+        },
+        "pendingLiquidaciones": 0
+      },
+      {
+        "currency": "USD",
+        "monthlyRentRoll": 800,
+        "portfolioValue": 210800,
+        "activeContracts": 1,
+        "collections": {
+          "total": 2100,
+          "pagada": 800,
+          "pendiente": 0,
+          "vencida": 1300,
+          "rate": 38
+        },
+        "delinquency": {
+          "overdueAmount": 1300
+        },
+        "pendingLiquidaciones": 2
+      }
+    ],
+    "monthlyRentRoll": 510001,
+    "avgRent": 127500,
+    "portfolioValue": 520001,
+    "totalProperties": 4,
+    "occupiedUnits": 3,
+    "vacantUnits": 1,
+    "occupancyRate": 75,
+    "activeContracts": 5,
+    "collections": {
+      "total": 935002,
+      "pagada": 200001,
+      "pendiente": 290001,
+      "vencida": 445001,
+      "rate": 21,
+      "period": "2026-06",
+      "count": 5
+    },
+    "delinquency": {
+      "overdueAmount": 445001,
+      "rate": 48,
+      "rentRollRate": 87
+    },
+    "tickets": {
+      "open": 2,
+      "urgent": 1
+    },
+    "pendingLiquidaciones": 11,
+    "totalServices": 0,
+    "expiringContracts": {
+      "within30": 2,
+      "within60": 1,
+      "within90": 0
+    },
+    "propertiesByType": [
+      {
+        "type": "Departamento",
+        "count": 2
+      },
+      {
+        "type": "Casa",
+        "count": 1
+      },
+      {
+        "type": "Local",
+        "count": 1
+      },
+      {
+        "type": "Terreno",
+        "count": 1
+      },
+      {
+        "type": "Oficina",
+        "count": 1
+      }
+    ],
+    "revenueTrend": [
+      {
+        "period": "2026-01",
+        "month": "Ene",
+        "expected": 12000,
+        "collected": 0
+      },
+      {
+        "period": "2026-02",
+        "month": "Feb",
+        "expected": 150000,
+        "collected": 0
+      },
+      {
+        "period": "2026-03",
+        "month": "Mar",
+        "expected": 405001,
+        "collected": 0
+      },
+      {
+        "period": "2026-04",
+        "month": "Abr",
+        "expected": 365001,
+        "collected": 165000
+      },
+      {
+        "period": "2026-05",
+        "month": "May",
+        "expected": 325000,
+        "collected": 70000
+      },
+      {
+        "period": "2026-06",
+        "month": "Jun",
+        "expected": 590001,
+        "collected": 200001
+      }
+    ],
+    "agenda": {
+      "expiring": [
+        {
+          "id": "bc22d30e-d145-4260-8e19-d52c84d3a0a5",
+          "property": "Oficina Puerto",
+          "tenant": "Tania Residente",
+          "endDate": "2026-06-15T00:00:00.000Z",
+          "daysLeft": 0
+        },
+        {
+          "id": "fdadf2f8-bf57-4c90-8ca4-da48abcae7bd",
+          "property": "Depto Palermo",
+          "tenant": "Tomás Inquilino",
+          "endDate": "2026-07-10T00:00:00.000Z",
+          "daysLeft": 25
+        },
+        {
+          "id": "2a5b7c67-980e-4947-8282-cc92c8118df9",
+          "property": "Casa Belgrano",
+          "tenant": "Teresa Arrendataria",
+          "endDate": "2026-08-14T00:00:00.000Z",
+          "daysLeft": 60
+        }
+      ],
+      "collections": [
+        {
+          "id": "18a01038-36b5-480e-88f9-cf3a880df445",
+          "property": "Depto Caballito",
+          "period": "2025-09-01T00:00:00.000Z",
+          "amount": 100000,
+          "currency": "ARS",
+          "status": "Vencida"
+        },
+        {
+          "id": "68d25f40-10c1-4ae4-8c86-9fa108456026",
+          "property": "Depto Palermo",
+          "period": "2026-02-01T00:00:00.000Z",
+          "amount": 90000,
+          "currency": "ARS",
+          "status": "Vencida"
+        },
+        {
+          "id": "45ec0d96-4ca4-4922-8534-1a92256ec9f8",
+          "property": "Depto Palermo",
+          "period": "2026-03-01T00:00:00.000Z",
+          "amount": 155001,
+          "currency": "ARS",
+          "status": "Enviada"
+        },
+        {
+          "id": "30c96a74-bc88-4ba2-8cec-3e520cd113e5",
+          "property": "Local Centro",
+          "period": "2026-03-01T00:00:00.000Z",
+          "amount": 50000,
+          "currency": "ARS",
+          "status": "Enviada"
+        },
+        {
+          "id": "03fc019e-d954-42c2-8388-6922498e34a5",
+          "property": "Oficina Puerto",
+          "period": "2026-04-01T00:00:00.000Z",
+          "amount": 800,
+          "currency": "USD",
+          "status": "Enviada"
+        }
+      ],
+      "tickets": [
+        {
+          "id": "b87ccd4c-3f08-491e-8956-bb33fc4a0a98",
+          "title": "Pérdida de agua",
+          "priority": "Urgente",
+          "status": "Abierto",
+          "property": "Depto Palermo"
+        },
+        {
+          "id": "2ea69092-8dbd-4083-816f-c38a9aaf0bf7",
+          "title": "Cerradura",
+          "priority": "Baja",
+          "status": "Abierto",
+          "property": "Casa Belgrano"
+        }
+      ],
+      "totals": {
+        "expiring": 3,
+        "collections": 11,
+        "tickets": 2
+      }
+    }
+  },
+  "A.delinquencyRate": {
+    "current": 23.08,
+    "trend": [
+      {
+        "month": "2025-07",
+        "pct": 0
+      },
+      {
+        "month": "2025-08",
+        "pct": 0
+      },
+      {
+        "month": "2025-09",
+        "pct": 100
+      },
+      {
+        "month": "2025-10",
+        "pct": 100
+      },
+      {
+        "month": "2025-11",
+        "pct": 100
+      },
+      {
+        "month": "2025-12",
+        "pct": 100
+      },
+      {
+        "month": "2026-01",
+        "pct": 100
+      },
+      {
+        "month": "2026-02",
+        "pct": 100
+      },
+      {
+        "month": "2026-03",
+        "pct": 40
+      },
+      {
+        "month": "2026-04",
+        "pct": 28.57
+      },
+      {
+        "month": "2026-05",
+        "pct": 30
+      },
+      {
+        "month": "2026-06",
+        "pct": 23.08
+      }
+    ]
+  },
+  "A.debt": {
+    "byCurrency": [
+      {
+        "currency": "ARS",
+        "vencida": {
+          "count": 5,
+          "monto": "445000.50"
+        },
+        "pendiente": {
+          "count": 4,
+          "monto": "380000.50"
+        }
+      },
+      {
+        "currency": "USD",
+        "vencida": {
+          "count": 2,
+          "monto": "1300.00"
+        },
+        "pendiente": {
+          "count": 0,
+          "monto": "0.00"
+        }
+      }
+    ],
+    "items": [
+      {
+        "id": "18a01038-36b5-480e-88f9-cf3a880df445",
+        "period": "2025-09-01T00:00:00.000Z",
+        "dueDate": "2025-09-10T00:00:00.000Z",
+        "total": "100000",
+        "currency": "ARS",
+        "status": "Vencida",
+        "contractId": "3b114dd8-528d-4df0-8edb-3d6002787c31",
+        "saldo": "100000.00"
+      },
+      {
+        "id": "68d25f40-10c1-4ae4-8c86-9fa108456026",
+        "period": "2026-02-01T00:00:00.000Z",
+        "dueDate": "2026-02-10T00:00:00.000Z",
+        "total": "150000",
+        "currency": "ARS",
+        "status": "Vencida",
+        "contractId": "fdadf2f8-bf57-4c90-8ca4-da48abcae7bd",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "30c96a74-bc88-4ba2-8cec-3e520cd113e5",
+        "period": "2026-03-01T00:00:00.000Z",
+        "dueDate": "2026-03-12T00:00:00.000Z",
+        "total": "50000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "267dc794-1beb-4d98-847e-62ece6910a22",
+        "saldo": "50000.00"
+      },
+      {
+        "id": "45ec0d96-4ca4-4922-8534-1a92256ec9f8",
+        "period": "2026-03-01T00:00:00.000Z",
+        "dueDate": "2026-03-10T00:00:00.000Z",
+        "total": "155000.5",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "fdadf2f8-bf57-4c90-8ca4-da48abcae7bd",
+        "saldo": "155000.50"
+      },
+      {
+        "id": "03fc019e-d954-42c2-8388-6922498e34a5",
+        "period": "2026-04-01T00:00:00.000Z",
+        "dueDate": "2026-04-10T00:00:00.000Z",
+        "total": "800",
+        "currency": "USD",
+        "status": "Enviada",
+        "contractId": "bc22d30e-d145-4260-8e19-d52c84d3a0a5",
+        "saldo": "800.00"
+      },
+      {
+        "id": "ae5d3fdb-1b06-4683-8408-78c56e6e0134",
+        "period": "2026-05-01T00:00:00.000Z",
+        "dueDate": "2026-05-10T00:00:00.000Z",
+        "total": "800",
+        "currency": "USD",
+        "status": "Vencida",
+        "contractId": "bc22d30e-d145-4260-8e19-d52c84d3a0a5",
+        "saldo": "500.00"
+      },
+      {
+        "id": "7dfd24b2-8aed-41e4-8706-608047de5243",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-01T00:00:00.000Z",
+        "total": "70000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "7913eb69-ac7e-4845-8b5f-d59b931dd536",
+        "saldo": "50000.00"
+      },
+      {
+        "id": "33f10c42-0e83-4d25-8448-676cf8a66534",
+        "period": "2026-05-01T00:00:00.000Z",
+        "dueDate": "2026-05-11T00:00:00.000Z",
+        "total": "90000",
+        "currency": "ARS",
+        "status": "Aprobada",
+        "contractId": "3b114dd8-528d-4df0-8edb-3d6002787c31",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "ad1e3fce-ab7c-415d-8b73-31d3e63435a1",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-15T00:00:00.000Z",
+        "total": "90000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "3b114dd8-528d-4df0-8edb-3d6002787c31",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "c16899c0-f457-4251-8b8d-bbf9535e81bf",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-20T00:00:00.000Z",
+        "total": "180000.75",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "fdadf2f8-bf57-4c90-8ca4-da48abcae7bd",
+        "saldo": "150000.50"
+      },
+      {
+        "id": "1e46db7c-c8a3-4cb3-891b-85e578d083a8",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-25T00:00:00.000Z",
+        "total": "50000",
+        "currency": "ARS",
+        "status": "Pendiente",
+        "contractId": "267dc794-1beb-4d98-847e-62ece6910a22",
+        "saldo": "50000.00"
+      }
+    ]
+  },
+  "A.profitability": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "315000.00",
+        "facturado": "140000.10",
+        "comisiones": "15750.01",
+        "ingresoNeto": "299249.99"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "EUR",
+        "cobrado": "500.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "500.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "USD",
+        "cobrado": "0.00",
+        "facturado": "-50.00",
+        "comisiones": "3000.00",
+        "ingresoNeto": "-3000.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "ARS",
+        "cobrado": "200000.50",
+        "facturado": "200000.50",
+        "comisiones": "0.00",
+        "ingresoNeto": "200000.50"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "moneda": "USD",
+        "cobrado": "800.00",
+        "facturado": "800.00",
+        "comisiones": "28.00",
+        "ingresoNeto": "772.00"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "moneda": "ARS",
+        "cobrado": "70000.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "70000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "585000.50",
+          "facturado": "340000.60",
+          "comisiones": "15750.01",
+          "ingresoNeto": "569250.49"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "cobrado": "800.00",
+          "facturado": "750.00",
+          "comisiones": "3028.00",
+          "ingresoNeto": "-2228.00"
+        }
+      },
+      {
+        "moneda": "EUR",
+        "values": {
+          "cobrado": "500.00",
+          "facturado": "0.00",
+          "comisiones": "0.00",
+          "ingresoNeto": "500.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "A.profitabilityRange": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "165000.00",
+        "facturado": "140000.10",
+        "comisiones": "8250.01",
+        "ingresoNeto": "156749.99"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "moneda": "ARS",
+        "cobrado": "70000.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "70000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "235000.00",
+          "facturado": "140000.10",
+          "comisiones": "8250.01",
+          "ingresoNeto": "226749.99"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-04-01",
+      "to": "2026-05-31"
+    }
+  },
+  "A.profitabilityProperty": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "315000.00",
+        "facturado": "140000.10",
+        "comisiones": "15750.01",
+        "ingresoNeto": "299249.99"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "315000.00",
+          "facturado": "140000.10",
+          "comisiones": "15750.01",
+          "ingresoNeto": "299249.99"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "propertyId": "02e2dada-3689-47ad-8fd7-2741dec98b25"
+    }
+  },
+  "A.cashFlow": {
+    "type": "cashFlow",
+    "title": "Flujo de Caja Mensual",
+    "columns": [
+      "Mes",
+      "Moneda",
+      "Ingresos",
+      "Egresos",
+      "Facturado",
+      "Saldo Neto"
+    ],
+    "rows": [
+      {
+        "mes": "enero de 2026",
+        "mesKey": "2026-01",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "enero de 2026",
+        "mesKey": "2026-01",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "febrero de 2026",
+        "mesKey": "2026-02",
+        "moneda": "ARS",
+        "ingresos": "60000.00",
+        "egresos": "0.00",
+        "facturado": "1500.00",
+        "saldoNeto": "60000.00"
+      },
+      {
+        "mes": "febrero de 2026",
+        "mesKey": "2026-02",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "141500.00",
+        "facturado": "0.00",
+        "saldoNeto": "-141500.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "ARS",
+        "ingresos": "165000.00",
+        "egresos": "0.00",
+        "facturado": "140000.10",
+        "saldoNeto": "165000.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "ARS",
+        "ingresos": "70000.00",
+        "egresos": "100000.00",
+        "facturado": "0.00",
+        "saldoNeto": "-30000.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "USD",
+        "ingresos": "300.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "300.00"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "ARS",
+        "ingresos": "420000.75",
+        "egresos": "20000.00",
+        "facturado": "200000.50",
+        "saldoNeto": "400000.75"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "USD",
+        "ingresos": "800.00",
+        "egresos": "300.00",
+        "facturado": "750.00",
+        "saldoNeto": "500.00"
+      },
+      {
+        "mes": "julio de 2026",
+        "mesKey": "2026-07",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "julio de 2026",
+        "mesKey": "2026-07",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "agosto de 2026",
+        "mesKey": "2026-08",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "agosto de 2026",
+        "mesKey": "2026-08",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "septiembre de 2026",
+        "mesKey": "2026-09",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "septiembre de 2026",
+        "mesKey": "2026-09",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "octubre de 2026",
+        "mesKey": "2026-10",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "octubre de 2026",
+        "mesKey": "2026-10",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "noviembre de 2026",
+        "mesKey": "2026-11",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "noviembre de 2026",
+        "mesKey": "2026-11",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "diciembre de 2026",
+        "mesKey": "2026-12",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "diciembre de 2026",
+        "mesKey": "2026-12",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "ingresos": "715000.75",
+          "egresos": "261500.00",
+          "facturado": "341500.60",
+          "saldoNeto": "453500.75"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "ingresos": "1100.00",
+          "egresos": "300.00",
+          "facturado": "750.00",
+          "saldoNeto": "800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "A.cashFlowRange": {
+    "type": "cashFlow",
+    "title": "Flujo de Caja Mensual",
+    "columns": [
+      "Mes",
+      "Moneda",
+      "Ingresos",
+      "Egresos",
+      "Facturado",
+      "Saldo Neto"
+    ],
+    "rows": [
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "141500.00",
+        "facturado": "0.00",
+        "saldoNeto": "-141500.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "ARS",
+        "ingresos": "165000.00",
+        "egresos": "0.00",
+        "facturado": "140000.10",
+        "saldoNeto": "165000.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "ARS",
+        "ingresos": "70000.00",
+        "egresos": "100000.00",
+        "facturado": "0.00",
+        "saldoNeto": "-30000.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "USD",
+        "ingresos": "300.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "300.00"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "ARS",
+        "ingresos": "420000.75",
+        "egresos": "20000.00",
+        "facturado": "200000.50",
+        "saldoNeto": "400000.75"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "USD",
+        "ingresos": "800.00",
+        "egresos": "300.00",
+        "facturado": "750.00",
+        "saldoNeto": "500.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "ingresos": "655000.75",
+          "egresos": "261500.00",
+          "facturado": "340000.60",
+          "saldoNeto": "393500.75"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "ingresos": "1100.00",
+          "egresos": "300.00",
+          "facturado": "750.00",
+          "saldoNeto": "800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-03-01",
+      "to": "2026-06-30"
+    }
+  },
+  "A.morosidad": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Caballito",
+        "inquilino": "Tito Ocupante",
+        "periodo": "9/2025",
+        "vencimiento": "10/09/2025",
+        "diasVencidos": "278",
+        "monto": "100000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "2/2026",
+        "vencimiento": "10/02/2026",
+        "diasVencidos": "125",
+        "monto": "90000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Local Centro",
+        "inquilino": "Teresa Arrendataria",
+        "periodo": "3/2026",
+        "vencimiento": "12/03/2026",
+        "diasVencidos": "95",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "inquilino": "Tania Residente",
+        "periodo": "4/2026",
+        "vencimiento": "10/04/2026",
+        "diasVencidos": "66",
+        "monto": "800.00",
+        "moneda": "USD"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "inquilino": "Tania Residente",
+        "periodo": "5/2026",
+        "vencimiento": "10/05/2026",
+        "diasVencidos": "36",
+        "monto": "500.00",
+        "moneda": "USD"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "6/2026",
+        "vencimiento": "01/06/2026",
+        "diasVencidos": "14",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "7"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "445000.50"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "monto": "1300.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "A.morosidadRange": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Local Centro",
+        "inquilino": "Teresa Arrendataria",
+        "periodo": "3/2026",
+        "vencimiento": "12/03/2026",
+        "diasVencidos": "95",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "2"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "205000.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-03-01",
+      "to": "2026-03-31"
+    }
+  },
+  "A.morosidadProperty": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Caballito",
+        "inquilino": "Tito Ocupante",
+        "periodo": "9/2025",
+        "vencimiento": "10/09/2025",
+        "diasVencidos": "278",
+        "monto": "100000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "1"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "100000.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "propertyId": "149f5c06-053c-4202-8e63-4c60406381c6"
+    }
+  },
+  "A.morosidadContract": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "2/2026",
+        "vencimiento": "10/02/2026",
+        "diasVencidos": "125",
+        "monto": "90000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "2"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "245000.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "contractId": "fdadf2f8-bf57-4c90-8ca4-da48abcae7bd"
+    }
+  },
+  "A.commissions": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "3/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "3000.00",
+        "honorarios": "0.00",
+        "total": "3000.00"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "4/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "-3000.00",
+        "honorarios": "1200.00",
+        "total": "-1800.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "propietario": "Omar Locador",
+        "periodo": "5/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "2500.50",
+        "honorarios": "0.00",
+        "total": "2500.50"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "propietario": "Olga Propietaria",
+        "periodo": "6/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "USD",
+        "comision": "90.00",
+        "honorarios": "0.00",
+        "total": "90.00"
+      },
+      {
+        "propiedad": "Casa Belgrano (rendición histórica)",
+        "propietario": "Omar Locador",
+        "periodo": "2/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "10000.00",
+        "honorarios": "0.00",
+        "total": "10000.00"
+      },
+      {
+        "propiedad": "Depto Palermo (rendición histórica)",
+        "propietario": "Olga Propietaria",
+        "periodo": "3/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "7500.00",
+        "honorarios": "1000.00",
+        "total": "8500.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "20000.50",
+          "honorarios": "2200.00",
+          "total": "22200.50"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "comision": "90.00",
+          "honorarios": "0.00",
+          "total": "90.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "A.commissionsRange": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "4/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "-3000.00",
+        "honorarios": "1200.00",
+        "total": "-1800.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "-3000.00",
+          "honorarios": "1200.00",
+          "total": "-1800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-04-01",
+      "to": "2026-04-30"
+    }
+  },
+  "A.commissionsContract": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Casa Belgrano",
+        "propietario": "Omar Locador",
+        "periodo": "5/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "2500.50",
+        "honorarios": "0.00",
+        "total": "2500.50"
+      },
+      {
+        "propiedad": "Casa Belgrano (rendición histórica)",
+        "propietario": "Omar Locador",
+        "periodo": "2/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "10000.00",
+        "honorarios": "0.00",
+        "total": "10000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "12500.50",
+          "honorarios": "0.00",
+          "total": "12500.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "contractId": "2a5b7c67-980e-4947-8282-cc92c8118df9"
+    }
+  },
+  "B.stats": {
+    "currency": "ARS",
+    "byCurrency": [
+      {
+        "currency": "EUR",
+        "monthlyRentRoll": 0,
+        "portfolioValue": 0,
+        "activeContracts": 0,
+        "collections": {
+          "total": 0,
+          "pagada": 0,
+          "pendiente": 0,
+          "vencida": 0,
+          "rate": 0
+        },
+        "delinquency": {
+          "overdueAmount": 0
+        },
+        "pendingLiquidaciones": 0
+      },
+      {
+        "currency": "USD",
+        "monthlyRentRoll": 800,
+        "portfolioValue": 210800,
+        "activeContracts": 1,
+        "collections": {
+          "total": 2100,
+          "pagada": 800,
+          "pendiente": 0,
+          "vencida": 1300,
+          "rate": 38
+        },
+        "delinquency": {
+          "overdueAmount": 1300
+        },
+        "pendingLiquidaciones": 2
+      }
+    ],
+    "monthlyRentRoll": 510001,
+    "avgRent": 127500,
+    "portfolioValue": 520001,
+    "totalProperties": 4,
+    "occupiedUnits": 3,
+    "vacantUnits": 1,
+    "occupancyRate": 75,
+    "activeContracts": 5,
+    "collections": {
+      "total": 935002,
+      "pagada": 200001,
+      "pendiente": 290001,
+      "vencida": 445001,
+      "rate": 21,
+      "period": "2026-06",
+      "count": 5
+    },
+    "delinquency": {
+      "overdueAmount": 445001,
+      "rate": 48,
+      "rentRollRate": 87
+    },
+    "tickets": {
+      "open": 2,
+      "urgent": 1
+    },
+    "pendingLiquidaciones": 11,
+    "totalServices": 0,
+    "expiringContracts": {
+      "within30": 2,
+      "within60": 1,
+      "within90": 0
+    },
+    "propertiesByType": [
+      {
+        "type": "Departamento",
+        "count": 2
+      },
+      {
+        "type": "Casa",
+        "count": 1
+      },
+      {
+        "type": "Local",
+        "count": 1
+      },
+      {
+        "type": "Terreno",
+        "count": 1
+      },
+      {
+        "type": "Oficina",
+        "count": 1
+      }
+    ],
+    "revenueTrend": [
+      {
+        "period": "2026-01",
+        "month": "Ene",
+        "expected": 12000,
+        "collected": 0
+      },
+      {
+        "period": "2026-02",
+        "month": "Feb",
+        "expected": 150000,
+        "collected": 0
+      },
+      {
+        "period": "2026-03",
+        "month": "Mar",
+        "expected": 405001,
+        "collected": 0
+      },
+      {
+        "period": "2026-04",
+        "month": "Abr",
+        "expected": 365001,
+        "collected": 165000
+      },
+      {
+        "period": "2026-05",
+        "month": "May",
+        "expected": 325000,
+        "collected": 70000
+      },
+      {
+        "period": "2026-06",
+        "month": "Jun",
+        "expected": 590001,
+        "collected": 200001
+      }
+    ],
+    "agenda": {
+      "expiring": [
+        {
+          "id": "c864f46c-899f-4a42-80ed-64f4f3e81f22",
+          "property": "Oficina Puerto",
+          "tenant": "Tania Residente",
+          "endDate": "2026-06-15T00:00:00.000Z",
+          "daysLeft": 0
+        },
+        {
+          "id": "e7c63311-de2d-49d8-8481-af2fe6d2bbe8",
+          "property": "Depto Palermo",
+          "tenant": "Tomás Inquilino",
+          "endDate": "2026-07-10T00:00:00.000Z",
+          "daysLeft": 25
+        },
+        {
+          "id": "dc1e1b89-e5d0-4bae-87a5-c029ea82fe8e",
+          "property": "Casa Belgrano",
+          "tenant": "Teresa Arrendataria",
+          "endDate": "2026-08-14T00:00:00.000Z",
+          "daysLeft": 60
+        }
+      ],
+      "collections": [
+        {
+          "id": "2a4971de-990d-4977-868a-37956848a7f1",
+          "property": "Depto Caballito",
+          "period": "2025-09-01T00:00:00.000Z",
+          "amount": 100000,
+          "currency": "ARS",
+          "status": "Vencida"
+        },
+        {
+          "id": "ff8c23b4-9ddf-4ff6-873d-cb7588c8c6de",
+          "property": "Depto Palermo",
+          "period": "2026-02-01T00:00:00.000Z",
+          "amount": 90000,
+          "currency": "ARS",
+          "status": "Vencida"
+        },
+        {
+          "id": "5b21c310-67aa-48a1-8f30-ba0f012512b7",
+          "property": "Depto Palermo",
+          "period": "2026-03-01T00:00:00.000Z",
+          "amount": 155001,
+          "currency": "ARS",
+          "status": "Enviada"
+        },
+        {
+          "id": "217f24df-ddc9-4a75-80e3-675b11050b67",
+          "property": "Local Centro",
+          "period": "2026-03-01T00:00:00.000Z",
+          "amount": 50000,
+          "currency": "ARS",
+          "status": "Enviada"
+        },
+        {
+          "id": "8821c6b8-1f92-494a-8378-f63f72cd9853",
+          "property": "Oficina Puerto",
+          "period": "2026-04-01T00:00:00.000Z",
+          "amount": 800,
+          "currency": "USD",
+          "status": "Enviada"
+        }
+      ],
+      "tickets": [
+        {
+          "id": "23f62655-277c-407e-8fb4-5a47992e6d5b",
+          "title": "Pérdida de agua",
+          "priority": "Urgente",
+          "status": "Abierto",
+          "property": "Depto Palermo"
+        },
+        {
+          "id": "bdd0c9d5-1110-4ec3-8752-746d27bcd91e",
+          "title": "Cerradura",
+          "priority": "Baja",
+          "status": "Abierto",
+          "property": "Casa Belgrano"
+        }
+      ],
+      "totals": {
+        "expiring": 3,
+        "collections": 11,
+        "tickets": 2
+      }
+    }
+  },
+  "B.delinquencyRate": {
+    "current": 23.08,
+    "trend": [
+      {
+        "month": "2025-07",
+        "pct": 0
+      },
+      {
+        "month": "2025-08",
+        "pct": 0
+      },
+      {
+        "month": "2025-09",
+        "pct": 100
+      },
+      {
+        "month": "2025-10",
+        "pct": 100
+      },
+      {
+        "month": "2025-11",
+        "pct": 100
+      },
+      {
+        "month": "2025-12",
+        "pct": 100
+      },
+      {
+        "month": "2026-01",
+        "pct": 100
+      },
+      {
+        "month": "2026-02",
+        "pct": 100
+      },
+      {
+        "month": "2026-03",
+        "pct": 40
+      },
+      {
+        "month": "2026-04",
+        "pct": 28.57
+      },
+      {
+        "month": "2026-05",
+        "pct": 30
+      },
+      {
+        "month": "2026-06",
+        "pct": 23.08
+      }
+    ]
+  },
+  "B.debt": {
+    "byCurrency": [
+      {
+        "currency": "ARS",
+        "vencida": {
+          "count": 5,
+          "monto": "445000.50"
+        },
+        "pendiente": {
+          "count": 4,
+          "monto": "380000.50"
+        }
+      },
+      {
+        "currency": "USD",
+        "vencida": {
+          "count": 2,
+          "monto": "1300.00"
+        },
+        "pendiente": {
+          "count": 0,
+          "monto": "0.00"
+        }
+      }
+    ],
+    "items": [
+      {
+        "id": "2a4971de-990d-4977-868a-37956848a7f1",
+        "period": "2025-09-01T00:00:00.000Z",
+        "dueDate": "2025-09-10T00:00:00.000Z",
+        "total": "100000",
+        "currency": "ARS",
+        "status": "Vencida",
+        "contractId": "6fe5b07b-66ec-449c-85f9-f83f34e3ef2d",
+        "saldo": "100000.00"
+      },
+      {
+        "id": "ff8c23b4-9ddf-4ff6-873d-cb7588c8c6de",
+        "period": "2026-02-01T00:00:00.000Z",
+        "dueDate": "2026-02-10T00:00:00.000Z",
+        "total": "150000",
+        "currency": "ARS",
+        "status": "Vencida",
+        "contractId": "e7c63311-de2d-49d8-8481-af2fe6d2bbe8",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "217f24df-ddc9-4a75-80e3-675b11050b67",
+        "period": "2026-03-01T00:00:00.000Z",
+        "dueDate": "2026-03-12T00:00:00.000Z",
+        "total": "50000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "52b66b60-5eec-4d7e-8ed9-9bab243d2210",
+        "saldo": "50000.00"
+      },
+      {
+        "id": "5b21c310-67aa-48a1-8f30-ba0f012512b7",
+        "period": "2026-03-01T00:00:00.000Z",
+        "dueDate": "2026-03-10T00:00:00.000Z",
+        "total": "155000.5",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "e7c63311-de2d-49d8-8481-af2fe6d2bbe8",
+        "saldo": "155000.50"
+      },
+      {
+        "id": "8821c6b8-1f92-494a-8378-f63f72cd9853",
+        "period": "2026-04-01T00:00:00.000Z",
+        "dueDate": "2026-04-10T00:00:00.000Z",
+        "total": "800",
+        "currency": "USD",
+        "status": "Enviada",
+        "contractId": "c864f46c-899f-4a42-80ed-64f4f3e81f22",
+        "saldo": "800.00"
+      },
+      {
+        "id": "b023d0c0-20fb-4df3-85ef-50a00783adb4",
+        "period": "2026-05-01T00:00:00.000Z",
+        "dueDate": "2026-05-10T00:00:00.000Z",
+        "total": "800",
+        "currency": "USD",
+        "status": "Vencida",
+        "contractId": "c864f46c-899f-4a42-80ed-64f4f3e81f22",
+        "saldo": "500.00"
+      },
+      {
+        "id": "c1274529-efb7-46c6-861f-2124f09e4bbc",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-01T00:00:00.000Z",
+        "total": "70000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "dabcc86b-2dda-4035-88fb-a7a714321544",
+        "saldo": "50000.00"
+      },
+      {
+        "id": "68062be9-957c-4172-8bc2-5ca65c66c0b0",
+        "period": "2026-05-01T00:00:00.000Z",
+        "dueDate": "2026-05-11T00:00:00.000Z",
+        "total": "90000",
+        "currency": "ARS",
+        "status": "Aprobada",
+        "contractId": "6fe5b07b-66ec-449c-85f9-f83f34e3ef2d",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "cc84515d-26c7-47c9-8624-fb33bfa39d3b",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-15T00:00:00.000Z",
+        "total": "90000",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "6fe5b07b-66ec-449c-85f9-f83f34e3ef2d",
+        "saldo": "90000.00"
+      },
+      {
+        "id": "dda82005-4a6e-4282-8ff1-4fe9f9bfdcfd",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-25T00:00:00.000Z",
+        "total": "50000",
+        "currency": "ARS",
+        "status": "Pendiente",
+        "contractId": "52b66b60-5eec-4d7e-8ed9-9bab243d2210",
+        "saldo": "50000.00"
+      },
+      {
+        "id": "b7a154ef-71ec-4e10-8a44-5ab01b0ae505",
+        "period": "2026-06-01T00:00:00.000Z",
+        "dueDate": "2026-06-20T00:00:00.000Z",
+        "total": "180000.75",
+        "currency": "ARS",
+        "status": "Enviada",
+        "contractId": "e7c63311-de2d-49d8-8481-af2fe6d2bbe8",
+        "saldo": "150000.50"
+      }
+    ]
+  },
+  "B.profitability": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "315000.00",
+        "facturado": "140000.10",
+        "comisiones": "15750.01",
+        "ingresoNeto": "299249.99"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "EUR",
+        "cobrado": "500.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "500.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "USD",
+        "cobrado": "0.00",
+        "facturado": "-50.00",
+        "comisiones": "3000.00",
+        "ingresoNeto": "-3000.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "moneda": "ARS",
+        "cobrado": "200000.50",
+        "facturado": "200000.50",
+        "comisiones": "0.00",
+        "ingresoNeto": "200000.50"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "moneda": "USD",
+        "cobrado": "800.00",
+        "facturado": "800.00",
+        "comisiones": "28.00",
+        "ingresoNeto": "772.00"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "moneda": "ARS",
+        "cobrado": "70000.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "70000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "585000.50",
+          "facturado": "340000.60",
+          "comisiones": "15750.01",
+          "ingresoNeto": "569250.49"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "cobrado": "800.00",
+          "facturado": "750.00",
+          "comisiones": "3028.00",
+          "ingresoNeto": "-2228.00"
+        }
+      },
+      {
+        "moneda": "EUR",
+        "values": {
+          "cobrado": "500.00",
+          "facturado": "0.00",
+          "comisiones": "0.00",
+          "ingresoNeto": "500.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "B.profitabilityRange": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "165000.00",
+        "facturado": "140000.10",
+        "comisiones": "8250.01",
+        "ingresoNeto": "156749.99"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "moneda": "ARS",
+        "cobrado": "70000.00",
+        "facturado": "0.00",
+        "comisiones": "0.00",
+        "ingresoNeto": "70000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "235000.00",
+          "facturado": "140000.10",
+          "comisiones": "8250.01",
+          "ingresoNeto": "226749.99"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-04-01",
+      "to": "2026-05-31"
+    }
+  },
+  "B.profitabilityProperty": {
+    "type": "propertyProfitability",
+    "title": "Rentabilidad por Propiedad",
+    "columns": [
+      "Propiedad",
+      "Moneda",
+      "Cobrado",
+      "Facturado",
+      "Comisiones",
+      "Ingreso Neto"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "moneda": "ARS",
+        "cobrado": "315000.00",
+        "facturado": "140000.10",
+        "comisiones": "15750.01",
+        "ingresoNeto": "299249.99"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "cobrado": "315000.00",
+          "facturado": "140000.10",
+          "comisiones": "15750.01",
+          "ingresoNeto": "299249.99"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "propertyId": "a135c1b6-1afa-4022-87db-77b40370cd6e"
+    }
+  },
+  "B.cashFlow": {
+    "type": "cashFlow",
+    "title": "Flujo de Caja Mensual",
+    "columns": [
+      "Mes",
+      "Moneda",
+      "Ingresos",
+      "Egresos",
+      "Facturado",
+      "Saldo Neto"
+    ],
+    "rows": [
+      {
+        "mes": "enero de 2026",
+        "mesKey": "2026-01",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "enero de 2026",
+        "mesKey": "2026-01",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "febrero de 2026",
+        "mesKey": "2026-02",
+        "moneda": "ARS",
+        "ingresos": "60000.00",
+        "egresos": "0.00",
+        "facturado": "1500.00",
+        "saldoNeto": "60000.00"
+      },
+      {
+        "mes": "febrero de 2026",
+        "mesKey": "2026-02",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "141500.00",
+        "facturado": "0.00",
+        "saldoNeto": "-141500.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "ARS",
+        "ingresos": "165000.00",
+        "egresos": "0.00",
+        "facturado": "140000.10",
+        "saldoNeto": "165000.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "ARS",
+        "ingresos": "70000.00",
+        "egresos": "100000.00",
+        "facturado": "0.00",
+        "saldoNeto": "-30000.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "USD",
+        "ingresos": "300.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "300.00"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "ARS",
+        "ingresos": "420000.75",
+        "egresos": "20000.00",
+        "facturado": "200000.50",
+        "saldoNeto": "400000.75"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "USD",
+        "ingresos": "800.00",
+        "egresos": "300.00",
+        "facturado": "750.00",
+        "saldoNeto": "500.00"
+      },
+      {
+        "mes": "julio de 2026",
+        "mesKey": "2026-07",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "julio de 2026",
+        "mesKey": "2026-07",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "agosto de 2026",
+        "mesKey": "2026-08",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "agosto de 2026",
+        "mesKey": "2026-08",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "septiembre de 2026",
+        "mesKey": "2026-09",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "septiembre de 2026",
+        "mesKey": "2026-09",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "octubre de 2026",
+        "mesKey": "2026-10",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "octubre de 2026",
+        "mesKey": "2026-10",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "noviembre de 2026",
+        "mesKey": "2026-11",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "noviembre de 2026",
+        "mesKey": "2026-11",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "diciembre de 2026",
+        "mesKey": "2026-12",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "diciembre de 2026",
+        "mesKey": "2026-12",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "ingresos": "715000.75",
+          "egresos": "261500.00",
+          "facturado": "341500.60",
+          "saldoNeto": "453500.75"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "ingresos": "1100.00",
+          "egresos": "300.00",
+          "facturado": "750.00",
+          "saldoNeto": "800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "B.cashFlowRange": {
+    "type": "cashFlow",
+    "title": "Flujo de Caja Mensual",
+    "columns": [
+      "Mes",
+      "Moneda",
+      "Ingresos",
+      "Egresos",
+      "Facturado",
+      "Saldo Neto"
+    ],
+    "rows": [
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "ARS",
+        "ingresos": "0.00",
+        "egresos": "141500.00",
+        "facturado": "0.00",
+        "saldoNeto": "-141500.00"
+      },
+      {
+        "mes": "marzo de 2026",
+        "mesKey": "2026-03",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "ARS",
+        "ingresos": "165000.00",
+        "egresos": "0.00",
+        "facturado": "140000.10",
+        "saldoNeto": "165000.00"
+      },
+      {
+        "mes": "abril de 2026",
+        "mesKey": "2026-04",
+        "moneda": "USD",
+        "ingresos": "0.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "0.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "ARS",
+        "ingresos": "70000.00",
+        "egresos": "100000.00",
+        "facturado": "0.00",
+        "saldoNeto": "-30000.00"
+      },
+      {
+        "mes": "mayo de 2026",
+        "mesKey": "2026-05",
+        "moneda": "USD",
+        "ingresos": "300.00",
+        "egresos": "0.00",
+        "facturado": "0.00",
+        "saldoNeto": "300.00"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "ARS",
+        "ingresos": "420000.75",
+        "egresos": "20000.00",
+        "facturado": "200000.50",
+        "saldoNeto": "400000.75"
+      },
+      {
+        "mes": "junio de 2026",
+        "mesKey": "2026-06",
+        "moneda": "USD",
+        "ingresos": "800.00",
+        "egresos": "300.00",
+        "facturado": "750.00",
+        "saldoNeto": "500.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "ingresos": "655000.75",
+          "egresos": "261500.00",
+          "facturado": "340000.60",
+          "saldoNeto": "393500.75"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "ingresos": "1100.00",
+          "egresos": "300.00",
+          "facturado": "750.00",
+          "saldoNeto": "800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-03-01",
+      "to": "2026-06-30"
+    }
+  },
+  "B.morosidad": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Caballito",
+        "inquilino": "Tito Ocupante",
+        "periodo": "9/2025",
+        "vencimiento": "10/09/2025",
+        "diasVencidos": "278",
+        "monto": "100000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "2/2026",
+        "vencimiento": "10/02/2026",
+        "diasVencidos": "125",
+        "monto": "90000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Local Centro",
+        "inquilino": "Teresa Arrendataria",
+        "periodo": "3/2026",
+        "vencimiento": "12/03/2026",
+        "diasVencidos": "95",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "inquilino": "Tania Residente",
+        "periodo": "4/2026",
+        "vencimiento": "10/04/2026",
+        "diasVencidos": "66",
+        "monto": "800.00",
+        "moneda": "USD"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "inquilino": "Tania Residente",
+        "periodo": "5/2026",
+        "vencimiento": "10/05/2026",
+        "diasVencidos": "36",
+        "monto": "500.00",
+        "moneda": "USD"
+      },
+      {
+        "propiedad": "Depto Eliminado",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "6/2026",
+        "vencimiento": "01/06/2026",
+        "diasVencidos": "14",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "7"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "445000.50"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "monto": "1300.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "B.morosidadRange": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Local Centro",
+        "inquilino": "Teresa Arrendataria",
+        "periodo": "3/2026",
+        "vencimiento": "12/03/2026",
+        "diasVencidos": "95",
+        "monto": "50000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "2"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "205000.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-03-01",
+      "to": "2026-03-31"
+    }
+  },
+  "B.morosidadProperty": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Caballito",
+        "inquilino": "Tito Ocupante",
+        "periodo": "9/2025",
+        "vencimiento": "10/09/2025",
+        "diasVencidos": "278",
+        "monto": "100000.00",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "1"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "100000.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "propertyId": "c2a9a069-b99e-41c7-88d6-d092bad8448b"
+    }
+  },
+  "B.morosidadContract": {
+    "type": "morosidad",
+    "title": "Reporte de Morosidad",
+    "columns": [
+      "Propiedad",
+      "Inquilino",
+      "Período",
+      "Vencimiento",
+      "Días Vencidos",
+      "Monto",
+      "Moneda"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "2/2026",
+        "vencimiento": "10/02/2026",
+        "diasVencidos": "125",
+        "monto": "90000.00",
+        "moneda": "ARS"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "inquilino": "Tomás Inquilino",
+        "periodo": "3/2026",
+        "vencimiento": "10/03/2026",
+        "diasVencidos": "97",
+        "monto": "155000.50",
+        "moneda": "ARS"
+      }
+    ],
+    "summary": {
+      "cantidadVencidas": "2"
+    },
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "monto": "245000.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "contractId": "e7c63311-de2d-49d8-8481-af2fe6d2bbe8"
+    }
+  },
+  "B.commissions": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "3/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "3000.00",
+        "honorarios": "0.00",
+        "total": "3000.00"
+      },
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "4/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "-3000.00",
+        "honorarios": "1200.00",
+        "total": "-1800.00"
+      },
+      {
+        "propiedad": "Casa Belgrano",
+        "propietario": "Omar Locador",
+        "periodo": "5/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "2500.50",
+        "honorarios": "0.00",
+        "total": "2500.50"
+      },
+      {
+        "propiedad": "Oficina Puerto",
+        "propietario": "Olga Propietaria",
+        "periodo": "6/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "USD",
+        "comision": "90.00",
+        "honorarios": "0.00",
+        "total": "90.00"
+      },
+      {
+        "propiedad": "Casa Belgrano (rendición histórica)",
+        "propietario": "Omar Locador",
+        "periodo": "2/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "10000.00",
+        "honorarios": "0.00",
+        "total": "10000.00"
+      },
+      {
+        "propiedad": "Depto Palermo (rendición histórica)",
+        "propietario": "Olga Propietaria",
+        "periodo": "3/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "7500.00",
+        "honorarios": "1000.00",
+        "total": "8500.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "20000.50",
+          "honorarios": "2200.00",
+          "total": "22200.50"
+        }
+      },
+      {
+        "moneda": "USD",
+        "values": {
+          "comision": "90.00",
+          "honorarios": "0.00",
+          "total": "90.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {}
+  },
+  "B.commissionsRange": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Depto Palermo",
+        "propietario": "Olga Propietaria",
+        "periodo": "4/2026",
+        "tipoComision": "FixedPercent",
+        "moneda": "ARS",
+        "comision": "-3000.00",
+        "honorarios": "1200.00",
+        "total": "-1800.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "-3000.00",
+          "honorarios": "1200.00",
+          "total": "-1800.00"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "from": "2026-04-01",
+      "to": "2026-04-30"
+    }
+  },
+  "B.commissionsContract": {
+    "type": "commissionSummary",
+    "title": "Resumen de Comisiones",
+    "columns": [
+      "Propiedad",
+      "Locador",
+      "Período",
+      "Tipo Comisión",
+      "Moneda",
+      "Comisión",
+      "Honorarios",
+      "Total"
+    ],
+    "rows": [
+      {
+        "propiedad": "Casa Belgrano",
+        "propietario": "Omar Locador",
+        "periodo": "5/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "2500.50",
+        "honorarios": "0.00",
+        "total": "2500.50"
+      },
+      {
+        "propiedad": "Casa Belgrano (rendición histórica)",
+        "propietario": "Omar Locador",
+        "periodo": "2/2026",
+        "tipoComision": "FixedAmount",
+        "moneda": "ARS",
+        "comision": "10000.00",
+        "honorarios": "0.00",
+        "total": "10000.00"
+      }
+    ],
+    "totals": [
+      {
+        "moneda": "ARS",
+        "values": {
+          "comision": "12500.50",
+          "honorarios": "0.00",
+          "total": "12500.50"
+        }
+      }
+    ],
+    "generatedAt": "2026-06-15T15:00:00.000Z",
+    "filters": {
+      "contractId": "dc1e1b89-e5d0-4bae-87a5-c029ea82fe8e"
+    }
+  }
+}

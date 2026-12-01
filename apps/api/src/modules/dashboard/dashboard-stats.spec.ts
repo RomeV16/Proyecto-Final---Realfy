@@ -1,4 +1,5 @@
 import { DashboardService } from './dashboard.service';
+import { fakeLiquidacion } from './dashboard-stats.testing';
 
 /**
  * Indicadores de `GET /dashboard/stats` que dependen del día: vencimientos de
@@ -29,7 +30,7 @@ function build(contracts: any[], liquidaciones: any[], properties: any[] = [], t
     client: {
       property: { findMany: jest.fn().mockResolvedValue(properties) },
       contract: { findMany: jest.fn().mockResolvedValue(contracts) },
-      liquidacion: { findMany: jest.fn().mockResolvedValue(liquidaciones) },
+      liquidacion: fakeLiquidacion(liquidaciones),
       ticket: { findMany: jest.fn().mockResolvedValue(tickets) },
       service: { count: jest.fn().mockResolvedValue(0) },
     },
@@ -101,7 +102,7 @@ describe('DashboardService.getStats', () => {
         client: {
           property: { findMany: jest.fn().mockResolvedValue([]) },
           contract: { findMany: jest.fn().mockResolvedValue([]) },
-          liquidacion: { findMany: jest.fn().mockResolvedValue([]) },
+          liquidacion: fakeLiquidacion([]),
           ticket: { findMany: jest.fn().mockResolvedValue([]) },
           service: { count: jest.fn().mockResolvedValue(0) },
         },

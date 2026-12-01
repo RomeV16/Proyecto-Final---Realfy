@@ -1,10 +1,9 @@
 import { byCode } from '../../common/compare';
 import { Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { Money, OwnerLedgerEntryType, monthStartUTC, periodKey, personName, propertyLabel, sumMoney, todayInAR } from '@realfy/shared';
+import { Money, type MoneyInput, OwnerLedgerEntryType, RECEIVABLE_STATUSES, monthStartUTC, periodKey, personName, propertyLabel, sumMoney, todayInAR } from '@realfy/shared';
 import { ACTIVE_PAYMENTS,
   isOverdue,
-  isReceivable,
   outstandingBalance,
   sumOutstanding,
 } from '../liquidaciones/receivables';
@@ -91,22 +90,33 @@ export interface FiscalStatsResult {
   };
 }
 
+/** Una liquidación por cobrar tal como la lee el panel: con sus cobros vigentes para el saldo. */
+interface ReceivableRow {
+  id: string;
+  period: Date;
+  dueDate: Date;
+  total: MoneyInput;
+  currency: unknown;
+  status: unknown;
+  payments: Array<{ amount: MoneyInput }>;
+  contract?: { property?: { title?: string | null } | null } | null;
+}
+
 /** Las cifras de dinero del panel para una moneda que no es el peso: alquiler mensual, cobranzas y deuda. */
 function foreignCurrencyFigures(
   currency: string,
   contracts: Array<{ rentAmount: { toString(): string } | null }>,
-  liquidaciones: any[],
+  receivableRows: ReceivableRow[],
+  pagadaOfMonth: number,
   today: Date,
   portfolioValue: number,
 ) {
   const curKey = periodKey(today);
   const monthlyRentRoll = sumMoney(contracts.map((c) => c.rentAmount?.toString() ?? '0')).toNumber();
-  const receivables = liquidaciones.filter((l) => isReceivable(l.status as string) && outstandingBalance(l).gt(0));
-  const overdue = receivables.filter((l) => isOverdue(l, today));
-  const pendingCurrent = receivables.filter((l) => !isOverdue(l, today) && periodKey(l.period) === curKey);
-  const pagada = sumMoney(
-    liquidaciones.filter((l) => isCollected(l) && periodKey(l.period) === curKey).map((l) => l.total.toString()),
-  ).toNumber();
+  const receivables = receivableRows.filter((l) => outstandingBalance(l).gt(0));
+  const overdue = receivables.filter((l) => isOverdue(l as any, today));
+  const pendingCurrent = receivables.filter((l) => !isOverdue(l as any, today) && periodKey(l.period) === curKey);
+  const pagada = pagadaOfMonth;
   const pendiente = sumOutstanding(pendingCurrent).toNumber();
   const vencida = sumOutstanding(overdue).toNumber();
   const total = pagada + pendiente + vencida;
@@ -127,9 +137,6 @@ function foreignCurrencyFigures(
   };
 }
 
-/** Cobrada: `Pagada` y no cerrada sin cobro (una liquidación que se dio por cerrada sin que se cobrara no suma como cobrada). */
-const isCollected = (l: { status: unknown; closedWithoutPaymentAt?: Date | null }) => l.status === 'Pagada' && !l.closedWithoutPaymentAt;
-
 @Injectable()
 export class DashboardService {
   constructor(
@@ -143,10 +150,22 @@ export class DashboardService {
     // de Buenos Aires, no contra el instante (de noche ya es "mañana" en UTC).
     const today = todayInAR(now);
 
+    const curKey = periodKey(today);
+    // La serie de ingresos mira los últimos seis meses (el actual incluido): nada anterior se lee.
+    const trendStart = monthStartUTC(today.getUTCFullYear(), today.getUTCMonth() + 1 - 5);
+    // Un estado con saldo por cobrar o ya cobrado cuenta en el ciclo del mes.
+    const CYCLE_STATUSES = ['Pagada', ...RECEIVABLE_STATUSES] as any[];
+
+    // La historia de liquidaciones no se trae: lo que se cobra, lo que falta y la serie salen de agregaciones en la
+    // base. Solo las que esperan cobro (con sus pagos, para el saldo) se leen fila por fila.
     const [
       properties,
       activeContracts,
-      allLiquidaciones,
+      receivableRows,
+      expectedByMonth,
+      collectedByMonth,
+      cycleCounts,
+      liquidacionCurrencies,
       openTickets,
       totalServices,
     ] = await Promise.all([
@@ -173,6 +192,7 @@ export class DashboardService {
         },
       }),
       this.prisma.client.liquidacion.findMany({
+        where: { status: { in: [...RECEIVABLE_STATUSES] } },
         select: {
           id: true,
           period: true,
@@ -180,12 +200,31 @@ export class DashboardService {
           total: true,
           currency: true,
           status: true,
-          // Una liquidación cerrada sin cobro figura Pagada pero no se cobró: no cuenta como cobrada.
-          closedWithoutPaymentAt: true,
           payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
           contract: { select: { property: { select: { title: true } } } },
         },
+        // Empata por alta: la agenda muestra las cinco más antiguas y no puede depender del orden físico de la tabla.
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       }),
+      // Ingreso esperado por mes y moneda: una liquidación anulada no es ingreso esperado.
+      this.prisma.client.liquidacion.groupBy({
+        by: ['period', 'currency'],
+        where: { period: { gte: trendStart }, status: { not: 'Anulada' } },
+        _sum: { total: true },
+      }),
+      // Cobrada: `Pagada` y no cerrada sin cobro (una liquidación que se dio por cerrada sin que se cobrara no suma como cobrada).
+      this.prisma.client.liquidacion.groupBy({
+        by: ['period', 'currency'],
+        where: { period: { gte: trendStart }, status: 'Pagada', closedWithoutPaymentAt: null },
+        _sum: { total: true },
+      }),
+      this.prisma.client.liquidacion.groupBy({
+        by: ['period', 'currency'],
+        where: { period: { gte: monthStartUTC(today.getUTCFullYear(), today.getUTCMonth() + 1) }, status: { in: CYCLE_STATUSES } },
+        _count: { _all: true },
+      }),
+      // Las monedas que alguna vez tuvieron una liquidación tienen su bloque aunque hoy no tengan movimientos.
+      this.prisma.client.liquidacion.groupBy({ by: ['currency'] }),
       this.prisma.client.ticket.findMany({
         // Abierto = no resuelto, cerrado ni cancelado y de una propiedad vigente: lo mismo que lista `/tickets?open=true`.
         where: {
@@ -205,6 +244,18 @@ export class DashboardService {
       this.prisma.client.service.count({ where: { isActive: true, property: { deletedAt: null } } }),
     ]);
 
+    // Suma de un grupo de la agregación (importes exactos) en el mes y la moneda pedidos.
+    const sumOfMonth = (
+      groups: Array<{ period: Date; currency: unknown; _sum: { total: { toString(): string } | null } }>,
+      key: string,
+      currency: string,
+    ) =>
+      sumMoney(
+        groups
+          .filter((g) => periodKey(g.period) === key && ((g.currency as string) ?? 'ARS') === currency)
+          .map((g) => g._sum.total?.toString() ?? '0'),
+      );
+
     // Valor de la cartera: el precio más alto de cada propiedad, por moneda (un precio en dólares no se suma a uno en pesos).
     const portfolioByCurrency = new Map<string, number>();
     for (const p of properties) {
@@ -220,11 +271,10 @@ export class DashboardService {
 
     // Los importes de monedas distintas no se suman: las cifras de arriba son en pesos y cada otra
     // moneda con movimientos tiene su propio bloque en `byCurrency`.
-    const liquidaciones = allLiquidaciones.filter((l) => (l.currency ?? 'ARS') === 'ARS');
     const byCurrency = [
       ...new Set([
         ...activeContracts.map((c) => c.rentCurrency as string),
-        ...allLiquidaciones.map((l) => l.currency as string),
+        ...liquidacionCurrencies.map((g) => g.currency as string),
         ...properties.flatMap((p) => p.operations.map((o) => ((o as any).currency as string) ?? 'ARS')),
       ]),
     ]
@@ -234,7 +284,8 @@ export class DashboardService {
         foreignCurrencyFigures(
           cur,
           activeContracts.filter((c) => c.rentCurrency === cur),
-          allLiquidaciones.filter((l) => l.currency === cur),
+          receivableRows.filter((l) => l.currency === cur),
+          sumOfMonth(collectedByMonth, curKey, cur).toNumber(),
           today,
           portfolioByCurrency.get(cur) ?? 0,
         ),
@@ -302,39 +353,28 @@ export class DashboardService {
       }));
 
     // ── Collections (current cycle) + delinquency (all outstanding) ──
-    const curKey = periodKey(today);
     // Por cobrar = saldo pendiente (total menos pagos) de las liquidaciones
     // por cobrar; vencida = Vencida, o Enviada con el vencimiento pasado.
-    const receivables = liquidaciones.filter(
-      (l) => isReceivable(l.status as string) && outstandingBalance(l).gt(0),
-    );
-    const overdueList = receivables.filter((l) => isOverdue(l, today));
+    const withBalance = receivableRows.filter((l) => outstandingBalance(l).gt(0));
+    const receivables = withBalance.filter((l) => ((l.currency as string) ?? 'ARS') === 'ARS');
+    const overdueList = receivables.filter((l) => isOverdue(l as any, today));
     const pendingCurrent = receivables.filter(
-      (l) => !isOverdue(l, today) && periodKey(l.period) === curKey,
+      (l) => !isOverdue(l as any, today) && periodKey(l.period) === curKey,
     );
     // pagada: cobrado en el ciclo actual (liquidaciones Pagada de este período)
-    const pagadaMoney = sumMoney(
-      liquidaciones
-        .filter((l) => isCollected(l) && periodKey(l.period) === curKey)
-        .map((l) => l.total.toString()),
-    );
+    const pagadaMoney = sumOfMonth(collectedByMonth, curKey, 'ARS');
     const pagada = pagadaMoney.toNumber();
-    const currentCycleCount = liquidaciones.filter(
-      (l) =>
-        periodKey(l.period) === curKey &&
-        (l.status === 'Pagada' || isReceivable(l.status as string)),
-    ).length;
+    const currentCycleCount = cycleCounts
+      .filter((g) => periodKey(g.period) === curKey && ((g.currency as string) ?? 'ARS') === 'ARS')
+      .reduce((acc, g) => acc + g._count._all, 0);
     const pendiente = sumOutstanding(pendingCurrent).toNumber(); // facturado sin cobrar del ciclo actual
     const vencida = sumOutstanding(overdueList).toNumber(); // deuda vencida acumulada (todos los ciclos)
     const collectionsTotal = pagadaMoney.plus(pendiente).plus(vencida).toNumber();
     const collectionRate =
       collectionsTotal > 0 ? Math.round((pagada / collectionsTotal) * 100) : 0;
 
-    // La agenda lista las deudas de todas las monedas, cada una con la suya.
-    const pendingRows = allLiquidaciones
-      .filter((l) => isReceivable(l.status as string) && outstandingBalance(l).gt(0))
-      .slice()
-      .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+    // La agenda lista las deudas de todas las monedas, cada una con la suya, ya ordenadas por vencimiento.
+    const pendingRows = withBalance;
     const pendingList = pendingRows.slice(0, 5).map((l) => ({
       id: l.id,
       property: propertyLabel(l.contract?.property) || '—',
@@ -350,14 +390,8 @@ export class DashboardService {
     for (let i = 5; i >= 0; i--) {
       const d = monthStartUTC(today.getUTCFullYear(), today.getUTCMonth() + 1 - i);
       const key = periodKey(d);
-      // Una liquidación anulada no es ingreso esperado.
-      const ofMonth = liquidaciones.filter(
-        (l) => periodKey(l.period) === key && l.status !== 'Anulada',
-      );
-      const expected = sumMoney(ofMonth.map((l) => l.total.toString())).toNumber();
-      const collected = sumMoney(
-        ofMonth.filter((l) => isCollected(l)).map((l) => l.total.toString()),
-      ).toNumber();
+      const expected = sumOfMonth(expectedByMonth, key, 'ARS').toNumber();
+      const collected = sumOfMonth(collectedByMonth, key, 'ARS').toNumber();
       revenueTrend.push({
         // `period` (AAAA-MM) permite escribir el mes en el idioma de la pantalla; `month` queda por compatibilidad.
         period: key,
@@ -768,42 +802,34 @@ export class DashboardService {
 
     const activeStatuses = ['Borrador', 'Revision', 'Aprobada', 'Enviada', 'Vencida'];
 
-    // Current rate
-    const [vencidaCount, activeCount] = await Promise.all([
-      (this.prisma.client as any).liquidacion.count({
-        where: { tenantId, status: 'Vencida' },
-      }),
-      (this.prisma.client as any).liquidacion.count({
+    // Dos agregaciones en lugar de una cuenta por mes y por tasa: las activas por período y estado, y las vencidas por
+    // fecha de vencimiento. Los meses de la serie salen de sumar esos grupos, que son pocos (uno por mes y estado).
+    const [activeByPeriod, overdueByDueDate] = await Promise.all([
+      (this.prisma.client as any).liquidacion.groupBy({
+        by: ['period', 'status'],
         where: { tenantId, status: { in: activeStatuses } },
-      }),
+        _count: { _all: true },
+      }) as Promise<Array<{ period: Date; status: string; _count: { _all: number } }>>,
+      (this.prisma.client as any).liquidacion.groupBy({
+        by: ['dueDate'],
+        where: { tenantId, status: 'Vencida' },
+        _count: { _all: true },
+      }) as Promise<Array<{ dueDate: Date; _count: { _all: number } }>>,
     ]);
+    const countOf = <T extends { _count: { _all: number } }>(rows: T[]) => rows.reduce((acc, r) => acc + r._count._all, 0);
 
+    // Current rate
+    const vencidaCount = countOf(activeByPeriod.filter((g) => g.status === 'Vencida'));
+    const activeCount = countOf(activeByPeriod);
     const current = activeCount === 0 ? 0 : Math.round((vencidaCount / activeCount) * 10000) / 100;
 
     // 12-month trend
-    const months = buildMonthRange(12);
-    const trend = await Promise.all(
-      months.map(async ({ label, eom }) => {
-        const [overdue, total] = await Promise.all([
-          (this.prisma.client as any).liquidacion.count({
-            where: {
-              tenantId,
-              status: 'Vencida',
-              dueDate: { lte: eom },
-            },
-          }),
-          (this.prisma.client as any).liquidacion.count({
-            where: {
-              tenantId,
-              status: { in: activeStatuses },
-              period: { lte: eom },
-            },
-          }),
-        ]);
-        const pct = total === 0 ? 0 : Math.round((overdue / total) * 10000) / 100;
-        return { month: label, pct };
-      }),
-    );
+    const trend = buildMonthRange(12).map(({ label, eom }) => {
+      const overdue = countOf(overdueByDueDate.filter((g) => g.dueDate <= eom));
+      const total = countOf(activeByPeriod.filter((g) => g.period <= eom));
+      const pct = total === 0 ? 0 : Math.round((overdue / total) * 10000) / 100;
+      return { month: label, pct };
+    });
 
     const result: DelinquencyResult = { current, trend };
     this.cache.set(tenantId, cacheKey, args, result);

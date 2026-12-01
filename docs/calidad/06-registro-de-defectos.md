@@ -7117,6 +7117,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-3995 a CP-3999.
 - **Evidencia rojo/verde:** sin el tope, la lectura de la bomba de CP-3995 no termina de forma acotada; con la corrección las pruebas pasan. Ejecutado en local (1 dic).
 
+
 ## DEF-723 — El panel lee toda la historia de la inmobiliaria en cada pedido
 
 - **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
@@ -7127,6 +7128,10 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** `DashboardService.getStats` trae con `findMany` todas las propiedades, los contratos activos, todas las liquidaciones con sus cobros y los reclamos abiertos y suma en memoria; a diferencia de las otras vistas del panel no usa `DashboardCacheService`.
 - **Corrección propuesta:** contar y sumar en SQL (`count`, `sum`, `groupBy`) y usar el caché con la misma invalidación; objetivo p95 < 300 ms.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
+- **Corrección:** las liquidaciones ya no se leen enteras: las que esperan cobro (con sus cobros vigentes) se leen fila por fila, y lo cobrado, lo esperado de los últimos seis meses, la cuenta del mes y las monedas salen de cuatro `groupBy` en la base. La agenda toma las cinco más antiguas ya ordenadas por vencimiento y, a igual vencimiento, por alta. Sin caché nuevo.
+- **Prueba de regresión:** CP-4070, CP-4085, CP-4086.
+- **Evidencia rojo/verde:** CP-4070 se escribió y pasó contra el código anterior y sigue verde. Medido en local sobre 7.200 liquidaciones, 6.705 cobros y 200 contratos: 325 ms antes y 71 ms después con un pedido, y de 2.008 ms a 319 ms con ocho a la vez. Ejecutado en local (1 dic).
+- **Estado:** corregido (1 dic).
 
 ## DEF-724 — Los reportes cargan todos los cobros con relaciones anidadas
 
@@ -7182,6 +7187,10 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** bcrypt de costo 12 en el grupo de hilos por defecto de Node (4): unos 11 inicios por segundo por réplica.
 - **Corrección propuesta:** `UV_THREADPOOL_SIZE=8` y medir, y que el cliente reutilice el token de refresco en lugar de iniciar sesión de nuevo.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
+- **Corrección:** la rentabilidad por propiedad, el flujo de caja y el resumen de comisiones suman en la base (SQL con la inmobiliaria explícita, importes `numeric` exactos y la comisión por porcentaje redondeada cobro por cobro, como antes), con los comprobantes y sus notas de crédito contados una vez por cobro; las filas salen en el orden de alta de los cobros. Los pagos al locador se agrupan por día y moneda y la morosidad lee solo los campos que usa. Índice `payments("tenantId", "paidAt")`: con 275.000 cobros de 40 inmobiliarias, un mes de una inmobiliaria pasó de recorrer sus 6.705 cobros (1,2 ms) a leer 77 filas (0,07 ms). No se limitó la concurrencia de reportes: queda para el límite por inmobiliaria de DEF-727.
+- **Prueba de regresión:** CP-4073 a CP-4085, CP-4087, CP-4089.
+- **Evidencia rojo/verde:** las salidas de CP-4073 a CP-4084 se fijaron contra el código anterior y siguen verdes; sobre los datos medianos las salidas completas de los ocho pedidos son iguales (salvo el orden de las filas empatadas, que antes no estaba definido). Medido en local (un pedido / ocho a la vez): rentabilidad 1.405 ms / 6.402 ms antes y 40 ms / 125 ms después; flujo de caja 525 / 2.655 y 53 / 175; comisiones 2.065 / 10.506 y 550 / 3.658; morosidad 200 / 1.335 y 103 / 750. Ejecutado en local (1 dic).
+- **Estado:** corregido (1 dic).
 
 ## DEF-729 — La deuda y la morosidad leen o cuentan de más
 
@@ -7901,3 +7910,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el procedimiento exige tener `DATA_MASTER_KEY_V<n>` en custodia antes de empezar y explica el síntoma.
 - **Prueba de regresión:** el ensayo repetido con la clave de custodia (pendiente).
 - **Evidencia rojo/verde:** rojo: 503 con clave nueva; el resto de las rutas responde 200 (1 dic).
+- **Corrección:** la deuda lee las liquidaciones por cobrar sin sus cobros y la suma cobrada de cada una sale de un `groupBy` por liquidación; la morosidad hace dos `groupBy` (activas por período y estado, vencidas por vencimiento) y arma la serie de 12 meses sumando los grupos. Las filas empatadas por período salen en orden de alta.
+- **Prueba de regresión:** CP-4071, CP-4072, CP-4088.
+- **Evidencia rojo/verde:** CP-4071 y CP-4072 se fijaron contra el código anterior y siguen verdes. Medido en local (un pedido / ocho a la vez): deuda 34 ms / 195 ms antes y 26 ms / 161 ms después (la salida lista cada deuda, así que su tamaño sigue creciendo con lo que se debe); morosidad 20 ms / 24 ms y 7 ms / 21 ms (de 26 consultas a 2: con la base en otra máquina la diferencia es la de 24 viajes de ida y vuelta). Ejecutado en local (1 dic).
+- **Estado:** corregido (1 dic).

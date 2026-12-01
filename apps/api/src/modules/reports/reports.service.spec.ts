@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { LeadStatus, RendicionStatus } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -10,11 +11,13 @@ function createMockPrismaService() {
   return {
     client: {
       ownerRendicion: { findMany: jest.fn() },
-      ownerLedgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      ownerLedgerEntry: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
       payment: { findMany: jest.fn() },
       liquidacion: { findMany: jest.fn() },
       pipeline: { findMany: jest.fn() },
     },
+    // Las sumas de cobros y de la cuenta corriente se hacen en la base con SQL: cada prueba da las filas que devuelve.
+    baseClient: { $queryRaw: jest.fn().mockResolvedValue([]) },
   } as unknown as PrismaService;
 }
 
@@ -28,27 +31,62 @@ const OWNER_ID = 'a1111111-1111-4111-8111-111111111111';
 const CONTRACT_ID = 'b2222222-2222-4222-8222-222222222222';
 const PIPELINE_ID = 'c3333333-3333-4333-8333-333333333333';
 
-/** Un pago con su liquidación pagada y el contrato/propiedad asociados. */
-function payment(opts: {
-  propertyId: string;
-  amount: string;
-  title?: string;
-  commission?: { percentage?: string; fixedAmount?: string } | null;
-  comprobantes?: Array<{ impTotal: string; currency?: string }>;
-  paidAt?: Date;
+const D = (value: string) => new Prisma.Decimal(value);
+
+/** Una fila de la suma de cobros por propiedad y moneda, como la devuelve la base. */
+function profitabilityRow(opts: {
+  pid: string;
+  title: string;
+  currency?: string;
+  cobrado?: string;
+  facturado?: string;
+  comisiones?: string;
+}) {
+  return {
+    pid: opts.pid,
+    currency: opts.currency ?? 'ARS',
+    title: opts.title,
+    street: null,
+    number: null,
+    floor: null,
+    apartment: null,
+    cobrado: D(opts.cobrado ?? '0'),
+    facturado: D(opts.facturado ?? '0'),
+    comisiones: D(opts.comisiones ?? '0'),
+  };
+}
+
+/** Una fila de la suma de cobros por mes y moneda, como la devuelve la base. */
+function inflowRow(mk: string, currency: string, ingresos: string, facturado = '0') {
+  return { mk, currency, ingresos: D(ingresos), facturado: D(facturado) };
+}
+
+/** Una fila de la comisión y los gastos de la cuenta corriente por mes, contrato, locador y moneda. */
+function commissionRow(opts: {
+  period: string;
+  comision?: string;
+  honorarios?: string;
+  personId?: string;
+  person?: { firstName: string; lastName: string };
   currency?: string;
 }) {
   return {
-    amount: opts.amount,
+    pk: opts.period.slice(0, 7),
+    first_period: new Date(`${opts.period}T00:00:00Z`),
+    contractId: CONTRACT_ID,
+    personId: opts.personId ?? 'ana',
     currency: opts.currency ?? 'ARS',
-    paidAt: opts.paidAt ?? new Date('2026-03-10T12:00:00Z'),
-    comprobantes: opts.comprobantes ?? [],
-    liquidacion: {
-      contract: {
-        property: { id: opts.propertyId, title: opts.title ?? 'Propiedad', street: null },
-        commission: opts.commission ?? null,
-      },
-    },
+    firstName: (opts.person ?? { firstName: 'Ana', lastName: 'Diaz' }).firstName,
+    lastName: (opts.person ?? { firstName: 'Ana', lastName: 'Diaz' }).lastName,
+    title: 'Belgrano 100',
+    street: null,
+    number: null,
+    floor: null,
+    apartment: null,
+    has_property: true,
+    commission_type: 'FixedPercent',
+    comision: D(opts.comision ?? '0'),
+    honorarios: D(opts.honorarios ?? '0'),
   };
 }
 
@@ -205,26 +243,9 @@ describe('ReportsService', () => {
 
   describe('getPropertyProfitability', () => {
     it('agrupa los pagos por propiedad y calcula el ingreso neto', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        payment({
-          propertyId: 'prop-1',
-          title: 'Belgrano 100',
-          amount: '100000.00',
-          commission: { percentage: '8' },
-          comprobantes: [{ impTotal: '121000.00' }],
-        }),
-        payment({
-          propertyId: 'prop-1',
-          title: 'Belgrano 100',
-          amount: '50000.00',
-          commission: { percentage: '8' },
-        }),
-        payment({
-          propertyId: 'prop-2',
-          title: 'Salta 200',
-          amount: '80000.00',
-          commission: { fixedAmount: '5000.00' },
-        }),
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        profitabilityRow({ pid: 'prop-1', title: 'Belgrano 100', cobrado: '150000.00', facturado: '121000.00', comisiones: '12000.00' }),
+        profitabilityRow({ pid: 'prop-2', title: 'Salta 200', cobrado: '80000.00', comisiones: '5000.00' }),
       ]);
 
       const report = await service.getPropertyProfitability({});
@@ -249,16 +270,10 @@ describe('ReportsService', () => {
     });
 
     it('CP-2063 — lo facturado va a la moneda del comprobante y no a la del pago', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        payment({
-          propertyId: 'prop-1',
-          title: 'Belgrano 100',
-          amount: '100000.00',
-          comprobantes: [
-            { impTotal: '121000.00', currency: 'ARS' },
-            { impTotal: '300.00', currency: 'USD' },
-          ],
-        }),
+      // La base ya reparte lo facturado por la moneda de cada comprobante: el reporte lo muestra en su moneda.
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        profitabilityRow({ pid: 'prop-1', title: 'Belgrano 100', cobrado: '100000.00', facturado: '121000.00' }),
+        profitabilityRow({ pid: 'prop-1', title: 'Belgrano 100', currency: 'USD', facturado: '300.00' }),
       ]);
 
       const report = await service.getPropertyProfitability({});
@@ -271,10 +286,8 @@ describe('ReportsService', () => {
       expect(report.totals!.find((t) => t.moneda === 'USD')!.values.facturado).toBe('300.00');
     });
 
-    it('ignora pagos sin propiedad asociada', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        { amount: '1000.00', comprobantes: [], liquidacion: { contract: null } },
-      ]);
+    it('sin cobros no hay renglones ni totales', async () => {
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([]);
 
       const report = await service.getPropertyProfitability({});
 
@@ -282,20 +295,25 @@ describe('ReportsService', () => {
       // Sin filas no hay moneda de la que dar totales.
       expect(report.totals).toEqual([]);
     });
+
+    it('la unidad sin título se nombra por su dirección', async () => {
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        { ...profitabilityRow({ pid: 'prop-1', title: '', cobrado: '10.00' }), title: null, street: 'Salta', number: '200', floor: '3', apartment: 'B' },
+      ]);
+
+      const report = await service.getPropertyProfitability({});
+
+      expect(report.rows[0].propiedad).toBe('Salta 200, piso 3 B');
+    });
   });
 
   // ─── Flujo de caja ────────────────────────────────────────────────────────
 
   describe('getCashFlow', () => {
     it('arma un renglon por mes del rango con ingresos, egresos y saldo', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        {
-          amount: '60000.00',
-          currency: 'ARS',
-          paidAt: new Date(2026, 0, 15),
-          comprobantes: [{ impTotal: '72600.00' }],
-        },
-        { amount: '40000.00', currency: 'ARS', paidAt: new Date(2026, 1, 10), comprobantes: [] },
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        inflowRow('2026-01', 'ARS', '60000.00', '72600.00'),
+        inflowRow('2026-02', 'ARS', '40000.00'),
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([
         { netDeposit: '50000.00', currency: 'ARS', depositedAt: new Date(2026, 1, 20), period: new Date(2026, 1, 1) },
@@ -325,10 +343,9 @@ describe('ReportsService', () => {
     });
 
     it('los pagos al locador de la cuenta corriente son egresos, junto con las rendiciones históricas', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mockResolvedValue([
-        { amount: '-60000.00', currency: 'ARS', date: new Date('2026-01-15T00:00:00Z') },
-        { amount: '-5000.50', currency: 'ARS', date: new Date('2026-01-20T00:00:00Z') },
+      (prisma.client.ownerLedgerEntry.groupBy as jest.Mock).mockResolvedValue([
+        { currency: 'ARS', date: new Date('2026-01-15T00:00:00Z'), _sum: { amount: D('-60000.00') } },
+        { currency: 'ARS', date: new Date('2026-01-20T00:00:00Z'), _sum: { amount: D('-5000.50') } },
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([
         { netDeposit: '1000.00', currency: 'ARS', depositedAt: new Date('2026-01-05T00:00:00Z'), period: new Date('2026-01-01T00:00:00Z') },
@@ -337,12 +354,11 @@ describe('ReportsService', () => {
       const report = await service.getCashFlow({ from: '2026-01-01', to: '2026-01-31' });
 
       expect(report.rows[0]).toMatchObject({ egresos: '66000.50', saldoNeto: '-66000.50' });
-      const where = (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mock.calls[0][0].where;
+      const where = (prisma.client.ownerLedgerEntry.groupBy as jest.Mock).mock.calls[0][0].where;
       expect(where.type).toEqual({ in: ['Transferencia', 'EntregaEfectivo'] });
     });
 
     it('toma como egresos solo las rendiciones depositadas', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 
       await service.getCashFlow({ from: '2026-01-01', to: '2026-01-31' });
@@ -391,22 +407,9 @@ describe('ReportsService', () => {
     });
 
     it('agrupa comisión y gastos de la cuenta corriente por mes, contrato y locador', async () => {
-      const e = (type: string, amount: string, personId = 'ana') => ({
-        period: new Date('2026-10-01T00:00:00Z'),
-        contractId: CONTRACT_ID,
-        personId,
-        type,
-        amount,
-        currency: 'ARS',
-        person: personId === 'ana' ? { firstName: 'Ana', lastName: 'Diaz' } : { firstName: 'Luis', lastName: 'Paz' },
-        property: null,
-        contract: { property: { title: 'Belgrano 100' }, commission: { type: 'FixedPercent' } },
-      });
-      (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mockResolvedValue([
-        e('Comision', '-3605.00'),
-        e('Comision', '-1000.00'),
-        e('Honorario', '-500.00'),
-        e('Comision', '-2163.00', 'luis'),
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        commissionRow({ period: '2026-10-01', comision: '4605.00', honorarios: '500.00' }),
+        commissionRow({ period: '2026-10-01', comision: '2163.00', personId: 'luis', person: { firstName: 'Luis', lastName: 'Paz' } }),
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([
         rendicion({ period: new Date('2026-01-01T00:00:00Z'), commissionAmount: '100.00', propertyTitle: 'Belgrano 100' }),
@@ -419,8 +422,9 @@ describe('ReportsService', () => {
         { propiedad: 'Belgrano 100', propietario: 'Luis Paz', periodo: '10/2026', tipoComision: 'FixedPercent', moneda: 'ARS', comision: '2163.00', honorarios: '0.00', total: '2163.00' },
         expect.objectContaining({ propiedad: 'Belgrano 100 (rendición histórica)', comision: '100.00' }),
       ]);
-      const where = (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mock.calls[0][0].where;
-      expect(where).toMatchObject({ contractId: CONTRACT_ID, period: { gte: new Date('2026-01-01') } });
+      // La suma va a la base con la inmobiliaria explícita y los filtros pedidos.
+      const sql = (prisma.baseClient.$queryRaw as jest.Mock).mock.calls[0][0] as Prisma.Sql;
+      expect(sql.values).toEqual(expect.arrayContaining(['tenant-1', '2026-01-01', CONTRACT_ID]));
     });
 
     it('muestra un guion cuando la rendicion no tiene propietario cargado', async () => {
@@ -538,41 +542,36 @@ describe('ReportsService', () => {
 
   describe('el "hasta" del filtro incluye ese día completo', () => {
     it('flujo de caja: un cobro del último día del rango entra', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 
       await service.getCashFlow({ from: '2026-10-01', to: '2026-10-10' });
 
       const end = new Date('2026-10-10T23:59:59.999Z');
-      expect((prisma.client.payment.findMany as jest.Mock).mock.calls[0][0].where.paidAt.lte).toEqual(end);
-      expect((prisma.client.ownerLedgerEntry.findMany as jest.Mock).mock.calls[0][0].where.date.lte).toEqual(end);
+      const sql = (prisma.baseClient.$queryRaw as jest.Mock).mock.calls[0][0] as Prisma.Sql;
+      expect(sql.values).toEqual(expect.arrayContaining(['tenant-1', '2026-10-01T00:00:00.000Z', end.toISOString()]));
+      expect((prisma.client.ownerLedgerEntry.groupBy as jest.Mock).mock.calls[0][0].where.date.lte).toEqual(end);
       expect((prisma.client.ownerRendicion.findMany as jest.Mock).mock.calls[0][0].where.depositedAt.lte).toEqual(end);
     });
 
     it('flujo de caja sin fechas: llega hasta el final del 31 de diciembre', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-11-27T15:00:00Z'));
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 
       const report = await service.getCashFlow({});
 
-      expect((prisma.client.payment.findMany as jest.Mock).mock.calls[0][0].where.paidAt).toEqual({
-        gte: new Date('2026-01-01T00:00:00.000Z'),
-        lte: new Date('2026-12-31T23:59:59.999Z'),
-      });
+      const sql = (prisma.baseClient.$queryRaw as jest.Mock).mock.calls[0][0] as Prisma.Sql;
+      expect(sql.values).toEqual(expect.arrayContaining(['2026-01-01T00:00:00.000Z', '2026-12-31T23:59:59.999Z']));
       expect(report.rows).toHaveLength(12);
       jest.useRealTimers();
     });
 
     it('rentabilidad: un cobro del último día del rango entra', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([]);
-
       await service.getPropertyProfitability({ from: '2026-10-01', to: '2026-10-10' });
 
-      expect((prisma.client.payment.findMany as jest.Mock).mock.calls[0][0].where.paidAt).toEqual({
-        gte: new Date('2026-10-01T00:00:00.000Z'),
-        lte: new Date('2026-10-10T23:59:59.999Z'),
-      });
+      const sql = (prisma.baseClient.$queryRaw as jest.Mock).mock.calls[0][0] as Prisma.Sql;
+      expect(sql.values).toEqual(
+        expect.arrayContaining(['tenant-1', '2026-10-01T00:00:00.000Z', '2026-10-10T23:59:59.999Z']),
+      );
     });
   });
 
@@ -675,9 +674,9 @@ describe('ReportsService', () => {
     });
 
     it('rentabilidad: la misma propiedad con cobros en dos monedas da dos renglones', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        payment({ propertyId: 'prop-1', title: 'Belgrano 100', amount: '100000.00' }),
-        payment({ propertyId: 'prop-1', title: 'Belgrano 100', amount: '500.00', currency: 'USD' }),
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        profitabilityRow({ pid: 'prop-1', title: 'Belgrano 100', cobrado: '100000.00' }),
+        profitabilityRow({ pid: 'prop-1', title: 'Belgrano 100', cobrado: '500.00', currency: 'USD' }),
       ]);
 
       const report = await service.getPropertyProfitability({});
@@ -690,12 +689,12 @@ describe('ReportsService', () => {
     });
 
     it('flujo de caja: cada mes sale una vez por moneda con movimientos y los totales no se mezclan', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        { amount: '90000.00', currency: 'ARS', paidAt: new Date('2026-01-10T12:00:00Z'), comprobantes: [] },
-        { amount: '1500.00', currency: 'USD', paidAt: new Date('2026-02-10T12:00:00Z'), comprobantes: [] },
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        inflowRow('2026-01', 'ARS', '90000.00'),
+        inflowRow('2026-02', 'USD', '1500.00'),
       ]);
-      (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mockResolvedValue([
-        { amount: '-200.00', currency: 'USD', date: new Date('2026-02-20T12:00:00Z') },
+      (prisma.client.ownerLedgerEntry.groupBy as jest.Mock).mockResolvedValue([
+        { currency: 'USD', date: new Date('2026-02-20T12:00:00Z'), _sum: { amount: D('-200.00') } },
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -714,20 +713,9 @@ describe('ReportsService', () => {
     });
 
     it('comisiones: dos monedas, dos totales', async () => {
-      const e = (type: string, amount: string, currency: string) => ({
-        period: new Date('2026-10-01T00:00:00Z'),
-        contractId: CONTRACT_ID,
-        personId: 'ana',
-        type,
-        amount,
-        currency,
-        person: { firstName: 'Ana', lastName: 'Diaz' },
-        property: null,
-        contract: { property: { title: 'Belgrano 100' }, commission: { type: 'FixedPercent' } },
-      });
-      (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mockResolvedValue([
-        e('Comision', '-1000.00', 'ARS'),
-        e('Comision', '-50.00', 'USD'),
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        commissionRow({ period: '2026-10-01', comision: '1000.00' }),
+        commissionRow({ period: '2026-10-01', comision: '50.00', currency: 'USD' }),
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -775,9 +763,9 @@ describe('ReportsService', () => {
     });
 
     it('un trimestre da tres renglones y cada pago cae en su mes UTC', async () => {
-      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
-        { amount: '60000.00', currency: 'ARS', paidAt: new Date('2026-01-01T00:00:00Z'), comprobantes: [] },
-        { amount: '40000.00', currency: 'ARS', paidAt: new Date('2026-03-31T12:00:00Z'), comprobantes: [] },
+      (prisma.baseClient.$queryRaw as jest.Mock).mockResolvedValue([
+        inflowRow('2026-01', 'ARS', '60000.00'),
+        inflowRow('2026-03', 'ARS', '40000.00'),
       ]);
       (prisma.client.ownerRendicion.findMany as jest.Mock).mockResolvedValue([]);
 

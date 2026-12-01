@@ -117,19 +117,33 @@ export class PaymentsService {
    * con el saldo exacto (texto con 2 decimales) y los cobros anulados fuera de la cuenta.
    */
   async debtSummary() {
-    const receivables = await this.prisma.client.liquidacion.findMany({
-      where: { status: { in: [...RECEIVABLE_STATUSES] } },
-      select: {
-        id: true,
-        period: true,
-        dueDate: true,
-        total: true,
-        currency: true,
-        status: true,
-        contractId: true,
-        payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
-      },
-      orderBy: { period: 'asc' },
+    // Cada liquidación por cobrar con lo cobrado vigente: la suma sale de la base (una fila por liquidación) en lugar
+    // de traer cada cobro.
+    const [rows, paidByLiquidacion] = await Promise.all([
+      this.prisma.client.liquidacion.findMany({
+        where: { status: { in: [...RECEIVABLE_STATUSES] } },
+        select: {
+          id: true,
+          period: true,
+          dueDate: true,
+          total: true,
+          currency: true,
+          status: true,
+          contractId: true,
+        },
+        // Las del mismo mes salen en el orden en que se emitieron, no en el físico de la tabla.
+        orderBy: [{ period: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.client.payment.groupBy({
+        by: ['liquidacionId'],
+        where: { ...ACTIVE_PAYMENTS, liquidacion: { status: { in: [...RECEIVABLE_STATUSES] } } },
+        _sum: { amount: true },
+      }),
+    ]);
+    const paid = new Map(paidByLiquidacion.map((g) => [g.liquidacionId, g._sum.amount]));
+    const receivables = rows.map((row) => {
+      const amount = paid.get(row.id);
+      return { ...row, payments: amount ? [{ amount }] : [] };
     });
     const { overdue, pending } = splitReceivables(receivables, todayInAR());
     const withBalance = (rows: typeof receivables) =>
