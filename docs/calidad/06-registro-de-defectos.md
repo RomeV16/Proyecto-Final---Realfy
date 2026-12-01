@@ -7267,3 +7267,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** alta, edición y baja responden 403 `BANK_ACCOUNTS_READ_REQUIRED` a quien no lee `persons.bankAccounts` (unión de roles), sin escribir.
 - **Prueba de regresión:** CP-4315, CP-4319.
 - **Evidencia rojo/verde:** antes del cambio, CP-4315 recibía 200. Ejecutado en local (1 dic).
+## DEF-768 — Los documentos de una persona se guardaban en claro y con un enlace directo y permanente
+
+- **Requisito afectado:** protección de los documentos de personas (plan de seguridad de documentos, S3; ADR-0024).
+- **Origen:** revisión de seguridad de documentos.
+- **Casos que lo detectan:** CP-4330, CP-4340, CP-4343, CP-4352.
+- **Severidad:** alta.
+- **Resultado obtenido:** Subir un DNI o un recibo dejaba el archivo sin cifrar en el almacenamiento, con una dirección permanente guardada en la base y devuelta a todo rol que ve la ficha; quien tuviera la dirección, o la base, lo leía sin sesión.
+- **Causa raíz:** `PersonDocument` guardaba `url` y la subida escribía directo en el bucket general; el rol `persons.files` no alcanzaba ese camino.
+- **Corrección:** los documentos nuevos se guardan cifrados en el almacén (clave de datos propia, sin miniatura), se descargan solo por `GET /files/:id` con rol, política y registro de accesos, y la fila no guarda dirección; las filas anteriores solo muestran su `url` a quien puede abrir los archivos.
+- **Prueba de regresión:** CP-4330, CP-4340, CP-4343, CP-4352.
+- **Evidencia rojo/verde:** CP-4330 a CP-4352 y CP-4353 a CP-4359; antes del cambio la subida respondía con `url` y no existía descarga autenticada. Verde en local (1 dic).
+
+## DEF-769 — El nombre original del documento quedaba en claro en la fila y en la respuesta, y no había tipo de documento
+
+- **Requisito afectado:** protección de los documentos de personas (plan de seguridad de documentos, S3; ADR-0024).
+- **Origen:** revisión de seguridad de documentos.
+- **Casos que lo detectan:** CP-4331, CP-4343, CP-4352.
+- **Severidad:** media.
+- **Resultado obtenido:** El nombre que subía el usuario ("DNI Juan Pérez.pdf") se guardaba en `person_documents.fileName` y salía en la ficha para todo rol, y el documento no decía qué era.
+- **Causa raíz:** `PersonDocument` solo tenía `fileName` y `url`.
+- **Corrección:** se agrega `kind` obligatorio al subir; la fila deja `fileName` vacío y el nombre original queda cifrado en el archivo, visible solo como nombre de la descarga y para quien puede abrir.
+- **Prueba de regresión:** CP-4331, CP-4343, CP-4352.
+- **Evidencia rojo/verde:** CP-4331, CP-4343 y CP-4352. Verde en local (1 dic).
+
+## DEF-770 — La lista de audiencias de un documento rechazaba una lista con repetidos aunque tuviera solo valores válidos
+
+- **Requisito afectado:** protección de los documentos de personas (plan de seguridad de documentos, S3; ADR-0024).
+- **Origen:** revisión de seguridad de documentos.
+- **Casos que lo detectan:** CP-4331.
+- **Severidad:** baja.
+- **Resultado obtenido:** `sharedWith` con `Inquilino, Propietario, Inquilino` daba un error de tamaño máximo en lugar de quedar con las dos audiencias.
+- **Causa raíz:** el tope de largo se aplicaba antes de quitar los repetidos.
+- **Corrección:** el tope es de 10 elementos antes de deduplicar; el resultado es la lista sin repetidos.
+- **Prueba de regresión:** CP-4331.
+- **Evidencia rojo/verde:** `person-document.schema.spec.ts::CP-4331` falló con `too_big` antes de la corrección y pasa después. Verde en local (1 dic).

@@ -453,7 +453,18 @@ baja se bloquea con un aviso si la persona es parte de un contrato Activo, Venci
 en Borrador (el aviso nombra los contratos) o de una venta abierta; un contrato en
 Borrador se descarta desde su detalle con *Descartar borrador*. En el detalle se cargan también
 los datos fiscales y bancarios, que después alimentan el pago al locador, y los
-documentos adjuntos. Admin y Gerente ven además la sección de puntaje del
+documentos adjuntos.
+
+**Documentos de la persona.** En la sección *Documentos adjuntos* de la ficha elegís el *tipo de documento* (DNI frente o
+dorso, pasaporte, constancia de CUIL, comprobante de ingresos, garantía, contrato firmado u otro) y subís una foto en JPG, PNG o
+WebP de hasta 10 MB. El archivo se guarda cifrado: no hay un enlace al archivo y se descarga con *Descargar*, que usa tu sesión
+y deja un registro de quién lo abrió. Si tu rol puede abrir los archivos (por defecto Admin y Gerente; lo cambia el Admin en
+`/configuracion/permisos`) también podés marcar *Compartir con el inquilino* o *con el propietario*; quien sube pero no puede
+abrir (por ejemplo Ventas) ve el tipo, el tamaño y la fecha, sin el botón de descarga, y no decide con quién se comparte. El
+tipo se cambia desde la lista. Los PDF todavía no se aceptan: subí una foto del documento. Los documentos cargados antes de
+esta versión conservan su nombre y su enlace hasta que se pasen al almacén cifrado. En una persona eliminada los documentos se
+ven en la lista pero no se abren; al restaurarla vuelven a abrirse. Al unir dos personas, los documentos pasan a la persona que
+se conserva. Admin y Gerente ven además la sección de puntaje del
 inquilino.
 
 La ficha se divide en cuatro pestañas: *Datos* (tipo de persona, documento,
@@ -2729,7 +2740,7 @@ La unión se rechaza con un aviso, sin cambiar nada, si hay datos que no se pued
 
 ### Permisos de lectura
 
-`/configuracion/permisos` (solo Admin) decide qué roles pueden leer los datos sensibles: cuentas bancarias, documento (DNI y CUIT), archivos de documentos de personas (abrir los archivos guardados en el almacén cifrado y ver su nombre), comisión de los contratos, rendiciones, reportes financieros, facturas y auditoría. La tabla tiene un recurso por fila y un rol por columna; la casilla del Admin está fija porque siempre lee todo. Marcá o desmarcá, tocá *Guardar cambios* y confirmá: rige desde el próximo pedido de cada persona del equipo. *Valores por defecto* vuelve a la configuración de fábrica (y hay que guardar para aplicarlo). Mientras no se cambie nada, todos los roles leen todo, salvo el DNI, el CUIT y los archivos de documentos de personas, que ven solo el Admin y el Gerente, y las cuentas bancarias, que ven además Liquidaciones. Un rol que no ve las cuentas de una ficha ve «Oculto por la política» en esa pestaña y tampoco puede agregarlas, cambiarlas ni quitarlas. **Hoy ese permiso rige solo para los archivos del almacén cifrado:** los documentos de persona que ya están cargados (DNI, recibos, garantías) pasan a él en la próxima versión y, hasta entonces, se siguen viendo en la ficha como antes, para todos los roles que ven la persona. Cuando pasen, un PDF protegido con contraseña, con acciones (JavaScript, abrir programas, enviar formularios, enlaces que no son a una página web, como `mailto:` o a un archivo), con archivos adjuntos o un formulario XFA no se va a aceptar: el mensaje dice cuál es el problema y alcanza con quitarle la protección o imprimirlo de nuevo como PDF. Un documento de persona puede pesar hasta 10 MB y uno del contrato hasta 15 MB. Un rol sin acceso ve un aviso de *Sin acceso* en esas pantallas, los documentos y cuentas ocultos en las fichas, y no ve esas opciones en el menú.
+`/configuracion/permisos` (solo Admin) decide qué roles pueden leer los datos sensibles: cuentas bancarias, documento (DNI y CUIT), archivos de documentos de personas (abrir los archivos guardados en el almacén cifrado y ver su nombre), comisión de los contratos, rendiciones, reportes financieros, facturas y auditoría. La tabla tiene un recurso por fila y un rol por columna; la casilla del Admin está fija porque siempre lee todo. Marcá o desmarcá, tocá *Guardar cambios* y confirmá: rige desde el próximo pedido de cada persona del equipo. *Valores por defecto* vuelve a la configuración de fábrica (y hay que guardar para aplicarlo). Mientras no se cambie nada, todos los roles leen todo, salvo el DNI, el CUIT y los archivos de documentos de personas, que ven solo el Admin y el Gerente, y las cuentas bancarias, que ven además Liquidaciones. Un rol que no ve las cuentas de una ficha ve «Oculto por la política» en esa pestaña y tampoco puede agregarlas, cambiarlas ni quitarlas. **Ese permiso rige para los documentos de persona nuevos (que se guardan en el almacén cifrado); los cargados antes de esta versión se siguen viendo en la ficha, con su enlace, solo para los roles que lo tienen, hasta que se pasen.** Un PDF protegido con contraseña, con acciones (JavaScript, abrir programas, enviar formularios, enlaces que no son a una página web, como `mailto:` o a un archivo), con archivos adjuntos o un formulario XFA no se acepta: el mensaje dice cuál es el problema y alcanza con quitarle la protección o imprimirlo de nuevo como PDF. Un documento de persona puede pesar hasta 10 MB y uno del contrato hasta 15 MB. Un rol sin acceso ve un aviso de *Sin acceso* en esas pantallas, los documentos y cuentas ocultos en las fichas, y no ve esas opciones en el menú.
 
 ### Usuarios: alta del equipo y contraseñas
 

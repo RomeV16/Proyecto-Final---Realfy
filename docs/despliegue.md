@@ -376,6 +376,7 @@ ya cargados los sigue viendo todo rol que ve la ficha: el permiso `persons.files
 | `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas (lo usa el paso de las fotos de propiedades). Política anónima de solo lectura sobre `m/*`. |
 | `FILES_A_HOURLY_ALERT` | `30` | Archivos distintos de clase A (documentos de personas) que un usuario puede abrir en una hora antes de que se avise a los Admin. |
 | `FILES_A_DAILY_LIMIT` | `150` | Archivos distintos de clase A que un usuario puede abrir en 24 horas; el siguiente responde 429 `FILE_VOLUME_LIMIT`. |
+| `FILES_PDF_UPLOADS` | (apagado) | Con `on`, los documentos de persona admiten PDF. Apagado, un PDF responde 400 `PDF_UPLOADS_DISABLED`. No encender hasta cumplir las condiciones previas del ADR-0024 (normalizar el PDF, probar con lectores de escritorio, ampliar la prueba diferencial). |
 | `S3_TIMEOUT_MS` | `30000` | Tiempo máximo de cada operación del almacenamiento (pedido y cuerpo); conectar tiene 5 s. Al vencer, 502 `FILE_STORAGE_UNAVAILABLE`. |
 | `CORS_ORIGINS` | `http://localhost:3000` | Ya existía (CORS). Además, un pedido de archivo con un `Referer` que no es uno de estos orígenes se rechaza: tiene que incluir el de la web del ambiente. |
 
