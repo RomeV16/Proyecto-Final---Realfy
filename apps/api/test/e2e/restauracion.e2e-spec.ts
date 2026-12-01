@@ -76,7 +76,7 @@ describe('Restauración de eliminados (e2e)', () => {
    */
   async function anterior(token: string, firstName: string, documents: { dni?: string; cuit?: string }) {
     const created = await persona(token, firstName);
-    await prisma.baseClient.person.update({ where: { id: created.id }, data: documents });
+    await rawPrisma().person.update({ where: { id: created.id }, data: documents });
     return created;
   }
 
