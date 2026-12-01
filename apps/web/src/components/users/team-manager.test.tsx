@@ -4,8 +4,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient, toast, auth } = vi.hoisted(() => ({
+const { apiClient, toast, auth, refreshUser } = vi.hoisted(() => ({
   apiClient: vi.fn(),
+  refreshUser: vi.fn().mockResolvedValue(undefined),
   toast: { success: vi.fn(), error: vi.fn() },
   auth: { user: { id: 'me', role: 'Admin' } },
 }));
@@ -16,8 +17,8 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
 }));
 vi.mock('@/lib/toast', () => ({ toast }));
 vi.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: auth.user }),
-  useOptionalAuth: () => ({ user: auth.user }),
+  useAuth: () => ({ user: auth.user, refreshUser }),
+  useOptionalAuth: () => ({ user: auth.user, refreshUser }),
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
@@ -88,6 +89,7 @@ describe('TeamManager', () => {
     apiClient.mockReset();
     toast.success.mockReset();
     toast.error.mockReset();
+    refreshUser.mockClear();
     auth.user = { id: 'me', role: 'Admin' };
     team = [ME, VENTAS, BAJA, INVITED, EXPIRED];
     mockApi();
@@ -241,7 +243,43 @@ describe('TeamManager', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: /^Administrador/ }));
     apiClient.mockRejectedValueOnce(new ApiRequestError(409, 'LAST_ADMIN', 'x'));
     await user.click(within(dialog).getByRole('button', { name: 'Guardar roles' }));
+    await user.click(await screen.findByRole('button', { name: 'Quitarme Administrador' }));
     expect(await within(dialog).findByText(/al menos un administrador activo/)).toBeInTheDocument();
+    expect(refreshUser).not.toHaveBeenCalled();
+  });
+
+  it('CP-3550 — quitarse Admin a uno mismo pide confirmación, y al guardar se vuelve a leer la sesión', async () => {
+    const { user, table } = await setup();
+    const row = table().getByText('Yo Mismo').closest('tr')!;
+    const openDialog = async () => {
+      await user.click(within(row).getByRole('button', { name: 'Cambiar roles' }));
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('checkbox', { name: /^Gerente/ }));
+      await user.click(within(dialog).getByRole('checkbox', { name: /^Administrador/ }));
+      await user.click(within(dialog).getByRole('button', { name: 'Guardar roles' }));
+    };
+    // Cancelar: no manda nada.
+    await openDialog();
+    const confirmText = await screen.findByText(/Solo otro Administrador puede devolvértelo/);
+    await user.click(within(confirmText.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: 'Cancelar' }));
+    expect(apiClient.mock.calls.some(([p]) => p === '/users/me/roles')).toBe(false);
+    // Confirmar: manda la lista y refresca la sesión.
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Guardar roles' }));
+    await user.click(await screen.findByRole('button', { name: 'Quitarme Administrador' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Roles actualizados'));
+    expect(apiClient.mock.calls.find(([p]) => p === '/users/me/roles')![1].method).toBe('PATCH');
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('CP-3550 — cambiar los roles de otro no pide confirmación ni refresca la sesión', async () => {
+    const { user, table } = await setup();
+    const row = table().getByText('Beto Ventas').closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Cambiar roles' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Administrador/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Guardar roles' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Roles actualizados'));
+    expect(refreshUser).not.toHaveBeenCalled();
   });
 
   it('desactiva con confirmación y reactiva', async () => {

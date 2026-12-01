@@ -42,15 +42,25 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
     userInvitation: { findUnique: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   };
-  // La transacción del cerrojo de los Admin corre sobre el mismo cliente simulado.
-  (client as any).$queryRaw = jest.fn().mockResolvedValue([{ locked: '' }]);
-  (client as any).$executeRaw = jest.fn().mockResolvedValue(0);
-  (client as any).$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  // La transacción del cerrojo de los Admin entrega un `tx` propio: el cerrojo y las escrituras solo existen en él, así
+  // que una escritura hecha con el cliente (fuera de la transacción) no encuentra `$queryRaw` ni queda en `tx`.
+  const tx: any = {
+    user: {
+      findFirst: jest.fn((args: unknown) => client.user.findFirst(args)),
+      count: jest.fn((args: unknown) => client.user.count(args)),
+      update: jest.fn((args: unknown) => client.user.update(args)),
+    },
+    $queryRaw: jest.fn().mockResolvedValue([{ locked: '' }]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
+  };
+  (client as any).$transaction = jest.fn((fn: (t: unknown) => unknown) => fn(tx));
   const prisma: any = { client, baseClient: base };
   const tenantContext: any = {
     getTenantId: () => 't1',
     getUserId: () => 'me',
     getUserRoles: () => [opts.role ?? UserRole.Admin],
+    getIpAddress: () => '203.0.113.7',
+    noteServiceAudit: jest.fn(),
     hasAnyRole: (allowed: readonly string[]) => allowed.includes(opts.role ?? UserRole.Admin),
   };
   const config: any = {
@@ -66,7 +76,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
   };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new UsersService(prisma, tenantContext, config, email, outbox, audit);
-  return { service, client, base, email, outbox, audit };
+  return { service, client, base, email, outbox, audit, tx, tenantContext };
 }
 
 describe('UsersService', () => {
@@ -266,7 +276,8 @@ describe('UsersService', () => {
 
   describe('roles y baja', () => {
     it('404 si el usuario no es de la inmobiliaria', async () => {
-      const { service } = build();
+      const { service, client } = build();
+      client.user.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'me' ? { id: 'me' } : null));
       await expect(service.updateRole('x', { role: 'Ventas' })).rejects.toThrow(NotFoundException);
       await expect(service.reactivate('x')).rejects.toThrow(NotFoundException);
     });
@@ -281,28 +292,28 @@ describe('UsersService', () => {
     });
 
     it('CP-3530 — quitar Admin o dar de baja toma el cerrojo de los Admin de la inmobiliaria antes de contar, y cuenta a quien tiene Admin entre otros roles', async () => {
-      const { service, client } = build();
+      const { service, client, tx } = build();
       client.user.findFirst.mockResolvedValue({ id: 'a', email: 'a@x.com', role: 'Gerente', roles: ['Gerente', 'Admin'], isActive: true });
       client.user.count.mockResolvedValue(1);
       await expect(service.updateRole('a', { role: 'Gerente' })).resolves.toMatchObject({ roles: ['Gerente'], role: 'Gerente' });
-      const lock = (client as any).$queryRaw.mock.calls[0][0];
+      const lock = (tx as any).$queryRaw.mock.calls[0][0];
       expect(lock.sql).toMatch(/pg_advisory_xact_lock\(hashtext\(\?\)\)/);
       expect(lock.values).toEqual(['realfy:admins:t1']);
-      expect((client as any).$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.user.count.mock.invocationCallOrder[0]);
+      expect((tx as any).$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.user.count.mock.invocationCallOrder[0]);
       expect(client.user.count).toHaveBeenCalledWith({ where: { roles: { has: 'Admin' }, isActive: true, id: { not: 'a' } } });
 
       await service.deactivate('a');
-      expect((client as any).$queryRaw).toHaveBeenCalledTimes(2);
+      expect((tx as any).$queryRaw).toHaveBeenCalledTimes(2);
       expect(client.user.count).toHaveBeenCalledTimes(2);
     });
 
     it('CP-3547 — la espera del cerrojo tiene tope y la transacción un plazo explícito; agotarlos responde 409 TEAM_CHANGE_BUSY', async () => {
-      const { service, client } = build();
+      const { service, client, tx } = build();
       client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true, tenantId: 't1' });
       await service.updateRole('v', { role: 'Gerente' });
-      expect((client as any).$executeRaw.mock.calls[0][0].sql).toMatch(/SET LOCAL lock_timeout = '5s'/);
-      expect((client as any).$executeRaw.mock.invocationCallOrder[0]).toBeLessThan((client as any).$queryRaw.mock.invocationCallOrder[0]);
-      expect((client as any).$queryRaw.mock.calls[0][0].sql).toMatch(/pg_advisory_xact_lock/);
+      expect((tx as any).$executeRaw.mock.calls[0][0].sql).toMatch(/SET LOCAL lock_timeout = '5s'/);
+      expect((tx as any).$executeRaw.mock.invocationCallOrder[0]).toBeLessThan((tx as any).$queryRaw.mock.invocationCallOrder[0]);
+      expect((tx as any).$queryRaw.mock.calls[0][0].sql).toMatch(/pg_advisory_xact_lock/);
       expect((client as any).$transaction.mock.calls[0][1]).toEqual({ maxWait: 5_000, timeout: 15_000 });
 
       const lockTimeout = Object.assign(new Error('canceling statement due to lock timeout'), { code: 'P2010', meta: { code: '55P03' } });
@@ -317,29 +328,62 @@ describe('UsersService', () => {
     });
 
     it('CP-3541 — asignar varios roles valida la lista, escribe dentro del cerrojo y audita antes y después en la misma transacción', async () => {
-      const { service, client, audit } = build();
+      const { service, client, audit, tx } = build();
       client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
       const res = await service.updateRoles('v', { roles: ['Ventas', 'Liquidaciones'] });
       expect(res).toEqual({ id: 'v', email: 'a@example.com', roles: ['Liquidaciones', 'Ventas'], role: 'Liquidaciones' });
-      expect(client.user.update).toHaveBeenCalledWith({ where: { id: 'v' }, data: { roles: ['Liquidaciones', 'Ventas'] } });
-      expect(audit.record).toHaveBeenCalledWith(client, {
+      // Lo escrito y la fila de auditoría van con el `tx` (no con el cliente) y después de tomar el cerrojo.
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'v' }, data: { roles: ['Liquidaciones', 'Ventas'] } });
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record.mock.calls[0][0]).toBe(tx);
+      expect(audit.record.mock.calls[0][0]).not.toBe(client);
+      expect(audit.record.mock.calls[0][1]).toEqual({
         action: 'UPDATE',
         entity: 'User',
         entityId: 'v',
         before: { roles: ['Ventas'] },
         after: { roles: ['Liquidaciones', 'Ventas'] },
         metadata: { operation: 'role-change' },
+        ipAddress: '203.0.113.7',
       });
+      const lockAt = tx.$queryRaw.mock.invocationCallOrder[0];
+      expect(lockAt).toBeLessThan(tx.user.update.mock.invocationCallOrder[0]);
+      expect(tx.user.update.mock.invocationCallOrder[0]).toBeLessThan(audit.record.mock.invocationCallOrder[0]);
       await expect(service.updateRoles('v', { roles: [] })).rejects.toThrow(BadRequestException);
       await expect(service.updateRoles('v', { roles: ['Ventas', 'Ventas'] })).rejects.toThrow(BadRequestException);
     });
 
-    it('CP-3541 — el mismo conjunto de roles no escribe ni audita', async () => {
-      const { service, client, audit } = build();
+    it('CP-3548 — quien hace el cambio se relee con el cerrojo tomado: si ya no es Admin activo, 403 y no escribe (cambio de roles y baja)', async () => {
+      const { service, client, tx, audit } = build();
+      client.user.findFirst.mockImplementation(async ({ where }: any) =>
+        where.id === 'me' ? null : { id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true },
+      );
+      await expect(service.updateRoles('v', { roles: ['Admin', 'Ventas'] })).rejects.toMatchObject({ status: 403, response: { error: 'FORBIDDEN' } });
+      await expect(service.updateRole('v', { role: 'Admin' })).rejects.toMatchObject({ status: 403 });
+      await expect(service.deactivate('v')).rejects.toMatchObject({ status: 403 });
+      expect(tx.user.update).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+      // La relectura exige activo y con Admin, y ocurre después del cerrojo.
+      expect(client.user.findFirst.mock.calls[0][0]).toMatchObject({ where: { id: 'me', isActive: true, roles: { has: 'Admin' } } });
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.user.findFirst.mock.invocationCallOrder[0]);
+    });
+
+    it('CP-3549 — el alias `PATCH /users/:id {role}` rechaza con código si además trae `roles`', async () => {
+      const { service, tx } = build();
+      await expect(service.updateRole('v', { role: 'Ventas', roles: ['Admin', 'Ventas'] })).rejects.toMatchObject({
+        status: 400,
+        response: { error: 'ROLES_NOT_ACCEPTED_HERE' },
+      });
+      expect(tx.user.update).not.toHaveBeenCalled();
+    });
+
+    it('CP-3541 — el mismo conjunto de roles no escribe y no deja fila de auditoría (ni la genérica del interceptor)', async () => {
+      const { service, client, audit, tenantContext } = build();
       client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Liquidaciones', roles: ['Ventas', 'Liquidaciones'], isActive: true });
       await expect(service.updateRoles('v', { roles: ['Liquidaciones', 'Ventas'] })).resolves.toMatchObject({ roles: ['Liquidaciones', 'Ventas'] });
       expect(client.user.update).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
+      expect(tenantContext.noteServiceAudit).toHaveBeenCalledTimes(1);
     });
 
     it('promover o repetir el rol no consulta el último Admin', async () => {
