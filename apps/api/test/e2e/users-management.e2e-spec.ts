@@ -82,7 +82,7 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
       const res = await invite(t.admin.accessToken, 'nuevo@inv1.com', 'Gerente').expect(201);
 
       expect(Buffer.from(res.body.token, 'base64url').length).toBeGreaterThanOrEqual(32);
-      expect(res.body.link).toContain(`/auth/accept-invitation?token=${encodeURIComponent(res.body.token)}`);
+      expect(res.body.link).toContain(`/auth/accept-invitation#t=${encodeURIComponent(res.body.token)}`);
       expect(res.body.emailQueued).toBe(false);
       const days = (new Date(res.body.expiresAt).getTime() - Date.now()) / 86400000;
       expect(days).toBeGreaterThan(6.9);

@@ -3,6 +3,7 @@ import {
   MESSAGE_TEMPLATES,
   MESSAGE_TEMPLATE_KEYS,
   REDACTED,
+  TRANSACTIONAL_TEMPLATE_KEYS,
   isInsideSendingWindow,
   nextSendingWindowStart,
   normalizeAddress,
@@ -139,3 +140,17 @@ describe('plantillas', () => {
     expect(requiresOptIn(MessageChannel.WhatsApp, 'staff_alert')).toBe(false);
   });
 });
+
+describe('plantillas transaccionales (CP-3654)', () => {
+  it('CP-3654 — la lista es cerrada: hoy solo la invitación al equipo, por correo, sin adjunto y con el enlace como secreto', () => {
+    expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual(['user_invitation']);
+    for (const key of TRANSACTIONAL_TEMPLATE_KEYS) {
+      const info = MESSAGE_TEMPLATES[key];
+      expect(info.channels).toEqual(['Email']);
+      expect(info.attachment).toBeUndefined();
+      expect(info.secretVars).toEqual(['link']);
+      expect(info.audience).toBe('staff');
+    }
+  });
+});
+
