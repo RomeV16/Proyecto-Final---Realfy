@@ -77,7 +77,7 @@ const STORED_DNI_RAW = Prisma.sql`btrim(regexp_replace(normalize(coalesce(p.dni,
 const STORED_DNI_KEY = Prisma.sql`(CASE
   WHEN ${STORED_DNI_RAW} ~ '^[0-9[:space:].-]*$' AND ${STORED_DNI_RAW} !~ '-[0-9A-Za-z]$'
     THEN ltrim(regexp_replace(${STORED_DNI_RAW}, '[^0-9]', '', 'g'), '0')
-  ELSE '${Prisma.raw(TEXT_KEY_PREFIX)}' || upper(regexp_replace(${STORED_DNI_RAW}, '[[:space:].-]', '', 'g'))
+  ELSE ${TEXT_KEY_PREFIX}::text || upper(regexp_replace(${STORED_DNI_RAW}, '[[:space:].-]', '', 'g'))
 END)`;
 
 /**
