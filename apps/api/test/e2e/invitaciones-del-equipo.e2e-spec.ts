@@ -36,7 +36,7 @@ describe('Invitaciones del equipo (e2e)', () => {
   it('CP-3658 — el enlace de la invitación lleva el token en el fragmento (#t=), que no llega a ningún servidor ni al Referer', async () => {
     const a = await admin('fragmento');
     const res = await invite(a.accessToken, 'nueva@fragmento.test').expect(201);
-    expect(res.body.link).toContain(`/auth/accept-invitation#t=${encodeURIComponent(res.body.token)}`);
+    expect(res.body.link).toContain(`/activar#t=${encodeURIComponent(res.body.token)}`);
     expect(res.body.link).not.toContain('?token=');
   });
 
@@ -46,7 +46,7 @@ describe('Invitaciones del equipo (e2e)', () => {
 
     const revoked = await http().post(`/api/users/invitations/${inv.body.id}/revoke`).set(auth(a.accessToken)).expect(200);
     expect(revoked.body).toMatchObject({ id: inv.body.id, revoked: true });
-    const row = await prisma.baseClient.userInvitation.findUniqueOrThrow({ where: { id: inv.body.id } });
+    const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } });
     expect(row.revokedAt).not.toBeNull();
 
     const team = await http().get('/api/users').set(auth(a.accessToken)).expect(200);
@@ -56,7 +56,7 @@ describe('Invitaciones del equipo (e2e)', () => {
       .post('/api/users/accept-invitation')
       .send({ token: inv.body.token, password: PASSWORD, firstName: 'No', lastName: 'Entra' });
     expect(accept.status).toBe(400);
-    expect(accept.body.error).toBe('INVITATION_REVOKED');
+    expect(accept.body.error).toBe('ACCESS_LINK_INVALID');
     await http().post(`/api/users/${inv.body.id}/invitation/resend`).set(auth(a.accessToken)).expect(404);
     await http().post(`/api/users/invitations/${inv.body.id}/revoke`).set(auth(a.accessToken)).expect(404);
 

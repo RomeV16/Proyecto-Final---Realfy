@@ -8,6 +8,14 @@ export enum UserRole {
   Lectura = 'Lectura',
 }
 
+/** A quién va dirigido un enlace de acceso (`AccessLink`). Hoy solo se emite el del personal; el resto deja el tipo preparado. */
+export enum AccessLinkPurpose {
+  StaffInvitation = 'StaffInvitation',
+  PortalInvitation = 'PortalInvitation',
+  PortalPasswordReset = 'PortalPasswordReset',
+  StaffEmailChange = 'StaffEmailChange',
+}
+
 export enum TenantTier {
   Free = 'Free',
   Starter = 'Starter',

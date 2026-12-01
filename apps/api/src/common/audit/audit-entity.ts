@@ -62,6 +62,7 @@ export const ROUTE_ENTITY: Readonly<Record<string, string>> = {
  */
 export const UNMAPPED_ROUTE_ROOTS: Readonly<Record<string, string>> = {
   public: 'Rutas del portal público: sin sesión ni inmobiliaria en el contexto, el interceptor no escribe nada.',
+  access: 'Activación de un enlace de acceso: pública, sin sesión ni inmobiliaria en el contexto; el servicio no deja el token en ningún registro.',
   webhooks: 'Llamadas de proveedores externos: sin sesión ni inmobiliaria en el contexto, el interceptor no escribe nada.',
 };
 

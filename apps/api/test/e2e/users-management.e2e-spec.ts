@@ -82,16 +82,16 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
       const res = await invite(t.admin.accessToken, 'nuevo@inv1.com', 'Gerente').expect(201);
 
       expect(Buffer.from(res.body.token, 'base64url').length).toBeGreaterThanOrEqual(32);
-      expect(res.body.link).toContain(`/auth/accept-invitation#t=${encodeURIComponent(res.body.token)}`);
+      expect(res.body.link).toContain(`/activar#t=${encodeURIComponent(res.body.token)}`);
       expect(res.body.emailQueued).toBe(false);
       const days = (new Date(res.body.expiresAt).getTime() - Date.now()) / 86400000;
       expect(days).toBeGreaterThan(6.9);
       expect(days).toBeLessThanOrEqual(7);
 
-      const row = await prisma.baseClient.userInvitation.findFirst({ where: { email: 'nuevo@inv1.com' } });
-      expect(row!.token).toBe(hashToken(res.body.token));
-      expect(row!.token).not.toBe(res.body.token);
-      expect(row!.role).toBe('Gerente');
+      const row = await prisma.baseClient.accessLink.findFirst({ where: { email: 'nuevo@inv1.com' } });
+      expect(row!.tokenHash).toBe(hashToken(res.body.token));
+      expect(row!.tokenHash).not.toBe(res.body.token);
+      expect(row!.roles).toEqual(['Gerente']);
       expect(row!.tenantId).toBe(t.admin.user.tenantId);
     });
 
@@ -129,7 +129,7 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
       expect(ok.body.passwordHash).toBeUndefined();
 
       const again = await http().post('/api/users/accept-invitation').send(body).expect(400);
-      expect(again.body.error).toBe('INVITATION_ALREADY_ACCEPTED');
+      expect(again.body.error).toBe('ACCESS_LINK_USED');
 
       const session = await loginUser(app, 'nuevo@acc1.com', 'NuevaClave123');
       expect(session.user.role).toBe('Liquidaciones');
@@ -146,32 +146,32 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
         .post('/api/users/accept-invitation')
         .send({ token: 'inexistente', password: 'NuevaClave123', firstName: 'A', lastName: 'B' })
         .expect(400);
-      expect(ghost.body.error).toBe('INVITATION_NOT_FOUND');
+      expect(ghost.body.error).toBe('ACCESS_LINK_INVALID');
 
-      await prisma.baseClient.userInvitation.updateMany({ data: { expiresAt: new Date('2020-01-01') } });
+      await prisma.baseClient.accessLink.updateMany({ data: { expiresAt: new Date('2020-01-01') } });
       const late = await http()
         .post('/api/users/accept-invitation')
         .send({ token: inv.body.token, password: 'NuevaClave123', firstName: 'A', lastName: 'B' })
         .expect(400);
-      expect(late.body.error).toBe('INVITATION_EXPIRED');
+      expect(late.body.error).toBe('ACCESS_LINK_EXPIRED');
     });
 
     it('el token en claro guardado en la base no sirve: solo vale el original', async () => {
       const t = await team('acc3');
       const inv = await invite(t.admin.accessToken, 'nuevo@acc3.com').expect(201);
-      const row = await prisma.baseClient.userInvitation.findFirst({ where: { email: 'nuevo@acc3.com' } });
+      const row = await prisma.baseClient.accessLink.findFirst({ where: { email: 'nuevo@acc3.com' } });
       const res = await http()
         .post('/api/users/accept-invitation')
-        .send({ token: row!.token, password: 'NuevaClave123', firstName: 'A', lastName: 'B' })
+        .send({ token: row!.tokenHash, password: 'NuevaClave123', firstName: 'A', lastName: 'B' })
         .expect(400);
-      expect(res.body.error).toBe('INVITATION_NOT_FOUND');
-      expect(inv.body.token).not.toBe(row!.token);
+      expect(res.body.error).toBe('ACCESS_LINK_INVALID');
+      expect(inv.body.token).not.toBe(row!.tokenHash);
     });
 
     it('reenviar rota el token: el anterior deja de servir y el nuevo renueva el plazo', async () => {
       const t = await team('res1');
       const inv = await invite(t.admin.accessToken, 'nuevo@res1.com').expect(201);
-      await prisma.baseClient.userInvitation.updateMany({ data: { expiresAt: new Date('2020-01-01') } });
+      await prisma.baseClient.accessLink.updateMany({ data: { expiresAt: new Date('2020-01-01') } });
 
       const re = await http()
         .post(`/api/users/${inv.body.id}/invitation/resend`)
@@ -184,7 +184,7 @@ describe('Usuarios, invitaciones y contraseña (e2e)', () => {
         .post('/api/users/accept-invitation')
         .send({ token: inv.body.token, password: 'NuevaClave123', firstName: 'A', lastName: 'B' })
         .expect(400);
-      expect(old.body.error).toBe('INVITATION_NOT_FOUND');
+      expect(old.body.error).toBe('ACCESS_LINK_INVALID');
       await http()
         .post('/api/users/accept-invitation')
         .send({ token: re.body.token, password: 'NuevaClave123', firstName: 'A', lastName: 'B' })

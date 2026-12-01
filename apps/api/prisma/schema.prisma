@@ -356,6 +356,7 @@ model Tenant {
 
   users               User[]
   invitations         UserInvitation[]
+  accessLinks         AccessLink[]
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
   importBatches       ImportBatch[]
@@ -404,6 +405,8 @@ model User {
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   refreshTokens       RefreshToken[]
   invitations         UserInvitation[]     @relation("InvitedByUser")
+  accessLinksCreated  AccessLink[]         @relation("AccessLinkCreator")
+  accessLinksRevoked  AccessLink[]         @relation("AccessLinkRevoker")
   passwordResetTokens PasswordResetToken[] @relation("PasswordResetUser")
   auditLogs           AuditLog[]
   importBatches       ImportBatch[]        @relation("ImportBatchCreator")
@@ -491,6 +494,55 @@ model UserInvitation {
   @@index([tenantId])
   @@index([token])
   @@map("user_invitations")
+}
+
+/// A quién va dirigido un enlace de acceso. `StaffInvitation` es el único que se emite hoy; los demás dejan el tipo
+/// preparado para el portal del inquilino y del titular (A2/T1).
+enum AccessLinkPurpose {
+  StaffInvitation
+  PortalInvitation
+  PortalPasswordReset
+  StaffEmailChange
+}
+
+/// Enlace de acceso de un solo uso (invitación del equipo; después, del portal). Solo se guarda el SHA-256 del token:
+/// el valor en claro existe una vez, en el correo o en la respuesta «Copiar enlace» al Admin. Una sola abierta por
+/// destino (índice único parcial `access_links_open_staff_email`, que Prisma no describe). Reemplaza a `UserInvitation`,
+/// que queda sin escritura hasta su retiro.
+model AccessLink {
+  id          String            @id @default(uuid())
+  tenantId    String
+  purpose     AccessLinkPurpose
+  /// Destino, siempre en minúsculas.
+  email       String
+  /// Roles con los que se crea el usuario al aceptar (`StaffInvitation`).
+  roles       UserRole[]        @default([])
+  /// El usuario creado al aceptar (`StaffInvitation`) o el afectado (`StaffEmailChange`).
+  userId      String?
+  /// Persona destinataria de un enlace del portal (sin FK hasta A2).
+  personId    String?
+  /// Correo nuevo de un `StaffEmailChange`.
+  newEmail    String?
+  tokenHash   String            @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  revokedAt   DateTime?
+  revokedById String?
+  createdById String?
+  sendCount   Int               @default(0)
+  lastSentAt  DateTime?
+  locale      String            @default("es")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation("AccessLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  revokedBy User?  @relation("AccessLinkRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, purpose])
+  @@index([personId])
+  @@index([userId])
+  @@map("access_links")
 }
 
 /// Enlace de un solo uso para elegir una contraseña nueva. Solo se guarda el

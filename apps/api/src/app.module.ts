@@ -17,6 +17,7 @@ import { FilesHttpModule } from './modules/files/files.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { UsersModule } from './modules/users/users.module';
+import { AccessModule } from './modules/access/access.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { PropertiesModule } from './modules/properties/properties.module';
 import { PersonsModule } from './modules/persons/persons.module';
@@ -109,6 +110,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     AuthModule,
     TenantsModule,
     UsersModule,
+    AccessModule,
     AuditLogsModule,
     PropertiesModule,
     PersonsModule,

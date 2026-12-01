@@ -13,6 +13,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'AuditLog',
   'TenantSlug',
   'UserInvitation',
+  'AccessLink',
   'PasswordResetToken',
   'Property',
   'PropertyOperation',

@@ -10,6 +10,7 @@ const publicPaths = [
   '/auth/login',
   '/auth/register',
   '/auth/accept-invitation',
+  '/activar',
   '/auth/password-reset',
   '/portal/auth/login',
   '/portal/auth/set-password',

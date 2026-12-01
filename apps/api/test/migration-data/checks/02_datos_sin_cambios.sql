@@ -5,7 +5,7 @@
 SELECT 'conteo inesperado' AS problema, c.tabla || ': esperado ' || c.esperado || ', hay ' || c.hay AS detalle
 FROM (
   SELECT 'tenants' AS tabla, 2 AS esperado, (SELECT count(*) FROM "tenants") AS hay
-  UNION ALL SELECT 'users', 9, (SELECT count(*) FROM "users")
+  UNION ALL SELECT 'users', 12, (SELECT count(*) FROM "users")
   UNION ALL SELECT 'persons', 20, (SELECT count(*) FROM "persons")
   UNION ALL SELECT 'person_role_assignments', 7, (SELECT count(*) FROM "person_role_assignments")
   UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties")

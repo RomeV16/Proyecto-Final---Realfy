@@ -7044,3 +7044,28 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** `debtSummary` trae todas las liquidaciones por cobrar con sus cobros y suma en memoria; `getDelinquencyRate` lanza 26 consultas `count` por pedido (2 más 24 de la tendencia de 12 meses).
 - **Corrección propuesta:** un `groupBy` por estado y moneda para la deuda y una sola consulta con `FILTER` por mes para la tendencia.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+
+## DEF-734 — Invitar a un correo con cuenta en otra inmobiliaria revelaba que la tenía
+
+- **Requisito afectado:** gestión del equipo, privacidad entre inmobiliarias.
+- **Origen:** plan de personas y usuarios (§8.1, enumeración de cuentas).
+- **Casos que lo detectan:** CP-4029, CP-1672.
+- **Severidad:** media: un Admin podía comprobar qué correos tienen cuenta en cualquier otra inmobiliaria.
+- **Resultado obtenido:** `POST /users/invite` miraba todas las inmobiliarias y respondía 400 `USER_ALREADY_EXISTS` si el correo existía en cualquiera.
+- **Causa raíz:** el control de correo ocupado estaba en el momento de invitar, que ve quien invita.
+- **Corrección:** invitar solo controla la propia inmobiliaria; el control global (`EMAIL_IN_USE`) pasa a aceptar, que solo ve el invitado con el token.
+- **Prueba de regresión:** CP-4029, CP-4021, CP-1672.
+- **Evidencia rojo/verde:** CP-4029 y CP-1672 fallaban con el código anterior (400 en lugar de 201). Ejecutado en local (1 dic).
+
+## DEF-735 — El listado del equipo revelaba si el correo de una invitación vencida tenía cuenta en otra inmobiliaria
+
+- **Requisito afectado:** gestión del equipo, privacidad entre inmobiliarias.
+- **Origen:** revisión del paso A1 (§8.1).
+- **Casos que lo detectan:** CP-4030.
+- **Severidad:** baja: hacía falta que la invitación estuviera vencida.
+- **Resultado obtenido:** `GET /users` buscaba los correos de las invitaciones vencidas con el cliente de todas las inmobiliarias y marcaba `EMAIL_REGISTERED` también si la cuenta era de otra.
+- **Causa raíz:** el motivo se calculaba sin acotar a la inmobiliaria del pedido.
+- **Corrección:** se busca solo entre los usuarios de la propia inmobiliaria.
+- **Prueba de regresión:** CP-4030.
+- **Evidencia rojo/verde:** CP-4030 falla contra la consulta anterior (se hacía con el cliente base). Ejecutado en local (1 dic).

@@ -1,7 +1,6 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import type { ShareableLink } from '@realfy/shared';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
@@ -9,9 +8,17 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 
+/** Lo que el diálogo muestra de un enlace: el enlace en sí (que se ve una sola vez) y a quién va. */
+export interface SharedLinkData {
+  email: string;
+  link: string;
+  expiresAt: string;
+  emailQueued: boolean;
+}
+
 export interface SharedLink {
-  kind: 'invitation' | 'reset';
-  data: ShareableLink;
+  kind: 'invitation' | 'reset' | 'copy';
+  data: SharedLinkData;
 }
 
 /**
@@ -50,7 +57,7 @@ export function ShareLinkDialog({ shared, onClose }: { shared: SharedLink | null
               )}
             </FormField>
             <div id="share-link-note" className="space-y-1 text-sm text-[var(--color-muted)]">
-              <p>{shared.data.emailQueued ? t('emailQueued') : t('noEmail')}</p>
+              <p>{shared.kind === 'copy' ? t('linkChanged') : shared.data.emailQueued ? t('emailQueued') : t('noEmail')}</p>
               <p>{t('singleUse', { date: formatDateTime(shared.data.expiresAt, undefined, locale) })}</p>
             </div>
           </>
