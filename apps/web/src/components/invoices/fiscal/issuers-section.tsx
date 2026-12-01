@@ -401,7 +401,7 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>{tFc(issuer.fiscalCondition)}</span>
-                  <span>{issuer.puntosDeVenta.length} PdV</span>
+                  <span>{t('posCount', { count: issuer.puntosDeVenta.length })}</span>
                 </div>
                 <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                   <button

@@ -48,6 +48,9 @@ export const ImportRowErrorSchema = z.object({
   field: z.string(),
   message: z.string(),
   value: z.any().optional(),
+  /** Código estable del problema y los datos de la situación; la pantalla los traduce. */
+  code: z.string().optional(),
+  params: z.record(z.union([z.string(), z.number(), z.array(z.string())])).optional(),
 });
 export type ImportRowError = z.infer<typeof ImportRowErrorSchema>;
 

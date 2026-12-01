@@ -43,7 +43,7 @@ describe('errores por fila de la importación (CP-3499)', () => {
   it('un contrato en curso que no cambia nombra el estado y los campos', () => {
     const error = { code: 'CONTRACT_NOT_DRAFT', message: 'x', params: { kind: 'fieldsLocked', status: 'Activo', fields: ['startDate', 'propertyId'] } };
     expect(row('en', error)).toBe(
-      'A Activo contract does not change startDate, propertyId by an import: use an adjustment, an agreement, an extension or a renewal.',
+      'A Active contract does not change startDate, propertyId by an import: use an adjustment, an agreement, an extension or a renewal.',
     );
   });
 

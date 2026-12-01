@@ -208,6 +208,7 @@ export class RentDecreaseRequiresReviewError extends ConflictException {
     readonly previousRent: string,
     readonly newRent: string,
     readonly rentChangePct: string,
+    currency?: string,
   ) {
     super({
       error: RENT_DECREASE_REQUIRES_REVIEW,
@@ -215,6 +216,7 @@ export class RentDecreaseRequiresReviewError extends ConflictException {
       previousRent,
       newRent,
       rentChangePct,
+      params: { previousRentMoney: previousRent, newRentMoney: newRent, changePct: rentChangePct, ...(currency ? { currency } : {}) },
     });
   }
 }
@@ -244,6 +246,7 @@ export class MissingIndexDataError extends BadRequestException {
       missingPeriods,
       // Hay estimado cargado pero la inmobiliaria no permite el pago a cuenta.
       estimatesOnly,
+      params: { indexType: indexTypes.join(', '), periods: missingPeriods, count: missingPeriods.length },
     });
   }
 }
@@ -732,7 +735,7 @@ export class ContractAdjustmentService {
         const result = calculateAdjustment(loaded.params);
         if (loaded.fixedInitial) continue;
         if (result.newRent.lt(currentRent)) {
-          throw new RentDecreaseRequiresReviewError(currentRent.toString(), result.newRent.toString(), rentChangePct(currentRent, result.newRent));
+          throw new RentDecreaseRequiresReviewError(currentRent.toString(), result.newRent.toString(), rentChangePct(currentRent, result.newRent), current.rentCurrency);
         }
         adjustments.push({
           id: `prueba-${schedule.id}`,
@@ -819,7 +822,7 @@ export class ContractAdjustmentService {
       // Antes de escribir nada: la transacción se deshace y el cronograma sigue pendiente.
       const lowersRent = newRent.lt(currentRent);
       if (lowersRent && !context.allowRentDecrease) {
-        throw new RentDecreaseRequiresReviewError(currentRent.toString(), newRent.toString(), changePct);
+        throw new RentDecreaseRequiresReviewError(currentRent.toString(), newRent.toString(), changePct, current.rentCurrency);
       }
 
       let adjustmentId: string | null = null;

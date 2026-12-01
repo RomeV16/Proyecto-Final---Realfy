@@ -77,3 +77,43 @@ describe('errores con datos variables (CP-3496)', () => {
     });
   });
 });
+
+describe('estados, roles y tipos dentro de un error (CP-4163)', () => {
+  it('el valor del enum se muestra con su nombre en el idioma de la pantalla', () => {
+    const body = { params: { status: 'PresupuestoAprobado' } };
+    expect(text('es', 'TICKET_NOT_ESTIMABLE', body)).toContain('Presupuesto aprobado');
+    expect(text('en', 'TICKET_NOT_ESTIMABLE', body)).toContain('Quote approved');
+  });
+
+  it('un valor sin traducción propia queda tal cual (un código de moneda, un estado desconocido)', () => {
+    expect(text('en', 'RATE_REQUIRED', { params: { from: 'USD', to: 'ARS' } })).toContain('USD');
+    expect(text('en', 'TICKET_NOT_ESTIMABLE', { params: { status: 'gone' } })).toContain('gone');
+  });
+
+  it('el rol de la persona se nombra con el glosario', () => {
+    expect(text('es', 'ROLE_ALREADY_ASSIGNED', { params: { role: 'Lead' } })).toContain('Interesado');
+    expect(text('en', 'ROLE_ALREADY_ASSIGNED', { params: { role: 'Propietario' } })).toContain('Lessor');
+  });
+});
+
+describe('códigos nuevos con datos (CP-4164)', () => {
+  it('faltan valores del índice: lista los meses con su nombre', () => {
+    const body = { params: { indexType: 'IPC', periods: ['2026-09', '2026-10'], count: 2 } };
+    expect(text('es', 'MISSING_INDEX_DATA', body)).toBe('Faltan los valores del índice IPC de septiembre de 2026, octubre de 2026 para calcular el ajuste.');
+    expect(text('en', 'MISSING_INDEX_DATA', body)).toBe('The IPC index values for September 2026, October 2026 are missing to calculate the adjustment.');
+  });
+
+  it('el ajuste que baja el alquiler muestra los importes en la moneda del contrato', () => {
+    const body = { params: { previousRentMoney: '100000', newRentMoney: '95000', changePct: '-5.0000', currency: 'ARS' } };
+    expect(text('en', 'RENT_DECREASE_REQUIRES_REVIEW', body)).toContain('$100,000');
+    expect(text('es', 'RENT_DECREASE_REQUIRES_REVIEW', body).replace(/\s/g, ' ')).toContain('$ 95.000');
+  });
+
+  it('los códigos de los tickets, de la bandeja y de los motores de cálculo tienen texto sin datos', () => {
+    for (const code of ['TICKET_NEEDS_PROVIDER', 'TICKET_NEEDS_ESTIMATE', 'TICKET_USE_OWN_FLOW', 'NO_REPLY_CHANNEL', 'WHATSAPP_WINDOW_CLOSED', 'INVALID_TERM', 'INVALID_RENT', 'AGENT_NOT_FOUND']) {
+      expect(text('en', code, {}), code).not.toBe('respaldo');
+      expect(text('en', code, {}), code).not.toBe('mensaje del servidor');
+      expect(text('es', code, {}), code).not.toBe('mensaje del servidor');
+    }
+  });
+});

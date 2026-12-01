@@ -4,8 +4,9 @@ import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { apiClient } from '@/lib/api-client';
+import { useRowErrorTranslator } from '@/lib/use-error-text';
 import type { ImportEntityType, ColumnMappingInput } from '@realfy/shared';
-import type { UploadResult, ValidationResult, ExecuteResult } from './import-wizard';
+import type { UploadResult, ValidationResult, ExecuteResult, ImportCellError } from './import-wizard';
 
 interface StepConfirmProps {
   uploadResult: UploadResult;
@@ -25,6 +26,9 @@ export function StepConfirm({
   onReset,
 }: StepConfirmProps) {
   const t = useTranslations('import');
+  const rowError = useRowErrorTranslator();
+  const cellErrorText = (err: ImportCellError) => (err.code ? rowError({ code: err.code, message: err.message, params: err.params }) : null) ?? err.message;
+  const fieldLabel = (field: string) => (t.has(`fields.${entityType}.${field}`) ? t(`fields.${entityType}.${field}`) : field);
 
   const [executing, setExecuting] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -106,8 +110,8 @@ export function StepConfirm({
                   {result.errors.slice(0, 50).map((err, i) => (
                     <tr key={i}>
                       <td className="px-3 py-2 tabular-nums text-red-600">{err.row}</td>
-                      <td className="px-3 py-2 text-red-700 font-mono">{err.field}</td>
-                      <td className="px-3 py-2 text-red-600">{err.message}</td>
+                      <td className="px-3 py-2 text-red-700">{fieldLabel(err.field)}</td>
+                      <td className="px-3 py-2 text-red-600">{cellErrorText(err)}</td>
                     </tr>
                   ))}
                 </tbody>

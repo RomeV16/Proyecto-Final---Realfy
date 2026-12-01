@@ -23,11 +23,23 @@ const SIN_TRADUCCION: Record<string, string> = {
 const SHARED_SRC = fileURLToPath(new URL('../../../../packages/shared/src/', import.meta.url));
 
 const CODE = `'([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)'`;
-// El cuerpo del error (`error:`, `errorCode:`, `code:`) o el primer argumento de las funciones que arman un error HTTP.
-const EMIT = new RegExp(
-  `(?:\\b(?:error|errorCode|code):\\s*${CODE})|(?:\\b(?:badRequest|conflict|notFound|forbidden|unprocessable|gone|conflictWith|blocked|assertEndAllowed|endProblem)\\(\\s*(?:\\w+,\\s*)?${CODE})`,
-  'g',
-);
+// Funciones que arman un error HTTP y reciben el código como primer argumento (las fijas más toda la que se declare con
+// un parámetro `error`/`code`/`errorCode`: así una función nueva no deja códigos sin ver).
+const FIXED_BUILDERS = ['badRequest', 'conflict', 'notFound', 'forbidden', 'unprocessable', 'gone', 'conflictWith', 'blocked', 'assertEndAllowed', 'endProblem', 'assertPerson'];
+const BUILDER_DECLARATION = /(?:const|function)\s+(\w+)\s*(?:=\s*)?(?:\(|<[^>]*>\()\s*(?:error|code|errorCode)\s*:\s*string/g;
+const DIRECT = [
+  `\\b(?:error|errorCode|code):\\s*${CODE}`,
+  // `error: cond ? 'A' : 'B'`
+  `\\b(?:error|errorCode|code):\\s*[^?\\n,]+\\?\\s*${CODE}\\s*:\\s*${CODE}`,
+  // `const MISSING_INDEX_DATA = 'MISSING_INDEX_DATA'`: el código se guarda en una constante con su propio nombre.
+  `\\bconst\\s+([A-Z][A-Z0-9_]+)\\s*=\\s*'\\1'`,
+  // `new XError('CODE', …)`: errores propios con código (motor de honorarios, reglas de cargo).
+  `\\bnew\\s+(?!ImportRowError)\\w+Error\\(\\s*${CODE}`,
+];
+
+function builderPattern(builders: string[]): RegExp {
+  return new RegExp(`\\b(?:${builders.join('|')})\\(\\s*(?:[\\w.]+,\\s*)?${CODE}`, 'g');
+}
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -37,21 +49,26 @@ function sources(dir: string): string[] {
   });
 }
 
-// Los códigos que lanza `packages/shared` (`SettlementError`) y la API reenvía tal cual con `rethrowSettlement`.
-const SHARED_EMIT = new RegExp(`\\bSettlementError\\(\\s*${CODE}`, 'g');
+// Los códigos que lanza `packages/shared` (`SettlementError`, `FeeEngineError`…) y la API reenvía tal cual, más lo que
+// devuelve `ticketTransitionBlock` (`return 'TICKET_…'`).
+const SHARED_EMIT = new RegExp(`(?:\\b\\w*Error\\(\\s*${CODE})|(?:\\breturn\\s+${CODE}\\s*;)`, 'g');
+
+const codesIn = (match: RegExpMatchArray): string[] => match.slice(1).filter((group): group is string => Boolean(group));
 
 function emittedCodes(): Map<string, string> {
   const found = new Map<string, string>();
+  const add = (code: string, where: string) => {
+    if (!found.has(code)) found.set(code, where);
+  };
+  const apiFiles = sources(API_SRC).map((file) => ({ file, text: readFileSync(file, 'utf8') }));
+  const builders = new Set(FIXED_BUILDERS);
+  for (const { text } of apiFiles) for (const match of text.matchAll(BUILDER_DECLARATION)) builders.add(match[1]);
+  const emit = [builderPattern([...builders]), ...DIRECT.map((source) => new RegExp(source, 'g'))];
   for (const file of sources(SHARED_SRC)) {
-    for (const match of readFileSync(file, 'utf8').matchAll(SHARED_EMIT)) {
-      if (!found.has(match[1])) found.set(match[1], `shared/${path.relative(SHARED_SRC, file)}`);
-    }
+    for (const match of readFileSync(file, 'utf8').matchAll(SHARED_EMIT)) for (const code of codesIn(match)) add(code, `shared/${path.relative(SHARED_SRC, file)}`);
   }
-  for (const file of sources(API_SRC)) {
-    for (const match of readFileSync(file, 'utf8').matchAll(EMIT)) {
-      const code = match[1] ?? match[2];
-      if (!found.has(code)) found.set(code, path.relative(API_SRC, file));
-    }
+  for (const { file, text } of apiFiles) {
+    for (const pattern of emit) for (const match of text.matchAll(pattern)) for (const code of codesIn(match)) add(code, path.relative(API_SRC, file));
   }
   return found;
 }
@@ -62,9 +79,9 @@ const codesOf = (messages: unknown): Codes => (messages as { errors: { codes: Co
 describe('errors.codes cubre todos los códigos de la API (CP-3490)', () => {
   const emitted = emittedCodes();
 
-  it('encuentra los códigos de todos los módulos', () => {
+  it('CP-4168: encuentra los códigos de todos los módulos y de los motores', () => {
     expect(emitted.size).toBeGreaterThan(500);
-    for (const code of ['INVALID_CREDENTIALS', 'LIQUIDACION_NOT_FOUND', 'FILE_INTEGRITY_ERROR', 'CONTRACT_NOT_ACTIVE', 'VALIDATION_ERROR'])
+    for (const code of ['INVALID_CREDENTIALS', 'LIQUIDACION_NOT_FOUND', 'FILE_INTEGRITY_ERROR', 'CONTRACT_NOT_ACTIVE', 'VALIDATION_ERROR', 'INVALID_TERM', 'TICKET_NEEDS_PROVIDER', 'MISSING_INDEX_DATA', 'RENT_DECREASE_REQUIRES_REVIEW', 'NO_REPLY_CHANNEL', 'WHATSAPP_WINDOW_CLOSED', 'AGENT_NOT_FOUND', 'CSV_REQUIRED'])
       expect(emitted.has(code)).toBe(true);
   });
 
@@ -77,8 +94,10 @@ describe('errors.codes cubre todos los códigos de la API (CP-3490)', () => {
     ['en', en],
   ])('cada código tiene su traducción en %s', (lang, messages) => {
     const codes = codesOf(messages);
+    // Los códigos `CSV_…` son los de una celda de la importación CSV: se traducen en `errors.rowCodes`.
+    const rowCodes = (messages as { errors: { rowCodes: Codes } }).errors.rowCodes;
     const missing = [...emitted]
-      .filter(([code]) => !SIN_TRADUCCION[code] && !codes[code]?.trim())
+      .filter(([code]) => !SIN_TRADUCCION[code] && !(code.startsWith('CSV_') ? rowCodes[code] : codes[code])?.trim())
       .map(([code, file]) => `${code} (${file})`);
     // Cuántos faltan, para saber cuánto queda por traducir.
     console.info(`[${lang}] códigos de la API: ${emitted.size}; sin traducir: ${missing.length}; en la lista de excepciones: ${Object.keys(SIN_TRADUCCION).length}`);

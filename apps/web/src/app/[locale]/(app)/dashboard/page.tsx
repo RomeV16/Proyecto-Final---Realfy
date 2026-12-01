@@ -199,6 +199,7 @@ function Fact({
 export default function DashboardPage() {
   const t = useTranslations('dashboard');
   const tp = useTranslations('dashboard.panel');
+  const tTypes = useTranslations('properties.types');
   const { user, isLoading } = useAuth();
   const locale = useLocale();
 
@@ -600,7 +601,7 @@ export default function DashboardPage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={s.propertiesByType}
+                          data={s.propertiesByType.map((p) => ({ ...p, type: tTypes.has(p.type) ? tTypes(p.type) : p.type }))}
                           dataKey="count"
                           nameKey="type"
                           innerRadius="58%"
@@ -633,7 +634,7 @@ export default function DashboardPage() {
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ background: TYPE_COLORS[i % TYPE_COLORS.length] }}
                         />
-                        <span className="flex-1 truncate text-[var(--color-text)]">{p.type}</span>
+                        <span className="flex-1 truncate text-[var(--color-text)]">{tTypes.has(p.type) ? tTypes(p.type) : p.type}</span>
                         <span className="tabular-nums text-[var(--color-muted)]">{p.count}</span>
                       </div>
                     ))}
