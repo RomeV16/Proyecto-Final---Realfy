@@ -69,7 +69,9 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
   (client as any).messageOutbox = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
   const email: any = { isConfigured: jest.fn().mockReturnValue(opts.mailConfigured ?? false) };
   const outbox: any = {
-    enqueue:
+    // La invitación entra por la puerta transaccional (CP-3657): `enqueue` no se usa.
+    enqueue: jest.fn(),
+    enqueueTransactional:
       opts.mailOk === false
         ? jest.fn().mockRejectedValue(new Error('NO_CONTACT_ADDRESS'))
         : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
@@ -107,7 +109,7 @@ describe('UsersService', () => {
       const stored = client.userInvitation.create.mock.calls[0][0].data;
       expect(stored.token).toBe(hashToken(res.token));
       expect(stored.token).not.toBe(res.token);
-      expect(res.link).toBe(`https://app.example.com/auth/accept-invitation?token=${encodeURIComponent(res.token)}`);
+      expect(res.link).toBe(`https://app.example.com/auth/accept-invitation#t=${encodeURIComponent(res.token)}`);
       expect(res.emailQueued).toBe(false);
       expect(new Date(res.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86400000);
     });
@@ -144,8 +146,8 @@ describe('UsersService', () => {
       const ok = build({ mailConfigured: true });
       const res = await ok.service.invite({ email: 'n@x.com', role: 'Ventas' });
       expect(res.emailQueued).toBe(true);
-      expect(ok.outbox.enqueue).toHaveBeenCalledTimes(1);
-      const [, input] = ok.outbox.enqueue.mock.calls[0];
+      expect(ok.outbox.enqueueTransactional).toHaveBeenCalledTimes(1);
+      const [, input] = ok.outbox.enqueueTransactional.mock.calls[0];
       expect(input).toMatchObject({
         channel: 'Email',
         templateKey: 'user_invitation',
@@ -163,12 +165,35 @@ describe('UsersService', () => {
     it('sin servicio de correo no encola nada: el enlace se comparte a mano', async () => {
       const off = build({ mailConfigured: false });
       expect((await off.service.invite({ email: 'n@x.com', role: 'Ventas' })).emailQueued).toBe(false);
-      expect(off.outbox.enqueue).not.toHaveBeenCalled();
+      expect(off.outbox.enqueueTransactional).not.toHaveBeenCalled();
     });
 
     it('valida el cuerpo', async () => {
       const { service } = build();
       await expect(service.invite({ email: 'nope', role: 'Ventas' })).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('revokeInvitation (CP-3659)', () => {
+    it('CP-3659 — marca la invitación pendiente como revocada y cancela el correo que todavía no salió', async () => {
+      const { service, client } = build();
+      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', acceptedAt: null, revokedAt: null });
+      (client.userInvitation as any).updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      await expect(service.revokeInvitation('inv-1')).resolves.toEqual({ id: 'inv-1', revoked: true });
+      expect(client.userInvitation.findFirst).toHaveBeenCalledWith({ where: { id: 'inv-1', acceptedAt: null, revokedAt: null } });
+      expect((client.userInvitation as any).updateMany.mock.calls[0][0]).toMatchObject({
+        where: { id: 'inv-1', acceptedAt: null, revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect((client as any).messageOutbox.updateMany).toHaveBeenCalledWith({
+        where: { relatedType: 'UserInvitation', relatedId: 'inv-1', status: { in: ['Pending', 'Blocked'] } },
+        data: { status: 'Cancelled', statusReason: 'INVITATION_REVOKED', vars: {} },
+      });
+    });
+
+    it('CP-3659 — sin una pendiente de la inmobiliaria responde 404 y solo un Admin revoca', async () => {
+      await expect(build().service.revokeInvitation('x')).rejects.toThrow(NotFoundException);
+      await expect(build({ role: UserRole.Gerente }).service.revokeInvitation('x')).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -190,7 +215,7 @@ describe('UsersService', () => {
         where: { relatedType: 'UserInvitation', relatedId: 'inv-1', status: { in: ['Pending', 'Blocked'] } },
         data: { status: 'Cancelled', vars: {} },
       });
-      expect(outbox.enqueue.mock.calls[0][1].vars).toEqual({ link: res.link });
+      expect(outbox.enqueueTransactional.mock.calls[0][1].vars).toEqual({ link: res.link });
     });
 
     it('404 si no hay invitación pendiente en la inmobiliaria', async () => {

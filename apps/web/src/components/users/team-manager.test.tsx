@@ -59,7 +59,7 @@ const LINK = {
   email: 'nuevo@example.test',
   expiresAt: '2026-12-31T15:00:00.000Z',
   token: 'tok',
-  link: 'https://app.example.test/auth/accept-invitation?token=tok',
+  link: 'https://app.example.test/auth/accept-invitation#t=tok',
   emailQueued: false,
 };
 
@@ -349,4 +349,24 @@ describe('TeamManager', () => {
     expect(await screen.findByText(/El servidor tuvo un problema/)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
+
+  it('CP-3661 — revoca una invitación pendiente con confirmación y la saca de la lista', async () => {
+    const { user, table } = await setup();
+    const row = table().getAllByText('nuevo@example.test')[0].closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Revocar invitación' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/El enlace de nuevo@example.test deja de servir/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Revocar' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Invitación revocada'));
+    expect(apiClient.mock.calls.find(([p]) => p === '/users/invitations/i1/revoke')![1].method).toBe('POST');
+  });
+
+  it('CP-3661 — cancelar la confirmación no revoca', async () => {
+    const { user, table } = await setup();
+    const row = table().getAllByText('nuevo@example.test')[0].closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Revocar invitación' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    expect(apiClient.mock.calls.some(([p]) => p === '/users/invitations/i1/revoke')).toBe(false);
+  });
 });
+
