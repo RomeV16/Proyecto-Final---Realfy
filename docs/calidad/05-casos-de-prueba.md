@@ -2961,7 +2961,7 @@ Banda CP-3310 a CP-3349 (todos usados) y CP-3450 a CP-3469 (usados CP-3450 a CP-
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 
-Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3764). Origen: el 1 de diciembre a las 0 UTC el pipeline de `main` quedó en rojo en tres pruebas e2e que daban por futura una fecha fija o armaban el mes con la hora de la máquina (DEF-678); dos de ellas mostraban además que el panel y las reglas vigentes de un contrato tomaban el día de UTC y no el de Buenos Aires (DEF-676, DEF-677). Los casos fijan el reloj con `jest.useFakeTimers` a la 1 y a las 4 UTC del 1 de diciembre: a la 1 en Buenos Aires todavía es 30 de noviembre.
+Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3764 y CP-3766). Origen: el 1 de diciembre a las 0 UTC el pipeline de `main` quedó en rojo en tres pruebas e2e que daban por futura una fecha fija o armaban el mes con la hora de la máquina (DEF-678); dos de ellas mostraban además que el panel y las reglas vigentes de un contrato tomaban el día de UTC y no el de Buenos Aires (DEF-676, DEF-677). Los casos fijan el reloj con `jest.useFakeTimers` a la 1 y a las 4 UTC del 1 de diciembre: a la 1 en Buenos Aires todavía es 30 de noviembre.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2970,3 +2970,4 @@ Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3764). Origen: el 1 de diciembre a 
 | CP-3762 | Serie del panel la noche del 31 de diciembre | con el reloj en 2027-01-01T02:30Z, el último mes es diciembre de 2026 | `modules/dashboard/dashboard-calculations.spec.ts::CP-3762` | verde (1 dic, local) |
 | CP-3763 | Reglas vigentes sin fecha a la 1 UTC del día 1 | `GET /contracts/:id/terms` sin `at` busca la versión vigente al 30/11 (`at` = 2026-11-30): un convenio desde el 1/12 todavía no rige | `modules/contracts/contract-rules.service.spec.ts::CP-3763` | verde (1 dic, local) |
 | CP-3764 | Reglas vigentes sin fecha a las 4 UTC del día 1 | la versión vigente se busca al 1/12 | `modules/contracts/contract-rules.service.spec.ts::CP-3764` | verde (1 dic, local) |
+| CP-3766 | Cierre del mes como instante | con el reloj en 2026-12-01T01:00Z, noviembre cierra a las 2026-11-30T23:59:59.999Z para las fechas sin hora y a las 2026-12-01T02:59:59.999Z (medianoche de Buenos Aires) para los instantes: un contrato cerrado el 30/11 a las 22 ya no ocupa noviembre (CP-3015 con el reloj fijo) | `modules/dashboard/dashboard-calculations.spec.ts::CP-3766` | verde (1 dic, local) |

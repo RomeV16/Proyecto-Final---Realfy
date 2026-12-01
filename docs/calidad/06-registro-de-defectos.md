@@ -495,7 +495,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-574 | Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada | Media | — | CP-3102, CP-3117, CP-3124 | — | Corregido (30 nov) |
 | DEF-646 | Eliminar una plantilla de contrato, una plantilla de correo o un envío programado los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3580, CP-3583, CP-3584, CP-3585 | — | Corregido (30 nov) |
 | DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
-| DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762 | — | Corregido (1 dic) |
+| DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
 
@@ -6632,9 +6632,9 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** baja (tres horas por mes, solo lectura).
 - **Resultado obtenido:** a las 0:25 UTC del 1 de diciembre (21:25 del 30 de noviembre en Buenos Aires) la serie terminaba en diciembre y contaba como ocupado un contrato que empieza el 1 de diciembre.
 - **Causa raíz:** `buildMonthRange` tomaba el mes con `getUTCMonth()` del instante, no del día de Buenos Aires.
-- **Corrección:** el mes actual sale de `todayInAR` (el mismo día que usan las tarjetas de vencimientos y cobranza del panel).
-- **Prueba de regresión:** CP-3760 a CP-3762.
-- **Evidencia rojo/verde:** CP-3760 y CP-3762 fallaron contra el código anterior y pasan con la corrección; la e2e del contrato que todavía no empezó, con la prueba ya corregida, falló a las 0:25 UTC contra el código anterior y pasa con la corrección. Ejecutado en local (1 dic).
+- **Corrección:** el mes actual sale de `todayInAR` (el mismo día que usan las tarjetas de vencimientos y cobranza del panel). Los instantes de la ocupación (el cierre del contrato y el alta de la operación) se comparan con el fin del mes en Buenos Aires (medianoche UTC-3) y no con el de UTC: con solo el mes corregido, un contrato entregado y cerrado el 30/11 a las 22 seguía ocupando noviembre (CP-3015 falló así en el pipeline a las 0 UTC del 1 de diciembre).
+- **Prueba de regresión:** CP-3760 a CP-3762, CP-3766 y CP-3015.
+- **Evidencia rojo/verde:** CP-3760 y CP-3762 fallaron contra el código anterior y pasan con la corrección; la e2e del contrato que todavía no empezó, con la prueba ya corregida, falló a las 0:25 UTC contra el código anterior y pasa con la corrección. CP-3015 con `Date` fijo en 2026-12-01T01:00Z falló (100 en lugar de 0) con solo el mes corregido y pasa con el cierre en Buenos Aires; CP-3766 no compilaba sin `eomInstant`. Las diez suites e2e que consultan el panel pasan con ese reloj y a las 0:57 UTC reales. Ejecutado en local (1 dic).
 
 ## DEF-677 — Sin fecha, las reglas vigentes de un contrato se leen al instante UTC
 
