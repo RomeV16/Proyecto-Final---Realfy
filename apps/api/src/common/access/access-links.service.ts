@@ -1,6 +1,13 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import {
   CompleteAccessSchema,
   MessageChannel,
@@ -14,6 +21,7 @@ import { CommonEmailService } from '../email/common-email.service';
 import { OutboxService, TRANSACTIONAL_RELATED_TYPE } from '../messaging/outbox.service';
 import { parseOrThrow } from '../validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../auth/login-email';
+import { lockEmail } from '../auth/email-lock';
 import {
   buildWebLink,
   expiryFromNow,
@@ -28,6 +36,17 @@ const ACTIVATE_PATH = '/activar';
 
 const BCRYPT_ROUNDS = 12;
 
+/** Envíos por correo que admite un mismo enlace (el primero y los reenvíos). Pasado el tope hay que revocarlo y emitir otro. */
+export const MAX_SENDS_PER_LINK = 5;
+
+/** Invitaciones por correo que una inmobiliaria puede mandar en 24 horas, salvo que `ACCESS_LINK_DAILY_SEND_LIMIT` diga otra cosa. */
+export const DEFAULT_DAILY_SENDS_PER_TENANT = 50;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const tooMany = (error: string, message: string) =>
+  new HttpException({ error, message }, HttpStatus.TOO_MANY_REQUESTS);
+
 export interface AccessLinkRow {
   id: string;
   tenantId: string;
@@ -38,6 +57,7 @@ export interface AccessLinkRow {
   expiresAt: Date;
   usedAt: Date | null;
   revokedAt: Date | null;
+  sendCount: number;
 }
 
 /** Un enlace de acceso recién emitido o rotado: la fila y el token en claro (que no se guarda). */
@@ -100,6 +120,30 @@ export class AccessLinksService {
     );
   }
 
+  /** Tope diario de envíos por inmobiliaria: `ACCESS_LINK_DAILY_SEND_LIMIT` (por defecto 50). */
+  private dailyLimit(): number {
+    const raw = Number(this.config.get<string>('ACCESS_LINK_DAILY_SEND_LIMIT'));
+    return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_DAILY_SENDS_PER_TENANT;
+  }
+
+  /**
+   * Antes de emitir o rotar para mandar: la inmobiliaria no pasó su tope de las últimas 24 horas (se cuentan los correos
+   * encolados, también los cancelados) y, si ya hay un enlace, tampoco el suyo. El correo de este canal sale aunque el
+   * modo de mensajes esté apagado, así que el tope es lo que impide usarlo para mandar correo a cualquiera.
+   */
+  async assertCanSend(link?: { sendCount: number } | null): Promise<void> {
+    if (link && link.sendCount >= MAX_SENDS_PER_LINK) {
+      throw tooMany('ACCESS_LINK_SEND_LIMIT', 'This invitation was already sent too many times: revoke it and invite again');
+    }
+    const since = new Date(Date.now() - DAY_MS);
+    const sent = await this.prisma.client.messageOutbox.count({
+      where: { relatedType: TRANSACTIONAL_RELATED_TYPE, templateKey: 'user_invitation', createdAt: { gte: since } },
+    });
+    if (sent >= this.dailyLimit()) {
+      throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
+    }
+  }
+
   /** Las invitaciones del equipo abiertas (sin usar ni revocar) de la inmobiliaria del pedido. */
   listOpenStaff() {
     return this.prisma.client.accessLink.findMany({
@@ -112,12 +156,16 @@ export class AccessLinksService {
    * Emite la invitación del equipo. Una sola abierta por correo: si hay una vigente es un conflicto; si venció se
    * reutiliza rotando el token (y con los roles nuevos), en vez de duplicarla.
    */
-  async issueStaff(input: { tenantId: string; actorId: string; email: string; roles: UserRole[] }): Promise<IssuedAccessLink> {
+  async issueStaff(
+    input: { tenantId: string; actorId: string; email: string; roles: UserRole[] },
+    options: { forSend?: boolean } = {},
+  ): Promise<IssuedAccessLink> {
     const email = normalizeLoginEmail(input.email);
     const open = await this.prisma.client.accessLink.findFirst({
       where: { purpose: 'StaffInvitation', email, usedAt: null, revokedAt: null },
     });
     if (open && open.expiresAt.getTime() > Date.now()) throw alreadyPending();
+    if (options.forSend) await this.assertCanSend(open);
     const { token, tokenHash } = generateOneTimeToken();
     const expiresAt = expiryFromNow(INVITATION_TTL_MS);
     try {
@@ -157,8 +205,9 @@ export class AccessLinksService {
    * Rota el token (el anterior deja de servir, también el del correo que todavía no salió) y renueva el plazo.
    * Condicionada a que siga abierta: si se usó o se revocó entre la lectura y la escritura, no rota.
    */
-  async rotate(id: string): Promise<IssuedAccessLink> {
+  async rotate(id: string, options: { forSend?: boolean } = {}): Promise<IssuedAccessLink> {
     const row = await this.findOpen(id);
+    if (options.forSend) await this.assertCanSend(row);
     const { token, tokenHash } = generateOneTimeToken();
     const expiresAt = expiryFromNow(INVITATION_TTL_MS);
     const { count } = await this.prisma.client.accessLink.updateMany({
@@ -169,6 +218,26 @@ export class AccessLinksService {
     await this.cancelPendingMessages(row.id, 'LINK_ROTATED');
     this.logger.log(`Access link rotated: accessLinkId=${row.id}`);
     return { link: { ...row, tokenHash, expiresAt }, token, url: this.buildUrl(token) };
+  }
+
+  /**
+   * Revoca de un golpe los enlaces abiertos que creó un usuario al que se le dio de baja o se le quitó Admin: un enlace
+   * emitido por quien ya no puede invitar no sigue sirviendo ni se puede reenviar desde otra cuenta.
+   */
+  async revokeOpenCreatedBy(userId: string, actorId: string): Promise<number> {
+    const open = await this.prisma.client.accessLink.findMany({
+      where: { createdById: userId, purpose: 'StaffInvitation', usedAt: null, revokedAt: null },
+      select: { id: true },
+    });
+    if (open.length === 0) return 0;
+    const ids = open.map((l) => l.id);
+    const { count } = await this.prisma.client.accessLink.updateMany({
+      where: { id: { in: ids }, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date(), revokedById: actorId },
+    });
+    for (const id of ids) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
+    this.logger.log(`Access links revoked with their creator: createdById=${userId} count=${count}`);
+    return count;
   }
 
   /** Revoca el enlace: deja de servir y el correo que todavía no salió se cancela. */
@@ -185,7 +254,8 @@ export class AccessLinksService {
 
   /** Cancela lo que sigue en cola de este enlace y borra el enlace de la bandeja (`vars`). */
   private async cancelPendingMessages(accessLinkId: string, reason: string): Promise<void> {
-    await this.prisma.client.messageOutbox.updateMany({
+    // El id del enlace es único: no depende de la inmobiliaria del pedido (la activación es pública y no tiene ninguna).
+    await this.prisma.baseClient.messageOutbox.updateMany({
       where: {
         relatedType: TRANSACTIONAL_RELATED_TYPE,
         relatedId: accessLinkId,
@@ -224,6 +294,20 @@ export class AccessLinksService {
     } catch (err) {
       this.logger.error(`Access link email not queued: accessLinkId=${link.id} error=${(err as Error).message}`);
       return false;
+    }
+  }
+
+  /** Revoca (sin actor: lo hizo el sistema) el enlace cuyo correo resultó ocupado, y cancela lo que siga en cola. */
+  private async revokeAfterEmailInUse(id: string): Promise<void> {
+    try {
+      await this.prisma.baseClient.accessLink.updateMany({
+        where: { id, usedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.cancelPendingMessages(id, 'EMAIL_IN_USE');
+      this.logger.warn(`Access link revoked, email already in use: accessLinkId=${id}`);
+    } catch (err) {
+      this.logger.error(`Access link not revoked after EMAIL_IN_USE: accessLinkId=${id} error=${(err as Error).message}`);
     }
   }
 
@@ -273,41 +357,49 @@ export class AccessLinksService {
     const email = normalizeLoginEmail(link.email);
     const passwordHash = await bcrypt.hash(body.password, BCRYPT_ROUNDS);
 
-    const user = await this.prisma.baseClient.$transaction(async (tx: any) => {
-      // Dos activaciones del mismo correo (de inmobiliarias distintas) se turnan: la segunda ve la cuenta de la primera.
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:email:${email}`}))::text AS locked`);
-      const now = new Date();
-      const claimed = await tx.accessLink.updateMany({
-        where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
-        data: { usedAt: now },
+    let user;
+    try {
+      user = await this.prisma.baseClient.$transaction(async (tx: any) => {
+        // Dos altas del mismo correo (activaciones o un registro) se turnan: la segunda ve la cuenta de la primera.
+        await lockEmail(tx, email);
+        const now = new Date();
+        // El reclamo exige el token vigente: si se rotó mientras se calculaba el hash, el viejo no sirve.
+        const claimed = await tx.accessLink.updateMany({
+          where: { id: link.id, tokenHash: link.tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) {
+          const current = await tx.accessLink.findUnique({
+            where: { id: link.id },
+            select: { usedAt: true, revokedAt: true, tokenHash: true },
+          });
+          if (current?.revokedAt || current?.tokenHash !== link.tokenHash) throw invalid();
+          this.assertUsable({ usedAt: current?.usedAt ?? null, expiresAt: new Date(0) }, now);
+        }
+        const taken = await tx.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
+        if (taken) {
+          throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
+        }
+        const created = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            firstName: body.firstName,
+            lastName: body.lastName,
+            roles: link.roles,
+            tenantId: link.tenantId,
+          },
+        });
+        await tx.accessLink.update({ where: { id: link.id }, data: { userId: created.id } });
+        return created;
       });
-      if (claimed.count !== 1) {
-        const current = await tx.accessLink.findUnique({ where: { id: link.id }, select: { usedAt: true, revokedAt: true } });
-        if (current?.revokedAt) throw invalid();
-        this.assertUsable({ usedAt: current?.usedAt ?? null, expiresAt: new Date(0) }, now);
+    } catch (err) {
+      // Quien tiene el token no puede probar correos gratis: avisar que el correo está ocupado gasta el enlace.
+      if (err instanceof ConflictException && (err.getResponse() as { error?: string }).error === 'EMAIL_IN_USE') {
+        await this.revokeAfterEmailInUse(link.id);
       }
-      const taken = await tx.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
-      if (taken) {
-        throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
-      }
-      // Un correo, una cuenta: las demás invitaciones abiertas de ese correo (de esta o de otra inmobiliaria) vencen.
-      await tx.accessLink.updateMany({
-        where: { email, purpose: 'StaffInvitation', usedAt: null, revokedAt: null, id: { not: link.id }, expiresAt: { gt: now } },
-        data: { expiresAt: now },
-      });
-      const created = await tx.user.create({
-        data: {
-          email,
-          passwordHash,
-          firstName: body.firstName,
-          lastName: body.lastName,
-          roles: link.roles,
-          tenantId: link.tenantId,
-        },
-      });
-      await tx.accessLink.update({ where: { id: link.id }, data: { userId: created.id } });
-      return created;
-    });
+      throw err;
+    }
 
     this.logger.log(`Access link completed: accessLinkId=${link.id} userId=${user.id} tenantId=${link.tenantId}`);
     return user as {

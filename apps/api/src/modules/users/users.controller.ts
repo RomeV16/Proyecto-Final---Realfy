@@ -12,7 +12,7 @@ import { UsersService } from './users.service';
 import { PasswordResetService } from '../auth/password-reset.service';
 import { Public } from '../../common/auth/public.decorator';
 import { Roles } from '../../common/auth/roles.decorator';
-import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
+import { CREDENTIALS_THROTTLE, INVITE_THROTTLE } from '../../common/auth/credentials-throttle';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
@@ -38,6 +38,7 @@ export class UsersController {
    * trae el enlace de aceptación para compartirlo a mano.
    */
   @Roles(...ADMIN_ONLY)
+  @Throttle(INVITE_THROTTLE)
   @Post('invite')
   async invite(@Body() body: Record<string, unknown>) {
     return this.usersService.invite(body);
@@ -111,6 +112,7 @@ export class UsersController {
   /** POST /users/invitations/:id/resend — rota el token y manda el correo de nuevo. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('invitation-resend')
+  @Throttle(INVITE_THROTTLE)
   @Post('invitations/:id/resend')
   @HttpCode(200)
   async resendInvitationById(@Param('id') id: string) {
@@ -120,6 +122,7 @@ export class UsersController {
   /** POST /users/invitations/:id/link — «Copiar enlace»: rota sin mandar y devuelve el enlace una vez. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('invitation-link')
+  @Throttle(INVITE_THROTTLE)
   @Post('invitations/:id/link')
   @HttpCode(200)
   async invitationLink(@Param('id') id: string) {
@@ -129,6 +132,7 @@ export class UsersController {
   /** POST /users/:id/invitation/resend (alias de `invitations/:id/resend`) — `:id` es el de la invitación pendiente. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('invitation-resend')
+  @Throttle(INVITE_THROTTLE)
   @Post(':id/invitation/resend')
   async resendInvitation(@Param('id') id: string) {
     return this.usersService.resendInvitation(id);

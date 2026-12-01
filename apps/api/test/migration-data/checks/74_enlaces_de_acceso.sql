@@ -1,7 +1,7 @@
 -- migracion: 20261201160500_enlaces_de_acceso
 -- Las invitaciones del equipo pendientes pasan a `access_links` con el mismo id y el mismo hash (los enlaces ya mandados
 -- siguen sirviendo); una por correo e inmobiliaria, la más nueva; ni la aceptada ni la revocada. La tabla vieja no se
--- toca. Los mensajes en cola apuntan al enlace nuevo. Los correos del equipo pasan a minúsculas salvo donde chocan.
+-- toca. Los mensajes que seguían en cola se cancelan (no se mandan por el despliegue). Los correos del equipo pasan a minúsculas salvo donde chocan.
 SELECT 'enlace de la semilla mal copiado' AS problema, e.id AS detalle
 FROM (VALUES
   ('inv-rol-pendiente', 'pendiente@ejemplo.invalid',      'hash-ficticio-pendiente'),
@@ -41,17 +41,17 @@ WHERE "id" LIKE 'inv-enl-%' OR "id" LIKE 'inv-rol-%'
 HAVING count(*) <> 6
 
 UNION ALL
--- Los mensajes de la cola pasan a apuntar al enlace; el ya enviado no se toca.
-SELECT 'mensaje pendiente sin reapuntar', m."id"
+-- Los mensajes de la cola vieja se cancelan sin enlace en `vars`: nada sale por el despliegue.
+SELECT 'mensaje pendiente no cancelado', m."id"
 FROM "message_outbox" m
 WHERE m."id" = 'msg-enl-pendiente'
-  AND (m."relatedType" <> 'AccessLink' OR m."relatedId" <> 'inv-enl-nueva' OR m."idempotencyKey" <> 'AccessLink:inv-enl-nueva:0123456789abcdef')
+  AND (m."status" <> 'Cancelled' OR m."statusReason" <> 'NOT_SENT_AT_DEPLOY' OR m."vars" <> '{}'::jsonb OR m."nextAttemptAt" IS NOT NULL)
 
 UNION ALL
 SELECT 'mensaje enviado tocado', m."id"
 FROM "message_outbox" m
 WHERE m."id" = 'msg-enl-enviado'
-  AND (m."relatedType" <> 'UserInvitation' OR m."idempotencyKey" <> 'UserInvitation:inv-enl-vieja:fedcba9876543210')
+  AND (m."status" <> 'Sent' OR m."relatedType" <> 'UserInvitation' OR m."idempotencyKey" <> 'UserInvitation:inv-enl-vieja:fedcba9876543210')
 
 UNION ALL
 -- Correos del equipo en minúsculas, salvo el par que chocaba entre inmobiliarias (se resuelve a mano).

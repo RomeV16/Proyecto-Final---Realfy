@@ -205,7 +205,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       await http().post('/api/auth/login').send({ email: a.admin.user.email, password: 'ClaveNueva123' }).expect(200);
     });
 
-    it('CP-2989 — aceptar la invitación de un correo vence las demás pendientes de ese correo (también las de otra inmobiliaria)', async () => {
+    it('CP-2989 — aceptar la invitación de un correo no vence las de otra inmobiliaria: al activarla, el correo ocupado responde 409 y el listado no revela nada', async () => {
       const a = await agency('inv-equipo-a');
       const b = await agency('inv-equipo-b');
       const email = 'nueva-integrante@pendientes.test';
@@ -213,16 +213,14 @@ describe('Pendientes del despliegue (e2e)', () => {
       const fromB = await http().post('/api/users/invite').set(b.auth).send({ email, role: 'Gerente' }).expect(201);
       const body = { password: 'ClaveNueva123', firstName: 'Nueva', lastName: 'Integrante' };
       await http().post('/api/users/accept-invitation').send({ ...body, token: fromA.body.token }).expect(201);
-      const other = await http().post('/api/users/accept-invitation').send({ ...body, token: fromB.body.token }).expect(400);
-      expect(other.body.error).toBe('ACCESS_LINK_EXPIRED');
-      const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: fromB.body.id } });
-      expect(row.usedAt).toBeNull();
-      expect(row.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
-      // CP-3008 / CP-4030: la otra inmobiliaria ve que venció, pero no el motivo "correo ya registrado": la cuenta es de otra
-      // inmobiliaria y no puede averiguarlo.
       const team = (await http().get('/api/users').set(b.auth).expect(200)).body;
       const list = Array.isArray(team) ? team : (team.items ?? team.members ?? []);
-      expect(list.find((m: any) => m.id === fromB.body.id)).toMatchObject({ invitationExpired: true, invitationExpiredReason: null });
+      // CP-3008 / CP-4030 / CP-4129: la otra inmobiliaria no ve ningún cambio por una cuenta ajena.
+      expect(list.find((m: any) => m.id === fromB.body.id)).toMatchObject({ invitationExpired: false, invitationExpiredReason: null });
+      const other = await http().post('/api/users/accept-invitation').send({ ...body, token: fromB.body.token }).expect(409);
+      expect(other.body.error).toBe('EMAIL_IN_USE');
+      const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: fromB.body.id } });
+      expect(row.usedAt).toBeNull();
     });
   });
 

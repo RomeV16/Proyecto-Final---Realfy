@@ -212,7 +212,7 @@ export class UsersService {
       });
     }
 
-    const issued = await this.access.issueStaff({ tenantId, actorId: userId, email, roles: validated.roles });
+    const issued = await this.access.issueStaff({ tenantId, actorId: userId, email, roles: validated.roles }, { forSend: true });
     const emailQueued = await this.access.send(issued, userId);
     this.logger.log(`User invited: invitationId=${issued.link.id} roles=${validated.roles.join(',')}`);
     return this.shareable(issued, emailQueued);
@@ -231,7 +231,7 @@ export class UsersService {
   /** Reenvío: rota el token (el anterior deja de servir) y renueva el plazo. */
   async resendInvitation(invitationId: string): Promise<InvitationLink> {
     const { userId } = this.requireAdminContext();
-    const issued = await this.access.rotate(invitationId);
+    const issued = await this.access.rotate(invitationId, { forSend: true });
     const emailQueued = await this.access.send(issued, userId);
     this.logger.log(`Invitation resent: invitationId=${invitationId}`);
     return this.shareable(issued, emailQueued);
@@ -386,6 +386,10 @@ export class UsersService {
       return { before: current, updated: saved, changed: true };
     });
 
+    // Quien deja de ser Admin ya no puede invitar: lo que invitó deja de servir.
+    if (changed && before.includes(UserRole.Admin) && !roles.includes(UserRole.Admin)) {
+      await this.access.revokeOpenCreatedBy(userId, this.tenantContext.getUserId() ?? userId);
+    }
     if (changed) this.logger.log(`User roles updated: userId=${userId} from=${before.join(',')} to=${roles.join(',')}`);
     return { id: updated.id, email: updated.email, ...rolesView(updated.roles) };
   }
@@ -408,6 +412,8 @@ export class UsersService {
       where: { userId },
       data: { isRevoked: true },
     });
+    // Lo que invitó sigue sin servir: las invitaciones abiertas que creó se revocan.
+    await this.access.revokeOpenCreatedBy(userId, this.tenantContext.getUserId() ?? userId);
 
     this.logger.log(`User deactivated: userId=${userId}`);
     return { id: updated.id, email: updated.email, isActive: updated.isActive };

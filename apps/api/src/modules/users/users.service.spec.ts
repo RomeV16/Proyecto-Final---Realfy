@@ -65,6 +65,7 @@ function build(opts: { role?: UserRole; emailQueued?: boolean } = {}) {
     issueStaff: jest.fn().mockResolvedValue(issued),
     rotate: jest.fn().mockResolvedValue(issued),
     revoke: jest.fn().mockResolvedValue(undefined),
+    revokeOpenCreatedBy: jest.fn().mockResolvedValue(0),
     send: jest.fn().mockResolvedValue(opts.emailQueued ?? false),
     completeStaff: jest
       .fn()
@@ -110,7 +111,7 @@ describe('UsersService', () => {
     it('devuelve el enlace solo si el correo no pudo salir, y el token no vuelve si salió', async () => {
       const { service, access } = build();
       const res = await service.invite({ email: 'N@x.com', role: 'Ventas' });
-      expect(access.issueStaff).toHaveBeenCalledWith({ tenantId: 't1', actorId: 'me', email: 'n@x.com', roles: ['Ventas'] });
+      expect(access.issueStaff).toHaveBeenCalledWith({ tenantId: 't1', actorId: 'me', email: 'n@x.com', roles: ['Ventas'] }, { forSend: true });
       expect(res).toMatchObject({ id: 'inv-1', emailQueued: false, token: 'tok-en-claro', link: 'https://app.example.com/activar#t=tok-en-claro' });
       expect(new Date(res.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86400000);
 
@@ -170,7 +171,7 @@ describe('UsersService', () => {
     it('reenvía: rota, manda el correo y no devuelve el secreto si salió', async () => {
       const { service, access } = build({ emailQueued: true });
       const res = await service.resendInvitation('inv-1');
-      expect(access.rotate).toHaveBeenCalledWith('inv-1');
+      expect(access.rotate).toHaveBeenCalledWith('inv-1', { forSend: true });
       expect(access.send).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-en-claro' }), 'me');
       expect(res.emailQueued).toBe(true);
       expect(res).not.toHaveProperty('link');

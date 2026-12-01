@@ -1,3 +1,4 @@
+import { lockEmail } from '../../common/auth/email-lock';
 import {
   Injectable,
   UnauthorizedException,
@@ -94,6 +95,15 @@ export class AuthService {
       for (let attempt = 0; attempt < SLUG_ATTEMPTS && !result; attempt++) {
         try {
           result = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            // Mismo cerrojo que la activación de una invitación: dos altas del mismo correo se turnan.
+            await lockEmail(tx, normalizeLoginEmail(email));
+            const taken = await tx.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
+            if (taken) {
+              throw new ConflictException({
+                error: 'EMAIL_EXISTS',
+                message: 'An account with this email already exists',
+              });
+            }
             const slug = registrationSlug(tenantName);
             const tenant = await tx.tenant.create({
               data: {
