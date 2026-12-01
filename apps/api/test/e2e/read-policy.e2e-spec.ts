@@ -81,15 +81,16 @@ describe('Política de lectura por rol (e2e)', () => {
   const policy = (overrides: Record<string, UserRole[]>) => ({ ...DEFAULT_READ_POLICY, ...overrides });
 
   describe('política por defecto', () => {
-    it('CP-258 — sin configurar, cada rol lee como antes y nada se enmascara', async () => {
+    it('CP-258 — sin configurar, cada rol lee como antes salvo el DNI, el CUIT y los archivos de documentos (Admin y Gerente)', async () => {
       const { tokens } = await agency('default');
       const personId = await personWithData(tokens[UserRole.Admin]);
 
       for (const role of ALL_ROLES) {
         const person = await get(tokens[role], `/persons/${personId}`);
         expect(person.status).toBe(200);
-        expect(person.body.dni).toBe('00000001');
-        expect(person.body.cuit).toBe('20-12345678-6');
+        const documents = role === UserRole.Admin || role === UserRole.Gerente;
+        expect([role, person.body.dni]).toEqual([role, documents ? '00000001' : null]);
+        expect([role, person.body.cuit]).toEqual([role, documents ? '20-12345678-6' : null]);
 
         const accounts = await get(tokens[role], `/persons/${personId}/bank-accounts`);
         expect(accounts.status).toBe(200);
@@ -107,15 +108,110 @@ describe('Política de lectura por rol (e2e)', () => {
 
         const access = await get(tokens[role], '/tenants/me/read-access').expect(200);
         expect(access.body.role).toBe(role);
-        // Todo como antes, salvo los archivos de documentos de personas (ADR-0024): por defecto, Admin y Gerente.
-        const { 'persons.files': files, ...rest } = access.body.resources as Record<string, boolean>;
+        const { 'persons.files': files, 'persons.document': document, ...rest } = access.body.resources as Record<string, boolean>;
         expect(Object.values(rest).every(Boolean)).toBe(true);
-        expect([role, files]).toEqual([role, role === UserRole.Admin || role === UserRole.Gerente]);
+        expect([role, files]).toEqual([role, documents]);
+        expect([role, document]).toEqual([role, documents]);
         expect(Object.keys(access.body.resources)).toEqual([...READ_RESOURCES]);
       }
 
       const stored = await get(tokens[UserRole.Admin], '/tenants/me/read-policy').expect(200);
       expect(stored.body).toEqual(DEFAULT_READ_POLICY);
+    });
+
+    it('CP-4302 — con la política por defecto Ventas no recibe el DNI ni el CUIT en la lista, y Admin y Gerente sí', async () => {
+      const { tokens } = await agency('lista-defecto');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      for (const role of [UserRole.Ventas, UserRole.Liquidaciones, UserRole.Marketing, UserRole.Soporte, UserRole.Lectura]) {
+        const list = await get(tokens[role], '/persons').expect(200);
+        const row = list.body.items.find((p: { id: string }) => p.id === personId);
+        expect([role, row.dni, row.cuit]).toEqual([role, null, null]);
+      }
+      const admin = await get(tokens[UserRole.Gerente], '/persons').expect(200);
+      expect(admin.body.items.find((p: { id: string }) => p.id === personId)).toMatchObject({ dni: '00000001', cuit: '20-12345678-6' });
+    });
+
+    it('CP-4303 — una política guardada que ya listaba a Ventas se respeta: el valor por defecto nuevo no la toca', async () => {
+      const { tokens } = await agency('guardada-abierta');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      await put(tokens[UserRole.Admin], policy({ 'persons.document': ALL_ROLES })).expect(200);
+      const ventas = await get(tokens[UserRole.Ventas], `/persons/${personId}`).expect(200);
+      expect(ventas.body).toMatchObject({ dni: '00000001', cuit: '20-12345678-6' });
+    });
+
+    it('CP-4304 — Ventas edita la dirección de una persona con DNI y el DNI queda igual; repetir el mismo valor tampoco lo toca', async () => {
+      const { tokens } = await agency('ventas-edita');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      const patch = (body: object) =>
+        request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Ventas])).send(body);
+      await patch({ address: 'Calle Falsa 123' }).expect(200);
+      await patch({ address: 'Calle Falsa 124', dni: '00.000.001', cuit: '20123456786' }).expect(200);
+      const stored = await prisma.baseClient.person.findUnique({ where: { id: personId } });
+      expect(stored).toMatchObject({ address: 'Calle Falsa 124', dni: '00000001', cuit: '20-12345678-6' });
+    });
+
+    it('CP-4305 — Ventas no puede borrar ni cambiar el DNI o el CUIT cargado: 403 DOCUMENT_READ_REQUIRED y no se guarda nada', async () => {
+      const { tokens } = await agency('ventas-bloqueada');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      const patch = (body: object) =>
+        request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Ventas])).send(body);
+      for (const body of [{ dni: null }, { dni: '' }, { dni: '00000002' }, { cuit: null }, { cuit: '20-11111111-2' }, { address: 'X', dni: '99999999' }]) {
+        const res = await patch(body);
+        expect([JSON.stringify(body), res.status, res.body.error]).toEqual([JSON.stringify(body), 403, 'DOCUMENT_READ_REQUIRED']);
+      }
+      const stored = await prisma.baseClient.person.findUnique({ where: { id: personId } });
+      expect(stored).toMatchObject({ dni: '00000001', cuit: '20-12345678-6', address: null });
+      // Un Gerente (lee documentos) sí puede cambiarlo.
+      await request(app.getHttpServer()).patch(`/api/persons/${personId}`).set(auth(tokens[UserRole.Gerente])).send({ dni: '00000002' }).expect(200);
+    });
+
+    it('CP-4306 — Ventas puede cargar un DNI en una ficha que no lo tiene; vacío no cambia nada', async () => {
+      const { tokens } = await agency('ventas-carga');
+      const created = await request(app.getHttpServer())
+        .post('/api/persons')
+        .set(auth(tokens[UserRole.Ventas]))
+        .send({ firstName: 'Luis', lastName: 'Sinpapeles' })
+        .expect(201);
+      const patch = (body: object) =>
+        request(app.getHttpServer()).patch(`/api/persons/${created.body.id}`).set(auth(tokens[UserRole.Ventas])).send(body);
+      await patch({ dni: null, cuit: '' }).expect(200);
+      await patch({ dni: '30111222' }).expect(200);
+      const stored = await prisma.baseClient.person.findUnique({ where: { id: created.body.id } });
+      expect(stored?.dni).toBe('30111222');
+      await patch({ dni: '30111223' }).expect(403);
+    });
+
+    it('CP-4307 — lo mismo vale para el proveedor: Ventas no cambia ni borra el CUIT cargado', async () => {
+      const { tokens } = await agency('ventas-proveedor');
+      const created = await request(app.getHttpServer())
+        .post('/api/providers')
+        .set(auth(tokens[UserRole.Admin]))
+        .send({ firstName: 'Pedro', lastName: 'Plomero', cuit: '20-12345678-6', rubros: ['Plomería'], coverageZones: ['CABA'] })
+        .expect(201);
+      const patch = (body: object) =>
+        request(app.getHttpServer()).patch(`/api/providers/${created.body.id}`).set(auth(tokens[UserRole.Ventas])).send(body);
+      await patch({ cuit: null }).expect(403);
+      await patch({ cuit: '20-11111111-2' }).expect(403);
+      await patch({ notes: 'Nota', cuit: '20123456786' }).expect(200);
+      const stored = await prisma.baseClient.person.findUnique({ where: { id: created.body.id } });
+      expect(stored?.cuit).toBe('20-12345678-6');
+    });
+
+    it('CP-4308 — la exportación de personas de Ventas sale sin la columna CUIT y la de Gerente la trae', async () => {
+      const { tokens } = await agency('exporta');
+      await personWithData(tokens[UserRole.Admin]);
+      const csv = (token: string) =>
+        request(app.getHttpServer()).get('/api/persons/export/csv').set(auth(token)).buffer(true).parse((res, cb) => {
+          let data = '';
+          res.on('data', (c: Buffer) => (data += c.toString('utf8')));
+          res.on('end', () => cb(null, data));
+        });
+      const ventas = await csv(tokens[UserRole.Ventas]).expect(200);
+      expect(String(ventas.body).split('\n')[0]).not.toContain('CUIT');
+      expect(String(ventas.body)).not.toContain('20-12345678-6');
+      const gerente = await csv(tokens[UserRole.Gerente]).expect(200);
+      expect(String(gerente.body).split('\n')[0]).toContain('CUIT');
+      expect(String(gerente.body)).toContain('20-12345678-6');
     });
   });
 
@@ -137,7 +233,7 @@ describe('Política de lectura por rol (e2e)', () => {
 
       const access = await get(tokens[UserRole.Ventas], '/tenants/me/read-access').expect(200);
       expect(access.body.resources['persons.bankAccounts']).toBe(false);
-      expect(access.body.resources['persons.document']).toBe(true);
+      expect(access.body.resources['persons.document']).toBe(false);
     });
 
     it('CP-260 — documentos y datos bancarios se enmascaran sin rechazar la persona', async () => {
@@ -267,7 +363,8 @@ describe('Política de lectura por rol (e2e)', () => {
       await get(a.tokens[UserRole.Ventas], `/persons/${personA}/bank-accounts`).expect(403);
       await get(b.tokens[UserRole.Ventas], `/persons/${personB}/bank-accounts`).expect(200);
       const b2 = await get(b.tokens[UserRole.Ventas], `/persons/${personB}`).expect(200);
-      expect(b2.body.dni).toBe('00000001');
+      expect(b2.body.dni).toBeNull();
+      expect((await get(b.tokens[UserRole.Gerente], `/persons/${personB}`).expect(200)).body.dni).toBe('00000001');
 
       const bPolicy = await get(b.tokens[UserRole.Admin], '/tenants/me/read-policy').expect(200);
       expect(bPolicy.body).toEqual(DEFAULT_READ_POLICY);

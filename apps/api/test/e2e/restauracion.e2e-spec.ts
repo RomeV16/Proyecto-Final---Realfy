@@ -930,7 +930,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect((await raw.person.findUniqueOrThrow({ where: { id: keep.id } })).dni).toBe('30111222');
   });
 
-  it('CP-3130 — un rol al que la política le oculta los documentos no borra a ciegas el DNI ni el CUIT al editar; sí puede escribir uno nuevo, y quien los ve los borra', async () => {
+  it('CP-3130 — un rol al que la política le oculta los documentos no borra ni cambia a ciegas el DNI ni el CUIT al editar (403 DOCUMENT_READ_REQUIRED); sí puede cargar uno en una ficha sin él, y quien los ve los borra', async () => {
     const user = await admin('cp3130');
     const token = user.accessToken;
     const tenantId = user.user.tenantId as string;
@@ -941,16 +941,22 @@ describe('Restauración de eliminados (e2e)', () => {
 
     const p = await persona(token, 'Documentada', { dni: '28999888', cuit: '20123456786' });
     const prov = await proveedor(token, 'Documentado', { cuit: '20111111112', dni: '27333444' });
-    for (const body of [{ cuit: '' }, { cuit: null, dni: null }, { dni: '' }]) {
-      await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', ...body }).expect(200);
-      await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado', ...body }).expect(200);
+    // Regla 22: vaciar o cambiar un documento ya cargado sin poder leerlo es 403; repetir el mismo valor no cambia nada.
+    for (const body of [{ cuit: '' }, { cuit: null, dni: null }, { dni: '' }, { dni: '30111222' }]) {
+      const person = await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', ...body });
+      expect([person.status, person.body.error]).toEqual([403, 'DOCUMENT_READ_REQUIRED']);
+      const provider = await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado', ...body });
+      expect([provider.status, provider.body.error]).toEqual([403, 'DOCUMENT_READ_REQUIRED']);
     }
+    await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', dni: '28.999.888' }).expect(200);
+    await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado' }).expect(200);
     expect(await raw.person.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ dni: '28999888', cuit: '20-12345678-6', notes: 'editada' });
     expect(await raw.person.findUniqueOrThrow({ where: { id: prov.id } })).toMatchObject({ dni: '27333444', cuit: '20-11111111-2' });
 
-    // Un valor nuevo sí se escribe, como antes.
-    await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ dni: '30111222' }).expect(200);
-    expect((await raw.person.findUniqueOrThrow({ where: { id: p.id } })).dni).toBe('30111222');
+    // En una ficha sin documento sí se puede escribir uno nuevo.
+    const sinDni = await persona(token, 'Sindni');
+    await http().patch(`/api/persons/${sinDni.id}`).set(auth(ventas)).send({ dni: '30111222' }).expect(200);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: sinDni.id } })).dni).toBe('30111222');
     // Quien ve los documentos los borra como siempre.
     await http().patch(`/api/persons/${p.id}`).set(auth(token)).send({ cuit: null, dni: null }).expect(200);
     expect(await raw.person.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ dni: null, cuit: null });

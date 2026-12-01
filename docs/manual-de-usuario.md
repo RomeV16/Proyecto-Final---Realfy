@@ -422,6 +422,13 @@ Garante, Comprador, Apoderado; se pueden marcar varios). Proveedor e interesado 
 esa lista: se cargan desde *Nuevo proveedor* y desde el embudo. Después, los roles se agregan
 o se quitan en el detalle (`/persons/[id]`).
 
+**Quién ve el DNI y el CUIT.** Por defecto solo el Admin y el Gerente ven el DNI y el CUIT de las
+personas, los proveedores y los interesados; los demás roles ven «Oculto por la política» en la
+ficha y en el formulario de edición. Un rol que no los ve puede cargar el documento en una ficha que
+no lo tiene, pero no puede cambiar ni borrar el que ya está cargado (la pantalla avisa que lo pida a
+un Admin o a un Gerente). La exportación de personas sale sin la columna CUIT. El Admin puede
+cambiarlo en *Configuración → Permisos*; una política ya guardada no se modifica sola.
+
 **Duplicados.** Al cargar o editar una persona, apenas se sale del CUIT, del DNI, del correo o del
 teléfono la pantalla busca si ya hay alguien con ese dato:
 - con el mismo CUIT o DNI (el DNI se compara sin puntos y también contra el que trae un CUIL) no

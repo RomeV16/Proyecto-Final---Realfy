@@ -209,7 +209,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
             label={tForm('cuit')}
             value={values.cuit}
             onChange={(e) => setValues((prev) => ({ ...prev, cuit: formatCuitInput(e.target.value) }))}
-            placeholder={tForm('cuitPlaceholder')}
+            placeholder={mode === 'edit' && !policyLoading && !canReadDocument ? tForm('documentHidden') : tForm('cuitPlaceholder')}
             maxLength={13}
           />
         </div>

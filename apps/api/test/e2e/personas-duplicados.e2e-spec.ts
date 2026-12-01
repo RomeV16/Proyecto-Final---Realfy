@@ -156,6 +156,7 @@ describe('Duplicados de personas (e2e)', () => {
   describe('consulta de coincidencias (CP-3646)', () => {
     it('CP-3646 — POST /persons/match devuelve lo que bloquea y lo que advierte, sin escribir ni auditar', async () => {
       const a = await agency('match');
+      await http().put('/api/tenants/me/read-policy').set(auth(a.admin)).send({ ...DEFAULT_READ_POLICY, 'persons.document': Object.values(UserRole) }).expect(200);
       const ana = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Match', dni: '12345678', email: 'ana@match.test' }).expect(201);
       const before = await prisma.baseClient.auditLog.count({ where: { tenantId: a.tenantId } });
 

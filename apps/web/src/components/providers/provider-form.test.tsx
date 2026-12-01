@@ -44,6 +44,23 @@ describe('ProviderForm', () => {
     readAccess.loading = false;
   });
 
+  it('CP-4312 — al editar sin permiso para ver documentos el CUIT lo dice en el campo y el PATCH no lo incluye', async () => {
+    const user = userEvent.setup({ delay: null });
+    apiClient.mockResolvedValue({});
+    renderEs(
+      <ProviderForm
+        mode="edit"
+        providerId="pv-1"
+        initial={{ firstName: 'A', lastName: 'B', rubros: 'Gas', coverageZones: 'CABA' }}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('CUIT / CUIL')).toHaveAttribute('placeholder', 'Oculto por la política');
+    await user.click(screen.getByRole('button', { name: /Guardar/ }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    expect(sentBody(apiClient.mock.calls, '/providers/pv-1', 'PATCH')).not.toHaveProperty('cuit');
+  });
+
   it('CP-3128 — providerBody no manda vacío al editar el CUIT que la política le oculta al rol; si lo escribe, sí', () => {
     const values = { firstName: 'A', lastName: 'B', email: '', phone: '', cuit: '', rubros: 'Gas', coverageZones: 'CABA', notes: '' };
     expect(providerBody(values, 'edit', false)).not.toHaveProperty('cuit');

@@ -517,6 +517,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Abierto |
 | DEF-706 | El sellado de la auditoría tomaba por ya sellado cualquier `{"$sealed": …}` de la entrada: texto en claro, o un documento entero ilegible | Media | — | CP-3920, CP-3923 | — | Corregido (1 dic) |
 | DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
+| DEF-760 | Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas | Media | — | CP-4300, CP-4302, CP-4305, CP-4306, CP-3130 | — | Corregido (1 dic) |
 
 ---
 
@@ -7202,3 +7203,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el middleware agrega `Content-Security-Policy-Report-Only` con un nonce por pedido (`CSP_MODE=enforce` la pone en vigor) y `/csp-report` recibe y registra las violaciones; `next.config.ts` fija los tres encabezados restantes.
 - **Prueba de regresión:** CP-4320 a CP-4329.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic), con `next build` y un servidor de producción local que respondió los encabezados y el nonce en los scripts.
+
+## DEF-760 — Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4).
+- **Origen:** decisión del responsable de producto: el DNI y el CUIT los leen solo Admin y Gerente.
+- **Casos que lo detectan:** CP-4300, CP-4302, CP-4305, CP-4306, CP-3130.
+- **Severidad:** media.
+- **Resultado obtenido:** sin política guardada, Ventas, Liquidaciones, Marketing, Soporte y Lectura recibían `dni` y `cuit` en las fichas, los contratos, los interesados y la exportación. Además, un rol sin lectura podía mandar un DNI distinto en una edición y el cambio quedaba guardado sin que pudiera ver el original.
+- **Causa raíz:** `persons.document` tenía como valor por defecto todos los roles, y la edición ignoraba los vacíos pero aceptaba cualquier valor sobre un documento ya cargado.
+- **Corrección:** `persons.document` por defecto es Admin y Gerente (una política guardada se respeta); la regla 22 devuelve 403 `DOCUMENT_READ_REQUIRED` a quien no lee y quiere vaciar o cambiar un documento ya cargado; la web muestra «Oculto por la política» y no manda los campos ocultos.
+- **Prueba de regresión:** CP-4300 a CP-4312.
+- **Evidencia rojo/verde:** el valor por defecto anterior hacía fallar CP-4300, CP-4302 y CP-4305. Ejecutado en local (1 dic).

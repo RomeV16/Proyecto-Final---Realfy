@@ -958,7 +958,7 @@ export default function PersonDetailPage() {
                 <div className="space-y-1">
                   <h2 className="text-xl font-bold text-slate-900">{fullName}</h2>
                   {(person.cuit || !canReadDocument) && (
-                    <p className="text-sm text-slate-500 tabular-nums">{person.cuit || '—'}</p>
+                    <p className="text-sm text-slate-500 tabular-nums">{person.cuit || t('form.documentHidden')}</p>
                   )}
                   {person.email && (
                     <p className="text-sm text-slate-600">{person.email}</p>
@@ -1027,7 +1027,7 @@ export default function PersonDetailPage() {
               <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {([
                   ['personType', person.personType ? t(`personTypes.${person.personType}`) : null],
-                  ['dni', person.dni || (canReadDocument ? null : '—')],
+                  ['dni', person.dni || (canReadDocument ? null : t('form.documentHidden'))],
                   ['address', person.address],
                   ['maritalStatus', person.maritalStatus],
                   ['nationality', person.nationality],

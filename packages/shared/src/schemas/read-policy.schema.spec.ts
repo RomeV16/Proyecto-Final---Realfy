@@ -8,9 +8,9 @@ import {
 } from './read-policy.schema';
 
 describe('política de lectura', () => {
-  it('sin configurar, todos los roles leen todos los recursos salvo los archivos de documentos de personas', () => {
+  it('sin configurar, todos los roles leen todos los recursos salvo el DNI y el CUIT y los archivos de documentos de personas', () => {
     const policy = resolveReadPolicy(null);
-    for (const resource of READ_RESOURCES.filter((r) => r !== 'persons.files')) {
+    for (const resource of READ_RESOURCES.filter((r) => r !== 'persons.files' && r !== 'persons.document')) {
       for (const role of Object.values(UserRole)) {
         expect(canReadResource(policy, resource, role)).toBe(true);
       }
@@ -28,8 +28,27 @@ describe('política de lectura', () => {
         role === UserRole.Admin || role === UserRole.Gerente,
       ]);
     }
-    // El resto de los recursos conserva su valor por defecto de siempre: todos los roles.
-    expect(DEFAULT_READ_POLICY['persons.document']).toEqual(Object.values(UserRole));
+    // Los datos bancarios y el resto conservan su valor por defecto de siempre: todos los roles.
+    expect(DEFAULT_READ_POLICY['persons.bankAccounts']).toEqual(Object.values(UserRole));
+  });
+
+  it('CP-4300 — el DNI y el CUIT los leen por defecto solo el Admin y el Gerente', () => {
+    expect(DEFAULT_READ_POLICY['persons.document']).toEqual([UserRole.Admin, UserRole.Gerente]);
+    const policy = resolveReadPolicy(null);
+    for (const role of Object.values(UserRole)) {
+      expect([role, canReadResource(policy, 'persons.document', role)]).toEqual([
+        role,
+        role === UserRole.Admin || role === UserRole.Gerente,
+      ]);
+    }
+  });
+
+  it('CP-4301 — una política guardada que ya listaba a Ventas se respeta, y la que no traía persons.document recibe el nuevo valor', () => {
+    const open = { ...DEFAULT_READ_POLICY, 'persons.document': Object.values(UserRole) };
+    expect(canReadResource(resolveReadPolicy(open), 'persons.document', UserRole.Ventas)).toBe(true);
+    const { 'persons.document': _falta, ...sinDocumento } = open;
+    expect(canReadResource(resolveReadPolicy(sinDocumento), 'persons.document', UserRole.Ventas)).toBe(false);
+    expect(canReadResource(resolveReadPolicy(sinDocumento), 'persons.document', UserRole.Gerente)).toBe(true);
   });
 
   it('CP-3351 — una política guardada antes de que existiera persons.files sigue rigiendo y ese recurso queda en Admin y Gerente', () => {
@@ -64,7 +83,7 @@ describe('política de lectura', () => {
     const policy = resolveReadPolicy(stored);
     expect(canReadResource(policy, 'persons.bankAccounts', UserRole.Ventas)).toBe(false);
     expect(canReadResource(policy, 'persons.bankAccounts', UserRole.Liquidaciones)).toBe(true);
-    expect(canReadResource(policy, 'persons.document', UserRole.Ventas)).toBe(true);
+    expect(canReadResource(policy, 'persons.document', UserRole.Ventas)).toBe(false);
   });
 
   it('exige que Admin siempre pueda leer', () => {
