@@ -21,7 +21,7 @@ function contract(status: string) {
  */
 function setup(status = 'Borrador') {
   const client: any = {
-    contract: { findFirst: jest.fn().mockResolvedValue(contract(status)) },
+    contract: { findFirst: jest.fn().mockResolvedValue(contract(status)), count: jest.fn().mockResolvedValue(0) },
     contractLessor: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(),

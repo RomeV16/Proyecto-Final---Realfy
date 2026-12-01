@@ -65,9 +65,16 @@ export async function assertLessorRefs(
       }
       // Con la cuenta tomada en compartido hasta el fin de la transacción, quitarla a la vez espera o falla.
       if (typeof db.$queryRaw === 'function') {
-        await db.$queryRaw(
+        const locked: unknown[] = await db.$queryRaw(
           Prisma.sql`SELECT id FROM person_bank_accounts WHERE id = ${account.id} AND "tenantId" = ${person.tenantId} AND "deletedAt" IS NULL FOR SHARE`,
         );
+        // Quitada entre la lectura y el cerrojo: la asignación no sigue.
+        if (Array.isArray(locked) && locked.length === 0) {
+          throw new BadRequestException({
+            error: 'BANK_ACCOUNT_DELETED',
+            message: 'The chosen bank account was deleted; choose another one',
+          });
+        }
       }
     }
   }

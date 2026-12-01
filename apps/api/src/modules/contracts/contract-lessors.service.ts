@@ -14,7 +14,8 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { ensureRole } from '../persons/person-roles.service';
 import { getLessorsAt } from './contract-parties';
-import { assertLessorRefs, assertLessorShares } from './lessor-rules';
+import { assertLessorAccountsAlive, assertLessorRefs, assertLessorShares } from './lessor-rules';
+import { OPEN_CONTRACT } from '../../common/errors/assert-person-removable';
 import { assertContractOpen, lockContract, runLocked } from './contract-editable-fields';
 
 const INCLUDE = { person: true, payee: true, bankAccount: true } as const;
@@ -105,6 +106,7 @@ export class ContractLessorsService {
         },
       });
       await ensureRole(tx, validated.personId, PersonRole.Propietario);
+      await this.assertAccountsAliveIfOpen(tx, contractId);
       await this.assertSharesUnlessDraft(tx, contract);
     });
 
@@ -162,6 +164,7 @@ export class ContractLessorsService {
           needsReview: validated.needsReview ?? (validated.payoutPct ? false : current.needsReview),
         },
       });
+      await this.assertAccountsAliveIfOpen(tx, contractId);
       await this.assertSharesUnlessDraft(tx, contract);
     });
 
@@ -243,6 +246,7 @@ export class ContractLessorsService {
         await ensureRole(tx, row.personId, PersonRole.Propietario);
       }
 
+      await this.assertAccountsAliveIfOpen(tx, contractId);
       await assertLessorShares(tx, contract);
 
       const after = await tx.contractLessor.findMany({
@@ -261,6 +265,16 @@ export class ContractLessorsService {
 
     this.logger.log(`Lessors replaced: contractId=${contractId} count=${validated.lessors.length}`);
     return this.list(contractId);
+  }
+
+  /**
+   * En un contrato abierto, un locador que sigue vigente tras el cambio no puede cobrar en una cuenta quitada
+   * (por ejemplo, al mover la fecha de cesión de uno que ya figuraba como terminado).
+   */
+  private async assertAccountsAliveIfOpen(tx: any, contractId: string) {
+    if (await tx.contract.count({ where: { id: contractId, ...OPEN_CONTRACT } })) {
+      await assertLessorAccountsAlive(tx, contractId);
+    }
   }
 
   private async assertSharesUnlessDraft(

@@ -3098,7 +3098,7 @@ Banda CP-3700 a CP-3759 (usados aquí CP-3700 a CP-3710). Origen: plan de elimin
 
 ## Cuentas, poderes y roles quitados: revisión de la parte 6a (DEF-696 a DEF-699)
 
-Banda CP-3825 a CP-3844 (usados CP-3825 a CP-3837). Origen: revisión de la eliminación lógica de cuentas, poderes y roles. Datos sintéticos.
+Banda CP-3825 a CP-3844 (usados CP-3825 a CP-3840). Origen: revisión de la eliminación lógica de cuentas, poderes y roles. Datos sintéticos.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -3115,6 +3115,9 @@ Banda CP-3825 a CP-3844 (usados CP-3825 a CP-3837). Origen: revisión de la elim
 | CP-3835 | Cerrojo en la unión | las cuentas repetidas y las que quedan se toman en un orden fijo; si una que queda se quitó mientras tanto, 409 `BANK_ACCOUNT_DELETED` sin cambios; la vista previa no cuenta las quitadas | `modules/data-quality/person-merge.service.spec.ts::CP-3835` | verde (1 dic, local) |
 | CP-3836 | Editor de locadores | la cuenta de un locador que se quitó después sigue en su fila como *(eliminada)* / *(deleted)*, no como «Sin cuenta», y se manda tal cual al guardar | `components/parties/lessors-editor.test.tsx::CP-3836` | verde (1 dic, local) |
 | CP-3837 | Error con valores | `LESSOR_BANK_ACCOUNT_DELETED` y `BANK_ACCOUNT_DELETED` tienen texto en español e inglés; el aviso completa `{count}` con `params` | `components/ui/error-notice.test.tsx::CP-3837` | verde (1 dic, local) |
+| CP-3838 | Cerrojo de la cuenta al asignarla | si el `FOR SHARE` de la cuenta devuelve 0 filas (se quitó entre la lectura y el cerrojo), 400 `BANK_ACCOUNT_DELETED` | `modules/contracts/lessor-rules.spec.ts::CP-3838` | verde (1 dic, local) |
+| CP-3839 | Mover la cesión sobre una cuenta quitada (contrato abierto) | el `PUT` que vuelve vigente a un locador terminado cuya cuenta se quitó responde 409 `LESSOR_BANK_ACCOUNT_DELETED` y no guarda; sin tocar sus fechas se guarda | `e2e/eliminacion-logica-datos-de-persona.e2e-spec.ts::CP-3839` | verde (1 dic, local) |
+| CP-3840 | Borrador y activación con la cuenta quitada | el `PATCH` de un borrador que vuelve vigente a un locador con la cuenta quitada responde 409; la activación con un dato así también, y el contrato sigue Borrador | `e2e/eliminacion-logica-datos-de-persona.e2e-spec.ts::CP-3840` | verde (1 dic, local) |
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)

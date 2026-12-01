@@ -362,6 +362,55 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     expect(otra.body.error).toBe('BANK_ACCOUNT_NOT_OF_LESSOR');
   });
 
+  it('CP-3839 — en un contrato abierto, el PUT que vuelve vigente a un locador cuya cuenta se quitó responde 409 LESSOR_BANK_ACCOUNT_DELETED y no guarda', async () => {
+    const { token } = await admin('cp3839');
+    const { ana, beto, cuentaAna, c } = await contratoConLocadorTerminado(token, 'n1');
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(200);
+
+    // La cesión era más tarde: Ana sigue vigente hasta 2027-06-01 y Beto entra ese día, con la misma cuenta quitada.
+    const nueva = '2027-06-01T00:00:00.000Z';
+    const filas = await filasDeLocadores(token, c.id);
+    const movido = filas.map((f) => (f.personId === ana.id ? { ...f, validTo: nueva } : f.personId === beto.id ? { ...f, validFrom: nueva } : f));
+    const res = await http().put(`/api/contracts/${c.id}/lessors`).set(auth(token)).send({ lessors: movido }).expect(409);
+    expect(res.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
+    expect(res.body.params).toEqual({ count: 1 });
+    const guardadas = await filasDeLocadores(token, c.id);
+    expect(guardadas.find((f) => f.personId === ana.id)!.validTo).toBe(filas.find((f) => f.personId === ana.id)!.validTo);
+    // Sin tocar las fechas de Ana, el mismo PUT se guarda (CP-3825).
+    await http().put(`/api/contracts/${c.id}/lessors`).set(auth(token)).send({ lessors: filas }).expect(200);
+  });
+
+  it('CP-3840 — en un borrador, el PATCH que vuelve vigente a un locador terminado con la cuenta quitada responde 409; y activar con un dato así también', async () => {
+    const { token } = await admin('cp3840');
+    const db = rawPrisma();
+    const ana = await persona(token, 'AnaBorrador');
+    const beto = await persona(token, 'BetoBorrador');
+    const cuentaAna = await cuenta(token, ana.id, CBU_1, { alias: 'ana.borrador' });
+    const casa = await propiedad(token, 'Unidad borrador');
+    const fin = '2026-02-01T00:00:00.000Z';
+    const c = (
+      await contrato(token, casa.id, {
+        persons: [await inquilino(token)],
+        lessors: [
+          { personId: ana.id, payoutPct: '100', bankAccountId: cuentaAna.id, validTo: fin },
+          { personId: beto.id, payoutPct: '100', validFrom: fin },
+        ],
+      }).expect(201)
+    ).body;
+    await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(200);
+
+    const filaAna = (await filasDeLocadores(token, c.id)).find((f) => f.personId === ana.id)!;
+    const patch = await http().patch(`/api/contracts/${c.id}/lessors/${filaAna.id}`).set(auth(token)).send({ validTo: '2027-06-01T00:00:00.000Z' }).expect(409);
+    expect(patch.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
+
+    // Un dato viejo (escrito por fuera de la API) no llega a Activo: la activación responde igual.
+    await db.contractLessor.update({ where: { id: filaAna.id }, data: { validTo: null } });
+    const activar = await http().post(`/api/contracts/${c.id}/activate`).set(auth(token)).expect(409);
+    expect(activar.body.error).toBe('LESSOR_BANK_ACCOUNT_DELETED');
+    expect(activar.body.params).toEqual({ count: 1 });
+    expect((await db.contract.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(ContractStatus.Borrador);
+  });
+
   it('CP-3828 — un contrato Vencido y cerrado cuya cuenta de cobro se quitó no se reabre con una prórroga de palabra ni al deshacer la entrega: 409 LESSOR_BANK_ACCOUNT_DELETED con los locadores', async () => {
     const { token } = await admin('cp3828');
     const db = rawPrisma();

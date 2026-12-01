@@ -1243,6 +1243,8 @@ export class ContractsService {
           });
         }
         this.assertTransition(locked.status, ContractStatus.Activo);
+        // Defensa: un locador vigente no puede cobrar en una cuenta quitada.
+        await assertLessorAccountsAlive(tx, id);
         // Orden de bloqueos: contrato (ya tomado) → contrato anterior que se cierra, si lo hay → propiedad → lecturas
         // FOR SHARE de personas → liquidación (la del mes de la entrega del anterior).
         if (close) await lockContract(tx, tenantId, close.contractId);

@@ -41,6 +41,16 @@ describe('assertLessorRefs — cuenta de cobro', () => {
   });
 });
 
+describe('assertLessorRefs — cerrojo de la cuenta', () => {
+  it('CP-3838 — si la cuenta se quitó entre la lectura y el cerrojo FOR SHARE (0 filas), 400 BANK_ACCOUNT_DELETED', async () => {
+    const db = dbWith({ id: 'a1', deletedAt: null });
+    db.$queryRaw.mockResolvedValue([]);
+    await expect(assertLessorRefs(db, { personId: 'p1', bankAccountId: 'a1' }, ctx)).rejects.toMatchObject({
+      response: { error: 'BANK_ACCOUNT_DELETED' },
+    });
+  });
+});
+
 describe('assertLessorAccountsAlive', () => {
   it('CP-3833 — 409 LESSOR_BANK_ACCOUNT_DELETED con los locadores vigentes que cobran en una cuenta quitada', async () => {
     const db = dbWith(null);
