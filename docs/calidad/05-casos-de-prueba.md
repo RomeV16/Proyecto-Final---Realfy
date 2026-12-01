@@ -3157,6 +3157,7 @@ Banda CP-3480 a CP-3519 (usados CP-3480 a CP-3499). Origen: la revisión del pro
 | CP-3503 | Ningún reenvío de errores descarta `params` | en el código de la API, cada lugar que lee el cuerpo de un error y devuelve su mensaje también copia `params` y `detail` (con dos excepciones justificadas) | `i18n/error-params.test.ts::CP-3503` | verde (1 dic, local); rojo antes (5 lugares) |
 | CP-3504 | Códigos de `packages/shared` traducidos | la prueba de códigos incluye los que lanza `SettlementError`; los seis `SETTLEMENT_*` tienen traducción en español e inglés | `i18n/api-error-codes.test.ts::CP-3504` | verde (1 dic, local); rojo antes (6 sin traducir) |
 | CP-3505 | Un dato en el texto del mensaje no cuenta como enviado | la prueba de huecos descarta lo escrito dentro de `${...}` del mensaje: el dato tiene que viajar en `params` | `i18n/error-params.test.ts::CP-3497` | verde (1 dic, local) |
+| CP-3506 | El idioma guardado se aplica al refrescar la sesión | al consultar `/auth/me`, si el idioma guardado cambió desde otro dispositivo y difiere del de la pantalla, se pasa a él conservando ruta y consulta; si no cambió o ya es el de la pantalla no hay navegación (sin bucles al volver el foco); los roles de la respuesta se conservan | `lib/auth-context.test.tsx::CP-3506` | verde (1 dic, local) |
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)
