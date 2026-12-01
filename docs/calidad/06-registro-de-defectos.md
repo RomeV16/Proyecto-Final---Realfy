@@ -6888,6 +6888,14 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** el error de fila lleva `params` con la situación (`kind`) y sus datos; los 21 códigos tienen su traducción en `errors.rowCodes` (es y en) con una opción por situación, y el detalle del lote los interpola. Una fila sin situación (un error de esquema o una guardada antes del cambio) muestra el texto general y debajo el mensaje original.
 - **Prueba de regresión:** CP-3499.
 - **Evidencia rojo/verde:** el detalle de un lote mostraba el mensaje crudo de la API en las 25 situaciones que manda el importador; con la corrección cada una sale traducida y con sus datos. Las pruebas de fila se escribieron junto con el código (no se corrieron en rojo por separado). Ejecutado en local (30 nov).
+
+### DEF-676 - Las operaciones en lote perdían `params` y `detail` y en inglés el error volvía en español
+
+- **Síntoma:** al aprobar o enviar liquidaciones en lote con la pantalla en inglés, el motivo de `BULK_DISCOUNT_EXCESS` y `SETTLEMENT_AFTER_CONTRACT_END` salía en español (el mensaje del servidor); lo mismo podía pasar con las filas rechazadas de la carga masiva de cargos y de boletas.
+- **Causa raíz:** los tres lugares que reenvían el error de cada fila (`processBulk`, `ChargesService.bulk`, `toRowError`) copiaban solo el código y el mensaje; la traducción pedía datos (`{excessMoney}`, `{endDate}`) que la falla no traía, y la pantalla caía al mensaje del servidor.
+- **Corrección:** cada falla copia `params` y `detail` del error original. Además, la prueba de códigos incluye los de `packages/shared` (se tradujeron los seis `SETTLEMENT_*`), la prueba de huecos ya no da por enviado un dato que solo aparece en el texto del mensaje, y una prueba estática detecta los reenvíos que descartan `params`.
+- **Prueba de regresión:** CP-3500 a CP-3505.
+- **Evidencia rojo/verde:** 4 pruebas de API y 3 de web en rojo antes de la corrección; verde después. Ejecutado en local (1 dic).
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

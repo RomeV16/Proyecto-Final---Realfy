@@ -147,7 +147,7 @@ describe('Aprobar en lote (DEF-252, CP-1813, CP-1883)', () => {
         id: 'l-1',
         error: 'BULK_DISCOUNT_EXCESS',
         message: expect.stringContaining('20.000,00'),
-        params: { excessMoney: '20000', currency: 'ARS' },
+        params: { excessMoney: '20000.00', currency: 'ARS' },
       },
     ]);
     expect(step).not.toHaveBeenCalled();

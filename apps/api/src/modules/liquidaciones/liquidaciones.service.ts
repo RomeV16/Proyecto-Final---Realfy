@@ -3946,20 +3946,23 @@ export class LiquidacionesService implements OnModuleInit {
 
   /** Recorre la selección: una fila que falla no corta las demás y vuelve con su código y motivo. */
   private async processBulk(ids: string[], action: 'approve' | 'send', run: (id: string) => Promise<void>) {
-    const results: { id: string; ok: boolean; error?: string; message?: string }[] = [];
+    const results: { id: string; ok: boolean; error?: string; message?: string; params?: unknown; detail?: unknown }[] = [];
     for (const id of [...new Set(ids)]) {
       try {
         await run(id);
         results.push({ id, ok: true });
       } catch (error) {
         const body = (error as { getResponse?: () => unknown }).getResponse?.() as
-          | { error?: string; message?: string }
+          | { error?: string; message?: string; params?: unknown; detail?: unknown }
           | undefined;
         results.push({
           id,
           ok: false,
           error: body?.error ?? 'UNEXPECTED_ERROR',
           message: body?.message ?? (error as Error).message,
+          // Los datos del error viajan con la falla: la pantalla traduce el código con ellos.
+          ...(body?.params === undefined ? {} : { params: body.params }),
+          ...(body?.detail === undefined ? {} : { detail: body.detail }),
         });
         this.logger.error(`Bulk ${action} failed for item`, { liquidacionId: id, error: (error as Error).message });
       }
@@ -3967,7 +3970,13 @@ export class LiquidacionesService implements OnModuleInit {
     const processed = results.filter((r) => r.ok).length;
     const failures = results
       .filter((r) => !r.ok)
-      .map(({ id, error, message }) => ({ id, error: error!, message: message! }));
+      .map(({ id, error, message, params, detail }) => ({
+        id,
+        error: error!,
+        message: message!,
+        ...(params === undefined ? {} : { params }),
+        ...(detail === undefined ? {} : { detail }),
+      }));
     this.logger.log(`Bulk ${action} completed`, { processed, failed: failures.length, total: results.length });
     return { processed, failed: failures.length, total: results.length, failures };
   }

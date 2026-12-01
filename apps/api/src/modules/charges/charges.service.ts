@@ -47,7 +47,7 @@ type Db = any;
 
 export type BulkChargeRowResult =
   | { index: number; status: 'created'; chargeIds: string[] }
-  | { index: number; status: 'error'; error: { code: string; message: string } };
+  | { index: number; status: 'error'; error: { code: string; message: string; params?: unknown; detail?: unknown } };
 
 const notFound = (error: string, message: string) => new NotFoundException({ error, message });
 const conflict = (error: string, message: string) => new ConflictException({ error, message });
@@ -258,6 +258,8 @@ export class ChargesService {
           error: {
             code: body?.error ?? 'CHARGE_ERROR',
             message: detail?.message ? `${detail.path?.join?.('.') ?? ''} ${detail.message}`.trim() : (body?.message ?? 'Error'),
+            ...(body?.params === undefined ? {} : { params: body.params }),
+            ...(body?.detail === undefined ? {} : { detail: body.detail }),
           },
         });
       }
