@@ -991,6 +991,8 @@ export {
   nextSendingWindowStart,
   MESSAGE_TEMPLATE_KEYS,
   MESSAGE_TEMPLATES,
+  TRANSACTIONAL_TEMPLATE_KEYS,
+  isTransactionalTemplate,
   REDACTED,
   redactMessageVars,
   requiresOptIn,

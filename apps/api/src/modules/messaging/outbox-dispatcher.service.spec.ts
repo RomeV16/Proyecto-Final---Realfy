@@ -483,8 +483,18 @@ describe('OutboxDispatcherService', () => {
     });
 
     it('CP-2264 — la invitación vieja (enlace de un solo uso) sale: es la única excepción', async () => {
+      // Su enlace sigue sirviendo (CP-3656): la invitación está abierta y el mensaje es el de su último token.
       const { dispatcher, email } = build({
-        rows: [held({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' } })],
+        rows: [
+          held({
+            templateKey: 'user_invitation',
+            vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' },
+            relatedType: 'UserInvitation',
+            relatedId: 'inv-old',
+            idempotencyKey: 'UserInvitation:inv-old:fedcba9876543210',
+          }),
+        ],
+        invitations: [{ id: 'inv-old', token: 'fedcba9876543210aaaa', acceptedAt: null, revokedAt: null, expiresAt: new Date('2026-11-05T00:00:00Z') }],
       });
       const summary = await dispatcher.dispatchTenant('t-1', NOON);
       expect(summary.expired).toBe(0);

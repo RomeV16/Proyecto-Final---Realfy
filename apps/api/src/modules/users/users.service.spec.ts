@@ -97,7 +97,7 @@ describe('UsersService', () => {
       expect(list.map((m) => m.status)).toEqual(['active', 'inactive', 'invited']);
       expect(list[2]).toMatchObject({ invitationExpired: true, firstName: null });
       expect(client.userInvitation.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { acceptedAt: null } }),
+        expect.objectContaining({ where: { acceptedAt: null, revokedAt: null } }),
       );
     });
   });
