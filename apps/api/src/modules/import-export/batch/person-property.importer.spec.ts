@@ -4,7 +4,8 @@ import { accountKey, personFields, personImporter } from './person.importer';
 import { propertyFields, propertyImporter, propertyTitle } from './property.importer';
 import { ImportContext, ImportRowError } from './import-types';
 
-const ctx = { tenantId: 't1', defaults: {}, pii: testPii() } as unknown as ImportContext;
+const audit = { record: jest.fn().mockResolvedValue(undefined) };
+const ctx = { tenantId: 't1', defaults: {}, batchId: 'b1', audit, pii: testPii() } as unknown as ImportContext;
 const CBU = '0000000000000000000001';
 
 const parsePerson = (raw: unknown) => ImportPersonSchema.parse(raw);
@@ -225,7 +226,7 @@ describe('propertyImporter.upsert', () => {
           people[where.externalRef] ? { id: people[where.externalRef] } : null,
         ),
       },
-      propertyOwnership: { deleteMany: jest.fn().mockResolvedValue({}), create: jest.fn().mockResolvedValue({}) },
+      propertyOwnership: { updateMany: jest.fn().mockResolvedValue({}), create: jest.fn().mockResolvedValue({}) },
     };
   }
   const input = (extra: Record<string, unknown> = {}) =>
@@ -250,7 +251,7 @@ describe('propertyImporter.upsert', () => {
     const db = fakeDb(stored());
     const out = await propertyImporter.upsert(db, ctx, input({ owners: [{ personExternalRef: 'O1', sharePct: 100 }] }));
     expect(out.action).toBe('SinCambios');
-    expect(db.propertyOwnership.deleteMany).not.toHaveBeenCalled();
+    expect(db.propertyOwnership.updateMany).not.toHaveBeenCalled();
   });
 
   it('un dato o la titularidad distinta: Actualizado', async () => {
@@ -262,6 +263,15 @@ describe('propertyImporter.upsert', () => {
     const out = await propertyImporter.upsert(db2, ctx, input({ owners: [{ personExternalRef: 'O1', sharePct: 50 }] }));
     expect(out.action).toBe('Actualizado');
     expect(db2.propertyOwnership.create).toHaveBeenCalledTimes(1);
+    // CP-3847: la titularidad reemplazada se marca como eliminada, no se borra, y queda en el rastro del lote.
+    expect(db2.propertyOwnership.updateMany).toHaveBeenCalledWith({
+      where: { propertyId: 'u1' },
+      data: { deletedAt: expect.any(Date), deletedById: null },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      db2,
+      expect.objectContaining({ action: 'UPDATE', entity: 'Property', entityId: 'u1', metadata: expect.objectContaining({ operation: 'import.property.ownerships.replace', batchId: 'b1' }) }),
+    );
   });
 
   it('un titular que no existe es REFERENCE_NOT_FOUND con el campo', async () => {

@@ -12,14 +12,15 @@ function setup() {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(),
       create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'o1', ...data })),
-      delete: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+      delete: jest.fn(),
     },
     personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new PropertyOwnershipsService(
     { client } as any,
-    { getTenantId: () => TENANT_ID } as any,
+    { getTenantId: () => TENANT_ID, getUserId: () => 'user-1' } as any,
   );
   return { client, service };
 }
@@ -95,6 +96,12 @@ describe('PropertyOwnershipsService', () => {
     client.propertyOwnership.findFirst.mockResolvedValueOnce({ id: 'o1' });
 
     await expect(service.remove(PROPERTY, 'o1')).resolves.toEqual({ deleted: true });
+    // CP-3846: se marca con quién y cuándo; la fila no se borra.
+    expect(client.propertyOwnership.update).toHaveBeenCalledWith({
+      where: { id: 'o1' },
+      data: { deletedAt: expect.any(Date), deletedById: 'user-1' },
+    });
+    expect(client.propertyOwnership.delete).not.toHaveBeenCalled();
 
     client.propertyOwnership.findFirst.mockResolvedValueOnce(null);
     expect((await errorBody(service.remove(PROPERTY, 'o2'))).error).toBe('OWNERSHIP_NOT_FOUND');

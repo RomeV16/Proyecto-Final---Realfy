@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -150,8 +150,10 @@ export class ValuationsService {
       });
     }
 
-    await this.prisma.client.propertyValuation.delete({
+    // Eliminación lógica (ADR-0020): sale del historial y de la última tasación; los honorarios que la citan la conservan.
+    await this.prisma.client.propertyValuation.update({
       where: { id: valuationId },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log(

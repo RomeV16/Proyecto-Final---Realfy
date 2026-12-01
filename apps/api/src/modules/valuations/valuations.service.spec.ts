@@ -36,6 +36,7 @@ function createMockPrismaService() {
 function createMockTenantContext() {
   return {
     getTenantId: jest.fn().mockReturnValue(TENANT_ID),
+    getUserId: jest.fn().mockReturnValue('user-1'),
   } as unknown as TenantContextService;
 }
 
@@ -189,13 +190,17 @@ describe('ValuationsService', () => {
   // ─── remove ──────────────────────────────────────────────────────────────────
 
   describe('remove', () => {
-    it('deletes an existing valuation', async () => {
+    it('CP-3845 — eliminar una tasación la marca con quién y cuándo, sin borrar la fila', async () => {
       (prisma.client.propertyValuation.findFirst as jest.Mock).mockResolvedValue({ id: 'val-1' });
-      (prisma.client.propertyValuation.delete as jest.Mock).mockResolvedValue({});
+      (prisma.client.propertyValuation.update as jest.Mock).mockResolvedValue({});
 
       const result = await service.remove(PROPERTY_ID, 'val-1');
 
-      expect(prisma.client.propertyValuation.delete).toHaveBeenCalledWith({ where: { id: 'val-1' } });
+      expect(prisma.client.propertyValuation.update).toHaveBeenCalledWith({
+        where: { id: 'val-1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'user-1' },
+      });
+      expect(prisma.client.propertyValuation.delete).not.toHaveBeenCalled();
       expect(result).toEqual({ deleted: true });
     });
 

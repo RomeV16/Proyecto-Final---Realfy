@@ -1,5 +1,7 @@
 import { ImportEntity, ImportPropertySchema } from '@realfy/shared';
 import type { ImportPropertyRow } from '@realfy/shared';
+import { auditJson } from '../../cash/cash.errors';
+import { softDeleteData } from '../../../common/prisma/soft-delete';
 import {
   assertDeletedRefsKept,
   assertRefNotDeleted,
@@ -66,7 +68,18 @@ async function syncOwners(
     existing.every((e) => desired.has(e.personId) && desired.get(e.personId) === dec(e.sharePct, 4));
   if (same) return false;
 
-  await db.propertyOwnership.deleteMany({ where: { propertyId } });
+  // Eliminación lógica (ADR-0020): las titularidades reemplazadas quedan marcadas y en el rastro del lote.
+  if (existing.length > 0) {
+    await db.propertyOwnership.updateMany({ where: { propertyId }, data: softDeleteData(null) });
+    await ctx.audit.record(db, {
+      action: 'UPDATE',
+      entity: 'Property',
+      entityId: propertyId,
+      before: auditJson(existing),
+      after: auditJson([...desired].map(([personId, sharePct]) => ({ personId, sharePct }))),
+      metadata: { operation: 'import.property.ownerships.replace', collection: 'PropertyOwnership', batchId: ctx.batchId },
+    });
+  }
   for (const [personId, share] of desired) {
     await db.propertyOwnership.create({
       data: { tenantId: ctx.tenantId, propertyId, personId, sharePct: share },

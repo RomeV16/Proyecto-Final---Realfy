@@ -121,14 +121,17 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /persons/:id/roles/:roleId': 'PersonRoleAssignment',
   }),
 
-  // Adjuntos y datos de propiedad
+  // Titularidades y tasaciones: quitar un titular o una tasación escribe `deletedAt`; sin restauración. La persona o la
+  // propiedad que figuraba sigue viva, y una persona puede volver a cargarse como titular.
+  ...soft({
+    'DELETE /properties/:id/ownerships/:ownershipId': 'PropertyOwnership',
+    'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
+  }),
+
+  // Adjuntos y datos de persona y propiedad
   ...pending('borrado físico y del archivo', 6, {
     'DELETE /properties/:id/media/:mediaId': 'PropertyMedia',
     'DELETE /persons/:id/documents/:docId': 'PersonDocument',
-  }),
-  ...pending('borrado físico', 6, {
-    'DELETE /properties/:id/ownerships/:ownershipId': 'PropertyOwnership',
-    'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
   }),
 
   // Borradores de liquidación

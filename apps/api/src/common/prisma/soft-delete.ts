@@ -34,6 +34,8 @@ export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.
   'PersonBankAccount',
   'PowerOfAttorney',
   'PersonRoleAssignment',
+  'PropertyOwnership',
+  'PropertyValuation',
 ]);
 
 /**
