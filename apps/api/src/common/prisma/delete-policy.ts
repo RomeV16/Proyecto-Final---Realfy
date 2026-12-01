@@ -134,8 +134,9 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /persons/:id/documents/:docId': 'PersonDocument',
   }),
 
-  // Borradores de liquidación
-  ...pending('borrado físico', 7, {
+  // Borradores de liquidación: eliminar uno (en borrador o en revisión) lo marca con sus renglones y lo saca de todo
+  // total; la emitida no se elimina, se anula. No se restaura: se genera otra vez el mes.
+  ...soft({
     'DELETE /liquidaciones/:id': 'Liquidacion',
   }),
 

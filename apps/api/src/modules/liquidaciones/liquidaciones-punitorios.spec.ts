@@ -242,7 +242,7 @@ describe('liberación de los punitorios cobrados', () => {
     const { service, penalties, tx } = buildRelease();
     await service.remove('liq-1');
     expect(penalties.release).toHaveBeenCalledWith(tx, 'liq-1');
-    expect(tx.liquidacion.delete).toHaveBeenCalled();
+    expect(tx.liquidacion.update).toHaveBeenCalledWith({ where: { id: 'liq-1' }, data: expect.objectContaining({ deletedAt: expect.any(Date), deletedById: 'user-1' }) });
   });
 
   it('anular una liquidación emitida libera sus punitorios', async () => {

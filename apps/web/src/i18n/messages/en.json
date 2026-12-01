@@ -461,6 +461,7 @@
    "PIPELINE_HAS_LEADS": "The pipeline has {count, plural, one {# lead} other {# leads}} that are not deleted and cannot be deleted while it has them. You can deactivate it.",
    "LIQUIDACION_HAS_PAYMENTS": "The settlement has recorded payments: it cannot be deleted.",
    "LIQUIDACION_HAS_PENALTIES": "The settlement has late fees: it cannot be deleted.",
+   "LIQUIDACION_NOT_DRAFT": "The settlement is no longer a draft: it cannot be deleted, only voided. Refresh the screen.",
    "INVALID_TARGET_STAGE": "The target stage must be different from the stage being deleted.",
    "TARGET_STAGE_NOT_FOUND": "The target stage no longer exists in this pipeline. Refresh the page.",
    "ADJUSTMENT_PENDING": "A rent adjustment in force this month has not been applied yet. Apply it from Monthly adjustments (or wait for the index) before approving the settlement.",
