@@ -3205,3 +3205,19 @@ Banda CP-3985 a CP-3994 (usados los diez). Origen: primera prueba de carga de to
 | CP-3992 | Registrar cobros en paralelo en una misma inmobiliaria | sin respuestas 500 hasta 100 usuarios; p95 < 1 s con 25 | `apps/api/test/stress/journey.js` | rojo (1 dic: p95 3,43 s con 25 y 91 respuestas 500 en la rampa; DEF-726) |
 | CP-3993 | Saturación | pasado el máximo, el sistema responde 503 con `Retry-After` en lugar de colgar los pedidos 30 s; el rendimiento no cae bajo el 70 % del máximo | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo (1 dic: de 7,0 a unos 3 pedidos/s y 222 pedidos sin respuesta en 30 s; DEF-727) |
 | CP-3994 | El ambiente de la prueba no queda vivo ni toca otros | el proyecto `realfy-estres` se borra, `RATE_LIMIT_DISABLED=1` queda solo en él y `realfy-tesis-demo` no se modifica | revisión manual, `railway list` | verde (1 dic: proyecto borrado, la URL responde 404) |
+
+## Invitación del equipo: correo transaccional, revocable y con el token en el fragmento
+
+Banda CP-3640 a CP-3699 (usados CP-3654 a CP-3661). Origen: plan de personas y usuarios (§5, paso A1, primera parte). Decisión del responsable de producto: las invitaciones salen aunque `MESSAGING_MODE=off`.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3654 | Lista cerrada | `TRANSACTIONAL_TEMPLATE_KEYS` es solo `user_invitation`: por correo, sin adjunto, al personal y con el enlace como secreto | `shared/messaging/messaging.spec.ts::CP-3654` | verde (1 dic, local); rojo antes |
+| CP-3655 | Una sola puerta | `enqueue` rechaza una plantilla transaccional (`TRANSACTIONAL_TEMPLATE`); `enqueueTransactional` la encola sin retener aunque el envío esté apagado y solo para una `UserInvitation` (`NOT_TRANSACTIONAL`) | `common/messaging/outbox.service.spec.ts::CP-3655` | verde (1 dic, local); rojo antes |
+| CP-3656 | Despacho | con el envío apagado la invitación sale y lo demás queda `MESSAGING_OFF`; en lista permitida y fuera de horario sale igual; revocada, aceptada, vencida o con otro token se cancela (`LINK_NO_LONGER_VALID`) con el enlace borrado | `messaging/outbox-dispatcher.service.spec.ts::CP-3656`, `e2e/mensajeria.e2e-spec.ts::CP-2245` | verde (1 dic, local); rojo antes |
+| CP-3657 | Política | solo `users.service.ts` llama a `enqueueTransactional` | `test/unit/envio-transaccional.spec.ts::CP-3657` | verde (1 dic, local); rojo antes |
+| CP-3658 | Fragmento | el enlace de la invitación es `/auth/accept-invitation#t=<token>`, sin `?token=` | `e2e/invitaciones-del-equipo.e2e-spec.ts::CP-3658`, `e2e/users-management.e2e-spec.ts::CP-100` | verde (1 dic, local); rojo antes |
+| CP-3659 | Revocar | `POST /users/invitations/:id/revoke` (Admin) marca `revokedAt`, cancela el correo pendiente, la saca de `GET /users`; aceptar responde 400 `INVITATION_REVOKED`; reenviar o revocar otra vez, 404; el mismo correo se vuelve a invitar; Gerente 403, otra inmobiliaria o ya aceptada 404 | `e2e/invitaciones-del-equipo.e2e-spec.ts::CP-3659`, `users/users.service.spec.ts::CP-3659` | verde (1 dic, local); rojo antes |
+| CP-3660 | Página de aceptación | lee el token de `#t=` (o de `?token=` de un enlace viejo) y lo borra de la dirección enseguida | `lib/link-token.test.tsx::CP-3660` | verde (1 dic, local); rojo antes |
+| CP-3661 | Pantalla del equipo | *Revocar invitación* pide confirmación y llama a la ruta; cancelar no revoca | `components/users/team-manager.test.tsx::CP-3661` | verde (1 dic, local); rojo antes |
+
