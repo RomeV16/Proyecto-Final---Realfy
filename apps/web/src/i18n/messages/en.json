@@ -527,7 +527,8 @@
    "USER_CANNOT_MANAGE_LEADS": "That user cannot manage leads: choose a team member with a sales role.",
    "PERSON_CUIT_EXISTS": "Another person in your agency already has that CUIT or CUIL.",
    "PERSON_DNI_EXISTS": "Another person in your agency already has that DNI.",
-   "DOCUMENT_READ_REQUIRED": "Your role cannot see the ID or tax number on this record, so it cannot change or clear them. Ask an Admin or a Manager to make the change.",
+   "BANK_ACCOUNTS_READ_REQUIRED": "Your role cannot see the bank accounts on this record, so it cannot add, change or remove them. Ask an Admin, a Manager or Settlements to make the change.",
+  "DOCUMENT_READ_REQUIRED": "Your role cannot see the ID or tax number on this record, so it cannot change or clear them. Ask an Admin or a Manager to make the change.",
    "PERSON_POSSIBLE_DUPLICATE": "There are similar people (same email, phone or DNI): review them and confirm if this is a different person.",
    "INVALID_CURRENT_PASSWORD": "The current password is not correct.",
    "PASSWORD_RESET_INVALID": "This link is not valid. Ask your administrator for a new one.",
@@ -7055,6 +7056,7 @@
   "loadError": "Could not load the permissions"
  },
  "readGate": {
+  "hiddenByPolicy": "Hidden by policy",
   "title": "No access",
   "body": "Your role does not have access to this information. Ask the administrator to enable it."
  },

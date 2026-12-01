@@ -808,6 +808,7 @@ export default function PersonDetailPage() {
   const t = useTranslations('persons');
   const tTabs = useTranslations('parties.personTabs');
   const tCommon = useTranslations('common');
+  const tReadGate = useTranslations('readGate');
   const router = useRouter();
   const params = useParams();
   const personId = params.id as string;
@@ -1010,7 +1011,14 @@ export default function PersonDetailPage() {
 
           <div role="tabpanel" id="person-tabpanel" aria-labelledby={`person-tab-${tab}`} className="space-y-6">
             {tab === 'accounts' && (
-              <ReadGate resource="persons.bankAccounts">
+              <ReadGate
+                resource="persons.bankAccounts"
+                fallback={
+                  <p role="note" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+                    {tReadGate('hiddenByPolicy')}
+                  </p>
+                }
+              >
                 <PersonBankAccounts personId={person.id} canEdit={canEdit} />
               </ReadGate>
             )}

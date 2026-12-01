@@ -30,11 +30,12 @@ const ALL_ROLES = Object.values(UserRole) as UserRole[];
  * Valor por defecto POR RECURSO: el que rige sin política guardada y el que
  * completa un recurso que falta en una política guardada antes de que ese
  * recurso existiera. Todos los roles leen todo, salvo el DNI y el CUIT de las
- * personas y los archivos de sus documentos, que por decisión del responsable
- * de producto leen solo el Admin y el Gerente. Una política ya guardada se
+ * personas y los archivos de sus documentos (solo el Admin y el Gerente) y sus
+ * cuentas bancarias (además, Liquidaciones), por decisión del responsable de producto. Una política ya guardada se
  * respeta tal cual: el cambio de valor por defecto no la toca.
  */
 const DEFAULT_ROLES: Partial<Record<ReadResource, readonly UserRole[]>> = {
+  'persons.bankAccounts': [UserRole.Admin, UserRole.Gerente, UserRole.Liquidaciones],
   'persons.document': [UserRole.Admin, UserRole.Gerente],
   'persons.files': [UserRole.Admin, UserRole.Gerente],
 };

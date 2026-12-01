@@ -519,6 +519,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
 | DEF-760 | Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas | Media | — | CP-4300, CP-4302, CP-4305, CP-4306, CP-3130 | — | Corregido (1 dic) |
 | DEF-761 | La regla 22 ignoraba el DNI o CUIT igual al guardado y rechazaba el distinto: quien no lee documentos podía adivinar el oculto | Media | — | CP-4313, CP-4309, CP-3130 | — | Corregido (1 dic) |
+| DEF-762 | `GET /persons/:id/invoicing-settings` entregaba el CUIT de cualquier persona a Liquidaciones y a Lectura | Alta | — | CP-4314 | — | Corregido (1 dic) |
+| DEF-763 | Las cuentas bancarias de las personas las leían todos los roles por defecto | Media | — | CP-258, CP-4315, CP-4316 | — | Corregido (1 dic) |
+| DEF-764 | Un rol que no lee las cuentas podía agregarlas, cambiarlas o quitarlas sin verlas | Media | — | CP-4315, CP-4319 | — | Corregido (1 dic) |
 
 ---
 
@@ -7228,3 +7231,39 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** si la ficha ya tiene el documento y el pedido trae el campo, con cualquier valor, responde 403 `DOCUMENT_READ_REQUIRED` sin comparar; sin el campo se conserva.
 - **Prueba de regresión:** CP-4313.
 - **Evidencia rojo/verde:** con la comparación anterior, CP-4313 recibía 200 con el valor igual. Ejecutado en local (1 dic).
+
+## DEF-762 — La facturación por cuenta del locador entregaba el CUIT de cualquier persona
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-4314.
+- **Severidad:** alta.
+- **Resultado obtenido:** Liquidaciones y Lectura, pidiendo `GET /persons/:id/invoicing-settings` con el id de cualquier persona, obtenían su CUIT o CUIL aunque no leyeran documentos.
+- **Causa raíz:** la ruta es una excepción fiscal por diseño (`@UnmaskedReads`) y devolvía el CUIT de la ficha, que no es un dato fiscal.
+- **Corrección:** `person.cuit` solo viaja a quien lee `persons.document`; el CUIT del emisor sigue siendo fiscal. La ruta sale de las excepciones del barrido de datos sensibles.
+- **Prueba de regresión:** CP-4314.
+- **Evidencia rojo/verde:** antes del cambio, CP-4314 recibía el CUIT. Ejecutado en local (1 dic).
+
+## DEF-763 — Las cuentas bancarias de las personas las leían todos los roles por defecto
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, decisión D2).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-258, CP-4315, CP-4316.
+- **Severidad:** media.
+- **Resultado obtenido:** sin política guardada, Ventas, Soporte, Marketing y Lectura veían CBU, alias y banco.
+- **Causa raíz:** `persons.bankAccounts` no tenía valor por defecto propio.
+- **Corrección:** por defecto lo leen Admin, Gerente y Liquidaciones; una política guardada se respeta tal cual. La ficha de la web muestra «Oculto por la política».
+- **Prueba de regresión:** CP-258, CP-4315, CP-4316.
+- **Evidencia rojo/verde:** antes del cambio, CP-258 recibía 200 en las cuentas de todos los roles. Ejecutado en local (1 dic).
+
+## DEF-764 — Un rol que no lee las cuentas podía cambiarlas sin verlas
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, regla 22).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-4315, CP-4319.
+- **Severidad:** media.
+- **Resultado obtenido:** Ventas, sin ver las cuentas, podía pisar o quitar un CBU oculto o cambiar la predeterminada.
+- **Causa raíz:** las rutas de escritura de cuentas solo miraban el rol, no la política de lectura.
+- **Corrección:** alta, edición y baja responden 403 `BANK_ACCOUNTS_READ_REQUIRED` a quien no lee `persons.bankAccounts` (unión de roles), sin escribir.
+- **Prueba de regresión:** CP-4315, CP-4319.
+- **Evidencia rojo/verde:** antes del cambio, CP-4315 recibía 200. Ejecutado en local (1 dic).

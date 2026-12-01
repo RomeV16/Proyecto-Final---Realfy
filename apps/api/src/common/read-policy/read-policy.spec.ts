@@ -125,7 +125,7 @@ describe('ReadMaskInterceptor', () => {
   it('no enmascara si el rol puede leer todo', async () => {
     const i = new ReadMaskInterceptor(
       reflectorFor({ [MASK_READS_KEY]: resources }),
-      policies(async () => DEFAULT_READ_POLICY),
+      policies(async () => ({ ...DEFAULT_READ_POLICY, 'persons.document': Object.values(UserRole), 'persons.bankAccounts': Object.values(UserRole) })),
     );
     const out = await firstValueFrom(
       i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never,
@@ -136,7 +136,7 @@ describe('ReadMaskInterceptor', () => {
   it('enmascara solo los recursos que el rol no puede leer', async () => {
     const i = new ReadMaskInterceptor(
       reflectorFor({ [MASK_READS_KEY]: resources }),
-      policies(async () => ({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin] })),
+      policies(async () => ({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin], 'persons.bankAccounts': Object.values(UserRole) })),
     );
     const out = await firstValueFrom(
       i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never,
@@ -421,7 +421,7 @@ describe('ReadPolicyService', () => {
 
 describe('ReadPolicyService.unreadable', () => {
   it('CP-3257 — devuelve lo que el rol no lee; sin usuario o sin política cargable, todo (falla cerrado)', async () => {
-    const restricted = { ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin] };
+    const restricted = { ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin], 'persons.bankAccounts': Object.values(UserRole) };
     const ok = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => ({ readPolicy: restricted })) } } } as never);
     const both = ['persons.document', 'persons.bankAccounts'] as const;
     expect(await ok.unreadable('t1', [UserRole.Ventas], both)).toEqual(['persons.document']);

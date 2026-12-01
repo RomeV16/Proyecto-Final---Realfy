@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
@@ -9,9 +9,11 @@ import {
   CreatePersonBankAccountSchema,
   UpdatePersonBankAccountSchema,
   Currency,
+  canReadResource,
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 
 /**
  * Cuentas bancarias de una persona, una o más por moneda. Regla: por cada
@@ -30,7 +32,22 @@ export class PersonBankAccountsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
+
+  /**
+   * Quien no puede leer las cuentas (política `persons.bankAccounts`) tampoco las cambia: no ve cuáles hay ni qué
+   * predeterminada, y un alta podría desplazar a la oculta. 403 `BANK_ACCOUNTS_READ_REQUIRED`, sin haber escrito.
+   */
+  private async assertCanReadAccounts() {
+    if (!this.readPolicy) return;
+    const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
+    if (canReadResource(policy, 'persons.bankAccounts', this.tenantContext.getUserRoles())) return;
+    throw new ForbiddenException({
+      error: 'BANK_ACCOUNTS_READ_REQUIRED',
+      message: 'Para cambiar las cuentas bancarias de una ficha hace falta poder verlas.',
+    });
+  }
 
   /** La ficha de una persona eliminada sigue mostrando sus cuentas; cambiarlas no (409). */
   private async assertPerson(personId: string, { write = false } = {}) {
@@ -64,6 +81,7 @@ export class PersonBankAccountsService {
   }
 
   async create(personId: string, data: unknown) {
+    await this.assertCanReadAccounts();
     const validated = parseOrThrow(CreatePersonBankAccountSchema, data, 'Invalid bank account data');
     const person = await this.assertPerson(personId, { write: true });
     const tenantId = this.tenantContext.getTenantId()!;
@@ -103,6 +121,7 @@ export class PersonBankAccountsService {
   }
 
   async update(personId: string, accountId: string, data: unknown) {
+    await this.assertCanReadAccounts();
     const validated = parseOrThrow(UpdatePersonBankAccountSchema, data, 'Invalid bank account data');
     await this.assertPerson(personId, { write: true });
     const account = await this.findAccount(personId, accountId);
@@ -129,6 +148,7 @@ export class PersonBankAccountsService {
   }
 
   async remove(personId: string, accountId: string) {
+    await this.assertCanReadAccounts();
     await this.assertPerson(personId, { write: true });
     const tenantId = this.tenantContext.getTenantId()!;
 

@@ -743,6 +743,15 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const found = Object.fromEntries(Object.entries(all).map(([role, hits]) => [role, leaks(hits).map((h) => `${h.route} [${h.url}] → ${h.found.join(', ')}`)]));
     expect(found).toEqual(Object.fromEntries(restricted.map((r) => [r, []])));
 
+    // El CUIT de la ficha en la facturación del locador no es fiscal: una persona sin emisor no lo entrega (el del emisor,
+    // `issuer.cuit`, sí es fiscal y es la excepción de la ruta).
+    for (const role of [UserRole.Liquidaciones, UserRole.Lectura]) {
+      for (const personId of [ids.persons[0], ids.persons[2]]) {
+        const res = await get(tokens[role], `/persons/${personId}/invoicing-settings`).expect(200);
+        expect([role, personId, findSentinels(JSON.stringify(res.body)), res.body.person.cuit]).toEqual([role, personId, [], null]);
+      }
+    }
+
     // Los que sí pueden leer siguen viendo todo.
     const gerente = await get(tokens[UserRole.Gerente], `/persons/${ids.persons[0]}`).expect(200);
     expect(gerente.body.dni).toBe(SENTINELS[0].dni);

@@ -8,9 +8,9 @@ import {
 } from './read-policy.schema';
 
 describe('política de lectura', () => {
-  it('sin configurar, todos los roles leen todos los recursos salvo el DNI y el CUIT y los archivos de documentos de personas', () => {
+  it('sin configurar, todos los roles leen todos los recursos salvo el DNI y el CUIT, los archivos de documentos de personas y las cuentas bancarias', () => {
     const policy = resolveReadPolicy(null);
-    for (const resource of READ_RESOURCES.filter((r) => r !== 'persons.files' && r !== 'persons.document')) {
+    for (const resource of READ_RESOURCES.filter((r) => r !== 'persons.files' && r !== 'persons.document' && r !== 'persons.bankAccounts')) {
       for (const role of Object.values(UserRole)) {
         expect(canReadResource(policy, resource, role)).toBe(true);
       }
@@ -28,8 +28,9 @@ describe('política de lectura', () => {
         role === UserRole.Admin || role === UserRole.Gerente,
       ]);
     }
-    // Los datos bancarios y el resto conservan su valor por defecto de siempre: todos los roles.
-    expect(DEFAULT_READ_POLICY['persons.bankAccounts']).toEqual(Object.values(UserRole));
+    // Las cuentas bancarias las leen Admin, Gerente y Liquidaciones (D2); el resto conserva su valor de siempre.
+    expect(DEFAULT_READ_POLICY['persons.bankAccounts']).toEqual([UserRole.Admin, UserRole.Gerente, UserRole.Liquidaciones]);
+    expect(DEFAULT_READ_POLICY.invoices).toEqual(Object.values(UserRole));
   });
 
   it('CP-4300 — el DNI y el CUIT los leen por defecto solo el Admin y el Gerente', () => {

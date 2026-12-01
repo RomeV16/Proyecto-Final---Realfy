@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
+  DEFAULT_READ_POLICY,
   PersonRole,
   PropertyType,
   ContractType,
@@ -263,7 +264,7 @@ describe('Datos de persona, cuentas bancarias y referencias externas (e2e)', () 
       expect(still?.alias).toBeNull();
     });
 
-    it('CP-114 — permisos: Lectura lee pero no escribe; Ventas escribe', async () => {
+    it('CP-114 — permisos: Lectura no ve ni escribe las cuentas por defecto; Ventas escribe con política que las deja leer', async () => {
       const owner = await admin('admin@cuentas-rbac.test');
       const person = (await createPerson(owner.accessToken)).body;
       for (const [email, role] of [
@@ -280,6 +281,11 @@ describe('Datos de persona, cuentas bancarias y referencias externas (e2e)', () 
       const ventas = await loginUser(app, 'ventas@cuentas-rbac.test', 'Password123!');
       const base = `/api/persons/${person.id}/bank-accounts`;
 
+      // Por defecto solo Admin, Gerente y Liquidaciones leen cuentas: Lectura y Ventas reciben 403 READ_FORBIDDEN.
+      await request(app.getHttpServer()).get(base).set(auth(lectura.accessToken)).expect(403);
+      await request(app.getHttpServer()).get(base).set(auth(ventas.accessToken)).expect(403);
+      await request(app.getHttpServer()).put('/api/tenants/me/read-policy').set(auth(owner.accessToken))
+        .send({ ...DEFAULT_READ_POLICY, 'persons.bankAccounts': Object.values(UserRole) }).expect(200);
       await request(app.getHttpServer()).get(base).set(auth(lectura.accessToken)).expect(200);
       await request(app.getHttpServer())
         .post(base)

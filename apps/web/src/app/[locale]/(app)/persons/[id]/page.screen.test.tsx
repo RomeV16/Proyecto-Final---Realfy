@@ -732,7 +732,7 @@ describe('PersonDetailPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await user.click(screen.getByRole('tab', { name: 'Cuentas bancarias' }));
-    expect(await screen.findByRole('note')).toHaveTextContent('Sin acceso');
+    expect(await screen.findByRole('note')).toHaveTextContent('Oculto por la política');
     expect(apiClient).not.toHaveBeenCalledWith('/persons/pe-1/bank-accounts');
   });
 
