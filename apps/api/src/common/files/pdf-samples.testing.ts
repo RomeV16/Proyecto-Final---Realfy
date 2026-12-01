@@ -1,4 +1,4 @@
-import { deflateSync } from 'node:zlib';
+import { createDeflate, deflateSync } from 'node:zlib';
 
 /**
  * PDF armados para las pruebas del almacén (revisión del PR #284). Se generan en la prueba: no hay binarios en el
@@ -606,4 +606,31 @@ export function looseDelimiterPdf(action: string, place: 'openaction' | 'outline
   });
   header += '\n';
   return reviewerObjectStreamPdf({ top: [], content: header + body, first: header.length, n: objs.length, entries: objs.map(([n], i) => [n, i]) });
+}
+
+/**
+ * Un PDF chico cuyo flujo de contenido se descomprime a `decodedBytes` de espacios (una bomba de descompresión). El
+ * flujo se comprime de a pedazos de 1 MB: el armado no necesita tener entero lo descomprimido.
+ */
+export async function decompressionBombPdf(decodedBytes: number, filterEntry = '/Filter /FlateDecode'): Promise<Buffer> {
+  const deflate = createDeflate({ level: 9 });
+  const parts: Buffer[] = [];
+  deflate.on('data', (chunk: Buffer) => parts.push(chunk));
+  const done = new Promise<void>((resolve, reject) => deflate.on('end', resolve).on('error', reject));
+  const chunk = Buffer.alloc(1024 * 1024, 0x20);
+  for (let left = decodedBytes; left > 0; left -= chunk.length) {
+    if (!deflate.write(left >= chunk.length ? chunk : chunk.subarray(0, left))) await new Promise((r) => deflate.once('drain', r));
+  }
+  deflate.end();
+  await done;
+  const packed = Buffer.concat(parts);
+  return Buffer.concat([
+    Buffer.from(
+      `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n` +
+        `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length ${packed.length} ${filterEntry} >>\nstream\n`,
+      'latin1',
+    ),
+    packed,
+    Buffer.from('\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 5 >>\n%%EOF\n', 'latin1'),
+  ]);
 }

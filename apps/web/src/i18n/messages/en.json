@@ -10314,6 +10314,7 @@
   "reasons": {
    "NO_ATTACHMENT": "The email had no PDF attached.",
    "UNREADABLE": "The PDF could not be read (it may be a scan, with no text).",
+   "FILE_TOO_LARGE_UNCOMPRESSED": "The PDF is too large once decompressed and is not accepted.",
    "UNKNOWN_PROVIDER": "The bill provider was not recognized.",
    "NO_ACCOUNT": "No account number was found in the document.",
    "NO_MATCHING_SERVICE": "No loaded service has that account.",

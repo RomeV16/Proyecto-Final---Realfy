@@ -15,7 +15,8 @@ import { FileOwners } from './file-owners';
 import { MAX_UPLOAD_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
 import { downloadName } from './download-headers';
 import { PdfInspector } from './pdf-inspector';
-import { pdfRejection, sniffFile } from './sniff';
+import { assertDecodedWithinBudget, DecodedBudgetExceededError } from './pdf-decode-budget';
+import { pdfRejection, pdfTooLargeUncompressedError, sniffFile } from './sniff';
 import { PdfUploadLimiter } from './upload-limiter';
 
 export interface StoreFileInput {
@@ -92,6 +93,15 @@ export class FileService {
     if (sniffed.kind === 'pdf') {
       // Cada PDF ocupa un hilo de revisión: primero el límite por minuto (429), después el hilo (503 si está lleno).
       this.uploadLimiter.take(tenantId, this.actorKey(input));
+      if (rule.pdf.maxDecodedBytes) {
+        try {
+          await assertDecodedWithinBudget(input.content, rule.pdf.maxDecodedBytes);
+        } catch (error) {
+          if (!(error instanceof DecodedBudgetExceededError)) throw error;
+          this.logger.warn(`PDF rejected: decoded size over the limit (purpose=${input.purpose} tenantId=${tenantId} sizeBytes=${input.content.length})`);
+          throw pdfTooLargeUncompressedError();
+        }
+      }
       // La revisión que decide: la estructura completa y pdf.js, en un hilo aparte con tiempo máximo.
       const inspection = await this.pdfInspector.inspect(input.content, rule.pdf, { tenant: tenantId });
       if (!inspection.ok) throw pdfRejection(inspection.cause);

@@ -5,6 +5,8 @@ import request from 'supertest';
 import { BillChannel, BillDocumentStatus, BillFetchResult, PropertyType, ServiceBillSource, UserRole } from '@realfy/shared';
 import { AppModule } from '../../src/app.module';
 import { S3Service } from '../../src/common/media/s3.service';
+import { MAX_DECODED_PDF_BYTES } from '../../src/common/files/pdf-decode-budget';
+import { decompressionBombPdf } from '../../src/common/files/pdf-samples.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { BillFetchScheduler } from '../../src/modules/bills-intake/bill-fetch.scheduler';
 import { BillFetcherRegistry } from '../../src/modules/bills-intake/bill-fetcher.registry';
@@ -270,6 +272,14 @@ describe('Obtención automática de boletas (e2e)', () => {
       expect(res.body.results[1]).toEqual({ fileName: 'falso.pdf', error: { code: 'NOT_A_PDF', message: expect.any(String) } });
       expect(res.body.results[2].status).toBe(BillDocumentStatus.RequiereRevision);
     });
+
+    it('CP-3995 un PDF chico que se descomprime a más del tope queda en revisión como FILE_TOO_LARGE_UNCOMPRESSED y la API sigue', async () => {
+      const { token } = await agency('a');
+      const bomb = await decompressionBombPdf(MAX_DECODED_PDF_BYTES + 1024 * 1024);
+      const res = await upload(token, [{ name: 'bomba.pdf', content: bomb }]).expect(200);
+      expect(res.body.results[0]).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_TOO_LARGE_UNCOMPRESSED' });
+      expect((await get(token, '/bills-intake/documents')).status).toBe(200);
+    }, 60_000);
 
     it('sin archivos es 400 y un id inexistente es 404', async () => {
       const { token } = await agency('a');

@@ -39,6 +39,8 @@ export interface PdfStructureRules {
   rejectActive: boolean;
   /** Si un enlace a una dirección http(s) se admite (en un enlace; nunca en `/OpenAction` ni `/AA`). */
   allowWebLinks: boolean;
+  /** Tope de bytes descomprimidos de todo el archivo (ver `assertDecodedWithinBudget`); sin valor, sin tope. */
+  maxDecodedBytes?: number;
 }
 
 export type PdfStructureCause = 'encrypted' | 'actions' | 'attachments' | 'xfa' | 'unverifiable';
@@ -992,7 +994,7 @@ function inflate(a: Analysis, data: Buffer): Buffer {
   }
 }
 
-function decodeAsciiHex(data: Buffer): Buffer {
+export function decodeAsciiHex(data: Buffer): Buffer {
   const out = Buffer.alloc(Math.ceil(data.length / 2));
   let n = 0;
   let high = -1;
@@ -1010,7 +1012,7 @@ function decodeAsciiHex(data: Buffer): Buffer {
   return out.subarray(0, n);
 }
 
-function decodeAscii85(data: Buffer): Buffer {
+export function decodeAscii85(data: Buffer): Buffer {
   const out = Buffer.alloc(Math.ceil(data.length * 0.8) + 4);
   let n = 0;
   const group: number[] = [];

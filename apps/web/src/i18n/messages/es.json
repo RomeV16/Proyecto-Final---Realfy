@@ -10314,6 +10314,7 @@
   "reasons": {
    "NO_ATTACHMENT": "El correo no traía ningún PDF adjunto.",
    "UNREADABLE": "No se pudo leer el PDF (puede ser un escaneo, sin texto).",
+   "FILE_TOO_LARGE_UNCOMPRESSED": "El PDF ocupa demasiado al descomprimirse y no se acepta.",
    "UNKNOWN_PROVIDER": "No se reconoció al proveedor de la boleta.",
    "NO_ACCOUNT": "No se encontró el número de cuenta en el documento.",
    "NO_MATCHING_SERVICE": "Ningún servicio cargado tiene esa cuenta.",
