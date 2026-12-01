@@ -20,7 +20,7 @@ import { PersonPowersService } from './person-powers.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 import { MaskReads, ReadResource } from '../../common/read-policy/read-resource.decorator';
-import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { AuditOperation, NotAudited } from '../../common/audit/audit-operation.decorator';
 
 @Controller('persons')
 export class PersonsController {
@@ -66,6 +66,18 @@ export class PersonsController {
   @Post()
   async create(@Body() body: Record<string, any>) {
     return this.personsService.create(body);
+  }
+
+  /**
+   * POST /persons/match — Las personas que bloquearían (CUIT o DNI) o harían advertir (correo o teléfono) un alta o un
+   * cambio, sin escribir nada. Los mismos roles que dan de alta. Lo usa el aviso en línea del formulario.
+   */
+  @Roles(...SALES_ROLES)
+  @NotAudited('consulta de coincidencias: no escribe nada')
+  @Post('match')
+  @HttpCode(200)
+  async match(@Body() body: Record<string, any>) {
+    return this.personsService.match(body);
   }
 
   /**

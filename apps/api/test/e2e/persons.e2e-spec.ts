@@ -80,7 +80,8 @@ describe('Persons (e2e)', () => {
       await request(app.getHttpServer())
         .post('/api/persons')
         .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ...createPersonPayload, firstName: 'María', lastName: 'García', email: 'maria@test.com', cuit: null })
+        // Otro teléfono: el mismo que la primera pediría confirmar el duplicado (CP-3645).
+        .send({ ...createPersonPayload, firstName: 'María', lastName: 'García', email: 'maria@test.com', phone: '+5411-8765-4321', cuit: null })
         .expect(201);
 
       const res = await request(app.getHttpServer())

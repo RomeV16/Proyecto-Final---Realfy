@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FiscalCondition, PERSON_CREATE_ROLES, PayoutMethod, PersonType } from '@realfy/shared';
 import { personFormSchema } from '@realfy/shared/schemas';
@@ -16,6 +16,7 @@ import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { useReadAccessForWrite } from '@/lib/permissions';
 import { optionalText, withoutUndefined } from '@/lib/form-body';
 import { formatCuitInput } from '@/lib/cuit';
+import { DuplicateNotice, NO_MATCHES, acknowledgedIds, duplicateWarningsOf, matchesOf, type DuplicateMatches } from './duplicate-notice';
 
 export interface PersonFormData {
   id?: string;
@@ -61,6 +62,11 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   const [roles, setRoles] = useState<string[]>([]);
   const toggleRole = (role: string) =>
     setRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : PERSON_CREATE_ROLES.filter((r) => r === role || prev.includes(r))));
+  // Duplicados (CUIT/DNI bloquean, correo/teléfono advierten): se consultan al salir de esos campos y se rearman con
+  // lo que devuelva la API si al guardar aparece una coincidencia nueva.
+  const [matches, setMatches] = useState<DuplicateMatches>(NO_MATCHES);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const lastQuery = useRef('');
   const { values: form, set, errors, formError, submitting, submit } = useZodForm({
     schema: personFormSchema,
     initialValues: { ...EMPTY_PERSON, ...initialData },
@@ -72,8 +78,62 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   // deja guardar.
   const { canRead: canReadDocument, loading: policyLoading } = useReadAccessForWrite('persons.document');
   const waitingPolicy = mode === 'edit' && policyLoading;
+  const blocked = matches.blocking.length > 0 || (matches.warnings.length > 0 && !acknowledged);
+
+  async function checkDuplicates() {
+    // En la edición solo se consulta lo que cambió respecto de la ficha: un DNI, CUIT, correo o teléfono repetido de
+    // antes no bloquea ni advierte mientras no se toque (igual que la API al guardar).
+    const original = mode === 'edit' ? initialData : undefined;
+    const onlyDigits = (v?: string | null) => (v ?? '').replace(/\D/g, '');
+    // El documento se compara como la API: sin prefijo «DNI», separadores ni ceros a la izquierda, y con letras si las tiene.
+    const documentKey = (v?: string | null) =>
+      (v ?? '').normalize('NFKC').replace(/^\s*DNI[\s.:-]*/i, '').replace(/[\s.-]/g, '').toUpperCase().replace(/^0+/, '');
+    const changed = {
+      cuit: !original || onlyDigits(form.cuit) !== onlyDigits(original.cuit),
+      dni: !original || documentKey(form.dni) !== documentKey(original.dni),
+      email: !original || form.email.trim().toLowerCase() !== (original.email ?? '').trim().toLowerCase(),
+      phone: !original || onlyDigits(form.phone) !== onlyDigits(original.phone),
+      phone2: !original || onlyDigits(form.phone2) !== onlyDigits(original.phone2),
+    };
+    const query = withoutUndefined({
+      cuit: changed.cuit ? form.cuit.trim() || undefined : undefined,
+      dni: changed.dni ? form.dni?.trim() || undefined : undefined,
+      // Si solo cambia el DNI, el CUIL guardado dice si el otro dueño del DNI solo advierte (la API compara igual).
+      ownCuit: original && !changed.cuit && changed.dni ? form.cuit.trim() || undefined : undefined,
+      personType: form.personType || undefined,
+      email: changed.email ? form.email.trim() || undefined : undefined,
+      phone: changed.phone ? form.phone.trim() || undefined : undefined,
+      phone2: changed.phone2 ? form.phone2.trim() || undefined : undefined,
+      excludeId: mode === 'edit' ? personId : undefined,
+    });
+    // Solo se consulta con datos que alcanzan para comparar (los mismos umbrales que la API).
+    const digits = (v?: string) => (v ?? '').replace(/\D/g, '');
+    const comparable =
+      digits(query.cuit as string | undefined).length === 11 ||
+      documentKey(query.dni as string | undefined).length >= 6 ||
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((query.email as string | undefined) ?? '') ||
+      digits(query.phone as string | undefined).length >= 8 ||
+      digits(query.phone2 as string | undefined).length >= 8;
+    if (!comparable) {
+      lastQuery.current = '';
+      setMatches(NO_MATCHES);
+      return;
+    }
+    const key = JSON.stringify(query);
+    if (key === lastQuery.current) return;
+    lastQuery.current = key;
+    try {
+      const next = matchesOf(await apiClient('/persons/match', { method: 'POST', body: JSON.stringify(query) }));
+      if (lastQuery.current !== key) return;
+      setMatches(next);
+      setAcknowledged(false);
+    } catch {
+      // Si la consulta falla no se avisa nada: la API vuelve a controlar al guardar.
+    }
+  }
+
   const handleSubmit = submit(async () => {
-    if (waitingPolicy) return;
+    if (waitingPolicy || blocked) return;
     const text = (value: string) => optionalText(value, mode);
     const document = (value: string) => (mode === 'edit' && !canReadDocument && !value.trim() ? undefined : text(value));
     const body: Record<string, unknown> = withoutUndefined({
@@ -98,13 +158,21 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
         ? { bankName: text(form.bankName), cbu: text(form.cbu), bankAlias: text(form.bankAlias) }
         : {}),
       ...(mode === 'create' && roles.length > 0 ? { roles } : {}),
+      ...(acknowledged && matches.warnings.length > 0 ? { acknowledgeDuplicates: acknowledgedIds(matches.warnings) } : {}),
     });
-    if (mode === 'create') {
-      const res = await apiClient<{ id: string }>('/persons', { method: 'POST', body: JSON.stringify(body) });
-      onSuccess?.(res.id);
-    } else {
-      await apiClient(`/persons/${personId}`, { method: 'PATCH', body: JSON.stringify(body) });
-      onSuccess?.(personId!);
+    try {
+      if (mode === 'create') {
+        const res = await apiClient<{ id: string }>('/persons', { method: 'POST', body: JSON.stringify(body) });
+        onSuccess?.(res.id);
+      } else {
+        await apiClient(`/persons/${personId}`, { method: 'PATCH', body: JSON.stringify(body) });
+        onSuccess?.(personId!);
+      }
+    } catch (err) {
+      const warnings = duplicateWarningsOf(err);
+      if (!warnings) throw err;
+      setMatches((prev) => ({ ...prev, warnings }));
+      setAcknowledged(false);
     }
   });
 
@@ -112,7 +180,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     <FormShell
       onSubmit={handleSubmit}
       submitLabel={submitting ? (mode === 'create' ? tForm('creating') : tForm('updating')) : tForm('submit')}
-      submitBusy={submitting || waitingPolicy}
+      submitBusy={submitting || waitingPolicy || blocked}
       secondaryAction={onCancel ? { label: tCommon('cancel'), onClick: onCancel } : undefined}
     >
       {formError != null &&
@@ -121,6 +189,13 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
         ) : (
           <ErrorNotice error={formError} fallback={tForm('error')} />
         ))}
+      <DuplicateNotice
+        blocking={matches.blocking}
+        warnings={matches.warnings}
+        acknowledged={acknowledged}
+        onAcknowledge={setAcknowledged}
+        editing={mode === 'edit'}
+      />
       <FormShell.Section title={tForm('personalInfo')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('firstName')} required error={errors.firstName}>
@@ -130,13 +205,13 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
             {(c) => <Input {...c} value={form.lastName} onChange={(e) => set('lastName', e.target.value)} placeholder={tForm('lastNamePlaceholder')} />}
           </FormField>
           <FormField label={tForm('email')} error={errors.email}>
-            {(c) => <Input {...c} type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder={tForm('emailPlaceholder')} />}
+            {(c) => <Input {...c} type="email" value={form.email} onChange={(e) => set('email', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={tForm('emailPlaceholder')} />}
           </FormField>
           <FormField label={tForm('phone')} error={errors.phone}>
-            {(c) => <Input {...c} type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder={tForm('phonePlaceholder')} />}
+            {(c) => <Input {...c} type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={tForm('phonePlaceholder')} />}
           </FormField>
           <FormField label={tForm('phone2')} error={errors.phone2} className="sm:col-span-2">
-            {(c) => <Input {...c} type="tel" value={form.phone2} onChange={(e) => set('phone2', e.target.value)} placeholder={tForm('phone2Placeholder')} />}
+            {(c) => <Input {...c} type="tel" value={form.phone2} onChange={(e) => set('phone2', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={tForm('phone2Placeholder')} />}
           </FormField>
         </div>
       </FormShell.Section>
@@ -175,7 +250,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
             )}
           </FormField>
           <FormField label={tForm('dni')} error={errors.dni}>
-            {(c) => <Input {...c} value={form.dni} maxLength={20} onChange={(e) => set('dni', e.target.value)} placeholder={tForm('dniPlaceholder')} />}
+            {(c) => <Input {...c} value={form.dni} maxLength={20} onChange={(e) => set('dni', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={tForm('dniPlaceholder')} />}
           </FormField>
           <FormField label={tForm('address')} error={errors.address} className="sm:col-span-2">
             {(c) => <Input {...c} value={form.address} maxLength={500} onChange={(e) => set('address', e.target.value)} placeholder={tForm('addressPlaceholder')} />}
@@ -199,7 +274,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
       <FormShell.Section title={tForm('fiscalData')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('cuit')} error={errors.cuit}>
-            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuitInput(e.target.value))} placeholder={tForm('cuitPlaceholder')} maxLength={13} />}
+            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuitInput(e.target.value))} onBlur={() => void checkDuplicates()} placeholder={tForm('cuitPlaceholder')} maxLength={13} />}
           </FormField>
           <FormField label={tForm('fiscalCondition')} error={errors.fiscalCondition}>
             {(c) => (

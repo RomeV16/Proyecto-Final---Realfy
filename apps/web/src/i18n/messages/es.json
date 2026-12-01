@@ -524,6 +524,8 @@
    "USER_INACTIVE": "El usuario está desactivado: reactivalo para poder usarlo.",
    "USER_CANNOT_MANAGE_LEADS": "Ese usuario no puede gestionar interesados: elegí a alguien del equipo con un rol comercial.",
    "PERSON_CUIT_EXISTS": "Ya hay otra persona con ese CUIT o CUIL en tu inmobiliaria.",
+   "PERSON_DNI_EXISTS": "Ya hay otra persona con ese DNI en tu inmobiliaria.",
+   "PERSON_POSSIBLE_DUPLICATE": "Hay personas parecidas (mismo correo, teléfono o DNI): revisalas y confirmá el alta si es otra persona.",
    "INVALID_CURRENT_PASSWORD": "La contraseña actual no es correcta.",
    "PASSWORD_RESET_INVALID": "Este enlace no es válido. Pedí uno nuevo a tu administrador.",
    "PASSWORD_RESET_USED": "Este enlace ya se usó. Si necesitás otro, pedíselo a tu administrador.",
@@ -1783,6 +1785,24 @@
    "nationalityPlaceholder": "Ej: Argentina",
    "payoutMethod": "Forma de cobro",
    "payoutMethodPlaceholder": "Seleccioná una forma"
+  },
+  "identity": {
+   "blockingLive": "Ya hay una persona con ese {field}: {name}.",
+   "blockingDeleted": "Ya hay una persona eliminada con ese {field}: {name}.",
+   "blockingHidden": "Ya hay otra persona con ese {field}. Pedile a un Admin o a un Gerente que la busque.",
+   "viewPerson": "Ver ficha",
+   "restorePerson": "Ver ficha para restaurarla",
+   "warningsTitle": "Hay personas con el mismo correo, teléfono o DNI:",
+   "sameField": "mismo {field}",
+   "usePerson": "Usar esta persona",
+   "acknowledge": "Es otra persona: crearla igual",
+   "acknowledgeEdit": "Es otra persona: guardar igual",
+   "fields": {
+    "cuit": "CUIT / CUIL",
+    "dni": "DNI",
+    "email": "correo",
+    "phone": "teléfono"
+   }
   },
   "roles": {
    "namesFailed": "No pudimos cargar algunos nombres.",

@@ -422,6 +422,18 @@ Garante, Comprador, Apoderado; se pueden marcar varios). Proveedor e interesado 
 esa lista: se cargan desde *Nuevo proveedor* y desde el embudo. Después, los roles se agregan
 o se quitan en el detalle (`/persons/[id]`).
 
+**Duplicados.** Al cargar o editar una persona, apenas se sale del CUIT, del DNI, del correo o del
+teléfono la pantalla busca si ya hay alguien con ese dato:
+- con el mismo CUIT o DNI (el DNI se compara sin puntos y también contra el que trae un CUIL) no
+  deja guardar y lleva a la ficha de esa persona, o a restaurarla si está eliminada; quien no puede
+  ver documentos recibe el aviso sin el nombre y se lo pide a un Admin o a un Gerente;
+- con el mismo correo o teléfono solo avisa, porque puede ser un familiar: muestra a las personas
+  que coinciden y, para seguir, hay que marcar *Es otra persona: crearla igual*.
+
+El alta de un proveedor y la de un interesado hacen el mismo control. En el interesado, además de
+confirmar que es otra, se puede elegir *Usar esta persona*: el interesado queda sobre la ficha que ya
+existía. Antes, el interesado se vinculaba solo a la primera persona con el mismo correo o teléfono.
+
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
 apuntar a una propiedad o a un contrato concreto: el mismo registro puede ser
 titular de una propiedad e inquilino de otra. Quitar un rol no borra la asignación:

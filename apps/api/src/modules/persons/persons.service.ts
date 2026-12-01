@@ -24,6 +24,7 @@ import {
 } from '../../common/media/file-signature';
 import {
   CreatePersonSchema,
+  MatchPersonSchema,
   PERSON_CREATE_ROLES,
   UpdatePersonSchema,
   PersonFilterSchema,
@@ -48,8 +49,18 @@ import { removeProvider } from '../providers/provider-removal';
 import { auditJson } from '../cash/cash.errors';
 import { ensureRole } from './person-roles.service';
 import {
+  assertAcknowledged,
+  assertDniAvailable,
+  changedContact,
+  findContactMatches,
+  findCuitOwners,
+  findDniOwners,
+  hideOwner,
+  identityDniKeys,
+  type PersonMatch,
+} from './person-identity';
+import {
   assertCuitAvailable,
-  assertDniNotOfDeleted,
   dropBlindDocumentClears,
   dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
@@ -219,7 +230,7 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    const { roles: wantedRoles, ...fields } = validated as Record<string, any>;
+    const { roles: wantedRoles, acknowledgeDuplicates, ...fields } = validated as Record<string, any>;
     const roles = (wantedRoles ?? []) as PersonRole[];
     const ownFlow = roles.find((role) => !PERSON_CREATE_ROLES.includes(role));
     if (ownFlow) {
@@ -234,7 +245,8 @@ export class PersonsService {
     const rest = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
-    await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, rest.dni);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest, undefined, undefined, await this.canReadDocuments());
+    assertAcknowledged([...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))], acknowledgeDuplicates);
 
     let person;
     try {
@@ -274,6 +286,30 @@ export class PersonsService {
     return person;
   }
 
+  // ─── Match ──────────────────────────────────────────
+
+  /**
+   * Coincidencias de un alta o un cambio, sin escribir: `blocking` son las personas con el mismo CUIT o DNI (también
+   * eliminadas, para ofrecer restaurarlas) y `warnings` las vivas con el mismo correo o teléfono. A quien no puede leer
+   * documentos, lo que bloquea no le dice quién es (igual que el 409 del alta).
+   */
+  async match(data: unknown): Promise<{ blocking: PersonMatch[]; warnings: PersonMatch[] }> {
+    const input = parseOrThrow(MatchPersonSchema, data, 'Invalid match data');
+    const tenantId = this.tenantContext.getTenantId()!;
+    const db = this.prisma.baseClient;
+    const readable = await this.canReadDocuments();
+    // Quien no lee documentos no puede excluir una ficha: con `excludeId` elegido a gusto, la respuesta confirmaría de
+    // quién es un DNI o un CUIT. La web no le manda el guardado (le llega enmascarado), así que no pierde nada.
+    const excludeId = readable ? input.excludeId : undefined;
+    const dni = await findDniOwners(db, tenantId, identityDniKeys(input), excludeId, input.cuit ?? input.ownCuit, readable);
+    const blocking = [...(await findCuitOwners(db, tenantId, input.cuit, excludeId)), ...dni.blocking];
+    const warnings = [...dni.warnings, ...(await findContactMatches(db, tenantId, input, input.excludeId))];
+    return {
+      blocking: readable ? blocking : blocking.map(hideOwner),
+      warnings: readable ? warnings : warnings.map((m) => (m.field === 'dni' ? hideOwner(m) : m)),
+    };
+  }
+
   // ─── Update ─────────────────────────────────────────
 
   /** Edición de una persona; el 409 por un dato de una eliminada sigue la misma regla que el alta. */
@@ -299,7 +335,8 @@ export class PersonsService {
     // Una persona eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
     assertNotDeleted(existing, 'person');
 
-    const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
+    const { acknowledgeDuplicates, ...fields } = validated as Record<string, any>;
+    const { rest: body, bank } = splitBankShortcut(fields);
     // El atajo bancario solo vale al crear la persona. Al editar, las cuentas se tocan una
     // por una en `/persons/:id/bank-accounts`: así un guardado de la ficha no puede crear,
     // duplicar ni pisar una cuenta.
@@ -312,7 +349,13 @@ export class PersonsService {
     const wanted = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
-    await assertDniNotOfDeleted(this.prisma.baseClient, existing.tenantId, wanted.dni, id, existing.dni);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing, await this.canReadDocuments());
+    // Solo se advierte por el correo o el teléfono que cambia: guardar la ficha con uno compartido de antes no pregunta.
+    const contact = changedContact(wanted, existing);
+    assertAcknowledged(
+      [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, existing.tenantId, contact, id))],
+      acknowledgeDuplicates,
+    );
     const rest = withoutUnchangedCuit(wanted, existing.cuit);
 
     let updated;

@@ -9,6 +9,7 @@ import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
+import { assertAcknowledged, findContactMatches } from '../persons/person-identity';
 import {
   CreateLeadSchema,
   UpdateLeadSchema,
@@ -182,7 +183,7 @@ export class LeadsService {
       }
       personId = person.id;
     } else {
-      // Auto-create: find by email OR phone, or create new
+      // Alta de la persona, con el control de duplicados por correo y teléfono.
       personId = await this._findOrCreatePerson(tenantId, validated);
     }
 
@@ -672,36 +673,20 @@ export class LeadsService {
 
   // ─── Private: Find or Create Person ───────────────────
 
+  /**
+   * La persona de un interesado nuevo cargado a mano. Ya no se vincula en silencio a otra con el mismo correo o
+   * teléfono (podía ser un familiar): si hay coincidencias, 409 `PERSON_POSSIBLE_DUPLICATE` y la pantalla elige usar
+   * esa persona (manda `personId`) o confirmar que es otra (manda sus ids en `acknowledgeDuplicates`). Es el mismo
+   * control que el alta de una persona.
+   */
   private async _findOrCreatePerson(
     tenantId: string,
-    data: { firstName: string; lastName: string; email?: string; phone?: string },
+    data: { firstName: string; lastName: string; email?: string; phone?: string; acknowledgeDuplicates?: string[] },
   ): Promise<string> {
-    // Try to find existing person by email or phone in this tenant
-    const orConditions: any[] = [];
-    if (data.email) {
-      orConditions.push({ email: data.email });
-    }
-    if (data.phone) {
-      orConditions.push({ phone: data.phone });
-    }
-
-    if (orConditions.length > 0) {
-      // Una persona eliminada (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
-      // La extensión ya la deja afuera.
-      const existing = await this.prisma.client.person.findFirst({
-        where: { OR: orConditions },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      });
-
-      if (existing) {
-        this.logger.log(`Linked lead to existing person`, {
-          personId: existing.id,
-          tenantId,
-          matchedBy: data.email && existing.email === data.email ? 'email' : 'phone',
-        });
-        return existing.id;
-      }
-    }
+    assertAcknowledged(
+      await findContactMatches(this.prisma.baseClient, tenantId, { email: data.email, phone: data.phone }),
+      data.acknowledgeDuplicates,
+    );
 
     // Create new person with Lead role
     const person = await this.prisma.client.person.create({

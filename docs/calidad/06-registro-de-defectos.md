@@ -6721,6 +6721,17 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3617 a CP-3622.
 - **Evidencia rojo/verde:** los 3 casos e2e fallaron contra la rama anterior (la fila no tenía las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección. Ejecutado en local (1 dic).
 ## DEF-656 — La renovación de la sesión del portal no tenía un límite de intentos propio
+## DEF-655 — El alta de un interesado desde el embudo se vinculaba en silencio a otra persona con el mismo correo o teléfono
+
+- **Requisito afectado:** RF-02 (personas) y gestión de interesados; integridad de los datos de clientes.
+- **Origen:** plan de personas y usuarios (§0 y §1.5), a partir de la observación del profesor sobre los duplicados.
+- **Casos que lo detectan:** CP-3648, CP-3651.
+- **Severidad:** media: un familiar que comparte el teléfono quedaba como el interesado de otra persona, sin aviso.
+- **Resultado obtenido:** `POST /leads` sin `personId` buscaba la primera persona con el mismo correo o teléfono exactos (sin normalizar) y le colgaba el interesado.
+- **Causa raíz:** `_findOrCreatePerson` decidía por su cuenta en lugar de preguntar.
+- **Corrección:** el alta usa el control de duplicados (ADR-0026): con coincidencias responde 409 `PERSON_POSSIBLE_DUPLICATE` y la pantalla ofrece *Usar esta persona* (manda `personId`) o *Es otra persona* (manda la confirmación).
+- **Prueba de regresión:** CP-3648, CP-3651.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del código; la e2e esperaba 409 y la API vinculaba con 201. Pasan con la corrección. Ejecutado en local (30 nov).
 
 - **Requisito afectado:** seguridad del portal del inquilino.
 - **Origen:** plan de personas y usuarios (§0.6).
@@ -6896,6 +6907,42 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** cada falla copia `params` y `detail` del error original. Además, la prueba de códigos incluye los de `packages/shared` (se tradujeron los seis `SETTLEMENT_*`), la prueba de huecos ya no da por enviado un dato que solo aparece en el texto del mensaje, y una prueba estática detecta los reenvíos que descartan `params`.
 - **Prueba de regresión:** CP-3500 a CP-3505.
 - **Evidencia rojo/verde:** 4 pruebas de API y 3 de web en rojo antes de la corrección; verde después. Ejecutado en local (1 dic).
+## DEF-657 — El control de duplicados de personas tenía cuatro fallas: un oráculo de DNI, una ficha repetida que no se podía guardar, un bloqueo sin salida y documentos con letras mal comparados
+
+- **Requisito afectado:** RF-02 (personas); integridad de los datos de clientes y protección de documentos.
+- **Origen:** revisión de la rama de duplicados de personas (ADR-0026).
+- **Casos que lo detectan:** CP-3662 a CP-3668.
+- **Severidad:** alta (la primera, que revelaba de quién es un DNI a quien no puede leer documentos) y media (las otras).
+- **Resultado obtenido:** (1) `POST /persons/match` con un `excludeId` elegido por quien consulta confirmaba, por la diferencia de respuesta, de quién era un DNI o un CUIT a un rol sin lectura de documentos; (2) la edición de una ficha con un DNI, CUIT, correo o teléfono repetido de antes consultaba los valores guardados y quedaba bloqueada o pedía confirmar; (3) un varón y una mujer con el mismo número de libreta y CUIL distintos no tenían forma de darse de alta; (4) los pasaportes se comparaban por sus dígitos (dos extranjeros con `AAB123456` y `AAC123456` chocaban, y una CI uruguaya con el DNI argentino de las mismas cifras) y el umbral era de 6 dígitos, no de 7 a 8 como la calidad de datos.
+- **Causa raíz:** `match` usaba `excludeId` sin mirar si el rol lee documentos; la web mandaba todos los campos y no solo los que cambian; la coincidencia por DNI no miraba el CUIL; la clave descartaba las letras.
+- **Corrección:** a quien no lee documentos se le ignora `excludeId` en el bloqueo; en la edición la web consulta solo lo que cambió y la casilla dice «guardar igual»; con CUIL distintos la coincidencia por DNI solo advierte; un documento con letras se compara completo y el DNI numérico cuenta con 7 u 8 dígitos (ADR-0026).
+- **Prueba de regresión:** CP-3662 a CP-3668.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron contra el código anterior; pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-716 — A quien no lee documentos, el aviso por «mismo DNI con otro CUIL» no se podía confirmar y servía para probar ids
+
+- **Requisito afectado:** RF-02 (personas); protección de documentos.
+- **Origen:** segunda pasada de la revisión de la rama de duplicados (ADR-0026).
+- **Casos que lo detectan:** CP-3668 (Ventas), CP-3943.
+- **Severidad:** alta.
+- **Resultado obtenido:** el aviso llegaba sin id a un rol sin lectura de documentos, así que no podía confirmarlo y el alta quedaba imposible; además `acknowledgeDuplicates` con hasta 50 ids por pedido respondía 409 o 201 según el dueño del DNI estuviera o no entre ellos.
+- **Causa raíz:** la coincidencia por DNI con CUIL distinto se separaba como advertencia sin mirar si el rol lee documentos.
+- **Corrección:** a quien no lee documentos el DNI repetido bloquea siempre (`PERSON_DNI_EXISTS` sin id), en el alta y la edición de personas y proveedores y en `/persons/match`.
+- **Prueba de regresión:** CP-3668, CP-3943.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-717 — El DNI con guiones o prefijo no coincidía y la edición mostraba un bloqueo donde la API solo advertía
+
+- **Requisito afectado:** RF-02 (personas).
+- **Origen:** segunda pasada de la revisión de la rama de duplicados (ADR-0026).
+- **Casos que lo detectan:** CP-3940 a CP-3945.
+- **Severidad:** media.
+- **Resultado obtenido:** `12-345-678` y `DNI 12.345.678` se tomaban por documentos extranjeros y dejaban de coincidir con `12345678`; al editar solo el DNI de quien tiene CUIL la pantalla bloqueaba aunque la API iba a advertir; un cambio de documento con letras no se reconsultaba.
+- **Causa raíz:** la clave del DNI no ignoraba guiones ni prefijo; la web no mandaba el CUIL guardado y comparaba solo dígitos.
+- **Corrección:** se normaliza igual que la calidad de datos (prefijo, separadores, NFKC), el guion final de un carácter queda como verificador extranjero, `match` acepta `ownCuit` y la web lo manda cuando solo cambia el DNI y compara el documento completo.
+- **Prueba de regresión:** CP-3940 a CP-3945.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

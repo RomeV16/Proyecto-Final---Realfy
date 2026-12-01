@@ -395,14 +395,15 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       people.push({ id: res.body.id, lastName: res.body.lastName });
     }
     const [p1, p2, p3] = people.map((p) => p.id);
-    // Una cuarta ficha con el DNI y el CBU de la 1: calidad de datos los informa como repetidos.
+    // Una cuarta ficha con el DNI y el CBU de la 1: calidad de datos los informa como repetidos. El alta de hoy rechaza
+    // el DNI de otra persona (CP-3644), así que el DNI se escribe directo, como en los datos cargados antes del control.
     const duplicate = await post(A, '/persons', {
       firstName: 'Centinela',
       lastName: 'Repetida Sensible',
-      dni: SENTINELS[0].dni,
       bankName: SENTINELS[0].bank,
       cbu: SENTINELS[0].cbu,
     }).expect(201);
+    await prisma.baseClient.person.update({ where: { id: duplicate.body.id }, data: { dni: SENTINELS[0].dni } });
     await post(A, `/persons/${p1}/roles`, { role: PersonRole.Inquilino }).expect(201);
     await post(A, `/persons/${p2}/roles`, { role: PersonRole.Propietario }).expect(201);
     await post(A, `/persons/${p3}/roles`, { role: PersonRole.Garante }).expect(201);
