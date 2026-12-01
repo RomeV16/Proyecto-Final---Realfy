@@ -2,7 +2,7 @@
 -- repetidas de un mismo correo escrito distinto, una revocada y mensajes en cola de esas invitaciones, para ensayar el
 -- paso de las invitaciones a los enlaces de acceso. Todo es inventado. El nombre la deja última entre las semillas: su
 -- ancla no puede ir hacia atrás.
--- esquema: 20261201001424_invitaciones_revocables
+-- esquema: 20261201193722_invitaciones_revocables
 
 BEGIN;
 INSERT INTO "users" ("id", "email", "passwordHash", "firstName", "lastName", "role", "tenantId", "isActive", "updatedAt") VALUES

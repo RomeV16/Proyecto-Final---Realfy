@@ -1,4 +1,4 @@
--- migracion: 20261201160500_enlaces_de_acceso
+-- migracion: 20261201193822_enlaces_de_acceso
 -- Las invitaciones del equipo pendientes pasan a `access_links` con el mismo id y el mismo hash (los enlaces ya mandados
 -- siguen sirviendo); una por correo e inmobiliaria, la más nueva; ni la aceptada ni la revocada. La tabla vieja no se
 -- toca. Los mensajes que seguían en cola se cancelan (no se mandan por el despliegue). Los correos del equipo pasan a minúsculas salvo donde chocan.
