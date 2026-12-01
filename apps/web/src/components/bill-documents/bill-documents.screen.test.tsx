@@ -207,14 +207,14 @@ describe('BillDocumentDetailScreen', () => {
     expect(screen.getByText('10/2026')).toBeInTheDocument();
   });
 
-  it('CP-3980 — un PDF del almacén cifrado se abre y se baja por la API: sin visor ni enlace firmado, y sin pedir el enlace temporal', async () => {
+  it('CP-3980 — un PDF del almacén cifrado se baja por la API con un solo enlace: sin visor ni enlace firmado, y sin pedir el enlace temporal', async () => {
     const fileHandler = vi.fn(() => ({ url: 'https://storage.demo/no-debe-pedirse.pdf' }));
     route({ '/bills-intake/documents/d1/file': fileHandler, '/bills-intake/documents/d1': () => detail({ fileId: 'f-9' }) });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
-    const open = await screen.findByRole('link', { name: 'Abrir el PDF en otra pestaña' });
-    expect(open.getAttribute('href')).toMatch(/\/files\/f-9\?disposition=inline$/);
-    expect(open).toHaveAttribute('target', '_blank');
-    expect(screen.getByRole('link', { name: 'Descargar el PDF' }).getAttribute('href')).toMatch(/\/files\/f-9$/);
+    const download = await screen.findByRole('link', { name: 'Descargar el PDF' });
+    expect(download.getAttribute('href')).toMatch(/\/files\/f-9$/);
+    expect(screen.queryByRole('link', { name: 'Abrir el PDF en otra pestaña' })).not.toBeInTheDocument();
+    expect(screen.getByText('Abrilo con el navegador: no hace falta Acrobat.')).toBeInTheDocument();
     expect(screen.queryByTitle('PDF de la boleta recibida')).not.toBeInTheDocument();
     expect(fileHandler).not.toHaveBeenCalled();
   });

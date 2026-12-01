@@ -10858,6 +10858,7 @@
    "viewer": "Bill PDF",
    "viewerTitle": "PDF of the received bill",
    "openFile": "Open the PDF in another tab",
+   "downloadHint": "Open it with your browser: you do not need Acrobat.",
    "storedFile": "The PDF is stored encrypted: it opens with your session, with no public links.",
    "downloadFile": "Download the PDF",
    "noFile": "This document has no stored PDF.",

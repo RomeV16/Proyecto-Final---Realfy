@@ -78,33 +78,36 @@ export class BillIntakeService {
     const tenantId = this.tenantContext.getTenantId()!;
     const sha256 = sha256Of(input.content);
     const existing = await this.prisma.client.billDocument.findFirst({ where: { sha256 }, include: { bills: { select: { id: true } } } });
-    if (existing) return this.result(existing, true);
+    if (existing && !isRetryableRejection(existing)) return this.result(existing, true);
 
-    let document: any;
-    try {
-      document = await this.prisma.client.billDocument.create({
-        data: {
-          tenantId,
-          channel: input.channel,
-          origin: input.origin,
-          fileName: sanitizeDisplayFileName(input.fileName),
-          sizeBytes: input.content.length,
-          sha256,
-          createdById: this.tenantContext.getUserId() ?? null,
-        },
-      });
-    } catch (error) {
-      // Dos pedidos con el mismo PDF a la vez: gana el primero.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const winner = await this.prisma.client.billDocument.findFirst({ where: { sha256 }, include: { bills: { select: { id: true } } } });
-        if (winner) return this.result(winner, true);
+    // Un rechazo que pudo ser pasajero (revisión no verificable, sin archivo) se vuelve a intentar sobre el mismo documento.
+    let document: any = existing ?? null;
+    if (!document) {
+      try {
+        document = await this.prisma.client.billDocument.create({
+          data: {
+            tenantId,
+            channel: input.channel,
+            origin: input.origin,
+            fileName: sanitizeDisplayFileName(input.fileName),
+            sizeBytes: input.content.length,
+            sha256,
+            createdById: this.tenantContext.getUserId() ?? null,
+          },
+        });
+      } catch (error) {
+        // Dos pedidos con el mismo PDF a la vez: gana el primero.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const winner = await this.prisma.client.billDocument.findFirst({ where: { sha256 }, include: { bills: { select: { id: true } } } });
+          if (winner) return this.result(winner, true);
+        }
+        throw error;
       }
-      throw error;
     }
 
     // El PDF entra al almacén cifrado antes de leerlo: lo que la revisión rechaza (cifrado, con acciones, no verificable)
     // no se guarda ni se le extrae el texto, y el documento queda en revisión con el motivo.
-    const rejection = await this.storeFile(document.id, input);
+    const rejection = await this.storeFile(document.id, input, existing !== null);
     if (rejection) {
       await this.prisma.client.billDocument.update({
         where: { id: document.id },
@@ -125,10 +128,10 @@ export class BillIntakeService {
    * tamaño, PDF cifrado o con contenido activo, no verificable); cualquier otro fallo (límite por minuto, revisión
    * ocupada, almacenamiento caído) deshace el documento y se propaga, para que el reintento lo reciba de nuevo.
    */
-  private async storeFile(documentId: string, input: IntakeInput): Promise<string | null> {
+  private async storeFile(documentId: string, input: IntakeInput, reused = false): Promise<string | null> {
     let fileId: string | null = null;
     try {
-      const stored = await this.files.store({ purpose: 'BillPdf', ownerId: documentId, content: input.content, originalName: input.fileName });
+      const stored = await this.files.store({ purpose: 'BillPdf', ownerId: documentId, content: input.content, originalName: input.fileName, ...(input.channel === BillChannel.Mail ? { channel: 'mail' as const } : {}) });
       fileId = stored.id;
       await this.prisma.client.billDocument.update({ where: { id: documentId }, data: { fileId } });
       return null;
@@ -136,7 +139,8 @@ export class BillIntakeService {
       if (fileId) await this.files.remove(fileId).catch(() => this.logger.warn(`Quedó un archivo de boleta sin documento (archivo=${fileId})`));
       const code = rejectionCode(error);
       if (code) return code;
-      await this.prisma.client.billDocument.deleteMany({ where: { id: documentId } });
+      // Solo el documento recién creado, sin archivo ni boletas, se borra; el reintentado queda como estaba.
+      if (!reused) await this.prisma.client.billDocument.deleteMany({ where: { id: documentId, fileId: null, status: BillDocumentStatus.Recibida, bills: { none: {} } } });
       throw error;
     }
   }
@@ -350,6 +354,17 @@ function rejectionCode(error: unknown): string | null {
     return typeof code === 'string' ? code : 'FILE_REJECTED';
   }
   return null;
+}
+
+/** Rechazos que dependen del archivo y no se reintentan; `PDF_UNVERIFIABLE` (p. ej. el tiempo máximo bajo carga) y los antiguos sin código sí. */
+const DEFINITIVE_REJECTIONS = new Set(['PDF_ENCRYPTED', 'PDF_ACTIVE_CONTENT', 'FILE_TYPE_NOT_ALLOWED', 'FILE_TOO_LARGE', 'EMPTY_FILE', 'HEIC_NOT_SUPPORTED']);
+
+/** El documento quedó rechazado sin archivo por una causa que pudo ser pasajera: el reenvío lo reprocesa. */
+function isRetryableRejection(document: { reason?: string | null; fileId?: string | null; data?: unknown }): boolean {
+  if (document.reason !== 'FILE_REJECTED' || document.fileId) return false;
+  const warnings = (document.data as { warnings?: unknown } | null)?.warnings;
+  const code = Array.isArray(warnings) ? warnings[0] : null;
+  return typeof code !== 'string' || !DEFINITIVE_REJECTIONS.has(code);
 }
 
 /** La boleta ya estaba cargada (otra alta se adelantó): índice único o conflicto del alta. */

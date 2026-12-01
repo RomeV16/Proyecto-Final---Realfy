@@ -147,6 +147,21 @@ describe('BillIntakeService: circuito único', () => {
     await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toThrow('db caída');
   });
 
+  it('CP-4003 — el borrado del documento recién creado solo alcanza a uno sin archivo ni boletas y todavía recibido', async () => {
+    const { service, client } = build();
+    ((service as any).files.store as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException({ error: 'FILES_BUSY' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(client.billDocument.deleteMany.mock.calls[0][0].where).toMatchObject({ fileId: null, status: 'Recibida', bills: { none: {} } });
+  });
+
+  it('CP-4004 — el PDF que llega por correo entra al almacén con el canal `mail` (cupo propio) y el subido por el personal, sin él', async () => {
+    const { service, storage } = build();
+    await service.intake(upload(muniCurrentLines(), { channel: BillChannel.Mail, origin: 'a@b.test' }), NOW);
+    await service.intake(upload(epecLines()), NOW);
+    expect((storage.store.mock.calls as any[][])[0][0]).toMatchObject({ channel: 'mail' });
+    expect((storage.store.mock.calls as any[][])[1][0]).not.toHaveProperty('channel');
+  });
+
   it('CP-3969 — el documento nuevo no guarda clave del almacenamiento: apunta solo al archivo cifrado', async () => {
     const { service, client } = build();
     await service.intake(upload(muniCurrentLines()), NOW);
@@ -177,6 +192,43 @@ describe('BillIntakeService: circuito único', () => {
     const retried = await service.intake(upload(muniCurrentLines()), NOW);
     expect(retried.duplicate).toBe(false);
     expect(retried.document.status).toBe(BillDocumentStatus.Procesada);
+  });
+
+  it('CP-4000 — un rechazo pasajero (PDF_UNVERIFIABLE sin archivo) se reprocesa al reenviar el mismo PDF, sobre el mismo documento', async () => {
+    const { service, docs, client, created } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(new BadRequestException({ error: 'PDF_UNVERIFIABLE', cause: 'unverifiable' }));
+    const first = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(first.document.reason).toBe('FILE_REJECTED');
+    const again = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(again.duplicate).toBe(false);
+    expect(again.document).toMatchObject({ id: first.document.id, status: BillDocumentStatus.Procesada, reason: null });
+    expect(client.billDocument.create).toHaveBeenCalledTimes(1);
+    expect(docs).toHaveLength(1);
+    expect(created).toHaveLength(1);
+  });
+
+  it.each(['PDF_ENCRYPTED', 'PDF_ACTIVE_CONTENT', 'FILE_TOO_LARGE'])(
+    'CP-4001 — un rechazo por el contenido (%s) es definitivo: el reenvío devuelve el documento rechazado y no se reprocesa',
+    async (code) => {
+      const { service } = build();
+      const store = (service as any).files.store as jest.Mock;
+      store.mockRejectedValueOnce(code === 'FILE_TOO_LARGE' ? new FileTooLargeError(1) : new BadRequestException({ error: code }));
+      await service.intake(upload(muniCurrentLines()), NOW);
+      const again = await service.intake(upload(muniCurrentLines()), NOW);
+      expect(again).toMatchObject({ duplicate: true, document: { reason: 'FILE_REJECTED' } });
+      expect(store).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('CP-4002 — si el reintento de un documento rechazado vuelve a fallar por un motivo pasajero, el documento no se borra', async () => {
+    const { service, docs } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(new BadRequestException({ error: 'PDF_UNVERIFIABLE' }));
+    await service.intake(upload(muniCurrentLines()), NOW);
+    store.mockRejectedValueOnce(new ServiceUnavailableException({ error: 'PDF_REVIEW_UNAVAILABLE' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(docs).toHaveLength(1);
   });
 
   it('CP-3972 — si no se puede enlazar el archivo al documento, el archivo se elimina y el documento se deshace', async () => {

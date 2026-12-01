@@ -7805,3 +7805,39 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** lleva a `/configuracion/fiscal?tab=libroIva&period=AAAA-MM` (el aviso trae el período como identificador).
 - **Prueba de regresión:** CP-3979.
 - **Evidencia rojo/verde:** el caso esperaba `/invoices` y pasó a esperar la pantalla fiscal (1 dic, local).
+
+## DEF-731 — Una boleta rechazada por una causa pasajera quedaba rechazada para siempre
+
+- **Requisito afectado:** boletas por correo con revisión del PDF (ADR-0018, ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H3).
+- **Casos que lo detectan:** CP-4000 a CP-4003, CP-4005, CP-4006, CP-4009.
+- **Severidad:** media.
+- **Resultado obtenido:** una boleta legítima que llegaba durante un despliegue (apagado, hilo que no arranca o que terminó) quedaba `FILE_REJECTED` sin PDF, y reenviarla o subirla a mano devolvía el documento rechazado como duplicado: el PDF no entraba nunca.
+- **Causa raíz:** el hilo de revisión resolvía todo fallo como «no verificable» (400) y el documento existente por `sha256` se devolvía siempre como duplicado.
+- **Corrección:** el apagado, el hilo que no arranca y el que terminó dan 503 `PDF_REVIEW_UNAVAILABLE`, que deshace el documento y el correo reintenta. Un documento `FILE_REJECTED` sin archivo y sin un motivo del contenido (cifrado, contenido activo, tamaño, tipo) se reprocesa al reenviar. El borrado del documento recién creado se acota a uno sin archivo ni boletas y `Recibida`.
+- **Prueba de regresión:** CP-4000 a CP-4003, CP-4005, CP-4006, CP-4009.
+- **Evidencia rojo/verde:** antes, el reenvío devolvía `duplicate: true` con el documento rechazado y la revisión apagada daba 400; ahora se reprocesa y da 503 (1 dic, local).
+
+## DEF-732 — El PDF de un remitente externo descontaba del cupo de subida del personal
+
+- **Requisito afectado:** límite de PDF por minuto (ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H2).
+- **Casos que lo detectan:** CP-4004, CP-4006.
+- **Severidad:** media.
+- **Resultado obtenido:** el correo no tiene usuario y contaba como `system`, dentro del cupo de 60 por minuto de la inmobiliaria compartido con el personal: quien mandaba correos con muchos PDF hacía que el personal recibiera 429 al subir boletas.
+- **Causa raíz:** una sola clave para el correo, el conector y el sistema, con un tope por inmobiliaria común.
+- **Corrección:** el PDF del correo usa la clave `mail`, con un cupo propio por inmobiliaria (20 por minuto) que no descuenta del del personal.
+- **Prueba de regresión:** CP-4004, CP-4006.
+- **Evidencia rojo/verde:** el caso agota el cupo del correo y el personal sigue subiendo; antes compartían el tope de la inmobiliaria (1 dic, local).
+
+## DEF-733 — La dirección de un `mailto:` no se validaba
+
+- **Requisito afectado:** enlaces `mailto:` de las boletas (ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H5) y de la pantalla (H4).
+- **Casos que lo detectan:** CP-4007, CP-4008.
+- **Severidad:** baja.
+- **Resultado obtenido:** solo se miraban los parámetros: `mailto:"--foo"@x`, direcciones con espacios o comillas y `;` pasaban, y algunos clientes de correo viejos tuvieron inyección de argumentos por la dirección. Además, «Abrir el PDF en otra pestaña» descargaba el archivo.
+- **Causa raíz:** el análisis del `mailto:` se limitaba a los parámetros; el enlace de la pantalla pedía una disposición que el almacén fuerza a descarga.
+- **Corrección:** antes del `?` se exige cero o más direcciones simples separadas por coma y se rechaza `;` en la consulta; la pantalla deja un solo enlace «Descargar el PDF» con la recomendación de abrirlo con el navegador.
+- **Prueba de regresión:** CP-4007, CP-4008.
+- **Evidencia rojo/verde:** los casos nuevos de `pdf-links.spec.ts` eran aceptados antes y ahora se rechazan (1 dic, local).

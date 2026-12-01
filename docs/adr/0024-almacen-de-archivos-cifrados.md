@@ -295,6 +295,44 @@ analizador. **Queda como riesgo residual abierto**: un PDF armado para un lector
 abriría quien lo descargue. Cerrarlo (normalizar con `qpdf` en `Dockerfile.api` y probar con Acrobat) es la condición
 para dejar de aceptar el riesgo y para S3 (documentos de persona).
 
+**Riesgo aceptado (R-16).** La falta de normalización con `qpdf` no bloquea S7 y queda aceptada formalmente (la adenda del
+1 de diciembre de 2026 más abajo extiende la misma aceptación a los PDF de documentos de persona):
+- **Quién y cuándo:** el responsable técnico, el 1 de diciembre de 2026.
+- **Hasta cuándo:** antes de marzo de 2027. S3 (documentos de persona) ya salió con el PDF aceptado sin normalizar, así
+  que el plazo es uno solo para los PDF de boletas y los de documentos de persona. Pasado ese plazo hay que normalizar o
+  volver a decidir por escrito.
+- **Por qué se acepta:** S7 baja el riesgo respecto de `main`, donde el PDF de cualquier remitente se guardaba sin
+  revisar y se servía con una URL firmada; los mismos remitentes pueden mandar ese PDF directo al correo del personal. Los PDF de documentos de persona los sube
+  personal con sesión y pasan por la misma revisión, con la subida apagable (`FILES_PDF_UPLOADS=off`).
+- **Qué cerraría `qpdf`:** las diferencias de lectura entre el analizador o pdf.js y un lector de escritorio.
+- **Qué no cerraría:** los errores de memoria del lector al procesar fuentes o imágenes (solo lo cierra convertir el PDF
+  a imagen) ni las bombas de descompresión (`qpdf --decode-level=generalized` descomprime igual; lo cubre un tope de
+  bytes descomprimidos en la revisión).
+- **Mitigaciones vigentes:** la revisión del #284, la descarga con registro de cada apertura, los roles acotados y la
+  casilla `boletas+<slug>@`. En la pantalla, el PDF se baja con un solo enlace y se recomienda abrirlo con el
+  navegador, que no necesita Acrobat.
+- **Boletas anteriores a S7:** no se revisaron nunca y siguen saliendo por una URL firmada de 10 minutos. La
+  migración de lo existente (S8) tiene que pasar cada PDF por la revisión completa (`files.store('BillPdf')`), no
+  copiarlo cifrado sin mirar; lo que se rechace queda `FILE_REJECTED` y se borra el objeto anterior.
+
+**Otras decisiones de S7.**
+- **Rechazo pasajero y definitivo:** el apagado, el hilo que no arranca o que terminó no dependen del archivo: la
+  revisión responde 503 `PDF_REVIEW_UNAVAILABLE`, el documento se deshace y el correo reintenta. Lo que sí es del
+  archivo (cifrado, contenido activo, tamaño, tipo) queda `FILE_REJECTED` y es definitivo. El tiempo máximo bajo carga
+  no se puede clasificar: queda `FILE_REJECTED` con `PDF_UNVERIFIABLE`, y reenviar el mismo PDF reprocesa ese
+  documento (los documentos rechazados sin archivo por una causa que no es del contenido no devuelven «duplicado»).
+- **Cupo del correo:** el PDF de un remitente externo cuenta con la clave `mail` y tiene un cupo propio por inmobiliaria
+  (20 por minuto) que no descuenta del cupo del personal. Sigue compartiendo el grupo de hilos de revisión de toda la
+  plataforma: con varias inmobiliarias atacadas a la vez, las subidas de otras pueden recibir 503 reintentable; un tope
+  global del canal de correo queda para cuando haga falta.
+- **Borrado físico de `BillDocument`:** la excepción de la política de borrado se acota en el uso: solo se borra el
+  documento recién creado, sin archivo ni boletas y todavía `Recibida`.
+- **`fileId` sin clave foránea:** es una decisión de diseño, como `uploadedById`. El acceso no depende de ella, porque
+  cada apertura comprueba que un `BillDocument` o un `LibroIvaExport` de la misma inmobiliaria enlace ese archivo.
+  Purgar un `StoredFile` dejaría al documento apuntando a un 404.
+- **`mailto:`:** además de los parámetros, se valida la dirección (cero o más direcciones simples separadas por coma) y
+  se rechaza `;` en la consulta.
+
 ## Adenda: documentos de persona sobre el almacén
 
 Los documentos de persona (DNI, recibos, garantías) pasaron al almacén:

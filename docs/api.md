@@ -199,7 +199,7 @@ también un enlace `mailto:`, `file:` o relativo; `attachments`; `xfa`) o `PDF_U
 pudo interpretar con certeza dentro de los topes). El mensaje le dice al usuario qué hacer. Cada PDF ocupa un hilo: se
 admiten 20 por minuto por usuario y 60 por inmobiliaria (429 `PDF_UPLOAD_RATE_LIMITED` con `retryAfterSeconds`); con
 los hilos ocupados y la cola llena o 10 s de espera, 503 `FILES_BUSY` (una inmobiliaria no ocupa los dos hilos a la
-vez ni más de la mitad de la cola). La revisión reduce el riesgo, no lo elimina: antes de conectar una subida rigen
+vez ni más de la mitad de la cola). Un fallo de la revisión que no depende del archivo (apagado, el hilo no arranca o terminó) da 503 `PDF_REVIEW_UNAVAILABLE`, reintentable. El PDF que llega por el correo de boletas tiene un cupo propio de 20 por minuto por inmobiliaria, aparte del del personal. La revisión reduce el riesgo, no lo elimina: antes de conectar una subida rigen
 las condiciones previas del ADR-0024.
 
 ## Autenticación

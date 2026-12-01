@@ -10858,6 +10858,7 @@
    "viewer": "Boleta en PDF",
    "viewerTitle": "PDF de la boleta recibida",
    "openFile": "Abrir el PDF en otra pestaña",
+   "downloadHint": "Abrilo con el navegador: no hace falta Acrobat.",
    "storedFile": "El PDF está guardado cifrado: se abre con tu sesión, sin enlaces públicos.",
    "downloadFile": "Descargar el PDF",
    "noFile": "Este documento no tiene un PDF guardado.",

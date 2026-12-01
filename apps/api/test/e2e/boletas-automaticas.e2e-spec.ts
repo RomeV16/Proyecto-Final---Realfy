@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -395,6 +395,37 @@ describe('Obtención automática de boletas (e2e)', () => {
       expect(await rawPrisma().storedFile.count()).toBe(0);
       expect((await get(token, `/service-bills?serviceId=${svc.id}`)).body.total).toBe(0);
       expect((await get(token, `/bills-intake/documents/${doc.id}/file`).expect(404)).body.error).toBe('DOCUMENT_FILE_NOT_FOUND');
+    });
+
+    it('CP-4009 — un documento que quedó rechazado sin archivo por una causa pasajera se reprocesa al reenviar el PDF; uno rechazado por su contenido, no', async () => {
+      const { token, tenantId, slug } = await agency('a');
+      await createService(token);
+      const pdf = currentCedulon().pdf;
+      const sha256 = createHash('sha256').update(pdf).digest('hex');
+      const stuck = await rawPrisma().billDocument.create({
+        data: { tenantId, channel: 'Mail', sha256, status: 'RequiereRevision', reason: 'FILE_REJECTED', data: { warnings: ['PDF_UNVERIFIABLE'] } } as never,
+      });
+      const res = await mail({
+        tenantSlug: slug,
+        messageId: '<reenvio@proveedor.test>',
+        from: 'facturas@proveedor.test',
+        attachments: [{ filename: 'cedulon.pdf', contentBase64: pdf.toString('base64') }],
+      }).expect(200);
+      expect(res.body.documents[0]).toMatchObject({ id: stuck.id, status: BillDocumentStatus.Procesada });
+      expect((await get(token, `/bills-intake/documents/${stuck.id}`).expect(200)).body.hasFile).toBe(true);
+
+      const active = activePdf();
+      const definitive = await rawPrisma().billDocument.create({
+        data: { tenantId, channel: 'Mail', sha256: createHash('sha256').update(active).digest('hex'), status: 'RequiereRevision', reason: 'FILE_REJECTED', data: { warnings: ['PDF_ACTIVE_CONTENT'] } } as never,
+      });
+      const again = await mail({
+        tenantSlug: slug,
+        messageId: '<reenvio2@proveedor.test>',
+        from: 'facturas@proveedor.test',
+        attachments: [{ filename: 'activo.pdf', contentBase64: active.toString('base64') }],
+      }).expect(200);
+      expect(again.body.documents[0]).toMatchObject({ id: definitive.id, reason: 'FILE_REJECTED' });
+      expect(await rawPrisma().storedFile.count()).toBe(1);
     });
 
     it('CP-3970 — al subirlo a mano, el PDF con contenido activo se rechaza en el renglón con su código y no crea documento', async () => {

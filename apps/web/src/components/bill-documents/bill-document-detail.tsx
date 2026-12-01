@@ -42,13 +42,11 @@ function StoredPdf({ fileId }: { fileId: string }) {
     <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-4">
       <p className="text-sm text-[var(--color-muted)]">{t('storedFile')}</p>
       <div className="flex flex-wrap gap-4">
-        <a href={fileUrl(fileId, { inline: true })} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-600 hover:text-brand-700">
-          {t('openFile')}
-        </a>
         <a href={fileUrl(fileId)} className="text-sm font-medium text-brand-600 hover:text-brand-700">
           {t('downloadFile')}
         </a>
       </div>
+      <p className="text-xs text-[var(--color-muted)]">{t('downloadHint')}</p>
     </div>
   );
 }

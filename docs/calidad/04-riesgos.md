@@ -21,6 +21,7 @@ cronograma y la columna "estado" registra si el riesgo se materializó.
 | R-13 | Un despliegue rompe el ciclo mensual en el piloto | 3 | 5 | 15 | Despliegue manual y controlado: solo desde `main` con CI en verde, primero `production` y verificación, después `piloto`; retroceso al despliegue anterior; ensayo local de migraciones con relleno | Verificación posterior al despliegue; `despliegue.md` | Abierto |
 | R-14 | Una imagen de terceros del almacenamiento es retirada y el servicio no puede volver a levantarse | 3 | 4 | 12 | Imagen fijada por versión (`bitnamilegacy/minio:2025.7.23-debian-12-r5`); copia nativa del volumen (por verificar en el plan) y copia externa cifrada de los archivos prevista en `politica-de-backups.md`; evaluar otro almacenamiento compatible con S3 | `despliegue.md`; `politica-de-backups.md` | **Materializado** (`minio/minio` retirada de Docker Hub); mitigado el 2026-10-31 al cambiar los dos ambientes |
 | R-15 | El inicio de sesión busca al usuario solo por correo, y el mismo correo puede existir en dos inmobiliarias: el ingreso queda ambiguo | 2 | 4 | 8 | Decidir antes de incorporar una segunda inmobiliaria: correo único entre inmobiliarias para el personal, o elección de la inmobiliaria al ingresar. Hoy el piloto tiene una sola | Sin prueba: decisión pendiente | Abierto |
+| R-16 | Un PDF hostil recibido por correo pasa la revisión y se abre en un lector de escritorio: el PDF no se normaliza con `qpdf` ni se probó con Acrobat (ADR-0024, «Estado en S7») | 2 | 4 | 8 | Revisión de la estructura y de pdf.js del #284 antes de guardar; descarga como `attachment` con registro de cada apertura; roles acotados; casilla `boletas+<slug>@`; recomendación de abrirlo con el navegador. Aceptado por el responsable técnico el 2026-12-01, válido hasta S3 o marzo de 2027, lo que llegue primero; se cierra normalizando con `qpdf` y probando con Acrobat | CP-3970, CP-3974 a CP-3976; ADR-0024 | Aceptado hasta S3 (disparador para cerrarlo) |
 
 ## Riesgos ordenados por prioridad
 
@@ -29,7 +30,7 @@ cronograma y la columna "estado" registra si el riesgo se materializó.
 3. R-02, R-14 (12)
 4. R-04, R-05, R-12 (10)
 5. R-06, R-08, R-10 (9)
-6. R-07, R-09, R-11, R-15 (8)
+6. R-07, R-09, R-11, R-15, R-16 (8)
 
 ## Relación con los riesgos de la tesis
 

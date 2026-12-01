@@ -20,13 +20,23 @@ function isWebLink(uri: string): boolean {
   return WEB.test(uri);
 }
 
+const MAIL_ADDRESS = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/;
+
+/** Cero o más direcciones simples separadas por coma (con `%` escrito): nada de comillas, espacios ni `;`. */
+function isSafeMailAddressList(list: string): boolean {
+  if (list === '') return true;
+  return list.split(',').every((address) => MAIL_ADDRESS.test(address));
+}
+
 /** `mailto:` con a lo sumo los parámetros permitidos, sin saltos de línea ni controles (ni escritos ni codificados). */
 export function isSafeMailto(uri: string): boolean {
   if (!MAILTO.test(uri) || CONTROL.test(uri) || ENCODED_CONTROL.test(uri)) return false;
   const rest = uri.replace(MAILTO, '');
   const at = rest.indexOf('?');
+  if (!isSafeMailAddressList(at < 0 ? rest : rest.slice(0, at))) return false;
   if (at < 0) return true;
   const query = rest.slice(at + 1);
+  if (query.includes(';')) return false;
   if (query === '') return true;
   return query.split('&').every((pair) => {
     const name = pair.split('=')[0];

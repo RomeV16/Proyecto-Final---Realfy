@@ -8,6 +8,7 @@ describe('CP-3976 — direcciones admitidas en un enlace de un PDF', () => {
     'mailto:a@b.example?subject=Hola%20mundo&body=Texto&cc=c@d.example&bcc=e@f.example',
     'mailto:a@b.example?SUBJECT=x',
     'mailto:?subject=x',
+    'mailto:a@b.example,c%2Bd@e.example',
   ])('%s es un mailto seguro', (uri) => {
     expect(isSafeMailto(uri)).toBe(true);
   });
@@ -22,6 +23,11 @@ describe('CP-3976 — direcciones admitidas en un enlace de un PDF', () => {
     'mailto:a@b.example?body=a\nb',
     'mailto:a@b.example\r\n',
     'mailto:a@b.example?%zz=1',
+    'mailto:"--foo"@x',
+    'mailto:--foo@b.example,"x y"@z',
+    'mailto:a b@c.example',
+    'mailto:a@b.example;c@d.example',
+    'mailto:a@b.example?subject=x;bcc=y',
     'https://example.com',
     'file:///C:/x',
     'javascript:alert(1)',

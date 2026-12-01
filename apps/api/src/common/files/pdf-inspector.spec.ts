@@ -195,6 +195,16 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
   });
 
+  it('CP-4005 — el apagado con una revisión esperando en la cola es pasajero (reintentable)', async () => {
+    const small = new PdfInspector({ poolSize: 1, maxQueue: 2, waitTimeoutMs: 5000 });
+    const slow = slowPdf(300, 1000);
+    const running = small.inspect(slow, RULES);
+    const waiting = small.inspect(plainPdf(), RULES);
+    await small.onModuleDestroy();
+    expect(await waiting).toEqual({ ok: false, cause: 'unverifiable', transient: true });
+    void running;
+  });
+
   it('con la cola llena o la espera vencida responde FilesBusyError (503 reintentable)', async () => {
     const small = new PdfInspector({ poolSize: 1, maxQueue: 1, waitTimeoutMs: 50 });
     try {
@@ -214,7 +224,7 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     const missing = new PdfInspector({ workerFile: '/no/existe/pdf-inspector.worker.js' });
     try {
       expect(await missing.check()).toBe('unavailable');
-      await expect(missing.inspect(plainPdf(), RULES)).resolves.toEqual({ ok: false, cause: 'unverifiable' });
+      await expect(missing.inspect(plainPdf(), RULES)).resolves.toEqual({ ok: false, cause: 'unverifiable', transient: true });
     } finally {
       await missing.onModuleDestroy();
     }
