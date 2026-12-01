@@ -45,7 +45,14 @@ completo, `ensureRole` hace `upsert` con `deletedAt: null`). La cuenta donde cob
 un contrato abierto no se quita (409 `BANK_ACCOUNT_IN_USE`); la de un contrato cerrado sí, y el locador
 la sigue mostrando por la relación a-uno. Esa cuenta guardada se acepta mientras no cambie (el editor de locadores no se traba); elegir una quitada es 400 `BANK_ACCOUNT_DELETED`, y reabrir el contrato (prórroga, renovación, deshacer la entrega) con un locador vigente sobre una cuenta quitada es 409 `LESSOR_BANK_ACCOUNT_DELETED`. La cuenta quitada deja de ser predeterminada y quitar o asignar toma la fila de la cuenta con cerrojo. La unión de personas marca los roles y las cuentas repetidos en
 lugar de borrarlos, y sus reglas de repetidos leen también las filas eliminadas, que ocupan la clave.
-Siguen pendientes adjuntos, datos de propiedad (titularidades y tasaciones) y borradores de liquidación.
+También las titularidades de una propiedad y las tasaciones, sin restauración y sin relleno (hasta acá
+quitarlas borraba la fila): quitar un titular o una tasación escribe `deletedAt` y `deletedById`, y la fila
+sale de las fichas, de los controles de calidad de la titularidad, del cálculo de a quién se le carga lo que
+no tiene contrato y de la última tasación. Ninguna de las dos tablas tiene único, así que una persona puede
+volver a cargarse como titular; el honorario de una tasación eliminada conserva su `valuationId`. El
+importador de propiedades, que reemplazaba el conjunto de titulares borrando, los marca y deja un `UPDATE`
+con `batchId` en la auditoría. Siguen pendientes adjuntos (fotos y documentos de personas y propiedades) y
+borradores de liquidación.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa

@@ -308,7 +308,8 @@ un punto (por ejemplo -34.6037), en los dos idiomas; son campos de texto común 
 campo y no se guarda nunca; solo un campo vacío borra el dato. Al editar, los valores guardados se
 muestran en el formato del idioma. También se
 vinculan las personas relacionadas, se consulta el historial de precios y se
-cargan las tasaciones, que ofrecen comparables de la propia cartera por ciudad,
+cargan las tasaciones (eliminar una pide confirmación, la saca del historial y de la última
+tasación y no se restaura, pero no se borra), que ofrecen comparables de la propia cartera por ciudad,
 tipo y ambientes. La tendencia del historial de precios y de las tasaciones solo
 compara importes de la misma moneda, y la fecha que se propone para una tasación
 nueva es la de hoy en Buenos Aires. Si la ficha de una propiedad no carga por un
@@ -1249,7 +1250,9 @@ como titular de la propiedad: persona, porcentaje (opcional), título y fechas. 
 informativo: no decide pagos (el reparto del cobro se define en cada contrato) y
 no se exige que los porcentajes sumen 100. Si los porcentajes cargados no suman
 100 %, aparece un aviso que no impide guardar. Agregar y quitar titulares es de
-Admin, Gerente y Ventas; quitar pide confirmación.
+Admin, Gerente y Ventas; quitar pide confirmación. Quitar un titular no borra el registro: lo
+saca de la ficha, de los avisos de porcentaje y de los controles de calidad, y queda anotado quién
+lo quitó y cuándo. No se restaura; si hace falta, se vuelve a cargar a la persona como titular.
 Si el titular no está cargado, al buscarlo aparece *+ Nueva persona «texto»*: se
 crea en un diálogo sobre el de titulares, con el rol *Propietario*, queda elegida
 y se sigue cargando el porcentaje y las fechas sin perder nada. El aviso de
