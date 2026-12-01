@@ -145,7 +145,8 @@ export class PersonsService {
   private async withDocumentViews<T extends { deletedAt?: Date | null; documents?: any[] }>(person: T): Promise<T> {
     const docs = person.documents;
     if (!docs?.length) return person;
-    const canOpen = !person.deletedAt && (await this.canOpenFiles());
+    const mayOpen = await this.canOpenFiles();
+    const canOpen = !person.deletedAt && mayOpen;
     const fileIds = docs.map((d) => d.fileId).filter((id): id is string => !!id);
     const shared = fileIds.length
       ? await this.prisma.client.storedFile.findMany({ where: { id: { in: fileIds } }, select: { id: true, sharedWith: true } })
@@ -154,7 +155,8 @@ export class PersonsService {
     const documents = docs.map(({ url, fileId, fileName, ...doc }) => ({
       ...doc,
       fileId: fileId ?? null,
-      fileName: fileId ? null : fileName,
+      // El nombre original de una fila anterior al almacén lo ve solo quien lee `persons.files`; el resto ve el tipo.
+      fileName: !fileId && mayOpen ? fileName : null,
       url: !fileId && canOpen ? url : null,
       sharedWith: fileId ? (sharedById.get(fileId) ?? []) : [],
       canOpen: !!fileId && canOpen,
@@ -709,6 +711,11 @@ export class PersonsService {
   }
 
   async deleteDocument(personId: string, docId: string) {
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() } });
+    if (!person) {
+      throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+    }
+    assertNotDeleted(person, 'person');
     const doc = await this.prisma.client.personDocument.findFirst({
       where: { id: docId, personId },
     });
@@ -722,8 +729,12 @@ export class PersonsService {
 
     if (doc.fileId) {
       // Primero la fila: sin ella el archivo ya no se abre; después se lo marca eliminado (el objeto queda hasta la purga).
-      await this.prisma.client.personDocument.delete({ where: { id: docId } });
-      await this.files.remove(doc.fileId);
+      // Todo en una transacción: si la marca falla, la fila vuelve y no se pierde la fila `Delete` del registro.
+      const fileId = doc.fileId;
+      await this.prisma.client.$transaction(async (tx) => {
+        await tx.personDocument.delete({ where: { id: docId } });
+        await this.files.remove(fileId, tx);
+      });
       this.logger.log(`Document deleted: personId=${personId} docId=${docId}`);
       return { deleted: true };
     }

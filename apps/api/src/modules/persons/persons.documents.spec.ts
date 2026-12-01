@@ -9,6 +9,7 @@ describe('PersonsService.deleteDocument: borra el objeto exacto de la URL guarda
       keyFromObjectUrl: (url: string) => (url.startsWith(PREFIX) ? url.slice(PREFIX.length) : null),
     };
     const client = {
+      person: { findFirst: jest.fn().mockResolvedValue({ id: 'p-1', deletedAt: null }) },
       personDocument: {
         findFirst: jest.fn().mockResolvedValue(doc),
         delete: jest.fn().mockResolvedValue({}),

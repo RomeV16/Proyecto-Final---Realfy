@@ -25,7 +25,8 @@ function build(options: { roles?: string[]; person?: Record<string, unknown> | n
       update: jest.fn().mockResolvedValue({}),
       delete: jest.fn().mockResolvedValue({}),
     },
-  };
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(client)),
+  } as any;
   const files = {
     store: jest.fn().mockResolvedValue({ id: 'f-1', thumbnailId: null }),
     remove: jest.fn().mockResolvedValue(undefined),
@@ -130,6 +131,29 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     const { service, client, files } = build();
     await service.deleteDocument('p-1', 'd-1');
     expect(client.personDocument.delete).toHaveBeenCalledWith({ where: { id: 'd-1' } });
-    expect(files.remove).toHaveBeenCalledWith('f-1');
+    expect(files.remove).toHaveBeenCalledWith('f-1', client);
+  });
+
+  it('CP-4359 — eliminar es una sola transacción (si la marca falla, la fila no se pierde) y no se elimina en una persona eliminada', async () => {
+    const { service, client, files } = build();
+    files.remove.mockRejectedValueOnce(new Error('base caída'));
+    client.$transaction.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn(client));
+    await expect(service.deleteDocument('p-1', 'd-1')).rejects.toThrow('base caída');
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+
+    const deleted = build({ person: { id: 'p-1', deletedAt: new Date() } });
+    await expect(deleted.service.deleteDocument('p-1', 'd-1')).rejects.toMatchObject({ status: 409 });
+    expect(deleted.client.personDocument.delete).not.toHaveBeenCalled();
+    const missing = build({ person: null });
+    await expect(missing.service.deleteDocument('p-x', 'd-1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('CP-4350 — el nombre de una fila anterior al almacén lo ve quien abre archivos; los demás roles ven null (el tipo)', async () => {
+    const legacyDoc = { id: 'd-9', personId: 'p-1', fileId: null, kind: 'Otro', fileName: 'DNI de Fulano.jpg', url: 'http://x/y.jpg' };
+    const person = { id: 'p-1', deletedAt: null, documents: [legacyDoc] };
+    const admin = build();
+    expect((await (admin.service as any).withDocumentViews(person)).documents[0]).toMatchObject({ fileName: 'DNI de Fulano.jpg', url: 'http://x/y.jpg' });
+    const lectura = build({ roles: [UserRole.Lectura] });
+    expect((await (lectura.service as any).withDocumentViews(person)).documents[0]).toMatchObject({ fileName: null, url: null });
   });
 });

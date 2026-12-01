@@ -170,6 +170,22 @@ export class FileService {
             ipAddress: this.tenantContext.getIpAddress() ?? null,
           },
         });
+        if (input.sharedWith?.length) {
+          // Subir ya compartido también es compartir: queda la fila `Share`, como en el PATCH.
+          await tx.sensitiveAccessLog.create({
+            data: {
+              tenantId,
+              resource: 'file',
+              subjectId: original.id,
+              actorType: input.uploadedByPersonId ? 'Portal' : uploadedById ? 'Staff' : 'System',
+              actorId: input.uploadedByPersonId ?? uploadedById,
+              actorRole: userRolesLabel(this.tenantContext.getUserRoles()),
+              action: 'Share',
+              outcome: 'Granted',
+              ipAddress: this.tenantContext.getIpAddress() ?? null,
+            },
+          });
+        }
       });
       return { id: original.id, thumbnailId: objects[1]?.id ?? null };
     } catch (err) {
@@ -186,12 +202,12 @@ export class FileService {
    * Eliminación lógica del archivo y de su miniatura (ADR-0020): las filas quedan, el objeto también (la purga es
    * un procedimiento aparte). Desde ese momento la apertura responde 404.
    */
-  async remove(fileId: string): Promise<void> {
+  async remove(fileId: string, outer?: Pick<PrismaService['client'], 'storedFile' | 'sensitiveAccessLog'>): Promise<void> {
     const tenantId = this.requireTenant();
     const userId = this.tenantContext.getUserId() ?? null;
-    const found = await this.prisma.client.storedFile.findFirst({ where: { id: fileId, variant: 'Original' }, select: { id: true } });
+    const found = await (outer ?? this.prisma.client).storedFile.findFirst({ where: { id: fileId, variant: 'Original' }, select: { id: true } });
     if (!found) throw new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
-    await this.prisma.client.$transaction(async (tx) => {
+    const run = async (tx: Pick<PrismaService['client'], 'storedFile' | 'sensitiveAccessLog'>) => {
       await tx.storedFile.updateMany({ where: { parentId: fileId }, data: softDeleteData(userId) });
       await tx.storedFile.updateMany({ where: { id: fileId }, data: softDeleteData(userId) });
       await tx.sensitiveAccessLog.create({
@@ -207,7 +223,10 @@ export class FileService {
           ipAddress: this.tenantContext.getIpAddress() ?? null,
         },
       });
-    });
+    };
+    // Con una transacción de quien llama, la marca y la fila `Delete` van junto con lo que esa transacción haga.
+    if (outer) await run(outer);
+    else await this.prisma.client.$transaction(run);
   }
 
   /**

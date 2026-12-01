@@ -8,6 +8,7 @@ import { AppModule } from '../../src/app.module';
 import { S3Service } from '../../src/common/media/s3.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { FileService } from '../../src/common/files/file.service';
 import { plainPdf } from '../../src/common/files/pdf-samples.testing';
 import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { rawPrisma } from '../helpers/raw-prisma';
@@ -206,8 +207,9 @@ describe('Documentos de persona cifrados (e2e)', () => {
         .send({ kind: 'DniDorso', sharedWith: ['Propietario'] })
         .expect(200);
       expect(res.body).toMatchObject({ id: created.id, kind: 'DniDorso', sharedWith: ['Propietario'], fileName: null, url: null });
-      const actions = (await logs(created.fileId)).map((l) => l.action);
-      expect(actions).toEqual(['Upload', 'Share', 'Unshare']);
+      // Subir compartido deja Upload y Share; el PATCH deja otra Share (agrega Propietario) y una Unshare (quita Inquilino).
+      const actions = (await logs(created.fileId)).map((l) => l.action).sort((a, b) => a.localeCompare(b));
+      expect(actions).toEqual(['Share', 'Share', 'Unshare', 'Upload']);
 
       await api().patch(`/api/persons/${personId}/documents/${created.id}`).set(auth(UserRole.Admin)).send({ sharedWith: [] }).expect(200);
       expect((await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: created.fileId } })).sharedWith).toEqual([]);
@@ -338,6 +340,19 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect((await detail(UserRole.Admin, personId)).documents).toEqual([]);
       await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(404);
     });
+
+    it('CP-4346 — si marcar el archivo falla, la fila del documento vuelve y no queda nada a medias: la eliminación es una sola transacción', async () => {
+      const personId = await newPerson();
+      const doc = (await upload(UserRole.Admin, personId).expect(201)).body;
+      const files = app.get(FileService);
+      const remove = jest.spyOn(files, 'remove').mockRejectedValueOnce(new Error('base caída'));
+      await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(500);
+      remove.mockRestore();
+      expect(await rawPrisma().personDocument.count({ where: { id: doc.id } })).toBe(1);
+      expect((await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: doc.fileId } })).deletedAt).toBeNull();
+      await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(200);
+      expect((await logs(doc.fileId)).map((l) => l.action)).toContain('Delete');
+    });
   });
 
   describe('persona eliminada', () => {
@@ -354,6 +369,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect((await logs(doc.fileId)).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'NOT_OWNER' });
       await upload(UserRole.Admin, personId).expect((res) => expect([404, 409]).toContain(res.status));
       await api().patch(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).send({ kind: 'Otro' }).expect((res) => expect([404, 409]).toContain(res.status));
+      await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(409);
       expect(await rawPrisma().personDocument.count({ where: { personId } })).toBe(1);
 
       await api().post(`/api/persons/${personId}/restore`).set(auth(UserRole.Admin)).expect(200);
@@ -426,7 +442,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect(admin).toMatchObject({ id: old.id, kind: 'Otro', fileId: null, fileName: 'dni-viejo.pdf', canOpen: false, sharedWith: [] });
       expect(admin.url).toBe(old.url);
       const ventas = (await detail(UserRole.Ventas, personId)).documents[0];
-      expect(ventas).toMatchObject({ id: old.id, fileName: 'dni-viejo.pdf', url: null });
+      expect(ventas).toMatchObject({ id: old.id, fileName: null, url: null });
       const shared = await api().patch(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).send({ sharedWith: ['Inquilino'] }).expect(409);
       expect(shared.body.error).toBe('DOCUMENT_NOT_SHAREABLE');
       await api().patch(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).send({ kind: 'Garantia' }).expect(200);
