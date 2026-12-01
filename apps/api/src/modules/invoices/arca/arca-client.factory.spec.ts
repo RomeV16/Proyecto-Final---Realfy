@@ -158,12 +158,12 @@ describe('ArcaClientFactory', () => {
     expect(wsaaMock.getTa).toHaveBeenCalledTimes(1);
   });
 
-  it('throws NotFoundException when no active certificate exists', async () => {
+  it('CP-3626: sin certificado vivo responde 409 ARCA_CERTIFICATE_MISSING', async () => {
     prismaMock.client.arcaCertificate.findFirst.mockResolvedValueOnce(null);
 
-    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor')).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor')).rejects.toMatchObject({
+      response: { error: 'ARCA_CERTIFICATE_MISSING' },
+    });
   });
 
   it('throws NotFoundException when issuer is not found', async () => {

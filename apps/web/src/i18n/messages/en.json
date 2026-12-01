@@ -551,6 +551,8 @@
    "ISSUER_NOT_FOUND": "The issuer was not found.",
    "ISSUER_CUIT_DUPLICATE": "There is already an issuer with that CUIT.",
    "ISSUER_INACTIVE": "The issuer is deactivated.",
+   "ISSUER_HAS_PENDING_EMISSIONS": "The issuer has emissions still being resolved: wait for them to finish and try again.",
+   "ARCA_CERTIFICATE_MISSING": "The ARCA certificate is missing: the Admin uploads it in the fiscal settings.",
    "INVALID_CUIT": "The CUIT is not valid: check the check digit.",
    "DELEGATION_REVOKED": "The issuer delegation was revoked in ARCA.",
    "PDV_NOT_FOUND": "The point of sale was not found.",

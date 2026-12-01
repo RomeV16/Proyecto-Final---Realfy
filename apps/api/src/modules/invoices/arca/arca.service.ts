@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
-import { includeDeleted } from '../../../common/prisma/soft-delete';
+import { includeDeleted, onlyDeleted } from '../../../common/prisma/soft-delete';
 import { ArcaClientFactory } from './arca-client.factory';
 import { ArcaTaManager } from './arca-ta.manager';
 import { ArcaParamCacheService } from './arca-param-cache.service';
@@ -489,11 +489,20 @@ export class ArcaService {
 
     const points = Array.isArray(salesPoints) ? salesPoints : [salesPoints].filter(Boolean);
 
-    // Upsert ArcaPuntoDeVenta rows
+    // Upsert ArcaPuntoDeVenta rows. Un punto eliminado a mano no vuelve con la sincronización (ADR-0020): se vuelve a
+    // cargar a mano, que es una decisión explícita.
+    const deletedNumbers = new Set(
+      (
+        await this.prisma.client.arcaPuntoDeVenta.findMany({
+          where: { issuerId, ...onlyDeleted() },
+          select: { number: true },
+        })
+      ).map((p: { number: number }) => p.number),
+    );
     const upserted: any[] = [];
     for (const sp of points) {
       const number = sp.Nro ?? sp.nro ?? sp.number;
-      if (number === undefined) continue;
+      if (number === undefined || deletedNumbers.has(Number(number))) continue;
 
       const row = await this.prisma.client.arcaPuntoDeVenta.upsert({
         where: { issuerId_number: { issuerId, number } },
@@ -506,7 +515,7 @@ export class ArcaService {
           bloqueado: sp.Bloqueado === 'S' || sp.bloqueado === true,
           lastSyncAt: new Date(),
         },
-        // Lo que ARCA informa vuelve a estar: sincronizar reactiva un punto eliminado a mano (ADR-0020).
+        // Los eliminados a mano se saltean arriba: acá solo hay vivos (la extensión exige nombrar `deletedAt`).
         update: {
           nombre: sp.EmisionTipo ?? sp.nombre ?? null,
           tipo: sp.EmisionTipo ?? sp.tipo ?? null,

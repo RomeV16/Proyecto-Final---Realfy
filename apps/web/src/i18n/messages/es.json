@@ -551,6 +551,8 @@
    "ISSUER_NOT_FOUND": "No se encontró el emisor.",
    "ISSUER_CUIT_DUPLICATE": "Ya hay un emisor con ese CUIT.",
    "ISSUER_INACTIVE": "El emisor está dado de baja.",
+   "ISSUER_HAS_PENDING_EMISSIONS": "El emisor tiene emisiones sin resolver: esperá a que terminen y volvé a intentar.",
+   "ARCA_CERTIFICATE_MISSING": "Falta el certificado de ARCA: el Admin lo sube en la configuración fiscal.",
    "INVALID_CUIT": "El CUIT no es válido: revisá el dígito verificador.",
    "DELEGATION_REVOKED": "La delegación del emisor fue revocada en ARCA.",
    "PDV_NOT_FOUND": "No se encontró el punto de venta.",

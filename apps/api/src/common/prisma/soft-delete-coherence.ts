@@ -23,6 +23,8 @@ export interface CoherenceRepair {
   sessions: number;
   /** Emisores ARCA dados de baja solo con `isActive` (escritura doble). */
   issuers: number;
+  /** Emisores ARCA reactivados con la versión anterior (`isActive` en verdadero y la marca de baja puesta). */
+  issuersReactivated: number;
 }
 
 /**
@@ -88,7 +90,11 @@ export async function repairSoftDeleteCoherence(client: CoherenceClient): Promis
     const issuers = await tx.$executeRaw(Prisma.sql`
       UPDATE "arca_issuers" SET "deletedAt" = "updatedAt"
       WHERE "isActive" = false AND "deletedAt" IS NULL`);
-    return { persons, properties, leads, dragged, profiles, credentials, invitations, sessions, issuers };
+    // La versión anterior reactiva un emisor por CUIT poniendo `isActive = true` sin conocer `deletedAt`: vuelve vivo.
+    const issuersReactivated = await tx.$executeRaw(Prisma.sql`
+      UPDATE "arca_issuers" SET "deletedAt" = NULL, "deletedById" = NULL
+      WHERE "isActive" = true AND "deletedAt" IS NOT NULL`);
+    return { persons, properties, leads, dragged, profiles, credentials, invitations, sessions, issuers, issuersReactivated };
   });
 }
 
@@ -104,7 +110,7 @@ export class SoftDeleteCoherenceService implements OnApplicationBootstrap {
       const total = Object.values(fixed).reduce((sum, n) => sum + n, 0);
       if (total > 0) {
         this.logger.warn(
-          `Soft delete coherence repaired: persons=${fixed.persons} properties=${fixed.properties} leads=${fixed.leads} draggedLeads=${fixed.dragged} profiles=${fixed.profiles} credentials=${fixed.credentials} invitations=${fixed.invitations} sessions=${fixed.sessions} issuers=${fixed.issuers}`,
+          `Soft delete coherence repaired: persons=${fixed.persons} properties=${fixed.properties} leads=${fixed.leads} draggedLeads=${fixed.dragged} profiles=${fixed.profiles} credentials=${fixed.credentials} invitations=${fixed.invitations} sessions=${fixed.sessions} issuers=${fixed.issuers} issuersReactivated=${fixed.issuersReactivated}`,
         );
       }
     } catch (err) {

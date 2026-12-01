@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import type { PrismaService } from '../../../common/prisma/prisma.service';
 
 /** Contra qué se emite: el simulador, el ambiente de pruebas de ARCA o producción. */
@@ -42,15 +42,21 @@ export async function resolveEnvironment(prisma: PrismaService, tenantId: string
     where: { tenantId, isActive: true },
     select: { id: true, isProduction: true, updatedAt: true },
   });
-  if (!cert) {
-    throw new NotFoundException({
-      error: 'ARCA_NOT_CONFIGURED',
-      message: `No active ArcaCertificate found for tenant ${tenantId}`,
-    });
-  }
+  if (!cert) throw certificateMissing(tenantId);
   return {
     environment: cert.isProduction ? 'produccion' : 'homologacion',
     stamp: cert.updatedAt ? new Date(cert.updatedAt).getTime() : 0,
     certificate: { id: cert.id, isProduction: cert.isProduction },
   };
+}
+
+/**
+ * Sin certificado vivo (nunca se subió o se eliminó, ADR-0020) no se emite ni se consulta a ARCA: 409 con su propio
+ * código, para que la pantalla diga que falta el certificado y no que falta un emisor.
+ */
+export function certificateMissing(tenantId: string): ConflictException {
+  return new ConflictException({
+    error: 'ARCA_CERTIFICATE_MISSING',
+    message: `There is no ARCA certificate for tenant ${tenantId}: the Admin uploads it in the fiscal settings`,
+  });
 }

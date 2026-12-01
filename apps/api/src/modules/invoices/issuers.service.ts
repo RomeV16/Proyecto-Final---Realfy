@@ -174,6 +174,18 @@ export class IssuersService {
         message: `Cannot delete issuer ${id}: ${comprobanteCount} comprobantes reference it`,
       });
     }
+    // Un intento en curso (o autorizado y sin guardar) termina en un comprobante de este emisor: se espera a que se
+    // resuelva, como el cambio de CUIT.
+    const pendingAttempts = await this.prisma.client.emissionAttempt.count({
+      where: { issuerId: id, status: { in: ['EnCurso', 'SinGuardar'] } },
+    });
+    if (pendingAttempts > 0) {
+      throw new ConflictException({
+        error: 'ISSUER_HAS_PENDING_EMISSIONS',
+        message: `Cannot delete issuer ${id}: ${pendingAttempts} emissions are still being resolved`,
+        count: pendingAttempts,
+      });
+    }
 
     return this.prisma.client.arcaIssuer.update({
       where: { id },

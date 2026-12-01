@@ -9,6 +9,7 @@ import { ACTIVE_PAYMENTS,
   sumOutstanding,
 } from '../liquidaciones/receivables';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { environmentFilter } from '../invoices/arca/arca-environment';
 import { signedTotal } from '../invoices/payment-fiscal-status';
 import { getParty } from '../contracts/contract-parties';
@@ -877,7 +878,8 @@ export class DashboardService {
     const issuerDetails: any[] =
       issuerIds.length > 0
         ? await (this.prisma.baseClient as any).arcaIssuer.findMany({
-            where: { tenantId, id: { in: issuerIds } },
+            // Lo ya emitido nombra a su emisor aunque esté dado de baja (ADR-0020).
+            where: { tenantId, id: { in: issuerIds }, ...includeDeleted() },
             select: { id: true, cuit: true, businessName: true },
           })
         : [];

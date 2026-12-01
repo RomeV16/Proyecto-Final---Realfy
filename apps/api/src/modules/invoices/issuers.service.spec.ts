@@ -38,6 +38,7 @@ function buildPrismaMock(overrides: Partial<any> = {}) {
         delete: jest.fn().mockResolvedValue({ id: 'pdv-001' }),
         update: jest.fn().mockResolvedValue({ id: 'pdv-001' }),
       },
+      emissionAttempt: { count: jest.fn().mockResolvedValue(0) },
       comprobante: {
         count: jest.fn().mockResolvedValue(0),
       },
