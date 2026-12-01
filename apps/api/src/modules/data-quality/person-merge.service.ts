@@ -139,7 +139,8 @@ export class PersonMergeService {
       const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
         // Sin CUIT, pero con su DNI: el índice del DNI depende del CUIL, así que se vuelve a calcular completo.
-        const identity = await this.pii.identityData(tx, m.tenantId, m.id, { cuit: null, dni: m.dni, personType: m.personType });
+        const current = await this.pii.lockedIdentity(tx, m.id, m);
+        const identity = await this.pii.identityData(tx, m.tenantId, m.id, { cuit: null, dni: current?.dni, personType: current?.personType });
         await tx.person.update({
           where: { id: m.id },
           data: {
@@ -154,9 +155,11 @@ export class PersonMergeService {
         // la unida, igual que en la baja de una persona.
         await cascadePersonRemoval(tx, m.id, removal, this.audit);
       }
-      const after = Object.keys(fill).length
-        ? await tx.person.update({ where: { id: keepId }, data: await this.pii.withIdentity(tx, keep.tenantId, keepId, keep, fill) })
-        : keep;
+      let after = keep;
+      if (Object.keys(fill).length) {
+        const current = await this.pii.lockedIdentity(tx, keepId, keep, fill);
+        after = await tx.person.update({ where: { id: keepId }, data: await this.pii.withIdentity(tx, keep.tenantId, keepId, current, fill) });
+      }
 
       await this.audit.record(tx, {
         action: 'UPDATE',

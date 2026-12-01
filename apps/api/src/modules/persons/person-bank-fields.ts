@@ -21,7 +21,7 @@ export function hasBankData(bank: BankShortcut | null): boolean {
 }
 
 /** Cuenta predeterminada en ARS para crear junto con la persona, con su cifrado (el id se define acá: va en los datos asociados). */
-export function defaultAccountForCreate(
+export async function defaultAccountForCreate(
   pii: PiiService,
   tenantId: string,
   bank: BankShortcut | null,
@@ -36,7 +36,7 @@ export function defaultAccountForCreate(
         tenantId,
         currency: Currency.ARS,
         bankName: bank.bankName ?? null,
-        ...pii.bankAccountData(tenantId, id, { cbu: bank.cbu ?? null, alias: bank.bankAlias ?? null, holder }),
+        ...(await pii.bankAccountData(tenantId, id, { cbu: bank.cbu ?? null, alias: bank.bankAlias ?? null, holder })),
         isDefault: true,
       },
     ],

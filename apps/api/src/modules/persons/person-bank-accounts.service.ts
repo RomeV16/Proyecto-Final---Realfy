@@ -104,11 +104,11 @@ export class PersonBankAccountsService {
         personId,
         currency: validated.currency,
         bankName: validated.bankName ?? null,
-        ...this.pii.bankAccountData(tenantId, id, {
+        ...(await this.pii.bankAccountData(tenantId, id, {
           cbu: validated.cbu ?? null,
           alias: validated.alias ?? null,
           holder: validated.holder ?? personName(person),
-        }),
+        })),
         isDefault,
       },
     });
@@ -143,7 +143,7 @@ export class PersonBankAccountsService {
       where: { id: accountId },
       data: {
         ...fields,
-        ...this.pii.bankAccountData(account.tenantId, accountId, { cbu, alias, holder }),
+        ...(await this.pii.bankAccountData(account.tenantId, accountId, { cbu, alias, holder })),
         ...(isDefault === true ? { isDefault: true } : {}),
       },
     });

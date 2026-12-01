@@ -63,6 +63,8 @@ export function formatBackfill(report: BackfillReport): string {
   return [
     `Cifradas: ${report.persons} personas y ${report.bankAccounts} cuentas.`,
     `Con error: ${report.failed}.`,
+    ...report.failures.slice(0, 50).map((f) => `  ${f.table} ${f.id} ${f.field}`),
+    ...(report.failures.length > 50 ? [`  ... y ${report.failures.length - 50} más`] : []),
     `Pendientes: ${report.pending.persons} personas y ${report.pending.bankAccounts} cuentas.`,
     '',
   ].join('\n');

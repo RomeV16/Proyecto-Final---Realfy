@@ -298,7 +298,7 @@ export class PersonsService {
             ...identity,
             id,
             tenantId,
-            bankAccounts: defaultAccountForCreate(
+            bankAccounts: await defaultAccountForCreate(
               this.pii,
               tenantId,
               bank,
@@ -404,7 +404,8 @@ export class PersonsService {
     try {
       updated = await this.prisma.client.$transaction(async (tx: any) => {
         // Lo que la edición no trae (el CUIT o el tipo al cambiar solo el DNI) se toma de la ficha actual.
-        const data = await this.pii.withIdentity(tx, existing.tenantId, id, existing, rest);
+        const current = await this.pii.lockedIdentity(tx, id, existing, rest);
+        const data = await this.pii.withIdentity(tx, existing.tenantId, id, current, rest);
         return tx.person.update({
           where: { id },
           data,

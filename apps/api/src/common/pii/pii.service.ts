@@ -1,10 +1,12 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { FileCryptoUsageError } from '../file-crypto/errors';
+import { DataKeyUnavailableError, FileCryptoUsageError } from '../file-crypto/errors';
+import { KeyringService } from '../file-crypto/keyring.service';
 import { bidx } from './blind-index';
 import { type FieldRef, fieldKeyVersion, openField, sealField } from './field-cipher';
 import { identityKeys } from './identity-keys';
 import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
+import { BANK_PLAIN_KEYS, IDENTITY_PLAIN_KEYS } from './pii-plain-keys';
 
 /**
  * Dónde vive cada campo cifrado: lo que entra en los datos asociados del sellado (`tabla` y `columna` son las del
@@ -83,22 +85,53 @@ export interface IdentityOptions {
   indexVersion?: number;
 }
 
-/** Las claves en claro de una persona y de una cuenta, cada una con su cifrado (la guarda y la prueba de política las usan). */
-export const IDENTITY_PLAIN_KEYS = ['cuit', 'dni'] as const;
-export const BANK_PLAIN_KEYS = ['cbu', 'alias', 'holder'] as const;
+export { BANK_PLAIN_KEYS, IDENTITY_PLAIN_KEYS };
+
+/**
+ * Qué hace una escritura de identidad cuando la clave no está: `pending` (por defecto en esta etapa) guarda el texto en
+ * claro con el cifrado y los índices en `NULL`, y el relleno completa la fila cuando llega la clave; `fail` responde 503.
+ * Mientras las lecturas y los únicos usen el texto en claro, fallar cerrado no protege nada; pasa a ser el valor por
+ * defecto cuando los índices ciegos decidan duplicados (PR3).
+ */
+export const writeWithoutKeyMode = (env: NodeJS.ProcessEnv = process.env): 'pending' | 'fail' =>
+  env.PII_WRITE_WITHOUT_KEY === 'fail' ? 'fail' : 'pending';
 
 /**
  * Escritura doble del cifrado de datos personales (ADR-0027, fase de expansión): todo escritor de CUIT, DNI, CBU, alias
  * o titular arma sus columnas con este servicio, que devuelve el texto en claro junto con su copia cifrada y los índices
- * ciegos. Las lecturas todavía usan el texto en claro. Sin clave, falla cerrado con 503: escribir el dato sin su
- * cifrado dejaría una fila que el relleno tendría que corregir, y la salud ya da 503 en ese caso.
+ * ciegos. Las lecturas todavía usan el texto en claro. Sin clave (después de reintentar la verificación), la fila se
+ * guarda pendiente (ver `writeWithoutKeyMode`).
  */
 @Injectable()
 export class PiiService {
   private readonly keys: PiiKeyRegistry;
+  private readonly logger = new Logger(PiiService.name);
+  private warned = false;
+  private unsealed = 0;
 
-  constructor(@Optional() keys?: PiiKeyRegistry) {
+  constructor(@Optional() keys?: PiiKeyRegistry, @Optional() private readonly keyring?: KeyringService) {
     this.keys = keys ?? piiKeyRegistry;
+  }
+
+  /** Cuántas escrituras de este proceso quedaron pendientes por falta de clave. */
+  get writesWithoutKey(): number {
+    return this.unsealed;
+  }
+
+  /**
+   * Si hay clave para sellar. Con el registro vacío reintenta la verificación (la base pudo estar lenta al arrancar); sin
+   * clave, en modo `pending` avisa una vez y devuelve `false`, y en modo `fail` responde 503.
+   */
+  private async canSeal(): Promise<boolean> {
+    if (!this.keys.ready && this.keyring) await this.keyring.verify();
+    if (this.keys.ready) return true;
+    if (writeWithoutKeyMode() === 'fail') throw new DataKeyUnavailableError('unverified');
+    this.unsealed++;
+    if (!this.warned) {
+      this.warned = true;
+      this.logger.warn('Sin clave maestra de datos: las altas y ediciones de identidad quedan pendientes de cifrar (sin valores en este aviso).');
+    }
+    return false;
   }
 
   /** Si la clave está cargada (el relleno no corre sin ella). */
@@ -123,6 +156,7 @@ export class PiiService {
     const dni = input.dni ?? null;
     // Sin dato no hace falta la clave: vaciar una ficha no depende de ella.
     if (cuit === null && dni === null) return { ...EMPTY_IDENTITY };
+    if (!(await this.canSeal())) return { ...EMPTY_IDENTITY, cuit, dni };
     const version = options.indexVersion ?? (await this.indexVersion(db, tenantId));
     const keys = identityKeys({ cuit, dni, personType: input.personType });
     const index = (domain: 'cuit' | 'dni', key: string | null) => (key ? bidx(this.keys, tenantId, version, domain, key) : null);
@@ -135,6 +169,20 @@ export class PiiService {
       dniBidx: index('dni', keys.dni),
       cuilDniBidx: index('dni', keys.cuilDni),
     };
+  }
+
+  /**
+   * La identidad vigente de una persona, leída con la fila bloqueada (`FOR NO KEY UPDATE`) dentro de la transacción de
+   * quien la va a escribir: así una edición parcial no vuelve a sellar un CUIT, un DNI o un tipo que otro cambió entre la
+   * lectura de la ficha y la escritura. Si la fila ya no está, devuelve `fallback`.
+   */
+  async lockedIdentity(db: PiiDb, personId: string, fallback: IdentityInput | null, data?: Record<string, unknown>): Promise<IdentityInput | null> {
+    // Una edición que no toca el CUIT, el DNI ni el tipo no vuelve a sellar nada: no hace falta bloquear la fila.
+    if (data && data.cuit === undefined && data.dni === undefined && data.personType === undefined) return fallback;
+    const rows = await db.$queryRaw<IdentityInput[]>`
+      -- incluye eliminados: la ficha que se escribe ya se leyó (la edición de una eliminada se rechaza antes).
+      SELECT cuit, dni, "personType"::text AS "personType" FROM "persons" WHERE id = ${personId} FOR NO KEY UPDATE`;
+    return rows[0] ?? fallback;
   }
 
   /**
@@ -160,15 +208,26 @@ export class PiiService {
    * Columnas de una cuenta bancaria. Cada campo que viene (aunque sea `null`) trae su texto y su cifrado; el que no viene
    * no se toca. El `id` de la cuenta tiene que ser el definitivo: va en los datos asociados.
    */
-  bankAccountData(tenantId: string, accountId: string, input: BankAccountInput): BankAccountColumns {
+  async bankAccountData(tenantId: string, accountId: string, input: BankAccountInput): Promise<BankAccountColumns> {
     const out: BankAccountColumns = {};
+    const sealed = BANK_PLAIN_KEYS.some((field) => typeof input[field] === 'string') ? await this.canSeal() : true;
     for (const field of BANK_PLAIN_KEYS) {
       const value = input[field];
       if (value === undefined) continue;
       out[field] = value;
-      out[`${field}Enc`] = value === null ? null : bytes(sealField(this.keys, fieldRef(field, tenantId, accountId), value));
+      out[`${field}Enc`] = value === null || !sealed ? null : bytes(sealField(this.keys, fieldRef(field, tenantId, accountId), value));
     }
     return out;
+  }
+
+  /** Si un valor se puede sellar (el relleno lo usa para decir qué campo de una fila no se pudo cifrar). */
+  canSealValue(field: PiiField, tenantId: string, rowId: string, value: string): boolean {
+    try {
+      sealField(this.keys, fieldRef(field, tenantId, rowId), value);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Descifra un campo (la verificación del relleno y los vectores de prueba; las lecturas de la API todavía usan el claro). */

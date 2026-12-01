@@ -110,7 +110,7 @@ export class ProvidersService {
             ...identity,
             id: personId,
             tenantId,
-            bankAccounts: defaultAccountForCreate(
+            bankAccounts: await defaultAccountForCreate(
               this.pii,
               tenantId,
               bank,
@@ -354,9 +354,10 @@ export class ProvidersService {
       result = await this.prisma.client.$transaction(async (tx: any) => {
         let person: any = existing;
         if (Object.keys(personFields).length > 0) {
+          const current = await this.pii.lockedIdentity(tx, id, existing, personFields);
           person = await tx.person.update({
             where: { id },
-            data: await this.pii.withIdentity(tx, existing.tenantId, id, existing, personFields),
+            data: await this.pii.withIdentity(tx, existing.tenantId, id, current, personFields),
           });
         }
 

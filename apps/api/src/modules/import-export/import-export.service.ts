@@ -204,7 +204,7 @@ export class ImportExportService {
               ...identity,
               id: personId,
               tenantId,
-              bankAccounts: defaultAccountForCreate(
+              bankAccounts: await defaultAccountForCreate(
                 this.pii,
                 tenantId,
                 bank,

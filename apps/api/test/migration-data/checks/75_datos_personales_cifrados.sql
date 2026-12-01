@@ -1,4 +1,4 @@
--- migracion: 20261201160721_datos_personales_cifrados
+-- migracion: 20261201221000_datos_personales_cifrados
 -- Datos personales cifrados, fase de expansión (ADR-0027): solo agrega columnas, índices no únicos, la versión de índice de
 -- cada inmobiliaria y los disparadores de transición. Ninguna fila cambia: todo el cifrado queda en NULL (lo repone el
 -- relleno de la API, que no corre en el ensayo), las inmobiliarias quedan en la versión 1 y los conteos son los de siempre
@@ -15,6 +15,8 @@ DECLARE
   vacio boolean;
   intacto boolean;
   cuenta_vacia boolean;
+  parcial boolean;
+  parcial_cuenta boolean;
 BEGIN
   SELECT id INTO fila FROM "persons" WHERE cuit IS NOT NULL ORDER BY id LIMIT 1;
   SELECT id INTO cuenta FROM "person_bank_accounts" WHERE cbu IS NOT NULL ORDER BY id LIMIT 1;
@@ -37,6 +39,20 @@ BEGIN
       SELECT "cbuEnc" IS NULL AND "aliasEnc" IS NULL AND "holderEnc" IS NULL INTO cuenta_vacia FROM "person_bank_accounts" WHERE id = cuenta.id;
       IF NOT intacto THEN INSERT INTO pii_sonda VALUES ('el disparador de cuentas vació un cifrado escrito junto con el texto', cuenta.id); END IF;
       IF NOT cuenta_vacia THEN INSERT INTO pii_sonda VALUES ('el disparador de cuentas no vació el cifrado de un escritor viejo', cuenta.id); END IF;
+    END IF;
+    IF fila.id IS NOT NULL THEN
+      -- Cambio parcial: cambia el texto del CUIT sin su cifrado y el del DNI con el suyo; solo el cifrado del CUIT queda vacío.
+      UPDATE "persons" SET "cuitEnc" = '\x01'::bytea, "dniEnc" = '\x02'::bytea WHERE id = fila.id;
+      UPDATE "persons" SET cuit = cuit || '-p', dni = COALESCE(dni, '') || '9', "dniEnc" = '\x03'::bytea WHERE id = fila.id;
+      SELECT "cuitEnc" IS NULL AND "dniEnc" = '\x03'::bytea INTO parcial FROM "persons" WHERE id = fila.id;
+      IF NOT parcial THEN INSERT INTO pii_sonda VALUES ('el disparador de personas no decidió por columna', fila.id); END IF;
+    END IF;
+    IF cuenta.id IS NOT NULL THEN
+      UPDATE "person_bank_accounts" SET "cbuEnc" = '\x01'::bytea, "aliasEnc" = '\x02'::bytea, "holderEnc" = '\x03'::bytea WHERE id = cuenta.id;
+      UPDATE "person_bank_accounts" SET cbu = cbu || 'z', alias = COALESCE(alias, '') || 'z', "aliasEnc" = '\x04'::bytea WHERE id = cuenta.id;
+      SELECT "cbuEnc" IS NULL AND "aliasEnc" = '\x04'::bytea AND "holderEnc" = '\x03'::bytea INTO parcial_cuenta
+        FROM "person_bank_accounts" WHERE id = cuenta.id;
+      IF NOT parcial_cuenta THEN INSERT INTO pii_sonda VALUES ('el disparador de cuentas no decidió por columna', cuenta.id); END IF;
     END IF;
     RAISE EXCEPTION 'deshacer la sonda' USING ERRCODE = 'XX999';
   EXCEPTION WHEN SQLSTATE 'XX999' THEN

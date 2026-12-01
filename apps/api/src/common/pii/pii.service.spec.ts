@@ -2,7 +2,7 @@ import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { identityKeys } from './identity-keys';
 import { PiiKeyRegistry } from './pii-key-registry';
 import { PiiService, fieldRef } from './pii.service';
-import { testRegistry } from './pii.testing';
+import { testKeyring, testRegistry } from './pii.testing';
 
 const TENANT = 't-1';
 const db = (version = 1) => ({ $queryRaw: jest.fn().mockResolvedValue([{ v: version }]) });
@@ -65,10 +65,67 @@ describe('PiiService (escritura doble)', () => {
       expect(client.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it('sin clave, escribir un dato falla con 503 y no deja pasar el texto solo', async () => {
+    it('con PII_WRITE_WITHOUT_KEY=fail, sin clave escribir un dato falla con 503 y no deja pasar el texto solo', async () => {
+      process.env.PII_WRITE_WITHOUT_KEY = 'fail';
+      try {
+        const empty = new PiiService(new PiiKeyRegistry());
+        await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
+        await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).rejects.toBeInstanceOf(DataKeyUnavailableError);
+      } finally {
+        delete process.env.PII_WRITE_WITHOUT_KEY;
+      }
+    });
+  });
+
+  describe('CP-4067 — sin clave la fila se guarda pendiente', () => {
+    it('guarda el texto en claro con el cifrado y los índices en null, sin tocar la base, y lo cuenta', async () => {
       const empty = new PiiService(new PiiKeyRegistry());
-      await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
-      expect(() => empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).toThrow(DataKeyUnavailableError);
+      const client = db();
+      const out = await empty.identityData(client, TENANT, 'p-1', { cuit: '20123456786', dni: '12345678' });
+      expect(out).toEqual({ cuit: '20123456786', dni: '12345678', cuitEnc: null, dniEnc: null, cuitBidx: null, dniBidx: null, cuilDniBidx: null });
+      expect(client.$queryRaw).not.toHaveBeenCalled();
+      const account = await empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22), alias: null, holder: 'Ana' });
+      expect(account).toEqual({ cbu: '0'.repeat(22), cbuEnc: null, alias: null, aliasEnc: null, holder: 'Ana', holderEnc: null });
+      expect(empty.writesWithoutKey).toBe(2);
+    });
+
+    it('con el registro vacío reintenta la verificación y, si la clave llegó, sella', async () => {
+      const registry = new PiiKeyRegistry();
+      const keyring = { verify: jest.fn().mockImplementation(async () => registry.load(testKeyring())) };
+      const lazy = new PiiService(registry, keyring as any);
+      expect(lazy.ready).toBe(false);
+      const out = await lazy.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' });
+      expect(keyring.verify).toHaveBeenCalledTimes(1);
+      expect(out.cuitEnc).not.toBeNull();
+      expect(lazy.writesWithoutKey).toBe(0);
+    });
+
+    it('sin dato no reintenta la verificación (vaciar una ficha no depende de la clave)', async () => {
+      const keyring = { verify: jest.fn() };
+      const empty = new PiiService(new PiiKeyRegistry(), keyring as any);
+      await empty.identityData(db(), TENANT, 'p-1', { cuit: null, dni: null });
+      await empty.bankAccountData(TENANT, 'a-1', { alias: null });
+      expect(keyring.verify).not.toHaveBeenCalled();
+    });
+
+    it('si la verificación sigue sin dar clave, queda pendiente', async () => {
+      const keyring = { verify: jest.fn().mockResolvedValue('key-missing') };
+      const empty = new PiiService(new PiiKeyRegistry(), keyring as any);
+      const out = await empty.identityData(db(), TENANT, 'p-1', { dni: '12345678' });
+      expect(keyring.verify).toHaveBeenCalledTimes(1);
+      expect(out.dniEnc).toBeNull();
+      expect(out.dni).toBe('12345678');
+    });
+  });
+
+  describe('CP-4145 — la ficha vigente se lee con la fila bloqueada', () => {
+    it('lockedIdentity pide FOR NO KEY UPDATE y devuelve lo leído, o la ficha de respaldo si la fila no está', async () => {
+      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ cuit: '20123456786', dni: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
+      expect(await pii.lockedIdentity(client, 'p-1', null)).toEqual({ cuit: '20123456786', dni: null, personType: 'Fisica' });
+      const sql = (client.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
+      expect(sql).toContain('FOR NO KEY UPDATE');
+      const fallback = { cuit: 'x', dni: null, personType: 'Fisica' };
+      expect(await pii.lockedIdentity(client, 'p-2', fallback)).toBe(fallback);
     });
   });
 
@@ -114,9 +171,9 @@ describe('PiiService (escritura doble)', () => {
   });
 
   describe('CP-4043 — cuentas bancarias', () => {
-    it('sella cada campo con el id de la cuenta y deja afuera el que no viene', () => {
+    it('sella cada campo con el id de la cuenta y deja afuera el que no viene', async () => {
       const cbu = '0170099220000067797370';
-      const out = pii.bankAccountData(TENANT, 'a-1', { cbu, alias: undefined, holder: 'Ana Pérez' });
+      const out = await pii.bankAccountData(TENANT, 'a-1', { cbu, alias: undefined, holder: 'Ana Pérez' });
       expect(out.cbu).toBe(cbu);
       expect(pii.open('cbu', TENANT, 'a-1', out.cbuEnc!)).toBe(cbu);
       expect(pii.open('holder', TENANT, 'a-1', out.holderEnc!)).toBe('Ana Pérez');
@@ -125,8 +182,8 @@ describe('PiiService (escritura doble)', () => {
       expect(() => pii.open('cbu', TENANT, 'a-2', out.cbuEnc!)).toThrow();
     });
 
-    it('null vacía el texto y el cifrado a la vez', () => {
-      expect(pii.bankAccountData(TENANT, 'a-1', { alias: null })).toEqual({ alias: null, aliasEnc: null });
+    it('null vacía el texto y el cifrado a la vez', async () => {
+      expect(await pii.bankAccountData(TENANT, 'a-1', { alias: null })).toEqual({ alias: null, aliasEnc: null });
     });
 
     it('los datos asociados salen de la inmobiliaria, la tabla, la columna y la fila', () => {

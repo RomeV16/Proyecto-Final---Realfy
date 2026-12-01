@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
  * Versiones de la clave maestra que todavía envuelven alguna clave de datos guardada, leídas de la cabecera de cada
  * sobre (bytes 5 y 6) y no de una columna aparte (ADR-0021). Incluye los archivos eliminados en forma lógica: se
  * pueden restaurar y siguen necesitando su clave. Suma las de los campos cifrados de personas y cuentas (cabecera del valor,
- * mismos bytes 5 y 6), también de las eliminadas.
+ * mismos bytes 5 y 6), también de las eliminadas, y la versión de índice ciego de cada inmobiliaria.
  */
 export function keyVersionsInUse(prisma: Pick<PrismaService, 'baseClient'>): KeyVersionsInUse {
   return async () => {
@@ -17,7 +17,8 @@ export function keyVersionsInUse(prisma: Pick<PrismaService, 'baseClient'>): Key
       UNION SELECT (get_byte("dniEnc", 5) * 256 + get_byte("dniEnc", 6))::int FROM "persons" WHERE length("dniEnc") >= 7
       UNION SELECT (get_byte("cbuEnc", 5) * 256 + get_byte("cbuEnc", 6))::int FROM "person_bank_accounts" WHERE length("cbuEnc") >= 7
       UNION SELECT (get_byte("aliasEnc", 5) * 256 + get_byte("aliasEnc", 6))::int FROM "person_bank_accounts" WHERE length("aliasEnc") >= 7
-      UNION SELECT (get_byte("holderEnc", 5) * 256 + get_byte("holderEnc", 6))::int FROM "person_bank_accounts" WHERE length("holderEnc") >= 7`;
+      UNION SELECT (get_byte("holderEnc", 5) * 256 + get_byte("holderEnc", 6))::int FROM "person_bank_accounts" WHERE length("holderEnc") >= 7
+      UNION SELECT "piiIndexKeyVersion"::int FROM "tenants"`;
     return rows.map((row) => row.v);
   };
 }

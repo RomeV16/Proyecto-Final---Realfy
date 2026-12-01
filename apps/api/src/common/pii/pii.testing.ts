@@ -10,14 +10,18 @@ import { randomUUID } from 'node:crypto';
  * Ayudas de prueba del cifrado de campos: un registro con claves de prueba
  * (no secretas) para las versiones pedidas, la última activa.
  */
-export function testRegistry(...versions: number[]): PiiKeyRegistry {
+export function testKeyring(...versions: number[]) {
   const list = versions.length ? versions : [1];
   const masters: Record<number, Buffer> = {};
   for (const v of list) masters[v] = testMasterKey(`pii-v${v}`);
   const load = loadKeyring(keyEnv(masters, Math.max(...list)));
   if (!load.ok) throw new Error(load.detail);
+  return load.keyring;
+}
+
+export function testRegistry(...versions: number[]): PiiKeyRegistry {
   const registry = new PiiKeyRegistry();
-  registry.load(load.keyring);
+  registry.load(testKeyring(...versions));
   return registry;
 }
 
@@ -65,6 +69,6 @@ export async function seedBankAccount(db: SeedDb, pii: PiiService, data: Record<
   const id = data.id ?? randomUUID();
   const { cbu, alias, holder, ...rest } = data;
   return db.personBankAccount.create({
-    data: { currency: 'ARS', ...rest, ...pii.bankAccountData(data.tenantId, id, { cbu: cbu ?? null, alias: alias ?? null, holder: holder ?? null }), id },
+    data: { currency: 'ARS', ...rest, ...(await pii.bankAccountData(data.tenantId, id, { cbu: cbu ?? null, alias: alias ?? null, holder: holder ?? null })), id },
   });
 }

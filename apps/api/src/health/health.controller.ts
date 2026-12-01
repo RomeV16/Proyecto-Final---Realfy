@@ -22,8 +22,10 @@ import { PiiBackfillService } from '../common/pii/pii-backfill.service';
  * trabajador del build o `unpdf`, todo PDF se rechazaría como no verificable.
  * Mismo criterio: 503 mientras no esté disponible.
  *
- * `piiPending` cuenta las filas de personas y cuentas con datos personales todavía sin cifrar (ADR-0027): el relleno de
- * la API las va bajando a 0. Es informativo: no cambia el estado ni el código de respuesta. `null` si no se pudo contar.
+ * `pii` dice si quedan filas de personas o cuentas con datos personales sin cifrar (ADR-0027): `pending` o `ok` (el relleno
+ * de la API las va bajando a 0). Es informativo: no cambia el estado ni el código de respuesta. `null` si no se pudo contar.
+ * El número no se publica (esta ruta no pide sesión y el total sería un dato de la plataforma): lo da `cifrar-datos-personales
+ * --verificar`.
  */
 @Controller('health')
 export class HealthController {
@@ -55,7 +57,7 @@ export class HealthController {
       db,
       files: filesReady ? 'ready' : 'unavailable',
       pdf: pdfReady ? 'ready' : 'unavailable',
-      piiPending: pending ? pending.persons + pending.bankAccounts : null,
+      pii: pending ? (pending.persons + pending.bankAccounts > 0 ? 'pending' : 'ok') : null,
       timestamp: new Date().toISOString(),
     };
   }

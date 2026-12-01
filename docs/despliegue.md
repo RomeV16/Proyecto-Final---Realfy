@@ -365,11 +365,11 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
 
 - **Relleno.** La API cifra lo que ya estaba guardado en claro (y repone lo que un escritor anterior al código nuevo dejó sin
   cifrar: un disparador de la base vacía el cifrado de una fila cuando alguien cambia el texto sin tocarlo). Corre al
-  arrancar, cada 10 minutos y a mano. Es idempotente, trabaja por lotes de 200 filas con transacciones cortas, no bloquea las
+  arrancar, cada 10 minutos y a mano. Es idempotente, trabaja por lotes de 200 filas con transacciones cortas (`FOR NO KEY UPDATE SKIP LOCKED`), no bloquea las
   ediciones y se puede cortar y reanudar. Dos procesos a la vez no se pisan. Sin la clave maestra de datos no corre y la API
   sigue atendiendo (la salud ya da 503 por `files`). `PII_BACKFILL=off` lo apaga en el arranque y en el intervalo.
-- **Cuántas filas faltan.** `GET /api/health` trae `piiPending`: filas con datos todavía sin cifrar (`null` si no se pudo
-  contar). Es informativo: no cambia el estado de la salud.
+- **Cuántas faltan.** `GET /api/health` trae `pii`: `pending` si quedan filas con datos todavía sin cifrar, `ok` si no, `null`
+  si no se pudo contar. No trae el número (la ruta es pública): lo da `--verificar`. Es informativo: no cambia el estado de la salud.
 - **Comando.** Dentro del servicio de la API:
 
   ```bash
@@ -381,8 +381,17 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
   texto en claro y tiene los índices que le corresponden; sale con 0 solo si no hay pendientes ni discrepancias. Sin
   opciones cifra lo pendiente. La salida nunca trae un dato personal: solo cantidades, tablas e ids.
 - **Antes de pasar a la etapa siguiente** (lecturas por el cifrado): `--verificar` en 0 en demo y en el piloto.
-- **Sin clave, las altas de personas y cuentas fallan con 503** (escribir el dato sin su cifrado dejaría filas pendientes).
-  Con la clave bien cargada (`files: ready` en la salud) no pasa.
+- **Sin clave, las altas y ediciones de personas y cuentas funcionan** y dejan la fila pendiente (texto en claro sin
+  cifrado, con un aviso único en el registro): la API reintenta verificar la clave en cada escritura y el relleno completa
+  las filas cuando llega. `PII_WRITE_WITHOUT_KEY=fail` devuelve 503 en su lugar; será el valor por defecto desde la etapa de
+  los únicos de identidad. Antes de desplegar al piloto hay que cargar `DATA_MASTER_KEY_V1` y `DATA_MASTER_KEY_ACTIVE=1`
+  (`railway variables --service api | grep -c DATA_MASTER_KEY_V` tiene que dar 1 o más): sin ellas la salud da 503 y Railway
+  no da por buena la versión nueva.
+- **Una fila que no se puede cifrar** (por ejemplo, un titular más largo que el tope de 1024 bytes) queda pendiente y el
+  comando la lista con tabla, id y campo, sin el valor. Se corrige editando ese valor por la API (o la ficha) y volviendo a
+  correr el comando; mientras tanto `--verificar` no sale con 0.
+- **Guarda de escritura (`PII_STRICT_WRITES`).** Por defecto (producción) solo avisa en el registro si un escritor se salta el
+  servicio de cifrado; `1` falla, `off` la apaga. Los e2e la encienden con `1`.
 - **Vuelta atrás.** Volver al código anterior es seguro: escribe en claro y el disparador vacía el cifrado de esas filas; el
   próximo relleno las corrige.
 

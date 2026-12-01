@@ -12,7 +12,8 @@ import { join, relative } from 'node:path';
  */
 const SRC = join(__dirname, '..', '..', 'src');
 const METHODS = '(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert)';
-const WRITE = new RegExp(`\\.\\s*(person|personBankAccount)\\s*\\.\\s*${METHODS}\\s*[(<]`, 'g');
+// También `tx['person'].update(` y `tx.person?.update(`: la lista de escritores no depende de cómo se acceda al modelo.
+const WRITE = new RegExp(`(?:\\.\\s*|\\[\\s*['"\\x60])(person|personBankAccount)(?:['"\\x60]\\s*\\])?\\s*\\??\\.\\s*${METHODS}\\s*[(<]`, 'g');
 const SENSITIVE_LITERAL = /(?:\b(?:cuit|dni|cbu|alias|holder|bankAlias)\s*:)|(?:[{,]\s*(?:cuit|dni|cbu|alias|holder)\s*[,}])/;
 const PII_CALL = /\.(?:withIdentity|identityData|bankAccountData)\(|\bdefaultAccountForCreate\(/;
 const PII_CALL_START = /\.(?:withIdentity|identityData|bankAccountData)\(/g;
@@ -55,15 +56,41 @@ export function writeCalls(text: string): Array<{ model: string; args: string }>
   return out;
 }
 
+/**
+ * Los nombres que una escritura usa como datos enteros (`data: body`, `{ data }`, `...extra`): ahí no se ve qué columnas
+ * lleva, así que tienen que venir de una llamada a `PiiService` o estar en la lista de lo revisado a mano.
+ */
+export function opaqueSources(args: string): string[] {
+  const out = new Set<string>();
+  for (const m of args.matchAll(/\b(?:data|create|update)\s*:\s*(?!await\b)([A-Za-z_]\w*)\s*(?=[,}\s)])(?!\s*[.(\[])/g)) out.add(m[1]);
+  for (const m of args.matchAll(/(?:\{|,)\s*(data)\s*(?=[,}])/g)) out.add(m[1]);
+  for (const m of args.matchAll(/\.\.\.\s*([A-Za-z_]\w*)\s*(?=[,}\s)])(?!\s*[.(\[])/g)) out.add(m[1]);
+  return [...out];
+}
+
+/** Variables del archivo que se asignan con el resultado de `PiiService` (sus columnas ya traen el cifrado). */
+export function piiDerived(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:await\s+)?[^;]*?(?:withIdentity|identityData|bankAccountData|lockedIdentity)\(/g)) names.add(m[1]);
+  return names;
+}
+
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 const files = sources(SRC).map((f) => [relative(SRC, f), stripComments(readFileSync(f, 'utf8'))] as const);
 
 /** Archivos que escriben `personBankAccount`, con su cuenta de escrituras revisada. */
 const BANK_WRITERS: Record<string, number> = {
-  'modules/persons/person-bank-accounts.service.ts': 4, // alta, edición y bajas de predeterminada
+  'modules/persons/person-bank-accounts.service.ts': 5, // alta, edición, bajas de predeterminada y baja lógica (solo `isDefault` y la marca de baja)
   'modules/import-export/batch/person.importer.ts': 3, // alta, edición y bajas de predeterminada
-  'modules/data-quality/person-merge.service.ts': 1, // solo `isDefault` y `personId`
+  'modules/data-quality/person-merge.service.ts': 3, // solo `isDefault`, `personId` y la marca de baja
+};
+
+/** Datos enteros que se pasan a una escritura y se revisaron a mano: no llevan CUIT, DNI, CBU, alias ni titular. */
+const OPAQUE_REVIEWED: Record<string, string[]> = {
+  'modules/data-quality/person-merge.service.ts': ['removal'], // la baja lógica (`softDeleteData`)
+  'modules/persons/person-bank-accounts.service.ts': ['fields'], // el cuerpo validado sin `cbu`, `alias` ni `holder` (se desarman antes)
+  'modules/persons/person-removal.ts': ['data'], // la baja lógica (`softDeleteData`)
 };
 
 /** Escriben personas sin tocar identidad: nombre, contacto, baja y restauración. No nombran CUIT, DNI ni cuentas. */
@@ -93,6 +120,12 @@ describe('CP-4049 — los escritores de datos personales pasan por PiiService', 
     },
   );
 
+  it.each(writers.map(([name, text]) => [name, text] as const))('%s: ningún dato entero opaco que no venga de PiiService', (name, text) => {
+    const derived = piiDerived(text);
+    const opaque = writeCalls(text).flatMap((c) => opaqueSources(withoutPiiCalls(c.args)).filter((n) => !derived.has(n) && !(OPAQUE_REVIEWED[name] ?? []).includes(n)));
+    expect(opaque).toEqual([]);
+  });
+
   it.each(NON_IDENTITY_WRITERS)('%s: no escribe identidad', (name) => {
     const text = files.find(([n]) => n === name)![1];
     for (const call of writeCalls(text)) expect(call.args).not.toMatch(/\b(cuit|dni|cbu|alias|holder|bankAccounts?)\b/i);
@@ -112,6 +145,17 @@ describe('CP-4049 — los escritores de datos personales pasan por PiiService', 
     const insert = /INSERT\s+INTO\s+"?(?:persons|person_bank_accounts)"?/i;
     // El relleno solo escribe las columnas cifradas y los índices, nunca el texto en claro.
     expect(files.filter(([, text]) => plain.test(text) || insert.test(text)).map(([n]) => n)).toEqual([]);
+  });
+
+  it('CP-4152 (contraprueba) — el detector ve un dato entero opaco, el acceso por corchetes y lo que viene de PiiService', () => {
+    const body = writeCalls("await tx.person.update({ where: { id }, data: body });")[0].args;
+    expect(opaqueSources(body)).toEqual(['body']);
+    expect(opaqueSources(writeCalls("await tx['person'].create({ data });")[0].args)).toEqual(['data']);
+    expect(writeCalls("await tx.person?.update({ where: { id }, data: { ...extra } });")).toHaveLength(1);
+    expect(opaqueSources(writeCalls('await tx.person.update({ where: { id }, data: { ...extra, notes } });')[0].args)).toEqual(['extra']);
+    expect(opaqueSources('{ data: { ...identity, mergedIntoId: keepId } }')).toEqual(['identity']);
+    expect(piiDerived('const identity = await this.pii.withIdentity(tx, t, id, null, rest);').has('identity')).toBe(true);
+    expect(piiDerived('const data = { cuit };').has('data')).toBe(false);
   });
 
   it('el detector encuentra una escritura a mano (contraprueba)', () => {

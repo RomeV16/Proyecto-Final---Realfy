@@ -522,6 +522,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-762 | `GET /persons/:id/invoicing-settings` entregaba el CUIT de cualquier persona a Liquidaciones y a Lectura | Alta | — | CP-4314 | — | Corregido (1 dic) |
 | DEF-763 | Las cuentas bancarias de las personas las leían todos los roles por defecto | Media | — | CP-258, CP-4315, CP-4316 | — | Corregido (1 dic) |
 | DEF-764 | Un rol que no lee las cuentas podía agregarlas, cambiarlas o quitarlas sin verlas | Media | — | CP-4315, CP-4319 | — | Corregido (1 dic) |
+| DEF-738 | Sin la clave maestra de datos, toda alta o edición de identidad fallaba con 503 aunque el texto en claro igual se escribe y se lee, y la API no reintentaba la verificación | Media | — | CP-4067, CP-4068 | — | Corregido (1 dic) |
+| DEF-739 | El disparador de transición decidía todo o nada: un cambio parcial dejaba el cifrado de una columna describiendo el valor viejo, sin pendiente | Media | — | CP-4069 | — | Corregido (1 dic) |
+| DEF-740 | Una edición parcial de la identidad leía la ficha fuera de la transacción y podía pisar un CUIT o un DNI corregido al mismo tiempo | Baja | — | CP-4145 | — | Corregido (1 dic) |
+| DEF-741 | `/api/health`, público, informaba cuántas personas y cuentas tiene toda la plataforma pendientes de cifrar | Baja | — | CP-4148 | — | Corregido (1 dic) |
 
 ---
 
@@ -7302,3 +7306,46 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el tope es de 10 elementos antes de deduplicar; el resultado es la lista sin repetidos.
 - **Prueba de regresión:** CP-4331.
 - **Evidencia rojo/verde:** `person-document.schema.spec.ts::CP-4331` falló con `too_big` antes de la corrección y pasa después. Verde en local (1 dic).
+## DEF-738 — Sin la clave, las escrituras de identidad fallaban con 503 y no se reintentaba la verificación
+
+- **Requisito afectado:** escritura doble del cifrado de datos personales; ADR-0027; revisión del PR 2, hallazgo M1.
+- **Casos que lo detectan:** CP-4067, CP-4068.
+- **Severidad:** media.
+- **Resultado obtenido:** sin `DATA_MASTER_KEY_*`, o con la verificación aún sin hacer al arrancar con la base lenta, toda alta o edición de persona, proveedor, cuenta o fila de importación daba 503 hasta que alguien consultara la salud.
+- **Causa raíz:** `PiiService` sellaba con el registro vacío (falla cerrada) y no volvía a verificar la clave como hacen los archivos.
+- **Corrección:** con el registro vacío reintenta `KeyringService.verify()`; si sigue sin clave guarda el texto en claro con el cifrado y los índices en `NULL` (fila pendiente), avisa una vez y lo cuenta; el relleno la completa. `PII_WRITE_WITHOUT_KEY=fail` devuelve el 503; pasa a ser el valor por defecto en PR3, cuando los índices decidan duplicados.
+- **Prueba de regresión:** CP-4067, CP-4068.
+- **Evidencia rojo/verde:** el PR 2 todavía no está en `main`; verde en local (1 dic).
+
+## DEF-739 — El disparador de transición vaciaba el cifrado todo o nada
+
+- **Requisito afectado:** disparadores de transición de la migración `datos_personales_cifrados`; revisión del PR 2, hallazgo M2.
+- **Casos que lo detectan:** CP-4069 (y la sonda de la verificación 75).
+- **Severidad:** media.
+- **Resultado obtenido:** si un escritor cambiaba el texto de una columna y el cifrado de otra, el disparador no actuaba y el cifrado de la primera describía el valor viejo, sin quedar pendiente.
+- **Causa raíz:** solo vaciaba si todos los cifrados de la fila habían quedado iguales.
+- **Corrección:** decide columna por columna: el texto cambió y su cifrado no, se vacía ese cifrado (y los índices que dependen de él; un cambio de solo el tipo de persona vacía todo, como antes).
+- **Prueba de regresión:** CP-4069; verificación 75.
+- **Evidencia rojo/verde:** el PR 2 todavía no está en `main`; verde en local (1 dic).
+
+## DEF-740 — Una edición parcial de identidad podía perder una corrección hecha al mismo tiempo
+
+- **Requisito afectado:** escritura doble del cifrado; revisión del PR 2, hallazgo B1.
+- **Casos que lo detectan:** CP-4145.
+- **Severidad:** baja.
+- **Resultado obtenido:** el lote de importación que cambiaba solo el DNI volvía a escribir el CUIT que había leído antes, pisando la corrección que otra persona hizo en la ficha.
+- **Causa raíz:** la ficha se leía fuera de la transacción y sin bloqueo, y la escritura volvía a sellar los tres valores con esa lectura.
+- **Corrección:** `PiiService.lockedIdentity` lee CUIT, DNI y tipo con `FOR NO KEY UPDATE` dentro de la transacción de quien escribe (ficha, proveedor, importador, unión).
+- **Prueba de regresión:** CP-4145.
+- **Evidencia rojo/verde:** el PR 2 todavía no está en `main`; verde en local (1 dic).
+
+## DEF-741 — La salud pública informaba el total de datos personales pendientes de cifrar de toda la plataforma
+
+- **Requisito afectado:** `/api/health`; revisión del PR 2, hallazgo B4.
+- **Casos que lo detectan:** CP-4148.
+- **Severidad:** baja.
+- **Resultado obtenido:** `piiPending` mostraba, sin sesión, cuántas personas y cuentas hay entre todas las inmobiliarias.
+- **Causa raíz:** el contador se agregó a la ruta pública.
+- **Corrección:** la salud trae solo `pii` (`ok` o `pending`); el número lo da `cifrar-datos-personales --verificar`. Un error al contar también se recuerda 30 segundos.
+- **Prueba de regresión:** CP-4148.
+- **Evidencia rojo/verde:** el PR 2 todavía no está en `main`; verde en local (1 dic).

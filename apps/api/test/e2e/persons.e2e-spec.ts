@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
@@ -544,7 +545,7 @@ describe('Persons (e2e)', () => {
       const legacy = (await create({ firstName: 'Legado', lastName: 'Sin guiones', cuit: '20-11111111-2', dni: '28.999.888' })).body;
       await create({ firstName: 'Simple', lastName: 'Con dígitos', dni: '30111222' });
       // Un CUIT guardado sin guiones (de antes de la forma única) y un DNI con puntos, como los dejó una importación.
-      await prisma.baseClient.person.update({ where: { id: legacy.id }, data: { cuit: '20111111112' } });
+      await rawPrisma().person.update({ where: { id: legacy.id }, data: { cuit: '20111111112' } });
 
       // El CUIT de Juan se guardó con guiones: se encuentra escrito sin ellos, con espacios o con puntos.
       for (const q of ['20123456786', '20-12345678-6', '20.12345678.6', '2012345', '678-6', '56786']) {

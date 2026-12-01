@@ -1,10 +1,11 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
+import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { identityKeys } from './identity-keys';
-import { PiiService } from './pii.service';
+import { type PiiField, PiiService } from './pii.service';
 
 /** Cada cuánto vuelve a correr el relleno mientras la API está levantada (además de al arrancar). */
 export const PII_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
@@ -29,6 +30,8 @@ export interface BackfillReport {
   bankAccounts: number;
   /** Filas que no se pudieron cifrar (por ejemplo, un valor más largo que el tope); quedan pendientes. */
   failed: number;
+  /** Cuáles no se pudieron cifrar: tabla, id y campo, nunca el valor. */
+  failures: Array<{ table: 'persons' | 'person_bank_accounts'; id: string; field: string }>;
   pending: PiiPending;
 }
 
@@ -38,6 +41,8 @@ export interface VerifyReport {
   /** Filas cuyo cifrado no abre, no coincide con el texto en claro o tiene un índice distinto. Sin valores. */
   mismatches: Array<{ table: 'persons' | 'person_bank_accounts'; id: string; field: string }>;
 }
+
+type Done = Pick<BackfillReport, 'persons' | 'bankAccounts' | 'failed' | 'failures'>;
 
 interface PersonRow {
   id: string;
@@ -71,7 +76,7 @@ function autoEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
  * vació). Corre al arrancar la API, cada 10 minutos y como comando (`cifrar-datos-personales`).
  *
  * - Idempotente: solo toca las filas pendientes; una segunda corrida no cambia nada.
- * - Por lotes y reanudable: cada lote es una transacción corta con las filas tomadas `FOR UPDATE SKIP LOCKED`, así no
+ * - Por lotes y reanudable: cada lote es una transacción corta con las filas tomadas `FOR NO KEY UPDATE SKIP LOCKED` (no choca con las FK de contratos, roles o cuentas), así no
  *   frena a quien edita una ficha ni a otro relleno; cortarlo a la mitad deja lo hecho y el próximo pase sigue.
  * - Dos procesos a la vez: el bloqueo de aviso de cada lote hace esperar a uno hasta que el otro termina el suyo.
  * - Sin clave no corre: la API sigue y la salud ya lo informa.
@@ -80,7 +85,7 @@ function autoEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 export class PiiBackfillService implements OnApplicationBootstrap {
   private readonly logger = new Logger(PiiBackfillService.name);
   private running = false;
-  private cached: { at: number; value: PiiPending } | null = null;
+  private cached: { at: number; value: PiiPending | null } | null = null;
   private warnedKeyMissing = false;
 
   constructor(
@@ -147,6 +152,8 @@ export class PiiBackfillService implements OnApplicationBootstrap {
     try {
       return await this.countPending();
     } catch {
+      // Un error tampoco vuelve a la base en cada consulta: se recuerda 30 segundos.
+      this.cached = { at: Date.now(), value: null };
       return null;
     }
   }
@@ -155,13 +162,14 @@ export class PiiBackfillService implements OnApplicationBootstrap {
   async run(options: { batchSize?: number; maxRows?: number } = {}): Promise<BackfillReport> {
     const batchSize = Math.max(1, Math.min(options.batchSize ?? DEFAULT_BATCH, 1000));
     const budget = { left: options.maxRows ?? Number.POSITIVE_INFINITY };
-    const done = { persons: 0, bankAccounts: 0, failed: 0 };
+    if (!this.pii.ready) throw new DataKeyUnavailableError('unverified');
+    const done: Done = { persons: 0, bankAccounts: 0, failed: 0, failures: [] };
     await this.fillPersons(batchSize, budget, done);
     await this.fillAccounts(batchSize, budget, done);
     return { ...done, pending: await this.countPending() };
   }
 
-  private async fillPersons(batchSize: number, budget: { left: number }, done: { persons: number; failed: number }) {
+  private async fillPersons(batchSize: number, budget: { left: number }, done: Done) {
     let cursor = '';
     while (budget.left > 0) {
       const limit = Math.min(batchSize, budget.left);
@@ -174,7 +182,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
             FROM "persons" p JOIN "tenants" t ON t.id = p."tenantId"
             WHERE ${PENDING_PERSONS} AND p.id > ${cursor}
             ORDER BY p.id LIMIT ${limit}
-            FOR UPDATE OF p SKIP LOCKED`;
+            FOR NO KEY UPDATE OF p SKIP LOCKED`;
           for (const row of batch) {
             try {
               const c = await this.pii.identityData(tx, row.tenantId, row.id, row, { indexVersion: row.v });
@@ -187,6 +195,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
               done.persons++;
             } catch (err) {
               done.failed++;
+              done.failures.push({ table: 'persons', id: row.id, field: this.failingField(row, ['cuit', 'dni']) });
               this.logger.warn(`No se pudo cifrar la persona ${row.id}: ${err instanceof Error ? err.name : typeof err}`);
             }
           }
@@ -200,7 +209,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
     }
   }
 
-  private async fillAccounts(batchSize: number, budget: { left: number }, done: { bankAccounts: number; failed: number }) {
+  private async fillAccounts(batchSize: number, budget: { left: number }, done: Done) {
     let cursor = '';
     while (budget.left > 0) {
       const limit = Math.min(batchSize, budget.left);
@@ -208,20 +217,23 @@ export class PiiBackfillService implements OnApplicationBootstrap {
         async (tx) => {
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_CLASS}::int, ${LOCK_KEY}::int)::text`;
           const batch = await tx.$queryRaw<AccountRow[]>`
+            -- incluye eliminados: una cuenta quitada conserva el CBU y debe quedar cifrada igual.
             SELECT a.id, a."tenantId", a.cbu, a.alias, a.holder
             FROM "person_bank_accounts" a
             WHERE ${PENDING_ACCOUNTS} AND a.id > ${cursor}
             ORDER BY a.id LIMIT ${limit}
-            FOR UPDATE OF a SKIP LOCKED`;
+            FOR NO KEY UPDATE OF a SKIP LOCKED`;
           for (const row of batch) {
             try {
-              const c = this.pii.bankAccountData(row.tenantId, row.id, { cbu: row.cbu, alias: row.alias, holder: row.holder });
+              const c = await this.pii.bankAccountData(row.tenantId, row.id, { cbu: row.cbu, alias: row.alias, holder: row.holder });
               await tx.$executeRaw`
+                -- incluye eliminados: ver la lectura de arriba; se escribe por id.
                 UPDATE "person_bank_accounts" SET "cbuEnc" = ${asBuffer(c.cbuEnc)}, "aliasEnc" = ${asBuffer(c.aliasEnc)}, "holderEnc" = ${asBuffer(c.holderEnc)}
                 WHERE id = ${row.id}`;
               done.bankAccounts++;
             } catch (err) {
               done.failed++;
+              done.failures.push({ table: 'person_bank_accounts', id: row.id, field: this.failingField(row, ['cbu', 'alias', 'holder']) });
               this.logger.warn(`No se pudo cifrar la cuenta ${row.id}: ${err instanceof Error ? err.name : typeof err}`);
             }
           }
@@ -251,7 +263,8 @@ export class PiiBackfillService implements OnApplicationBootstrap {
         SELECT p.id, p."tenantId", p.cuit, p.dni, p."personType"::text AS "personType", t."piiIndexKeyVersion"::int AS v,
                p."cuitEnc", p."dniEnc", p."cuitBidx", p."dniBidx", p."cuilDniBidx"
         FROM "persons" p JOIN "tenants" t ON t.id = p."tenantId"
-        WHERE (p."cuitEnc" IS NOT NULL OR p."dniEnc" IS NOT NULL) AND p.id > ${cursor}
+        WHERE (p."cuitEnc" IS NOT NULL OR p."dniEnc" IS NOT NULL OR p."cuitBidx" IS NOT NULL OR p."dniBidx" IS NOT NULL OR p."cuilDniBidx" IS NOT NULL)
+          AND p.id > ${cursor}
         ORDER BY p.id LIMIT ${batchSize}`;
       if (rows.length === 0) break;
       for (const row of rows) {
@@ -292,6 +305,15 @@ export class PiiBackfillService implements OnApplicationBootstrap {
       cursor = rows[rows.length - 1].id;
     }
     return report;
+  }
+
+  /** El primer campo de la fila que no se puede sellar (por ejemplo, el que supera el tope); `fila` si ninguno falla por separado. */
+  private failingField(row: { id: string; tenantId: string } & Partial<Record<PiiField, string | null>>, fields: readonly PiiField[]): string {
+    for (const field of fields) {
+      const value = row[field];
+      if (typeof value === 'string' && !this.pii.canSealValue(field, row.tenantId, row.id, value)) return field;
+    }
+    return 'fila';
   }
 
   /** El valor descifrado, o `undefined` si no abre (queda como discrepancia, sin el motivo). */

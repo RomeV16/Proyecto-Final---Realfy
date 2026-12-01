@@ -60,7 +60,7 @@ async function syncBankAccounts(
           personId: person.id,
           currency: a.currency,
           bankName: a.bank ?? null,
-          ...ctx.pii.bankAccountData(ctx.tenantId, id, { cbu: a.cbu ?? null, alias: a.alias ?? null, holder }),
+          ...(await ctx.pii.bankAccountData(ctx.tenantId, id, { cbu: a.cbu ?? null, alias: a.alias ?? null, holder })),
           isDefault,
         },
       });
@@ -82,10 +82,10 @@ async function syncBankAccounts(
     const changes = Object.fromEntries(diff.map((k) => [k, (desired as Record<string, unknown>)[k]]));
     const data: Record<string, unknown> = {
       ...changes,
-      ...ctx.pii.bankAccountData(ctx.tenantId, match.id, {
+      ...(await ctx.pii.bankAccountData(ctx.tenantId, match.id, {
         alias: diff.includes('alias') ? a.alias : undefined,
         holder: diff.includes('holder') ? a.holder : undefined,
-      }),
+      })),
     };
     await db.personBankAccount.update({ where: { id: match.id }, data });
     Object.assign(match, data);
@@ -177,9 +177,10 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   const diff = changedKeys(existing, fields);
   if (diff.length > 0) {
     const changes = Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]]));
+    const current = await ctx.pii.lockedIdentity(db, existing.id, existing, changes);
     await db.person.update({
       where: { id: existing.id },
-      data: await ctx.pii.withIdentity(db, ctx.tenantId, existing.id, existing, changes),
+      data: await ctx.pii.withIdentity(db, ctx.tenantId, existing.id, current, changes),
     });
     changed = true;
   }

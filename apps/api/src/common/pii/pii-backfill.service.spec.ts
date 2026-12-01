@@ -42,10 +42,61 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
   });
 
   it('CP-4047 — el relleno automático está apagado en pruebas', async () => {
-    const { service, prisma } = setup(true);
+    const { service, prisma, keyring } = setup(true);
     await service.onInterval();
     service.onApplicationBootstrap();
+    // El arranque lanza `runOnce` sin esperarlo y este espera la verificación antes de tocar la base: se deja pasar ese
+    // trabajo para que la aserción detecte un relleno encendido de más.
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(keyring.verify).not.toHaveBeenCalled();
     expect(prisma.baseClient.$transaction).not.toHaveBeenCalled();
+    expect(prisma.baseClient.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('CP-4047 (contraprueba) — con PII_BACKFILL=on el arranque sí corre y la aserción lo ve', async () => {
+    process.env.PII_BACKFILL = 'on';
+    try {
+      const { service, keyring } = setup(true);
+      service.onApplicationBootstrap();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(keyring.verify).toHaveBeenCalled();
+    } finally {
+      delete process.env.PII_BACKFILL;
+    }
+  });
+
+  it('CP-4148 — un error al contar también se recuerda 30 segundos (no vuelve a la base en cada consulta)', async () => {
+    const { service, prisma } = setup(true);
+    prisma.baseClient.$queryRaw.mockRejectedValue(new Error('x'));
+    expect(await service.pendingForHealth()).toBeNull();
+    expect(await service.pendingForHealth()).toBeNull();
+    expect(prisma.baseClient.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it('CP-4146 — los lotes toman las filas con FOR NO KEY UPDATE y no con FOR UPDATE (no frenan a las FK)', async () => {
+    const { service, prisma } = setup(true);
+    const sqls: string[] = [];
+    const tx = {
+      $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        sqls.push(strings.join('?'));
+        return [];
+      }),
+    };
+    prisma.baseClient.$transaction.mockImplementation(async (fn: any) => fn(tx));
+    prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
+    await service.run();
+    const selects = sqls.filter((sql) => sql.includes('SKIP LOCKED'));
+    expect(selects).toHaveLength(2);
+    for (const sql of selects) {
+      expect(sql).toContain('FOR NO KEY UPDATE');
+      expect(sql).not.toMatch(/FOR UPDATE/);
+    }
+  });
+
+  it('run sin clave falla en lugar de escribir filas sin cifrar', async () => {
+    const { service } = setup(false);
+    await expect(service.run()).rejects.toThrow();
   });
 
   it('un registro vacío no está listo', () => {

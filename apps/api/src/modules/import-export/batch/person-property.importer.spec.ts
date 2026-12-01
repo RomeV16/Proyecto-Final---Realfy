@@ -53,6 +53,8 @@ describe('accountKey', () => {
 describe('personImporter.upsert (reglas de idempotencia)', () => {
   function fakeDb(existing: any | null, deleted: { id: string } | null = null) {
     return {
+      // La lectura bloqueada de la identidad (sin fila devuelve la ficha ya leída).
+      $queryRaw: jest.fn().mockResolvedValue([]),
       person: {
         findFirst: jest.fn().mockImplementation(async (args: any) => {
           if (args.where?.deletedAt?.not === null) return deleted;
@@ -116,6 +118,21 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     const out = await personImporter.upsert(db, ctx, input({ email: 'otra@ejemplo.test' }));
     expect(out.action).toBe('Actualizado');
     expect(db.person.update.mock.calls[0][0].data).toEqual({ email: 'otra@ejemplo.test' });
+  });
+
+  it('CP-4145 — la edición parcial lee la identidad vigente con la fila bloqueada antes de escribir', async () => {
+    const db = fakeDb(stored());
+    await personImporter.upsert(db, ctx, input({ email: 'otra@ejemplo.test' }));
+    expect(db.$queryRaw).toHaveBeenCalledTimes(0);
+    const withDni = fakeDb(stored({ cuit: '20123456786' }));
+    const text = (q: any): string => (Array.isArray(q) ? q.join('?') : String(q?.sql ?? q?.strings?.join('?') ?? ''));
+    withDni.$queryRaw.mockImplementation(async (q: unknown) => {
+      if (text(q).includes('FOR NO KEY UPDATE')) return [{ cuit: '20123456786', dni: '30111222', personType: 'Fisica' }];
+      return text(q).includes('piiIndexKeyVersion') ? [{ v: 1 }] : [];
+    });
+    await personImporter.upsert(withDni, ctx, input({ dni: '30111223' }));
+    expect(withDni.$queryRaw.mock.calls.some(([q]) => text(q).includes('FOR NO KEY UPDATE'))).toBe(true);
+    expect(withDni.person.update.mock.calls[0][0].data).toMatchObject({ dni: '30111223', cuit: '20123456786' });
   });
 
   it('un campo ausente en la fila no se borra', async () => {
