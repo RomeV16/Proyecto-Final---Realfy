@@ -4,6 +4,7 @@ import { TenantContextService } from '../tenant/tenant-context.service';
 import { createTenantExtension } from '../tenant/prisma-tenant.extension';
 import { SOFT_DELETE_MODELS } from './soft-delete';
 import { createSoftDeleteExtension } from './soft-delete.extension';
+import { createPiiWriteGuardExtension } from '../pii/pii-write-guard.extension';
 
 /**
  * Cliente base: ya lleva la eliminación lógica (ADR-0020), así que el portal
@@ -11,11 +12,25 @@ import { createSoftDeleteExtension } from './soft-delete.extension';
  * `baseClient`, tampoco ven lo eliminado.
  *
  * bankName/cbu/bankAlias de Person están deprecadas: la fuente única es
- * PersonBankAccount, así que ninguna lectura devuelve las columnas viejas.
+ * PersonBankAccount, así que ninguna lectura devuelve las columnas viejas. Las copias cifradas y los índices ciegos de
+ * los datos personales (ADR-0027) tampoco salen nunca en una respuesta.
  */
 function createPlainClient() {
   return new PrismaClient({
-    omit: { person: { bankName: true, cbu: true, bankAlias: true } },
+    omit: {
+      person: {
+        bankName: true,
+        cbu: true,
+        bankAlias: true,
+        cuitEnc: true,
+        dniEnc: true,
+        cuitBidx: true,
+        dniBidx: true,
+        cuilDniBidx: true,
+      },
+      personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
+      tenant: { piiIndexKeyVersion: true },
+    },
   });
 }
 type BaseClient = ReturnType<typeof createPlainClient>;
@@ -27,7 +42,9 @@ type BaseClient = ReturnType<typeof createPlainClient>;
  * `Pick<PrismaService, 'baseClient'>`) siguen compilando igual.
  */
 export function createBaseClient(softDeleteModels: ReadonlySet<string> = SOFT_DELETE_MODELS): BaseClient {
-  return createPlainClient().$extends(createSoftDeleteExtension({ models: softDeleteModels })) as unknown as BaseClient;
+  return createPlainClient()
+    .$extends(createPiiWriteGuardExtension())
+    .$extends(createSoftDeleteExtension({ models: softDeleteModels })) as unknown as BaseClient;
 }
 
 /** Cliente de la aplicación: el filtro de inmobiliaria montado sobre el cliente base. */

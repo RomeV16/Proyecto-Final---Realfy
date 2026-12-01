@@ -329,6 +329,8 @@ enum ScheduleStatus {
 model Tenant {
   id                  String     @id @default(uuid())
   name                String
+  /// Versión de la clave maestra con que se calculan los índices ciegos de la inmobiliaria.
+  piiIndexKeyVersion  Int        @default(1) @db.SmallInt
   slug                String?    @unique
   /// Cuándo cambió el identificador por última vez (un cambio cada 24 horas).
   slugChangedAt       DateTime?
@@ -763,6 +765,13 @@ model Person {
   fiscalCondition FiscalCondition?
   personType      PersonType       @default(Fisica)
   dni             String?
+  /// Copia cifrada del CUIT y del DNI (formato RFYV, ADR-0027) e índices ciegos por inmobiliaria. Se escriben junto con
+  /// el texto en claro (escritura doble) y nunca salen en una respuesta.
+  cuitEnc         Bytes?
+  dniEnc          Bytes?
+  cuitBidx        String?
+  dniBidx         String?
+  cuilDniBidx     String?
   address         String?
   maritalStatus   String?
   nationality     String?
@@ -841,6 +850,9 @@ model Person {
   @@index([tenantId, isActive])
   @@index([tenantId, deletedAt])
   @@index([tenantId, firstName, lastName])
+  @@index([tenantId, cuitBidx])
+  @@index([tenantId, dniBidx])
+  @@index([tenantId, cuilDniBidx])
   @@map("persons")
 }
 
@@ -853,6 +865,10 @@ model PersonBankAccount {
   cbu         String?
   alias       String?
   holder      String?
+  /// Copia cifrada del CBU, el alias y el titular (escritura doble, ADR-0027).
+  cbuEnc      Bytes?
+  aliasEnc    Bytes?
+  holderEnc   Bytes?
   isDefault   Boolean   @default(false)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

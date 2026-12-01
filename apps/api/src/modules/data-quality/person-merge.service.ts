@@ -6,6 +6,7 @@ import {
   type MergePersonsResult,
   todayIsoInAR,
 } from '@realfy/shared';
+import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -82,6 +83,7 @@ export class PersonMergeService {
     private readonly audit: AuditService,
     private readonly tenantContext: TenantContextService,
     private readonly files: FileService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   /** Qué se movería y qué se descartaría, sin cambiar nada. */
@@ -136,13 +138,15 @@ export class PersonMergeService {
       const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${todayIsoInAR()}`;
       const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
+        // Sin CUIT, pero con su DNI: el índice del DNI depende del CUIL, así que se vuelve a calcular completo.
+        const identity = await this.pii.identityData(tx, m.tenantId, m.id, { cuit: null, dni: m.dni, personType: m.personType });
         await tx.person.update({
           where: { id: m.id },
           data: {
             ...removal,
+            ...identity,
             mergedIntoId: keepId,
             isActive: false,
-            cuit: null,
             notes: [m.notes, note].filter(Boolean).join('\n'),
           },
         });
@@ -151,7 +155,7 @@ export class PersonMergeService {
         await cascadePersonRemoval(tx, m.id, removal, this.audit);
       }
       const after = Object.keys(fill).length
-        ? await tx.person.update({ where: { id: keepId }, data: fill })
+        ? await tx.person.update({ where: { id: keepId }, data: await this.pii.withIdentity(tx, keep.tenantId, keepId, keep, fill) })
         : keep;
 
       await this.audit.record(tx, {

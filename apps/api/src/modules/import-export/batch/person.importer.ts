@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ImportEntity, ImportPersonSchema, PersonRole, PersonType, personName } from '@realfy/shared';
 import type { ImportPersonRow } from '@realfy/shared';
 import { ensureRole } from '../../persons/person-roles.service';
@@ -51,15 +52,15 @@ async function syncBankAccounts(
     const holder = a.holder ?? personName(person);
     if (!match) {
       const isDefault = a.isDefault ?? !accounts.some((x) => x.currency === a.currency);
+      const id = randomUUID();
       const created = await db.personBankAccount.create({
         data: {
+          id,
           tenantId: ctx.tenantId,
           personId: person.id,
           currency: a.currency,
           bankName: a.bank ?? null,
-          cbu: a.cbu ?? null,
-          alias: a.alias ?? null,
-          holder,
+          ...ctx.pii.bankAccountData(ctx.tenantId, id, { cbu: a.cbu ?? null, alias: a.alias ?? null, holder }),
           isDefault,
         },
       });
@@ -78,7 +79,14 @@ async function syncBankAccounts(
     };
     const diff = changedKeys(match, desired);
     if (diff.length === 0) continue;
-    const data = Object.fromEntries(diff.map((k) => [k, (desired as Record<string, unknown>)[k]]));
+    const changes = Object.fromEntries(diff.map((k) => [k, (desired as Record<string, unknown>)[k]]));
+    const data: Record<string, unknown> = {
+      ...changes,
+      ...ctx.pii.bankAccountData(ctx.tenantId, match.id, {
+        alias: diff.includes('alias') ? a.alias : undefined,
+        holder: diff.includes('holder') ? a.holder : undefined,
+      }),
+    };
     await db.personBankAccount.update({ where: { id: match.id }, data });
     Object.assign(match, data);
     if (data.isDefault === true) await unsetOtherDefaults(db, person.id, match);
@@ -147,8 +155,10 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
     await assertCuitFree(db, ctx, fields.cuit);
     await assertDniFree(db, ctx, fields.dni);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    const id = randomUUID();
+    const identity = await ctx.pii.withIdentity(db, ctx.tenantId, id, null, data);
     const created = await db.person.create({
-      data: { lastName: '', ...data, tenantId: ctx.tenantId, externalRef: row.externalRef },
+      data: { lastName: '', ...identity, id, tenantId: ctx.tenantId, externalRef: row.externalRef },
     });
     await syncBankAccounts(db, ctx, created, row.bankAccounts ?? [], []);
     for (const role of new Set(row.roles ?? [])) await ensureRole(db, created.id, role as PersonRole);
@@ -166,9 +176,10 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   if (fields.dni !== undefined) await assertDniFree(db, ctx, fields.dni, existing.id, existing.dni);
   const diff = changedKeys(existing, fields);
   if (diff.length > 0) {
+    const changes = Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]]));
     await db.person.update({
       where: { id: existing.id },
-      data: Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]])),
+      data: await ctx.pii.withIdentity(db, ctx.tenantId, existing.id, existing, changes),
     });
     changed = true;
   }

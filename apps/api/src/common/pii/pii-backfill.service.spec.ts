@@ -1,0 +1,54 @@
+import { PiiBackfillService } from './pii-backfill.service';
+import { PiiKeyRegistry } from './pii-key-registry';
+import { PiiService } from './pii.service';
+
+function setup(ready: boolean) {
+  const prisma = { baseClient: { $queryRaw: jest.fn(), $transaction: jest.fn() } };
+  const keyring = { verify: jest.fn().mockResolvedValue(ready ? 'ready' : 'key-missing') };
+  const pii = { ready } as unknown as PiiService;
+  const service = new PiiBackfillService(prisma as any, pii, keyring as any);
+  return { service, prisma, keyring };
+}
+
+describe('PiiBackfillService (relleno del cifrado)', () => {
+  it('CP-4044 — sin clave no corre, no lanza y no toca la base', async () => {
+    const { service, prisma, keyring } = setup(false);
+    await expect(service.runOnce('prueba')).resolves.toBeUndefined();
+    await expect(service.runOnce('prueba')).resolves.toBeUndefined();
+    expect(keyring.verify).toHaveBeenCalledTimes(2);
+    expect(prisma.baseClient.$queryRaw).not.toHaveBeenCalled();
+    expect(prisma.baseClient.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('CP-4045 — un error del relleno no tumba la API: se registra y el próximo pase corre', async () => {
+    const { service, prisma } = setup(true);
+    prisma.baseClient.$transaction.mockRejectedValueOnce(new Error('la base se cayó'));
+    await expect(service.runOnce('prueba')).resolves.toBeUndefined();
+    prisma.baseClient.$transaction.mockResolvedValue([]);
+    prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
+    await expect(service.runOnce('prueba')).resolves.toBeUndefined();
+    expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('CP-4046 — el contador de la salud se reutiliza 30 segundos y es null si no se puede contar', async () => {
+    const { service, prisma } = setup(true);
+    prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 3 }]);
+    expect(await service.pendingForHealth()).toEqual({ persons: 3, bankAccounts: 3 });
+    expect(await service.pendingForHealth()).toEqual({ persons: 3, bankAccounts: 3 });
+    expect(prisma.baseClient.$queryRaw).toHaveBeenCalledTimes(2);
+    const failing = setup(true);
+    failing.prisma.baseClient.$queryRaw.mockRejectedValue(new Error('x'));
+    expect(await failing.service.pendingForHealth()).toBeNull();
+  });
+
+  it('CP-4047 — el relleno automático está apagado en pruebas', async () => {
+    const { service, prisma } = setup(true);
+    await service.onInterval();
+    service.onApplicationBootstrap();
+    expect(prisma.baseClient.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('un registro vacío no está listo', () => {
+    expect(new PiiService(new PiiKeyRegistry()).ready).toBe(false);
+  });
+});

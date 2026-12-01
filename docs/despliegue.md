@@ -357,6 +357,35 @@ pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 (solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
 testigo»).
+### Datos personales cifrados: relleno y verificación
+
+El CUIT, el DNI, el CBU, el alias y el titular se guardan además cifrados, con índices ciegos para buscar por igualdad
+(ADR-0027). En esta etapa se escriben las dos copias (texto en claro y cifrado) y todas las lecturas siguen usando el texto
+en claro: no cambia nada de lo que ve el usuario. La migración solo agrega columnas e índices no únicos.
+
+- **Relleno.** La API cifra lo que ya estaba guardado en claro (y repone lo que un escritor anterior al código nuevo dejó sin
+  cifrar: un disparador de la base vacía el cifrado de una fila cuando alguien cambia el texto sin tocarlo). Corre al
+  arrancar, cada 10 minutos y a mano. Es idempotente, trabaja por lotes de 200 filas con transacciones cortas, no bloquea las
+  ediciones y se puede cortar y reanudar. Dos procesos a la vez no se pisan. Sin la clave maestra de datos no corre y la API
+  sigue atendiendo (la salud ya da 503 por `files`). `PII_BACKFILL=off` lo apaga en el arranque y en el intervalo.
+- **Cuántas filas faltan.** `GET /api/health` trae `piiPending`: filas con datos todavía sin cifrar (`null` si no se pudo
+  contar). Es informativo: no cambia el estado de la salud.
+- **Comando.** Dentro del servicio de la API:
+
+  ```bash
+  railway ssh --service api 'cd /app && node apps/api/dist/main.js cifrar-datos-personales --verificar' </dev/null
+  railway ssh --service api 'cd /app && node apps/api/dist/main.js cifrar-datos-personales' </dev/null
+  ```
+
+  `--verificar` no escribe: cuenta los pendientes y comprueba que cada valor cifrado abre con los datos de su fila, da el
+  texto en claro y tiene los índices que le corresponden; sale con 0 solo si no hay pendientes ni discrepancias. Sin
+  opciones cifra lo pendiente. La salida nunca trae un dato personal: solo cantidades, tablas e ids.
+- **Antes de pasar a la etapa siguiente** (lecturas por el cifrado): `--verificar` en 0 en demo y en el piloto.
+- **Sin clave, las altas de personas y cuentas fallan con 503** (escribir el dato sin su cifrado dejaría filas pendientes).
+  Con la clave bien cargada (`files: ready` en la salud) no pasa.
+- **Vuelta atrás.** Volver al código anterior es seguro: escribe en claro y el disparador vacía el cifrado de esas filas; el
+  próximo relleno las corrige.
+
 ### Almacén de archivos cifrados
 
 Desde este cambio existe el almacén de archivos privados (ADR-0024): cada archivo se guarda cifrado con su propia

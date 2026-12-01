@@ -1,3 +1,4 @@
+import { testPii } from '../../common/pii/pii.testing';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 
 type Account = {
@@ -74,7 +75,7 @@ function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: str
     },
   };
   const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1' };
-  const service = new PersonBankAccountsService(prisma as any, tenantContext as any);
+  const service = new PersonBankAccountsService(prisma as any, tenantContext as any, testPii());
   return { service, accounts, prisma };
 }
 

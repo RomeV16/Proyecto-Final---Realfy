@@ -3,6 +3,8 @@ import { AAD_LABEL, encodeAad, fieldHeader, gcmEncrypt } from '../file-crypto/fo
 import { loadKeyring } from '../file-crypto/keyring';
 import { type FieldRef, padField } from './field-cipher';
 import { PiiKeyRegistry } from './pii-key-registry';
+import { PiiService } from './pii.service';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Ayudas de prueba del cifrado de campos: un registro con claves de prueba
@@ -35,4 +37,34 @@ export function sealFieldWithNonceForTest(
   const plain = padField(value);
   const { ciphertext, tag } = gcmEncrypt(keys.fieldKey(version), nonce, aad, plain);
   return Buffer.concat([header, nonce, ciphertext, tag]);
+}
+
+/** Un `PiiService` con claves de prueba, para pruebas unitarias de los escritores. */
+export function testPii(...versions: number[]): PiiService {
+  return new PiiService(testRegistry(...versions));
+}
+
+type SeedDb = { person: { create(args: any): Promise<any> }; personBankAccount: { create(args: any): Promise<any> }; $queryRaw: any };
+
+/**
+ * Alta de una persona de prueba con su cifrado (la escritura de siempre más las columnas cifradas). Las pruebas que
+ * escriben `person.create` con `cuit`, `dni` o `cbu` a mano dejan la fila pendiente: sirven para probar el relleno, no
+ * para sembrar datos.
+ */
+export async function seedPerson(db: SeedDb, pii: PiiService, data: Record<string, any> & { tenantId: string }, select?: unknown) {
+  const id = data.id ?? randomUUID();
+  const { bankAccounts, ...rest } = data;
+  const identity = await pii.withIdentity(db, data.tenantId, id, null, rest);
+  const created = await db.person.create({ data: { lastName: 'Prueba', firstName: 'Persona', ...identity, id }, ...(select ? { select } : {}) });
+  for (const account of bankAccounts ?? []) await seedBankAccount(db, pii, { ...account, tenantId: data.tenantId, personId: id });
+  return created;
+}
+
+/** Alta de una cuenta de prueba con su cifrado. */
+export async function seedBankAccount(db: SeedDb, pii: PiiService, data: Record<string, any> & { tenantId: string; personId: string }) {
+  const id = data.id ?? randomUUID();
+  const { cbu, alias, holder, ...rest } = data;
+  return db.personBankAccount.create({
+    data: { currency: 'ARS', ...rest, ...pii.bankAccountData(data.tenantId, id, { cbu: cbu ?? null, alias: alias ?? null, holder: holder ?? null }), id },
+  });
 }

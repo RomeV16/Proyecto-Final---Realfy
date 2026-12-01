@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { Currency } from '@realfy/shared';
+import type { PiiService } from '../../common/pii/pii.service';
 
 type BankShortcut = { bankName?: string | null; cbu?: string | null; bankAlias?: string | null };
 
@@ -18,22 +20,23 @@ export function hasBankData(bank: BankShortcut | null): boolean {
   return !!bank && !!(bank.bankName || bank.cbu || bank.bankAlias);
 }
 
-/** Cuenta predeterminada en ARS para crear junto con la persona. */
+/** Cuenta predeterminada en ARS para crear junto con la persona, con su cifrado (el id se define acá: va en los datos asociados). */
 export function defaultAccountForCreate(
+  pii: PiiService,
   tenantId: string,
   bank: BankShortcut | null,
   holder: string,
 ) {
   if (!bank || !hasBankData(bank)) return undefined;
+  const id = randomUUID();
   return {
     create: [
       {
+        id,
         tenantId,
         currency: Currency.ARS,
         bankName: bank.bankName ?? null,
-        cbu: bank.cbu ?? null,
-        alias: bank.bankAlias ?? null,
-        holder,
+        ...pii.bankAccountData(tenantId, id, { cbu: bank.cbu ?? null, alias: bank.bankAlias ?? null, holder }),
         isDefault: true,
       },
     ],

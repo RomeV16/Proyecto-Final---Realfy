@@ -1,4 +1,5 @@
 import type { AuditService } from '../../../common/audit/audit.service';
+import type { PiiService } from '../../../common/pii/pii.service';
 import type { ZodTypeAny, z } from 'zod';
 import type { ImportEntity, ImportErrorCode, ImportRowErrorDetail, OperationalDefaults } from '@realfy/shared';
 import { includeDeleted, onlyDeleted } from '../../../common/prisma/soft-delete';
@@ -31,6 +32,8 @@ export interface ImportContext {
   /** Ensayo: no escribe nada, así que no retiene bloqueos de los contratos. */
   dryRun?: boolean;
   audit: AuditService;
+  /** Escritura doble del cifrado de datos personales (CUIT, DNI, cuentas). */
+  pii: PiiService;
   /** Recalcula las partes de las boletas de un servicio desde una fecha (tras cambiar sus reglas). */
   reallocateService?: (db: Db, serviceId: string, from: Date) => Promise<unknown>;
 }

@@ -7,6 +7,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertNotDeleted, assertPersonsActive } from '../../common/errors/assert-active';
+import { randomUUID } from 'node:crypto';
+import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -54,6 +56,7 @@ export class ProvidersService {
     private readonly tenantContext: TenantContextService,
     private readonly audit: AuditService,
     @Optional() private readonly readPolicy?: ReadPolicyService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   /** Si el rol del usuario puede leer los documentos (DNI y CUIT) según la política de lectura de la inmobiliaria. */
@@ -100,11 +103,15 @@ export class ProvidersService {
     let result;
     try {
       result = await this.prisma.client.$transaction(async (tx: any) => {
+        const personId = randomUUID();
+        const identity = await this.pii.withIdentity(tx, tenantId, personId, null, personFields);
         const person = await tx.person.create({
           data: {
-            ...personFields,
+            ...identity,
+            id: personId,
             tenantId,
             bankAccounts: defaultAccountForCreate(
+              this.pii,
               tenantId,
               bank,
               personName(personFields as { firstName: string; lastName: string }),
@@ -349,7 +356,7 @@ export class ProvidersService {
         if (Object.keys(personFields).length > 0) {
           person = await tx.person.update({
             where: { id },
-            data: personFields,
+            data: await this.pii.withIdentity(tx, existing.tenantId, id, existing, personFields),
           });
         }
 
