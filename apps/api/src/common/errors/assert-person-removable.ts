@@ -23,7 +23,7 @@ export const PENDING_HANDOVER_CONTRACT = {
   terminationDate: { not: null },
 };
 
-const OPEN_CONTRACT = {
+export const OPEN_CONTRACT = {
   OR: [
     { status: { in: [ContractStatus.Activo, ContractStatus.Borrador] } },
     { status: ContractStatus.Vencido, OR: [{ isActive: true }, { closedAt: null }] },

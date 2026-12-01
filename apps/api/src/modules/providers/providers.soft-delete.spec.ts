@@ -27,7 +27,7 @@ describe('ProvidersService.softDelete', () => {
       },
       inquilinoCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
       portalInvitation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
-      personRoleAssignment: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      personRoleAssignment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(client)),
     };
     client.ticket.findMany.mockResolvedValue(opts.tickets ?? []);
@@ -110,7 +110,11 @@ describe('ProvidersService.softDelete', () => {
     expect(where).toEqual({ id: 'prof-1' });
     expect(data).toMatchObject({ deletedById: 'u-1' });
     expect(data.deletedAt).toBeInstanceOf(Date);
-    expect(tx.personRoleAssignment.deleteMany).toHaveBeenCalledWith({ where: { personId: 'pv-1', role: 'Proveedor' } });
+    // El rol se quita en forma lógica (ADR-0020): darlo de alta otra vez lo reactiva.
+    expect(tx.personRoleAssignment.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'pv-1', role: 'Proveedor' },
+      data: { deletedAt: expect.any(Date), deletedById: expect.anything() },
+    });
     expect(tx.contract.findMany).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       tx,
@@ -130,7 +134,7 @@ describe('ProvidersService.softDelete', () => {
     const err = await service.softDelete('pv-1').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PROVIDER_HAS_OPEN_WORK' });
     expect(tx.providerProfile.update).not.toHaveBeenCalled();
-    expect(tx.personRoleAssignment.deleteMany).not.toHaveBeenCalled();
+    expect(tx.personRoleAssignment.updateMany).not.toHaveBeenCalled();
   });
 
   it('CP-2153 — la baja de una persona que solo es proveedor queda en la auditoría', async () => {

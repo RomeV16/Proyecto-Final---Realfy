@@ -31,6 +31,9 @@ export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.
   'ArcaCertificate',
   'Service',
   'TicketCategory',
+  'PersonBankAccount',
+  'PowerOfAttorney',
+  'PersonRoleAssignment',
 ]);
 
 /**

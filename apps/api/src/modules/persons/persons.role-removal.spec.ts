@@ -8,7 +8,7 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
       $queryRaw: jest.fn().mockResolvedValue([]),
       personRoleAssignment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'r-1', personId: 'p-1', role: 'Proveedor' }),
-        delete: jest.fn().mockResolvedValue({}),
+        update: jest.fn(async ({ where, data }: any) => ({ id: where.id, personId: 'p-1', role: 'Proveedor', ...data })),
       },
       person: { findFirst: jest.fn().mockResolvedValue(person), update: jest.fn() },
       providerProfile: { update: jest.fn() },
@@ -33,7 +33,7 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     expect(client.$queryRaw).toHaveBeenCalled();
     expect(client.providerProfile.update).not.toHaveBeenCalled();
     expect(client.person.update).not.toHaveBeenCalled();
-    expect(client.personRoleAssignment.delete).not.toHaveBeenCalled();
+    expect(client.personRoleAssignment.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -41,8 +41,12 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     for (const providerProfile of [null, { id: 'prof-1', deletedAt: new Date('2026-11-01T00:00:00Z') }]) {
       const { service, client, audit } = build({ id: 'p-1', providerProfile, roles: [{ role: 'Proveedor' }, { role: 'Propietario' }] });
       await expect(service.removeRole('p-1', 'r-1')).resolves.toEqual({ deleted: true });
-      expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.delete.mock.invocationCallOrder[0]);
-      expect(client.personRoleAssignment.delete).toHaveBeenCalledWith({ where: { id: 'r-1' } });
+      expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.update.mock.invocationCallOrder[0]);
+      // Eliminación lógica (ADR-0020): el rol queda marcado con quién y cuándo.
+      expect(client.personRoleAssignment.update).toHaveBeenCalledWith({
+        where: { id: 'r-1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'u-1' },
+      });
       expect(client.person.update).not.toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith(
         client,
@@ -56,11 +60,14 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     }
   });
 
-  it('CP-2477 — quitar cualquier otro rol bloquea antes la fila de la persona y recién después borra', async () => {
+  it('CP-2477 — quitar cualquier otro rol bloquea antes la fila de la persona y recién después lo marca (CP-3704)', async () => {
     const { service, client } = build({ id: 'p-1', providerProfile: { id: 'prof-1', deletedAt: null }, roles: [{ role: 'Proveedor' }, { role: 'Propietario' }] });
     client.personRoleAssignment.findFirst.mockResolvedValue({ id: 'r-2', personId: 'p-1', role: 'Propietario' });
     await expect(service.removeRole('p-1', 'r-2')).resolves.toEqual({ deleted: true });
-    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.delete.mock.invocationCallOrder[0]);
-    expect(client.personRoleAssignment.delete).toHaveBeenCalledWith({ where: { id: 'r-2' } });
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.update.mock.invocationCallOrder[0]);
+    expect(client.personRoleAssignment.update).toHaveBeenCalledWith({
+      where: { id: 'r-2' },
+      data: { deletedAt: expect.any(Date), deletedById: 'u-1' },
+    });
   });
 });

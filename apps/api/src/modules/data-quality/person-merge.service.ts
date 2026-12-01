@@ -24,8 +24,8 @@ import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
  * eliminado sigue siendo historia de quien queda): en los modelos con eliminación lógica la
  * regla mira también lo eliminado.
  */
-const withDeleted = (rule: MergeRule) =>
-  SOFT_DELETE_MODELS.has(MERGE_MODELS[rule.delegate] as never) ? includeDeleted() : {};
+const isSoftDeleteRule = (rule: MergeRule) => SOFT_DELETE_MODELS.has(MERGE_MODELS[rule.delegate] as never);
+const withDeleted = (rule: MergeRule) => (isSoftDeleteRule(rule) ? includeDeleted() : {});
 
 /** Lo que el plan decidió hacer con las filas de una regla. */
 interface RuleOutcome {
@@ -33,6 +33,11 @@ interface RuleOutcome {
   moveIds: string[];
   discardIds: string[];
   conflicts: number;
+  /**
+   * Filas eliminadas de la conservada que vuelven con los datos de una fila viva repetida de una unida (que queda
+   * descartada): el único es completo y la fila eliminada de la conservada ocupa la clave (un rol quitado, por ejemplo).
+   */
+  reviveRows?: Array<{ keepRowId: string; fromId: string }>;
   /** Perfil de proveedor eliminado de la persona conservada que se reactiva con los datos del perfil vivo de una unida. */
   revive?: { keepProfileId: string; fromId: string };
   /**
@@ -42,7 +47,7 @@ interface RuleOutcome {
   credentialTransfer?: { keepCredentialId: string; fromId: string };
 }
 
-/** Filas completas que la unión borró por estar repetidas. */
+/** Filas completas que la unión descartó por estar repetidas: borradas, o marcadas en un modelo con eliminación lógica. */
 interface DiscardedRows {
   entity: string;
   rows: unknown[];
@@ -93,7 +98,11 @@ export class PersonMergeService {
       // Las filas descartadas por duplicadas se borran: quedan completas en la auditoría.
       const discardedRows: DiscardedRows[] = [];
       await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes, discardedRows);
-      for (const o of outcomes) await this.apply(tx, o, keepId, mergeIds, discardedRows);
+      // Las cuentas repetidas quedan marcadas con la unida: no pasan a la conservada con las demás.
+      const accountsKept = accountDupes.map((d) => d.id);
+      for (const o of outcomes) {
+        await this.apply(tx, o, keepId, mergeIds, discardedRows, o.rule.delegate === 'personBankAccount' ? accountsKept : []);
+      }
       await this.repointPeriodGuarantors(tx, keepId, mergeIds);
 
       const fill: Record<string, unknown> = {};
@@ -282,6 +291,7 @@ export class PersonMergeService {
     }
 
     const select = Object.fromEntries([['id', true], [rule.field, true], ...rule.scope.map((s) => [s, true])]);
+    if (rule.kind === 'dedupe' && isSoftDeleteRule(rule)) return this.planSoftDedupe(client, rule, keepId, mergeIds, select);
     const rows: any[] = await delegate.findMany({ where: { [rule.field]: { in: [keepId, ...mergeIds] } }, select });
     const keyOf = (r: any) => rule.scope.map((s) => String(r[s])).join('|');
     const seen = new Set(rows.filter((r) => r[rule.field] === keepId).map(keyOf));
@@ -298,6 +308,62 @@ export class PersonMergeService {
         } else {
           outcome.conflicts++;
         }
+      }
+    }
+    return outcome;
+  }
+
+  /**
+   * Repetidos en un modelo con eliminación lógica y único completo (los roles: uno por persona y rol). Las filas
+   * eliminadas siguen ocupando la clave, así que el plan las mira también:
+   * - una fila viva de una unida pasa a la conservada si esta no tiene la clave; si la tiene viva, se descarta
+   *   (queda marcada con la unida); si la tiene eliminada, la de la conservada vuelve con sus datos y la de la unida
+   *   se descarta (`reviveRows`);
+   * - una fila eliminada de una unida pasa a la conservada como historia solo si la clave está libre; si no, queda
+   *   con la unida, que también queda eliminada.
+   * Las vivas se reparten primero: una eliminada nunca le gana la clave a una viva.
+   */
+  private async planSoftDedupe(
+    client: any,
+    rule: MergeRule & { kind: 'dedupe' },
+    keepId: string,
+    mergeIds: string[],
+    select: Record<string, boolean>,
+  ): Promise<RuleOutcome> {
+    const rows: any[] = await client[rule.delegate].findMany({
+      where: { [rule.field]: { in: [keepId, ...mergeIds] }, ...includeDeleted() },
+      select: { ...select, deletedAt: true },
+      orderBy: { id: 'asc' },
+    });
+    const keyOf = (r: any) => rule.scope.map((s) => String(r[s])).join('|');
+    const slot = new Map<string, { state: 'live' | 'deleted'; keepRowId?: string }>();
+    for (const r of rows.filter((x) => x[rule.field] === keepId)) {
+      slot.set(keyOf(r), r.deletedAt ? { state: 'deleted', keepRowId: r.id } : { state: 'live' });
+    }
+    const outcome: RuleOutcome = { rule, moveIds: [], discardIds: [], conflicts: 0, reviveRows: [] };
+    const others = mergeIds.flatMap((mergeId) => rows.filter((x) => x[rule.field] === mergeId));
+    for (const r of [...others.filter((x) => !x.deletedAt), ...others.filter((x) => x.deletedAt)]) {
+      const key = keyOf(r);
+      const current = slot.get(key);
+      if (r.deletedAt) {
+        if (!current) {
+          outcome.moveIds.push(r.id);
+          slot.set(key, { state: 'deleted' });
+        }
+        continue;
+      }
+      if (!current) {
+        outcome.moveIds.push(r.id);
+        slot.set(key, { state: 'live' });
+      } else if (current.state === 'live') {
+        outcome.discardIds.push(r.id);
+      } else if (current.keepRowId) {
+        outcome.reviveRows!.push({ keepRowId: current.keepRowId, fromId: r.id });
+        outcome.discardIds.push(r.id);
+        slot.set(key, { state: 'live' });
+      } else {
+        // La clave la tomó una fila eliminada movida desde otra unida: no pasa, porque las vivas van primero.
+        outcome.discardIds.push(r.id);
       }
     }
     return outcome;
@@ -362,11 +428,22 @@ export class PersonMergeService {
     return outcome;
   }
 
-  private async apply(tx: any, o: RuleOutcome, keepId: string, mergeIds: string[], discardedRows: DiscardedRows[]) {
+  private async apply(
+    tx: any,
+    o: RuleOutcome,
+    keepId: string,
+    mergeIds: string[],
+    discardedRows: DiscardedRows[],
+    keptWithMerged: string[] = [],
+  ) {
     const { rule } = o;
     if (rule.kind === 'repoint') {
       await tx[rule.delegate].updateMany({
-        where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) },
+        where: {
+          [rule.field]: { in: mergeIds },
+          ...(keptWithMerged.length ? { id: { notIn: keptWithMerged } } : {}),
+          ...withDeleted(rule),
+        },
         data: { [rule.field]: keepId },
       });
       return;
@@ -395,10 +472,22 @@ export class PersonMergeService {
         },
       });
     }
+    for (const r of o.reviveRows ?? []) {
+      // La fila eliminada de la conservada vuelve con los datos de la viva repetida, que se descarta abajo.
+      const { id: _id, [rule.field]: _owner, deletedAt: _d, deletedById: _b, ...data } = await tx[rule.delegate].findFirst({
+        where: { id: r.fromId },
+      });
+      await tx[rule.delegate].update({ where: { id: r.keepRowId, ...includeDeleted() }, data: { ...data, ...restoreData() } });
+    }
     if (o.discardIds.length) {
       const where = { id: { in: o.discardIds } };
       discardedRows.push({ entity: rule.delegate, rows: await tx[rule.delegate].findMany({ where }) });
-      await tx[rule.delegate].deleteMany({ where });
+      if (isSoftDeleteRule(rule)) {
+        // Eliminación lógica (ADR-0020): la repetida queda marcada con la unida, que también queda eliminada.
+        await tx[rule.delegate].updateMany({ where, data: softDeleteData(this.tenantContext.getUserId()) });
+      } else {
+        await tx[rule.delegate].deleteMany({ where });
+      }
     }
     if (o.moveIds.length) {
       await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds } }, data: { [rule.field]: keepId } });
@@ -463,7 +552,8 @@ export class PersonMergeService {
         entity: 'personBankAccount',
         rows: rows.map((r) => ({ ...r, mergedIntoAccountId: dupes.find((d) => d.id === r.id)?.keepAccountId })),
       });
-      await tx.personBankAccount.deleteMany({ where });
+      // Eliminación lógica (ADR-0020): la cuenta repetida queda marcada con la unida; sus locadores ya cobran en la que queda.
+      await tx.personBankAccount.updateMany({ where, data: softDeleteData(this.tenantContext.getUserId()) });
     }
 
     const keepDefaults: any[] = await tx.personBankAccount.findMany({

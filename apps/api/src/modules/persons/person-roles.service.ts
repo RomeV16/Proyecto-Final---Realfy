@@ -8,9 +8,11 @@ interface RoleClient {
 }
 
 /**
- * Asegura que la persona tenga el rol: lo crea si falta y no hace nada si ya
- * está. Es la única forma de etiquetar a una persona con un rol; la usan el alta
- * de consultas, de proveedores, de contratos y la asignación manual.
+ * Asegura que la persona tenga el rol: lo crea si falta, lo reactiva si estaba
+ * quitado (eliminación lógica, ADR-0020: el único persona y rol es completo, así
+ * que vuelve la misma fila) y no hace nada si ya está. Es la única forma de
+ * etiquetar a una persona con un rol; la usan el alta de consultas, de
+ * proveedores, de contratos y la asignación manual.
  *
  * `tx` puede ser el cliente base o una transacción: la inmobiliaria se toma de
  * la persona, no del contexto de la petición, para que funcione también donde
@@ -39,6 +41,11 @@ export async function ensureRole(
       tenantId: person.tenantId,
       guarantorForPersonId: extra.guarantorForPersonId ?? null,
     },
-    update: {},
+    // Reactiva un rol quitado; en uno vivo no cambia nada. El garante, si se indica, es el de la asignación nueva.
+    update: {
+      deletedAt: null,
+      deletedById: null,
+      ...(extra.guarantorForPersonId !== undefined ? { guarantorForPersonId: extra.guarantorForPersonId } : {}),
+    },
   });
 }

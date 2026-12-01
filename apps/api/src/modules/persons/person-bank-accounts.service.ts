@@ -1,7 +1,8 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
+import { OPEN_CONTRACT } from '../../common/errors/assert-person-removable';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   CreatePersonBankAccountSchema,
@@ -14,7 +15,12 @@ import { parseOrThrow } from '../../common/validation/zod';
 /**
  * Cuentas bancarias de una persona, una o más por moneda. Regla: por cada
  * moneda con cuentas hay exactamente una predeterminada; el servicio la
- * mantiene al crear, editar y borrar.
+ * mantiene al crear, editar y quitar. Todo cuenta solo las cuentas vivas.
+ *
+ * Quitar una cuenta es una eliminación lógica (ADR-0020): la fila queda con
+ * `deletedAt` y `deletedById`, sale del listado y de la ficha y no se puede
+ * elegir como cuenta de cobro de un locador (la busca filtrada `assertLessorRefs`).
+ * Un locador que ya la nombra la sigue mostrando, marcada (relación a-uno).
  */
 @Injectable()
 export class PersonBankAccountsService {
@@ -132,9 +138,42 @@ export class PersonBankAccountsService {
       if (others > 0) throw this.defaultRequired(account.currency);
     }
 
-    await this.prisma.client.personBankAccount.delete({ where: { id: accountId } });
+    await this.assertNotPayoutAccount(accountId);
+    await this.prisma.client.personBankAccount.update({
+      where: { id: accountId },
+      data: softDeleteData(this.tenantContext.getUserId()),
+    });
     this.logger.log(`Bank account deleted: personId=${personId} accountId=${accountId}`);
     return { deleted: true };
+  }
+
+  /**
+   * La cuenta donde cobra un locador vigente (sin fin o con fin futuro) de un contrato abierto no se quita: las
+   * rendiciones y transferencias que vienen irían a una cuenta que ya no está. Primero se cambia la cuenta del locador.
+   * Un contrato cerrado no lo impide: su locador la sigue nombrando como historia.
+   */
+  private async assertNotPayoutAccount(accountId: string) {
+    const now = new Date();
+    const contracts = await this.prisma.client.contract.findMany({
+      where: {
+        ...OPEN_CONTRACT,
+        lessors: { some: { bankAccountId: accountId, OR: [{ validTo: null }, { validTo: { gt: now } }] } },
+      },
+      select: { id: true, property: { select: { title: true } } },
+      orderBy: { startDate: 'asc' },
+      take: 5,
+    });
+    if (contracts.length === 0) return;
+    throw new ConflictException({
+      error: 'BANK_ACCOUNT_IN_USE',
+      message: 'A current lessor of an open contract is paid to this account; change the lessor account first',
+      items: contracts.map((c: { id: string; property: { title: string } | null }) => ({
+        entity: 'Contract',
+        id: c.id,
+        label: c.property?.title ?? c.id,
+        href: `/contracts/${c.id}`,
+      })),
+    });
   }
 
   private defaultRequired(currency: string) {
