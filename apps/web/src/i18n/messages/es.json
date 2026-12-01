@@ -3005,6 +3005,7 @@
    "externalRefPlaceholder": "Nro. del sistema anterior o del banco",
    "externalRefExists": "Ya hay un pago con esa referencia externa.",
    "previousVoided": "El cobro que se registró con este formulario se anuló: volvé a registrarlo para que cuente.",
+   "paymentBusy": "El sistema está registrando muchos cobros y este no se guardó: reintentá en unos segundos.",
    "receiptIssued": "Se emitió el recibo Nº {number}.",
    "printReceipt": "Imprimir recibo",
    "done": "Listo",

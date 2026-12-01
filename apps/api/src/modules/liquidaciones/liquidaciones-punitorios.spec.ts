@@ -79,6 +79,30 @@ const pay = (amount: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('registerPayment: caja y recibo (ADR-0012)', () => {
+  it.each([
+    ['la transacción venció', { code: 'P2028' }],
+    ['la base cortó la espera de un cerrojo', { code: 'P2010', meta: { code: '55P03' } }],
+    ['abrazo mortal', { code: 'P2034' }],
+  ])('CP-4096 — si %s, responde 503 PAYMENT_BUSY (reintentable) y no 500', async (_label, failure) => {
+    const { service, client } = buildPayment() as any;
+    client.payment.findFirst = jest.fn(async () => null);
+    client.$transaction = jest.fn(async () => {
+      throw Object.assign(new Error('busy'), failure);
+    });
+    const error: any = await service.registerPayment('liq-1', pay('400')).catch((e: unknown) => e);
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).toMatchObject({ error: 'PAYMENT_BUSY', retryAfterSeconds: 2 });
+  });
+
+  it('CP-4096 — un error que no es de espera sigue siendo el error original', async () => {
+    const { service, client } = buildPayment() as any;
+    client.payment.findFirst = jest.fn(async () => null);
+    client.$transaction = jest.fn(async () => {
+      throw new Error('otro');
+    });
+    await expect(service.registerPayment('liq-1', pay('400'))).rejects.toThrow('otro');
+  });
+
   it('pasa a la caja el cobro, lo cobrado antes y quién lo recibió, en la misma transacción', async () => {
     const { service, client } = buildPayment({ payments: [{ amount: '300', paidAt: d('2026-03-05') }] }) as any;
     client.payment.findFirst = jest.fn(async () => null);

@@ -7,6 +7,7 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { byCode } from '../../common/compare';
@@ -278,6 +279,18 @@ const CLEARED_CONFIRMATION = {
 
 /** Serie de numeración de las liquidaciones (una por inmobiliaria); el nombre `RECIBO_...` es histórico, no numera recibos. */
 const RECEIPT_SERIES = 'RECIBO_LIQUIDACION';
+
+/** Segundos que se sugiere esperar antes de reintentar un cobro que no entró por saturación. */
+const PAYMENT_RETRY_AFTER_SECONDS = 2;
+
+/** Contratos que una generación procesa a la vez: cada uno en su transacción, con su propio cerrojo. */
+const GENERATION_CONCURRENCY = 4;
+
+/** La transacción venció o la base la cortó por espera de cerrojo o por un abrazo mortal. */
+function isTransactionBusy(error: unknown): boolean {
+  const e = error as { code?: string; meta?: { code?: string } };
+  return e.code === 'P2028' || e.code === 'P2034' || ['55P03', '40P01', '40001'].includes(e.meta?.code ?? '');
+}
 
 export interface GenerationResult {
   contractId: string;
@@ -598,25 +611,44 @@ export class LiquidacionesService implements OnModuleInit {
       include: GENERATION_INCLUDE,
     });
 
-    const results: GenerationResult[] = [];
+    // Los que ya tienen su liquidación del mes se saltean con una sola consulta, sin leer nada más.
+    const existingRows = await this.prisma.client.liquidacion.findMany({
+      where: { period, contractId: { in: contracts.map((c: any) => c.id) } },
+      select: { id: true, contractId: true },
+    });
+    const existingByContract = new Map<string, string>(existingRows.map((r: any) => [r.contractId, r.id]));
 
-    for (const contract of contracts) {
-      try {
-        results.push(await this.generateForContract(tenantId, contract, period, defaults));
-      } catch (error) {
-        results.push({
-          contractId: contract.id,
-          property: contract.property?.title ?? null,
-          status: 'failed',
-          reason: (error as Error).message,
-        });
-        this.logger.error('Liquidación generation failed for contract', {
-          tenantId,
-          contractId: contract.id,
-          error: (error as Error).message,
-        });
+    // Cada contrato se liquida en su transacción y con su cerrojo: se procesan de a pocos a la vez y el
+    // resultado conserva el orden de los contratos.
+    const results: GenerationResult[] = new Array(contracts.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < contracts.length) {
+        const index = next++;
+        const contract = contracts[index];
+        const existingId = existingByContract.get(contract.id);
+        if (existingId) {
+          results[index] = { contractId: contract.id, status: 'skipped', reason: 'EXISTS', liquidacionId: existingId };
+          continue;
+        }
+        try {
+          results[index] = await this.generateForContract(tenantId, contract, period, defaults);
+        } catch (error) {
+          results[index] = {
+            contractId: contract.id,
+            property: contract.property?.title ?? null,
+            status: 'failed',
+            reason: (error as Error).message,
+          };
+          this.logger.error('Liquidación generation failed for contract', {
+            tenantId,
+            contractId: contract.id,
+            error: (error as Error).message,
+          });
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(GENERATION_CONCURRENCY, contracts.length) }, worker));
 
     const adjustmentPending = await this.attachWarnings(results);
     const withWarnings = results.filter((r) => r.warningDetails?.length).length;
@@ -1619,6 +1651,16 @@ export class LiquidacionesService implements OnModuleInit {
         if ((error as { code?: string }).code === 'P2002' && validated.clientRequestId) {
           const replay = await this.replayPayment(this.prisma.client, liquidacionId, validated);
           if (replay) return replay;
+        }
+        // Con la base saturada la transacción vence o la base corta la espera: nunca un 500, el
+        // cobro no se registró y reintentar es seguro (la clave del formulario evita duplicarlo).
+        if (isTransactionBusy(error)) {
+          this.logger.warn('Payment transaction busy', { liquidacionId, code: (error as { code?: string }).code });
+          throw new ServiceUnavailableException({
+            error: 'PAYMENT_BUSY',
+            retryAfterSeconds: PAYMENT_RETRY_AFTER_SECONDS,
+            message: 'El sistema está registrando muchos cobros: no se registró este, reintentá en unos segundos.',
+          });
         }
         throw error;
       });

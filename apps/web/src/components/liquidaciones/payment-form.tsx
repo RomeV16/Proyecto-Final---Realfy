@@ -162,6 +162,9 @@ function PaymentFormContent({
         setError(t('payoffRequiresFullAmount'));
       } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_EXTERNAL_REF_EXISTS') {
         setError(t('externalRefExists'));
+      } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_BUSY') {
+        // No se registró nada y la clave del formulario sigue siendo la misma: reintentar no duplica.
+        setError(t('paymentBusy'));
       } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_VOIDED') {
         setClientRequestId(newRequestId());
         setError(t('previousVoided'));

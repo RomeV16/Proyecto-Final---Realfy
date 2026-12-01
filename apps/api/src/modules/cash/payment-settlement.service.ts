@@ -199,6 +199,17 @@ export class PaymentSettlementService {
       await this.writeMovements(tx, { tenantId, contract, liquidacion, payment, accountId: account.id, settlement });
     }
 
+    // Cuenta corriente de cada locador (ADR-0009): en la misma transacción, una sola vez por cobro.
+    // Va antes del número de recibo: el contador de la serie queda bloqueado hasta el commit, y lo
+    // que se hace con él tomado serializa a todos los cobros de la inmobiliaria (DEF-726).
+    const ledgerEntries = settlement
+      ? await postPayment(
+          tx,
+          { tenantId, closeDay: defaults.ownerAccounts.statementCloseDay, userId: this.tenantContext.getUserId() ?? null },
+          { payment, liquidacion, contract, settlement },
+        )
+      : 0;
+
     let receiptId: string | null = null;
     if (receivedBy === PaymentReceiver.Inmobiliaria || defaults.cash.receiptWhenLessorReceives) {
       const series = receiptSeriesFor(defaults.cash.receiptSeries, { currency: liquidacion.currency, accountId });
@@ -228,14 +239,6 @@ export class PaymentSettlementService {
       },
       include: { receipt: true, account: { select: { id: true, name: true, kind: true, currency: true } } },
     });
-    // Cuenta corriente de cada locador (ADR-0009): en la misma transacción, una sola vez por cobro.
-    const ledgerEntries = settlement
-      ? await postPayment(
-          tx,
-          { tenantId, closeDay: defaults.ownerAccounts.statementCloseDay, userId: this.tenantContext.getUserId() ?? null },
-          { payment, liquidacion, contract, settlement },
-        )
-      : 0;
     await this.audit.record(tx, {
       action: 'CREATE',
       entity: 'Payment',

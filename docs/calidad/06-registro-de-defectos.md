@@ -511,6 +511,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-697 | Una prórroga de palabra, una renovación o deshacer la entrega reabrían un contrato con un locador vigente cobrando en una cuenta quitada | Alta | — | CP-3827, CP-3828, CP-3832 | — | Corregido (1 dic) |
 | DEF-698 | Quitar una cuenta y asignarla a un locador (o repuntarla en una unión de personas) a la vez podía dejar un contrato abierto con una cuenta quitada | Media | — | CP-3833, CP-3834, CP-3835 | — | Corregido (1 dic) |
 | DEF-699 | La cuenta quitada seguía marcada predeterminada, la vista previa de la unión contaba las quitadas y `ensureRole` escribía en cada alta | Baja | — | CP-3829, CP-3830, CP-3835 | — | Corregido (1 dic) |
+| DEF-725 | Generar liquidaciones era secuencial por contrato (27 s para 110 contratos en la prueba de estrés) | Alta | — | CP-4090, CP-4091 | — | Corregido (1 dic) |
+| DEF-726 | Registrar un cobro serializaba por inmobiliaria y respondía 500 bajo carga | Alta | — | CP-4092 a CP-4097 | — | Corregido (1 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -6983,6 +6985,29 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se normaliza igual que la calidad de datos (prefijo, separadores, NFKC), el guion final de un carácter queda como verificador extranjero, `match` acepta `ownCuit` y la web lo manda cuando solo cambia el DNI y compara el documento completo.
 - **Prueba de regresión:** CP-3940 a CP-3945.
 - **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+## DEF-725 — Generar liquidaciones es secuencial por contrato
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-4090, CP-4091.
+- **Severidad:** alta.
+- **Resultado obtenido:** 27 s para crear las 110 liquidaciones de la inmobiliaria mayor y 0,8 a 1,4 s para un mes ya generado.
+- **Causa raíz:** `generateForPeriod` recorría los contratos de a uno y, por cada uno, consultaba alquiler, boletas, punitorios y cargos antes de ver si la liquidación del mes ya existía.
+- **Corrección:** una consulta trae las liquidaciones ya generadas del mes y esos contratos se saltean sin leer nada más; el resto se procesa de a 4 a la vez, cada contrato en su transacción y con su cerrojo (mismo orden de bloqueos), y los resultados conservan el orden de los contratos. Los importes no cambian.
+- **Prueba de regresión:** CP-4090, CP-4091 (caracterización escrita antes del cambio y verde antes y después).
+- **Evidencia:** 60 contratos con la base a 8 ms de ida y vuelta (proxy local con latencia): generar tardaba 8,7 s y ahora 2,9 s; sin latencia, 0,80 s y 0,75 s. Ejecutado en local (1 dic).
+
+## DEF-726 — Registrar un cobro serializa por inmobiliaria y responde 500 bajo carga
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
+- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
+- **Casos que lo detectan:** CP-4092 a CP-4097.
+- **Severidad:** alta (el reintento es seguro por `clientRequestId`).
+- **Resultado obtenido:** 91 respuestas 500 en la rampa por transacciones vencidas a los 5 s.
+- **Causa raíz:** cada cobro tomaba el cerrojo consultivo de la inmobiliaria para resolver la caja o el banco por defecto aunque ya existiera, y reservaba el número de recibo (fila del contador bloqueada hasta el commit) antes de asentar la cuenta corriente de los locadores y la auditoría, con lo que todos los cobros de una inmobiliaria hacían fila.
+- **Corrección:** la cuenta por defecto y la custodia se buscan sin cerrojo y el cerrojo solo se toma para crearlas o reactivarlas (con nueva lectura adentro); la cuenta corriente de los locadores se asienta antes de numerar el recibo, así el contador se bloquea solo al final. La numeración sigue siendo correlativa sin huecos ni duplicados (un `UPSERT` en la misma transacción) y los saldos no cambian. Si la transacción vence o la base corta la espera, la API responde 503 `PAYMENT_BUSY` con `Retry-After` y la pantalla pide reintentar (traducido es/en); la clave del formulario evita duplicar.
+- **Prueba de regresión:** CP-4092 a CP-4097.
+- **Evidencia:** 60 cobros simultáneos de una inmobiliaria con la base a 8 ms de ida y vuelta (proxy local con latencia): antes 14 respuestas 200 y 46 respuestas 500; ahora 38 a 44 respuestas 200 y el resto 503 `PAYMENT_BUSY`, y con el reintento de la misma clave los 60 quedan registrados con recibos 1 a 60. Ejecutado en local (1 dic).
 
 ## DEF-700 — Quitar un titular borra la fila
 

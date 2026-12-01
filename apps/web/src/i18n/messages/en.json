@@ -3005,6 +3005,7 @@
    "externalRefPlaceholder": "Number from the previous system or the bank",
    "externalRefExists": "There is already a payment with that external reference.",
    "previousVoided": "The payment recorded with this form was voided: record it again so it counts.",
+   "paymentBusy": "The system is busy recording payments and this one was not saved: try again in a few seconds.",
    "receiptIssued": "Receipt No. {number} was issued.",
    "printReceipt": "Print receipt",
    "done": "Done",

@@ -3211,6 +3211,18 @@ Banda CP-3480 a CP-3519 (usados CP-3480 a CP-3499). Origen: la revisión del pro
 | CP-3943 | Duplicados, API (e2e) | a quien no lee documentos, `acknowledgeDuplicates` con el id real o con uno cualquiera da la misma respuesta y no crea: no hay oráculo de ids | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3668` | verde (1 dic, local); rojo antes |
 | CP-3944 | Formulario de persona | al editar solo el DNI de quien tiene CUIL, se manda `ownCuit` (no `cuit`) para que la pantalla advierta como la API | `components/persons/person-form.test.tsx::CP-3944` | verde (1 dic, local); rojo antes |
 | CP-3945 | Formulario de persona | al editar, el mismo DNI con otros separadores o prefijo no se reconsulta; un documento con letras distinto, sí | `components/persons/person-form.test.tsx::CP-3945` | verde (1 dic, local); rojo antes |
+## Cobros y generación bajo concurrencia (DEF-725, DEF-726)
+
+| ID | Caso | Resultado esperado | Prueba | Estado |
+|---|---|---|---|---|
+| CP-4090 | Generar un mes con varios contratos | una liquidación por contrato con el alquiler exacto (centavos incluidos), renglones que suman el total y resultados en el orden de los contratos | `e2e/cobros-y-generacion-concurrentes.e2e-spec.ts::CP-4090` | verde (1 dic, local) |
+| CP-4091 | Generar dos veces y a la vez | la segunda pasada saltea todos; dos generaciones simultáneas del mismo mes crean una sola liquidación por contrato y ninguna falla | `e2e/cobros-y-generacion-concurrentes.e2e-spec.ts::CP-4091` | verde (1 dic, local) |
+| CP-4092 | Cobros concurrentes de una inmobiliaria | todos responden 200, los recibos son únicos y consecutivos (1 a N), una sola caja, un movimiento por cobro y su saldo es la suma de los cobros; las liquidaciones quedan Pagadas | `e2e/cobros-y-generacion-concurrentes.e2e-spec.ts::CP-4092` | verde (1 dic, local) |
+| CP-4093 | Cobros parciales concurrentes de una misma liquidación | cuatro cuartos entran y el quinto se rechaza con 400 (excede el saldo); la liquidación queda Pagada con la suma exacta y recibos 1 a 4 | `e2e/cobros-y-generacion-concurrentes.e2e-spec.ts::CP-4093` | verde (1 dic, local) |
+| CP-4094 | Cobros concurrentes de dos inmobiliarias | cada una numera sus recibos desde 1 | `e2e/cobros-y-generacion-concurrentes.e2e-spec.ts::CP-4094` | verde (1 dic, local) |
+| CP-4095 | Cobro rechazado por saturación en pantalla | con `PAYMENT_BUSY` el formulario avisa que no se guardó y que se reintente, con el texto traducido | `apps/web/src/components/liquidaciones/payment-form.test.tsx::CP-4095` | verde (1 dic, local) |
+| CP-4096 | Transacción de cobro vencida o cortada | un vencimiento (P2028), un corte por espera de cerrojo (55P03) o un abrazo mortal responden 503 `PAYMENT_BUSY` y no 500; otro error se propaga igual | `modules/liquidaciones/liquidaciones-punitorios.spec.ts::CP-4096` | verde (1 dic, local) |
+| CP-4097 | `Retry-After` en un 503 con espera sugerida | el filtro informa `retryAfterSeconds` en el encabezado y conserva el código del dominio | `common/filters/all-exceptions.filter.spec.ts::CP-4097` | verde (1 dic, local) |
 
 ## Eliminación lógica de titularidades y tasaciones (DEF-700 a DEF-702)
 
