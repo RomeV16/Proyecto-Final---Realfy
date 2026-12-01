@@ -490,7 +490,8 @@ export class PersonMergeService {
       }
     }
     if (o.moveIds.length) {
-      await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds } }, data: { [rule.field]: keepId } });
+      // También las eliminadas que el plan movió (historia de la unida que pasa a la conservada).
+      await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds }, ...withDeleted(rule) }, data: { [rule.field]: keepId } });
     }
   }
 
