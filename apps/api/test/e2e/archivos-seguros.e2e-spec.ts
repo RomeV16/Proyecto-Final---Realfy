@@ -53,6 +53,11 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
   const keys = (): string[] =>
     send.mock.calls.map((c) => c[0]?.input?.Key).filter((k): k is string => typeof k === 'string');
 
+  /** Claves de los objetos privados (cifrados) guardados desde que había `since` objetos. */
+  const privateKeys = (since: number): string[] =>
+    [...testObjectStorage.objects.keys()].slice(since).map((k) => k.replace(/^private:/, ''));
+  const privateCount = (): number => testObjectStorage.objects.size;
+
   async function setup(tag: string) {
     const admin = await registerUser(app, {
       email: `admin@${tag}.test`,
@@ -152,10 +157,10 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
   });
 
   describe('POST /tickets/:id/comments (personal)', () => {
-    it('CP-1646 — con nombres maliciosos la clave solo lleva ids y sin /properties/', async () => {
+    it('CP-1646 — con nombres maliciosos la clave del objeto cifrado es opaca: solo ids, sin el nombre ni /properties/', async () => {
       const s = await setup('tk-nombres');
       for (const name of MALICIOUS_NAMES) {
-        send.mockClear();
+        const before = privateCount();
         await attach(
           request(app.getHttpServer())
             .post(`/api/tickets/${s.ticket.id}/comments`)
@@ -165,12 +170,9 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
           name,
           'image/jpeg',
         ).expect(201);
-        expect(keys()).toHaveLength(2);
-        for (const key of keys()) {
-          expect(key).toMatch(
-            new RegExp(`^tenants/${s.tenantId}/tickets/${s.ticket.id}/comments/${UUID}/(original|thumb)\\.jpg$`),
-          );
-        }
+        expect(privateKeys(before)).toHaveLength(2);
+        for (const key of privateKeys(before)) expect(key).toMatch(new RegExp(`^v1/${s.tenantId}/${UUID}$`));
+        expect(keys()).toHaveLength(0);
       }
     });
 
@@ -194,20 +196,18 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
   });
 
   describe('POST /tickets/:id/photos (fotos del alta)', () => {
-    it('CP-1646 — con nombres maliciosos la clave solo lleva ids', async () => {
+    it('CP-1646 — con nombres maliciosos la clave del objeto cifrado es opaca', async () => {
       const s = await setup('tk-fotos');
+      const before = privateCount();
       await attach(
         request(app.getHttpServer()).post(`/api/tickets/${s.ticket.id}/photos`).set(s.auth),
         png,
         'a./properties/x',
         'image/png',
       ).expect(201);
-      expect(keys()).toHaveLength(2);
-      for (const key of keys()) {
-        expect(key).toMatch(
-          new RegExp(`^tenants/${s.tenantId}/tickets/${s.ticket.id}/comments/${UUID}/(original|thumb)\\.jpg$`),
-        );
-      }
+      expect(privateKeys(before)).toHaveLength(2);
+      for (const key of privateKeys(before)) expect(key).toMatch(new RegExp(`^v1/${s.tenantId}/${UUID}$`));
+      expect(keys()).toHaveLength(0);
     });
 
     it('CP-1647 — contenido corrupto o que no es imagen da 400 y no deja comentario', async () => {

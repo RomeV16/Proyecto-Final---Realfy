@@ -110,3 +110,33 @@ describe('CP-3999 — el almacén rechaza el PDF que se descomprime a más del t
     expect(exists).not.toHaveBeenCalled();
   }, 60_000);
 });
+
+describe('CP-3914 — el rechazo temprano de una foto de reclamo mide el contenido sin mirar al dueño ni cifrar', () => {
+  const rejected = (run: () => unknown) => failureOf(Promise.resolve().then(run));
+
+  it('una imagen válida pasa y devuelve la regla del propósito', () => {
+    const { files, exists } = service();
+    const { rule, sniffed } = files.validate('TicketPhoto', JPEG);
+    expect(rule).toBe(PURPOSE_RULES.TicketPhoto);
+    expect(sniffed.kind).toBe('jpeg');
+    expect(exists).not.toHaveBeenCalled();
+  });
+
+  it('un PDF, un HTML con nombre de foto y un archivo vacío no pasan como foto de reclamo', async () => {
+    const { files } = service();
+    for (const [content, error] of [
+      [plainPdf(), 'FILE_TYPE_NOT_ALLOWED'],
+      [Buffer.from('<html><script>alert(1)</script></html>'), 'FILE_TYPE_NOT_ALLOWED'],
+      [Buffer.alloc(0), 'EMPTY_FILE'],
+    ] as const) {
+      expect(await rejected(() => files.validate('TicketPhoto', content))).toMatchObject({ status: 400, error });
+    }
+  });
+
+  it('una foto de más de 10 MB y un propósito que todavía no guarda nada se rechazan', async () => {
+    const { files } = service();
+    const big = Buffer.concat([JPEG, Buffer.alloc(10 * MB)]);
+    expect(await rejected(() => files.validate('TicketPhoto', big))).toMatchObject({ status: 413, error: 'FILE_TOO_LARGE' });
+    expect(await rejected(() => files.validate('LibroIva', JPEG))).toMatchObject({ status: 400, error: 'FILE_PURPOSE_NOT_ENABLED' });
+  });
+});

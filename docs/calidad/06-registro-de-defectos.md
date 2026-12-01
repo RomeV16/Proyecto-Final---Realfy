@@ -546,6 +546,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-792 | El correo de acceso al portal no se liberaba al eliminar a una persona con el acceso ya desactivado, y la unión no lo pasaba junto con la contraseña: el correo quedaba tomado y la persona unida no podía entrar con el suyo | Media | — | CP-4477, CP-4478 | — | Corregido (2 dic) |
 | DEF-718 | Los buscadores de personas, propiedades, interesados y proveedores distinguían acentos: «Gomez» no encontraba a «Gómez» | Media | — | CP-3950, CP-3953, CP-3954, CP-3955 | — | Corregido (1 dic) |
 | DEF-719 | Los buscadores de interesados y proveedores trataban `%` y `_` como comodines | Baja | — | CP-3956 | — | Corregido (1 dic) |
+| DEF-711 | La foto de un reclamo quedaba en el almacenamiento con una dirección que la abría sin sesión, y no se cifraba | Alta | seguridad | CP-3903, CP-3904 | — | Corregido (1 dic) |
+| DEF-712 | La foto de una nota interna o de un reclamo no visible no tenía una regla de lectura propia: bastaba tener la dirección | Alta | seguridad | CP-3905, CP-3906, CP-3908 | — | Corregido (1 dic) |
+| DEF-713 | Un comentario del portal con una foto ilegible sobre un reclamo ajeno daba 400 y no el 404 de un reclamo ajeno | Baja | seguridad | CP-3910 | — | Corregido (1 dic, antes de integrar) |
 
 ---
 
@@ -7674,3 +7677,35 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** se escapa como en personas y propiedades.
 - **Prueba de regresión:** CP-3956.
 - **Evidencia:** verde en local (1 dic).
+## DEF-711 — La foto de un reclamo quedaba abierta por su dirección y sin cifrar
+
+- **Requisito afectado:** protección de las fotos de reclamos (clase B del almacén de archivos, ADR-0024).
+- **Origen:** plan de protección de documentos, paso S5.
+- **Casos que lo detectan:** CP-3903, CP-3904.
+- **Severidad:** alta.
+- **Resultado obtenido:** el original y la miniatura se subían en claro y la API devolvía su dirección (`url`, `thumbnailUrl`); quien la tuviera abría la foto sin sesión y sin que quedara registro.
+- **Corrección:** las fotos del backoffice y del portal pasan por `FileService`: se recodifican, se cifran y quedan en `StoredFile`; el adjunto guarda `fileId` y `thumbFileId`, y `url` queda en `null`. Se leen por `GET /files/:id` (personal) y `GET /portal/files/:id` (inquilino), con registro de accesos.
+- **Prueba de regresión:** CP-3903, CP-3904.
+- **Evidencia rojo/verde:** antes la respuesta traía `url` y el objeto era la imagen; ahora `url` es `null`, el objeto no empieza con la firma de una imagen y la foto solo se abre con sesión. Ejecutado en local (1 dic).
+
+## DEF-712 — La foto de una nota interna o de un reclamo no visible no tenía regla de lectura
+
+- **Requisito afectado:** separación entre lo interno del personal y lo que ve el inquilino.
+- **Origen:** plan de protección de documentos, paso S5.
+- **Casos que lo detectan:** CP-3905, CP-3906, CP-3908.
+- **Severidad:** alta.
+- **Resultado obtenido:** el portal no mostraba esas fotos, pero la regla era solo no listarlas: con la dirección se abrían.
+- **Corrección:** `GET /portal/files/:id` aplica `FileAccessPolicy`: el reclamo tiene que serle visible a la persona y el comentario no puede ser una nota interna; toda negativa es el 404 de un archivo inexistente y queda su fila `Denied` en el registro.
+- **Prueba de regresión:** CP-3905, CP-3906, CP-3908.
+- **Evidencia rojo/verde:** la ruta no existía; con ella, la matriz (personal, otra inmobiliaria, inquilino dueño, otro inquilino, nota interna, reclamo interno) pasa. Ejecutado en local (1 dic).
+
+## DEF-713 — Una foto ilegible sobre un reclamo ajeno daba 400 y no 404
+
+- **Requisito afectado:** un reclamo ajeno responde igual que uno inexistente (CP-1461).
+- **Origen:** la corrida de e2e de este mismo cambio, antes de integrar.
+- **Casos que lo detectan:** CP-1461, CP-3910.
+- **Severidad:** baja.
+- **Resultado obtenido:** al validar el contenido en el controlador del portal, el comentario con una foto que no sirve sobre un reclamo ajeno respondía 400 antes de mirar la pertenencia.
+- **Corrección:** el comentario del portal no valida en el controlador: primero la pertenencia (404) y después el contenido. El alta del reclamo sí valida antes, porque no hay reclamo previo que proteger.
+- **Prueba de regresión:** CP-1461.
+- **Evidencia rojo/verde:** rojo en la primera corrida (400); verde con la corrección. Ejecutado en local (1 dic).

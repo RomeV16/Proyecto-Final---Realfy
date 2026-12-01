@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TicketsController } from './tickets.controller';
+import { FileService } from '../../common/files/file.service';
 import { TicketsService } from './tickets.service';
 import { TicketQuotesService } from './ticket-quotes.service';
 import { TicketRepairsService } from './ticket-repairs.service';
@@ -51,6 +52,7 @@ function buildMocks() {
 describe('TicketsController', () => {
   let controller: TicketsController;
   let mocks: ReturnType<typeof buildMocks>;
+  const files = { validate: jest.fn() };
 
   beforeEach(async () => {
     mocks = buildMocks();
@@ -61,6 +63,7 @@ describe('TicketsController', () => {
         { provide: TicketsService, useValue: mocks.ticketsService },
         { provide: TicketQuotesService, useValue: mocks.quotes },
         { provide: TicketRepairsService, useValue: mocks.repairs },
+        { provide: FileService, useValue: files },
       ],
     })
       .overrideGuard(require('../../common/auth/jwt-auth.guard').JwtAuthGuard)
@@ -163,6 +166,16 @@ describe('TicketsController', () => {
       const result = await controller.addComment(TICKET_ID, { text: 'Fixed' }, undefined);
       expect(result).toMatchObject({ id: 'comment-001', text: 'Fixed' });
       expect(mocks.ticketsService.addComment).toHaveBeenCalledWith(TICKET_ID, { text: 'Fixed' }, undefined);
+    });
+
+    it('CP-3902 rechaza por contenido una imagen que no sirve antes de tocar el ticket (HEIC)', async () => {
+      files.validate.mockImplementationOnce(() => {
+        throw new BadRequestException({ error: 'HEIC_NOT_SUPPORTED', message: 'x' });
+      });
+      const mockFile = { buffer: Buffer.from('heic'), mimetype: 'image/jpeg' } as Express.Multer.File;
+      await expect(controller.addComment(TICKET_ID, { text: 'foto' }, mockFile)).rejects.toMatchObject({ response: { error: 'HEIC_NOT_SUPPORTED' } });
+      expect(files.validate).toHaveBeenCalledWith('TicketPhoto', mockFile.buffer);
+      expect(mocks.ticketsService.addComment).not.toHaveBeenCalled();
     });
 
     it('adds comment with image file', async () => {

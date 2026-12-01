@@ -1407,6 +1407,7 @@
   "src/modules/portal-auth/portal-auth.controller.ts#PortalAuthController.setPassword": null,
   "src/modules/portal-auth/portal-auth.controller.ts#PortalAuthController.logout": null,
   "src/modules/portal/portal.controller.ts#PortalController.getContracts": null,
+  "src/modules/portal/portal.controller.ts#PortalController.getFile": null,
   "src/modules/portal/portal.controller.ts#PortalController.getLiquidaciones": null,
   "src/modules/portal/portal.controller.ts#PortalController.getLiquidacionPdf": null,
   "src/modules/portal/portal.controller.ts#PortalController.getCategories": null,
