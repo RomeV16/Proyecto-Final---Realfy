@@ -426,8 +426,10 @@ o se quitan en el detalle (`/persons/[id]`).
 personas, los proveedores y los interesados; los demás roles ven «Oculto por la política» en la
 ficha y en el formulario de edición. Un rol que no los ve puede cargar el documento en una ficha que
 no lo tiene, pero no puede cambiar ni borrar el que ya está cargado (la pantalla avisa que lo pida a
-un Admin o a un Gerente). La exportación de personas sale sin la columna CUIT. El Admin puede
+un Admin o a un Gerente). La exportación de personas sale sin las columnas de CUIT y de cuenta bancaria que el rol no puede leer, y cada exportación queda registrada (quién, cuándo y cuántas filas). El Admin puede
 cambiarlo en *Configuración → Permisos*; una política ya guardada no se modifica sola.
+
+**Reportes programados.** Los destinatarios de un envío programado tienen que ser usuarios activos de la inmobiliaria: una dirección externa se rechaza al guardar, y si un destinatario deja de ser usuario activo el envío se desactiva y la pantalla lo avisa.
 
 **Duplicados.** Al cargar o editar una persona, apenas se sale del CUIT, del DNI, del correo o del
 teléfono la pantalla busca si ya hay alguien con ese dato:

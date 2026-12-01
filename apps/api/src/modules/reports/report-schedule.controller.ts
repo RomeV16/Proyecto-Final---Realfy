@@ -21,6 +21,7 @@ import {
   PersonRole,
   type ReportScheduleType,
 } from '@realfy/shared';
+import { recipientsOutsideTeam, RECIPIENT_NOT_ALLOWED } from './report-recipients';
 import { computeNextRunAt } from './compute-next-run-at';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
@@ -66,6 +67,18 @@ export class ReportScheduleController {
       }
     }
     return parsed.filters;
+  }
+
+  /** Los destinatarios tienen que ser usuarios activos de la inmobiliaria: 400 sin repetir las direcciones. */
+  private async assertRecipientsInTeam(recipients: readonly string[]): Promise<void> {
+    const outside = await recipientsOutsideTeam(this.prisma, recipients);
+    if (outside.length > 0) {
+      throw new BadRequestException({
+        error: RECIPIENT_NOT_ALLOWED,
+        message: `${outside.length} recipient(s) are not active users of the organization`,
+        count: outside.length,
+      });
+    }
   }
 
   /**
@@ -118,6 +131,7 @@ export class ReportScheduleController {
     const tenantId = this.tenantContext.getTenantId()!;
     const nextRunAt = computeNextRunAt(data.frequency);
     const filters = await this.cleanFilters(data.reportType, data.filters);
+    await this.assertRecipientsInTeam(data.recipients);
 
     const schedule = await this.prisma.client.reportSchedule.create({
       data: {
@@ -169,6 +183,7 @@ export class ReportScheduleController {
     }
 
     const updateData: any = { ...data };
+    if (data.recipients) await this.assertRecipientsInTeam(data.recipients);
 
     // El tipo o los filtros cambian juntos: lo que queda tiene que ser válido para el tipo resultante.
     if (data.reportType || data.filters) {

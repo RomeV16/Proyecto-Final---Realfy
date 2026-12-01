@@ -1124,5 +1124,91 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
         .send({ businessName: 'Centinela Locador Sensible' });
       expect([edited.status, findSentinels(JSON.stringify(edited.body))]).toEqual([200, ['cuit:2']]);
     });
+    const accessRows = (resource: string) =>
+      prisma.baseClient.sensitiveAccessLog.findMany({ where: { tenantId, resource }, orderBy: { createdAt: 'asc' } });
+    const download = (path: string, token: string) =>
+      request(app.getHttpServer())
+        .get(`/api${path}`)
+        .set(auth(token))
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(Buffer.from(c)));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        });
+
+    it('CP-4415 — cada exportación de personas deja una fila Export con quién, su rol y la cantidad de filas; la de propiedades no', async () => {
+      const before = (await accessRows('persons.export')).length;
+      await download('/persons/export/csv', tokens[UserRole.Ventas]).expect(200);
+      await download('/persons/export/excel', tokens[UserRole.Gerente]).expect(200);
+      await download('/properties/export/csv', tokens[UserRole.Ventas]).expect(200);
+      const rows = (await accessRows('persons.export')).slice(before);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ action: 'Export', outcome: 'Granted', actorType: 'Staff', actorRole: 'Ventas', subjectId: expect.stringMatching(/^rows:\d+$/) });
+      expect(rows[1]).toMatchObject({ actorRole: 'Gerente', outcome: 'Granted' });
+      expect(JSON.stringify(rows)).not.toMatch(/Centinela|9900|CENTINELA/);
+    });
+
+    it('CP-4416 — las exportaciones y los PDF generados salen con Cache-Control: no-store', async () => {
+      const csv = await download('/persons/export/csv', tokens[UserRole.Gerente]).expect(200);
+      const xlsx = await download('/persons/export/excel', tokens[UserRole.Gerente]).expect(200);
+      const pdf = await download(`/owner-statements/${ids['owner-statements'][0]}/pdf`, tokens[UserRole.Admin]).expect(200);
+      expect([csv, xlsx, pdf].map((r) => r.headers['cache-control'])).toEqual(['no-store', 'no-store', 'no-store']);
+    });
+
+    it('CP-4417 — un usuario con dos roles exporta la unión: Ventas + Liquidaciones recibe la cuenta (Liquidaciones la lee) pero no el CUIT', async () => {
+      const email = 'multi@barrido.test';
+      await createUserDirect(prisma, tenantId, { email, password: PASSWORD, roles: [UserRole.Ventas, UserRole.Liquidaciones] });
+      const token = (await loginUser(app, email, PASSWORD)).accessToken;
+      await request(app.getHttpServer())
+        .put('/api/tenants/me/read-policy')
+        .set(auth(tokens[UserRole.Admin]))
+        .send({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin, UserRole.Gerente], 'persons.bankAccounts': [UserRole.Admin, UserRole.Gerente, UserRole.Liquidaciones] })
+        .expect(200);
+      try {
+        const csv = responseText((await download('/persons/export/csv', token).expect(200)).body);
+        const header = csv.split('\r\n')[0];
+        expect(header).toContain('CBU');
+        expect(header).not.toContain('CUIT');
+        expect(findSentinels(csv)).toEqual(expect.arrayContaining(['cbu:1']));
+        expect(findSentinels(csv).filter((f) => f.startsWith('cuit') || f.startsWith('dni'))).toEqual([]);
+        const rows = await accessRows('persons.export');
+        expect(rows[rows.length - 1].actorRole?.split(',').sort()).toEqual(['Liquidaciones', 'Ventas']);
+      } finally {
+        await restrict();
+      }
+    });
+
+    it('CP-4418 — la lista de cuentas de una persona deja una fila View a quien las lee; a quien no puede (403) no', async () => {
+      const personId = ids.persons[0];
+      const before = (await accessRows('persons.bankAccounts')).length;
+      await get(tokens[UserRole.Ventas], `/persons/${personId}/bank-accounts`).expect(403);
+      expect((await accessRows('persons.bankAccounts')).length).toBe(before);
+      await get(tokens[UserRole.Gerente], `/persons/${personId}/bank-accounts`).expect(200);
+      const rows = (await accessRows('persons.bankAccounts')).slice(before);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ subjectId: personId, action: 'View', outcome: 'Granted', actorRole: 'Gerente' });
+    });
+
+    it('CP-4419 — un envío programado solo admite correos de usuarios activos de la inmobiliaria (alta y cambio), sin repetir las direcciones', async () => {
+      const A = tokens[UserRole.Admin];
+      const body = (recipients: string[]) => ({ reportType: 'cashFlow', frequency: 'daily', recipients });
+      const outside = await post(A, '/report-schedules', body(['gerente@barrido.test', 'externo@gmail.test'])).expect(400);
+      expect(outside.body).toMatchObject({ error: 'REPORT_RECIPIENT_NOT_ALLOWED', count: 1 });
+      expect(JSON.stringify(outside.body)).not.toContain('externo@gmail.test');
+
+      const ok = await post(A, '/report-schedules', body(['Gerente@Barrido.test'])).expect(201);
+      const patch = (recipients: string[]) =>
+        request(app.getHttpServer()).patch(`/api/report-schedules/${ok.body.id}`).set(auth(A)).send({ recipients });
+      expect((await patch(['externo@gmail.test'])).body.error).toBe('REPORT_RECIPIENT_NOT_ALLOWED');
+      await patch(['ventas@barrido.test']).expect(200);
+
+      await prisma.baseClient.user.updateMany({ where: { tenantId, email: 'ventas@barrido.test' }, data: { isActive: false } });
+      try {
+        expect((await patch(['ventas@barrido.test'])).body.error).toBe('REPORT_RECIPIENT_NOT_ALLOWED');
+      } finally {
+        await prisma.baseClient.user.updateMany({ where: { tenantId, email: 'ventas@barrido.test' }, data: { isActive: true } });
+      }
+    });
   });
 });

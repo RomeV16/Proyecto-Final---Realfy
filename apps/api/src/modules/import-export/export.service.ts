@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { todayIsoInAR } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { AccessLogService } from '../../common/files/access-log.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { buildCsv, buildXlsx, type TabularColumn } from '../../common/export/tabular';
 import {
@@ -57,6 +58,7 @@ export class ExportService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly readPolicy: ReadPolicyService,
+    private readonly accessLog: AccessLogService,
   ) {}
 
   /** Columnas de personas que el rol del usuario puede leer, y las que se omiten. */
@@ -66,7 +68,32 @@ export class ExportService {
       this.tenantContext.getUserRoles(),
       columnResources(PERSON_COLUMNS),
     );
-    return readableColumns(PERSON_COLUMNS, unreadable);
+    try {
+      return readableColumns(PERSON_COLUMNS, unreadable);
+    } catch (err) {
+      await this.logExport('Denied', 'POLICY', null);
+      throw err;
+    }
+  }
+
+  /**
+   * Una exportación de personas deja una fila en el registro de accesos con la cantidad de filas (`rows:N`; sin
+   * fila, si se rechazó). Quien la concede no entrega el archivo si la fila no se pudo escribir.
+   */
+  private async logExport(outcome: 'Granted' | 'Denied', reason: 'POLICY' | null, rows: number | null): Promise<void> {
+    const roles = this.tenantContext.getUserRoles();
+    const entry = {
+      tenantId: this.tenantContext.getTenantId()!,
+      resource: 'persons.export' as const,
+      subjectId: rows === null ? null : `rows:${rows}`,
+      actor: { type: 'Staff' as const, id: this.tenantContext.getUserId() ?? null, role: roles.join(',') || null },
+      action: 'Export' as const,
+      outcome,
+      reason,
+      ipAddress: this.tenantContext.getIpAddress() ?? null,
+    };
+    if (outcome === 'Granted') await this.accessLog.record(entry);
+    else await this.accessLog.recordQuietly(entry);
   }
 
   // ─── Properties Export ──────────────────────────────
@@ -96,6 +123,7 @@ export class ExportService {
   async exportPersonsCsv(): Promise<{ buffer: Buffer; fileName: string }> {
     const { columns, omitted } = await this.personColumns();
     const data = await this.fetchPersons();
+    await this.logExport('Granted', null, data.length);
     const csv = withOmittedColumnsNote(buildCsv(data, columns), omitted);
     const fileName = `personas-${todayIsoInAR()}.csv`;
 
@@ -107,6 +135,7 @@ export class ExportService {
   async exportPersonsExcel(): Promise<{ buffer: Buffer; fileName: string }> {
     const { columns, omitted } = await this.personColumns();
     const data = await this.fetchPersons();
+    await this.logExport('Granted', null, data.length);
     const buffer = await buildXlsx([{ name: 'Personas', columns, rows: data }, ...omittedColumnsSheet(omitted)]);
     const fileName = `personas-${todayIsoInAR()}.xlsx`;
 

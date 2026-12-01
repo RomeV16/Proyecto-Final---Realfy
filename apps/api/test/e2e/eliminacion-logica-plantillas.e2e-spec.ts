@@ -208,8 +208,8 @@ describe('Eliminación lógica de plantillas y envíos programados (e2e)', () =>
   it('CP-3584 — un envío programado eliminado queda en la base, sale del listado y el proceso diario no lo toma', async () => {
     const user = await admin('cp3584');
     const token = user.accessToken;
-    const vivo = await envioProgramado(token, 'vivo@cp3584.test');
-    const eliminado = await envioProgramado(token, 'eliminado@cp3584.test');
+    const vivo = await envioProgramado(token, 'admin@cp3584.test');
+    const eliminado = await envioProgramado(token, 'admin@cp3584.test');
 
     await http().delete(`/api/report-schedules/${eliminado.id}`).set(auth(token)).expect(200);
 
@@ -245,7 +245,7 @@ describe('Eliminación lógica de plantillas y envíos programados (e2e)', () =>
     const token = user.accessToken;
     const contrato = await plantillaDeContrato(token, 'Para borrar');
     const correo = await plantillaDeCorreo(token, 'Para borrar');
-    const envio = await envioProgramado(token, 'borrar@cp3585.test');
+    const envio = await envioProgramado(token, 'admin@cp3585.test');
     const base = prisma.baseClient as any;
 
     await expect(base.contractTemplate.delete({ where: { id: contrato.id } })).rejects.toBeInstanceOf(PhysicalDeleteForbiddenError);

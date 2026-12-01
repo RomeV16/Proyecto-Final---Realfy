@@ -15,6 +15,7 @@ import {
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { AccessLogService } from '../../common/files/access-log.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 
 /**
@@ -36,6 +37,7 @@ export class PersonBankAccountsService {
     private readonly tenantContext: TenantContextService,
     private readonly pii: PiiService = new PiiService(),
     @Optional() private readonly readPolicy?: ReadPolicyService,
+    @Optional() private readonly accessLog?: AccessLogService,
   ) {}
 
   /**
@@ -77,9 +79,32 @@ export class PersonBankAccountsService {
 
   async list(personId: string) {
     await this.assertPerson(personId);
-    return this.prisma.client.personBankAccount.findMany({
+    const accounts = await this.prisma.client.personBankAccount.findMany({
       where: { personId },
       orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
+    });
+    await this.recordUnmaskedRead(personId, accounts.length);
+    return accounts;
+  }
+
+  /**
+   * La lectura de las cuentas sin máscara (el rol las puede leer) deja una fila en el registro de accesos, con la
+   * persona como sujeto. Lo que se lee tapado no se registra: no se entregó nada.
+   */
+  private async recordUnmaskedRead(personId: string, count: number): Promise<void> {
+    if (!this.accessLog || !this.readPolicy || count === 0) return;
+    const tenantId = this.tenantContext.getTenantId()!;
+    const roles = this.tenantContext.getUserRoles();
+    const policy = await this.readPolicy.getPolicy(tenantId);
+    if (!canReadResource(policy, 'persons.bankAccounts', roles)) return;
+    await this.accessLog.record({
+      tenantId,
+      resource: 'persons.bankAccounts',
+      subjectId: personId,
+      actor: { type: 'Staff', id: this.tenantContext.getUserId() ?? null, role: roles.join(',') || null },
+      action: 'View',
+      outcome: 'Granted',
+      ipAddress: this.tenantContext.getIpAddress() ?? null,
     });
   }
 

@@ -1041,7 +1041,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
 
     it('CP-2673 — un envío programado para un locador eliminado se rechaza al crearlo (400 REPORT_FILTERS_INVALID); para uno vigente se crea', async () => {
       const ctx = await context('e-envio-eliminado');
-      const body = (ownerId: string) => ({ reportType: 'ownerStatement', frequency: 'monthly', recipients: ['admin@entrega.test'], format: 'excel', filters: { ownerId } });
+      const body = (ownerId: string) => ({ reportType: 'ownerStatement', frequency: 'monthly', recipients: ['e-envio-eliminado@entrega.test'], format: 'excel', filters: { ownerId } });
       await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(201);
       await prisma.baseClient.$executeRawUnsafe('UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = $1', ctx.owner.id);
       const res = await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(400);

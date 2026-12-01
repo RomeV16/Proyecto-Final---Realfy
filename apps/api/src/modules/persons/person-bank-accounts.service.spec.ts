@@ -1,4 +1,5 @@
 import { testPii } from '../../common/pii/pii.testing';
+import { DEFAULT_READ_POLICY } from '@realfy/shared';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 
 type Account = {
@@ -185,5 +186,50 @@ describe('PersonBankAccountsService', () => {
     await expect(service.remove('p1', first.id)).rejects.toMatchObject({ response: { error: 'BANK_ACCOUNT_NOT_FOUND' } });
     expect((prisma.client.personBankAccount.update as jest.Mock).mock.calls.length).toBe(updates);
     expect(accounts[0].isDefault).toBe(false);
+  });
+});
+
+describe('PersonBankAccountsService: lectura registrada (CP-4414)', () => {
+  const build = (canRead: boolean, accounts: Array<Record<string, unknown>>) => {
+    const prisma: any = {
+      client: {
+        person: { findFirst: jest.fn(async () => ({ id: 'p1' })) },
+        personBankAccount: { findMany: jest.fn(async () => accounts) },
+      },
+    };
+    const tenantContext: any = {
+      getTenantId: () => 't1',
+      getUserId: () => 'u1',
+      getUserRoles: () => ['Liquidaciones'],
+      getIpAddress: () => '10.0.0.2',
+    };
+    const policy: any = { ...DEFAULT_READ_POLICY, 'persons.bankAccounts': canRead ? ['Liquidaciones'] : ['Admin'] };
+    const readPolicy: any = { getPolicy: jest.fn(async () => policy) };
+    const accessLog: any = { record: jest.fn().mockResolvedValue(undefined) };
+    return { service: new PersonBankAccountsService(prisma, tenantContext, testPii(), readPolicy, accessLog), accessLog };
+  };
+
+  it('quien puede leer las cuentas deja una fila View con la persona como sujeto', async () => {
+    const { service, accessLog } = build(true, [{ id: 'a1' }]);
+    await service.list('p1');
+    expect(accessLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: 't1',
+        resource: 'persons.bankAccounts',
+        subjectId: 'p1',
+        actor: { type: 'Staff', id: 'u1', role: 'Liquidaciones' },
+        action: 'View',
+        outcome: 'Granted',
+      }),
+    );
+  });
+
+  it('quien no las puede leer (la respuesta sale tapada) o una persona sin cuentas no dejan fila', async () => {
+    const hidden = build(false, [{ id: 'a1' }]);
+    await hidden.service.list('p1');
+    expect(hidden.accessLog.record).not.toHaveBeenCalled();
+    const empty = build(true, []);
+    await empty.service.list('p1');
+    expect(empty.accessLog.record).not.toHaveBeenCalled();
   });
 });

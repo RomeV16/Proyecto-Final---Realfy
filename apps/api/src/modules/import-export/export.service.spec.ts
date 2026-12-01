@@ -20,6 +20,8 @@ function createMockTenantContext(role = 'Admin') {
   return {
     getTenantId: jest.fn().mockReturnValue('tenant-1'),
     getUserRoles: jest.fn().mockReturnValue([role]),
+    getUserId: jest.fn().mockReturnValue('user-1'),
+    getIpAddress: jest.fn().mockReturnValue('10.0.0.1'),
   } as unknown as TenantContextService;
 }
 
@@ -84,12 +86,14 @@ describe('ExportService', () => {
   let prisma: ReturnType<typeof createMockPrismaService>;
   let tenantContext: ReturnType<typeof createMockTenantContext>;
   let readPolicy: ReturnType<typeof createMockReadPolicy>;
+  let accessLog: { record: jest.Mock; recordQuietly: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrismaService();
     tenantContext = createMockTenantContext();
     readPolicy = createMockReadPolicy();
-    service = new ExportService(prisma as any, tenantContext as any, readPolicy as any);
+    accessLog = { record: jest.fn().mockResolvedValue(undefined), recordQuietly: jest.fn().mockResolvedValue(undefined) };
+    service = new ExportService(prisma as any, tenantContext as any, readPolicy as any, accessLog as any);
   });
 
   afterEach(() => {
@@ -134,6 +138,55 @@ describe('ExportService', () => {
     });
   });
 
+  describe('registro de accesos de las exportaciones de personas (CP-4410)', () => {
+    it('una exportación concedida escribe la fila Export con la cantidad de filas y quién la pidió', async () => {
+      (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON, MOCK_PERSON]);
+
+      await service.exportPersonsCsv();
+      await service.exportPersonsExcel();
+
+      expect(accessLog.record).toHaveBeenCalledTimes(2);
+      expect(accessLog.record).toHaveBeenCalledWith({
+        tenantId: 'tenant-1',
+        resource: 'persons.export',
+        subjectId: 'rows:2',
+        actor: { type: 'Staff', id: 'user-1', role: 'Admin' },
+        action: 'Export',
+        outcome: 'Granted',
+        reason: null,
+        ipAddress: '10.0.0.1',
+      });
+    });
+
+    it('si la fila no se puede escribir, no se entrega el archivo', async () => {
+      (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
+      accessLog.record.mockRejectedValue(new Error('db caída'));
+
+      await expect(service.exportPersonsCsv()).rejects.toThrow('db caída');
+    });
+
+    it('un rol sin ninguna columna legible se rechaza y queda la fila Denied por la política', async () => {
+      readPolicy.unreadable.mockResolvedValue(['persons.document', 'persons.bankAccounts']);
+      const onlyProtected = jest.spyOn(require('../../common/export/readable-columns'), 'readableColumns').mockImplementation(() => {
+        throw new Error('sin columnas');
+      });
+      (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
+
+      await expect(service.exportPersonsCsv()).rejects.toThrow('sin columnas');
+      expect(accessLog.recordQuietly).toHaveBeenCalledWith(
+        expect.objectContaining({ resource: 'persons.export', action: 'Export', outcome: 'Denied', reason: 'POLICY', subjectId: null }),
+      );
+      expect(accessLog.record).not.toHaveBeenCalled();
+      onlyProtected.mockRestore();
+    });
+
+    it('la exportación de propiedades no escribe en el registro', async () => {
+      (prisma.client.property.findMany as jest.Mock).mockResolvedValue([MOCK_PROPERTY]);
+      await service.exportPropertiesCsv();
+      expect(accessLog.record).not.toHaveBeenCalled();
+    });
+  });
+
   describe('exportPersonsCsv', () => {
     it('builds a CSV with the Spanish person column headers', async () => {
       (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
@@ -165,7 +218,7 @@ describe('ExportService: la exportación de personas respeta la política de lec
     const prisma = createMockPrismaService();
     (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
     const readPolicy = createMockReadPolicy(unreadable);
-    return { service: new ExportService(prisma as any, createMockTenantContext(role) as any, readPolicy as any), readPolicy };
+    return { service: new ExportService(prisma as any, createMockTenantContext(role) as any, readPolicy as any, { record: jest.fn(), recordQuietly: jest.fn() } as any), readPolicy };
   };
 
   it('CP-3248: un rol que lee todo recibe el CUIT y la cuenta, sin nota; la política se consulta con su rol', async () => {
@@ -218,7 +271,7 @@ describe('ExportService: la exportación de personas respeta la política de lec
     (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
     const { ReadPolicyService } = await import('../../common/read-policy/read-policy.service');
     const broken = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn().mockRejectedValue(new Error('db caída')) } } } as any);
-    const service = new ExportService(prisma as any, createMockTenantContext('Admin') as any, broken);
+    const service = new ExportService(prisma as any, createMockTenantContext('Admin') as any, broken, { record: jest.fn(), recordQuietly: jest.fn() } as any);
     const text = (await service.exportPersonsCsv()).buffer.toString('utf-8');
     expect(text).not.toContain('20304050607');
     expect(text).toContain('Columnas omitidas');
@@ -232,7 +285,7 @@ describe('ExportService: el día del nombre del archivo es el de Buenos Aires (D
     const prisma = createMockPrismaService();
     (prisma.client.property.findMany as jest.Mock).mockResolvedValue([MOCK_PROPERTY]);
     (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
-    const service = new ExportService(prisma as any, createMockTenantContext() as any, createMockReadPolicy() as any);
+    const service = new ExportService(prisma as any, createMockTenantContext() as any, createMockReadPolicy() as any, { record: jest.fn(), recordQuietly: jest.fn() } as any);
 
     expect((await service.exportPropertiesCsv()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.csv`);
     expect((await service.exportPropertiesExcel()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.xlsx`);
