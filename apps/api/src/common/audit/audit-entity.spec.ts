@@ -42,6 +42,16 @@ describe('rutas anidadas', () => {
     });
   });
 
+  it('CP-3854 — quitar una tasación o una titularidad se registra sobre la fila quitada, con la propiedad como padre', () => {
+    expect(
+      resolveAuditTarget('/api/properties/:propertyId/valuations/:valuationId', '/x', { propertyId: 'p1', valuationId: 'v1' }),
+    ).toMatchObject({ entity: 'PropertyValuation', entityId: 'v1', parent: { entity: 'Property', id: 'p1' } });
+    expect(resolveAuditTarget('/api/properties/:propertyId/valuations', '/x', { propertyId: 'p1' })).toEqual({ entity: 'Property' });
+    expect(
+      resolveAuditTarget('/api/properties/:id/ownerships/:ownershipId', '/x', { id: 'p1', ownershipId: 'o1' }),
+    ).toMatchObject({ entity: 'PropertyOwnership', entityId: 'o1', parent: { entity: 'Property', id: 'p1' } });
+  });
+
   it('CP-1627 — una ruta de un solo recurso, o una acción sobre el padre, conserva la entidad del padre', () => {
     expect(resolveAuditTarget('/api/persons/:id', '/api/persons/p1', { id: 'p1' })).toEqual({ entity: 'Person' });
     expect(resolveAuditTarget('/api/contracts/:id/activate', '/x', { id: 'c1' })).toEqual({ entity: 'Contract' });
