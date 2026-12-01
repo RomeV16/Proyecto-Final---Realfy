@@ -296,6 +296,33 @@ describe('ContractRulesService — lecturas', () => {
     });
   });
 
+  describe('sin fecha, la vigente es la de hoy en Buenos Aires', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('CP-3763 — a la 1 UTC del 1 de diciembre todavía es 30 de noviembre: un convenio desde el 1 no rige', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-01T01:00:00Z') });
+      const { service, client } = build();
+
+      const result = await service.listTerms(CONTRACT_ID);
+
+      expect(result.at).toBe('2026-11-30T00:00:00.000Z');
+      expect(client.contractTermsVersion.findFirst.mock.calls[0][0].where.validFrom).toEqual({
+        lte: new Date('2026-11-30T00:00:00.000Z'),
+      });
+    });
+
+    it('CP-3764 — a las 4 UTC del 1 de diciembre ya es el 1 en Buenos Aires', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-01T04:00:00Z') });
+      const { service, client } = build();
+
+      await service.listTerms(CONTRACT_ID);
+
+      expect(client.contractTermsVersion.findFirst.mock.calls[0][0].where.validFrom).toEqual({
+        lte: new Date('2026-12-01T00:00:00.000Z'),
+      });
+    });
+  });
+
   it('listTerms rechaza una fecha inválida', async () => {
     const { service } = build();
     await expect(service.listTerms(CONTRACT_ID, 'ayer')).rejects.toBeInstanceOf(BadRequestException);

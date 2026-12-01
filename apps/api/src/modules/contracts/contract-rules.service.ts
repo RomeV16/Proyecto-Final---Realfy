@@ -4,6 +4,7 @@ import {
   AdjustmentType,
   CreateContractAgreementSchema,
   UpdateContractAgreementSchema,
+  todayInAR,
 } from '@realfy/shared';
 import type { TermsPatch } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
@@ -92,7 +93,8 @@ export class ContractRulesService {
    */
   async listTerms(contractId: string, at?: string) {
     const contract = await this.requireContract(contractId);
-    const date = at ? new Date(at) : new Date();
+    // Sin fecha, la de hoy en Buenos Aires: las vigencias son días sin hora, y de noche en UTC ya es mañana.
+    const date = at ? new Date(at) : todayInAR();
     if (Number.isNaN(date.getTime())) {
       throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'at must be a valid date' });
     }
