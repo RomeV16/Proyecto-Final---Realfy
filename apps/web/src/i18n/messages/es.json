@@ -524,6 +524,8 @@
    "USER_INACTIVE": "El usuario está desactivado: reactivalo para poder usarlo.",
    "USER_CANNOT_MANAGE_LEADS": "Ese usuario no puede gestionar interesados: elegí a alguien del equipo con un rol comercial.",
    "PERSON_CUIT_EXISTS": "Ya hay otra persona con ese CUIT o CUIL en tu inmobiliaria.",
+   "PERSON_DNI_EXISTS": "Ya hay otra persona con ese DNI en tu inmobiliaria.",
+   "PERSON_POSSIBLE_DUPLICATE": "Hay personas parecidas (mismo correo, teléfono o DNI): revisalas y confirmá el alta si es otra persona.",
    "INVALID_CURRENT_PASSWORD": "La contraseña actual no es correcta.",
    "PASSWORD_RESET_INVALID": "Este enlace no es válido. Pedí uno nuevo a tu administrador.",
    "PASSWORD_RESET_USED": "Este enlace ya se usó. Si necesitás otro, pedíselo a tu administrador.",
