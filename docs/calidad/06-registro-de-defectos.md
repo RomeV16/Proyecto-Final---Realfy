@@ -6713,6 +6713,17 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `deletedAt` y `deletedById` (migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo`, sin relleno: todo lo apagado antes queda vivo y pausado, y una consulta de solo lectura en `docs/despliegue.md` lista lo que la auditoría habría dado por eliminado); `DELETE` elimina (con escritura doble en `isActive`) y `PATCH isActive` pausa y reactiva; la web separa *Dar de baja* de *Eliminar*; el nombre de categoría pasa a único parcial; la importación no recrea un servicio eliminado.
 - **Prueba de regresión:** CP-3617 a CP-3622.
 - **Evidencia rojo/verde:** los 3 casos e2e fallaron contra la rama anterior (la fila no tenía las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección. Ejecutado en local (1 dic).
+## DEF-656 — La renovación de la sesión del portal no tenía un límite de intentos propio
+
+- **Requisito afectado:** seguridad del portal del inquilino.
+- **Origen:** plan de personas y usuarios (§0.6).
+- **Casos que lo detectan:** CP-3653.
+- **Severidad:** baja: el token de refresco no se puede adivinar (256 bits), pero la ruta pública solo tenía el límite general de 600 pedidos por minuto.
+- **Resultado obtenido:** `POST /portal/auth/refresh` no declaraba `@Throttle`.
+- **Causa raíz:** al poner el límite de credenciales en el ingreso y en la definición de contraseña del portal quedó afuera la renovación, que no prueba contraseñas.
+- **Corrección:** límite propio de 20 por minuto (`REFRESH_THROTTLE`), más holgado que el de las credenciales porque cada pestaña abierta renueva por su cuenta.
+- **Prueba de regresión:** CP-3653.
+- **Evidencia rojo/verde:** la prueba se escribió antes del código (no compilaba sin `REFRESH_THROTTLE`) y pasa con la corrección. Ejecutado en local (1 dic).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
