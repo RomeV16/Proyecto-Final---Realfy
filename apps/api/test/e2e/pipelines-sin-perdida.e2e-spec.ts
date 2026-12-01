@@ -246,17 +246,18 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
       expect(await prisma.baseClient.lead.count({ where: { id: lead.id } })).toBe(1);
     });
 
-    it('CP-1597b: un interesado eliminado (inactivo) también impide borrar el embudo', async () => {
+    it('CP-1597b: un interesado eliminado no impide eliminar el embudo: queda en él, con el embudo marcado (ADR-0020)', async () => {
       const { admin, pipeline, lead } = await setup();
       await rawPrisma().lead.update({ where: { id: lead.id }, data: { isActive: false, deletedAt: new Date() } });
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .delete(`/api/pipelines/${pipeline.id}`)
         .set(auth(admin.accessToken))
-        .expect(409);
-      expect(res.body.error).toBe('PIPELINE_HAS_LEADS');
+        .expect(200);
+      expect((await rawPrisma().pipeline.findUniqueOrThrow({ where: { id: pipeline.id } })).deletedAt).toBeInstanceOf(Date);
+      expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: lead.id } })).pipelineId).toBe(pipeline.id);
     });
 
-    it('CP-1598: un embudo sin interesados se borra con sus etapas', async () => {
+    it('CP-1598: un embudo sin interesados se elimina con sus etapas (quedan marcadas en la base)', async () => {
       const { admin, pipeline } = await setup();
       const ventas = (
         await request(app.getHttpServer()).get('/api/pipelines').set(auth(admin.accessToken)).expect(200)
@@ -270,6 +271,9 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
       expect(await prisma.baseClient.pipeline.count({ where: { id: ventas.id } })).toBe(0);
       expect(await prisma.baseClient.pipelineStage.count({ where: { pipelineId: ventas.id } })).toBe(0);
       expect(await prisma.baseClient.pipeline.count({ where: { id: pipeline.id } })).toBe(1);
+      expect(await rawPrisma().pipelineStage.count({ where: { pipelineId: ventas.id, deletedAt: { not: null } } })).toBe(
+        ventas.stages.length,
+      );
     });
   });
 
@@ -297,10 +301,11 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
   describe('Borrados que dependían de una cascada', () => {
     it('CP-1599: la base frena el borrado físico de una etapa o un embudo con interesados (Restrict)', async () => {
       const { pipeline, first, lead } = await setup();
-      await expect(prisma.baseClient.pipelineStage.delete({ where: { id: first.id } })).rejects.toMatchObject({
+      // El código de producción ya no puede borrar en duro (ADR-0020); la base sigue frenando un borrado manual.
+      await expect(rawPrisma().pipelineStage.delete({ where: { id: first.id } })).rejects.toMatchObject({
         code: 'P2003',
       });
-      await expect(prisma.baseClient.pipeline.delete({ where: { id: pipeline.id } })).rejects.toMatchObject({
+      await expect(rawPrisma().pipeline.delete({ where: { id: pipeline.id } })).rejects.toMatchObject({
         code: 'P2003',
       });
       expect(await prisma.baseClient.lead.count({ where: { id: lead.id } })).toBe(1);

@@ -18,10 +18,13 @@ export function restoreSummaryLines(
 ): string[] {
   const lines: string[] = [];
   const restored = result.leadsRestored?.length ?? 0;
-  const notRestored = result.leadsNotRestored?.length ?? 0;
+  // Los que siguen eliminados, por motivo: se habían eliminado por separado o su embudo se eliminó después.
+  const pipelineDeleted = result.leadsNotRestored?.filter((l) => l.reason === 'pipeline-deleted').length ?? 0;
+  const notRestored = (result.leadsNotRestored?.length ?? 0) - pipelineDeleted;
   if (kind === 'person' || kind === 'provider') {
     if (restored > 0) lines.push(t('leadsRestored', { count: restored }));
     if (notRestored > 0) lines.push(t('leadsNotRestored', { count: notRestored }));
+    if (pipelineDeleted > 0) lines.push(t('leadsPipelineDeleted', { count: pipelineDeleted }));
   }
   if (kind === 'person' && result.providerProfileRestored) {
     lines.push(t('profileRestored'));

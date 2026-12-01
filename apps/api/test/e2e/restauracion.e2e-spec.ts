@@ -422,7 +422,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(idsOf((await http().get(`/api/public/${slug}/properties`).expect(200)).body)).toEqual([casa.id]);
   });
 
-  it('CP-3099 — un interesado cuya etapa se eliminó moviéndolo vuelve en la etapa de destino; la etapa y el embudo no se pueden eliminar con él adentro', async () => {
+  it('CP-3099 — un interesado cuya etapa se eliminó moviéndolo vuelve en la etapa de destino; la etapa no se elimina sin moverlo', async () => {
     const user = await admin('cp3099');
     const token = user.accessToken;
     const p = await persona(token, 'Etapa');
@@ -430,7 +430,7 @@ describe('Restauración de eliminados (e2e)', () => {
     await http().delete(`/api/leads/${lead.id}`).set(auth(token)).expect(200);
     const pipeline = (await http().get(`/api/pipelines/${lead.pipelineId}`).set(auth(token)).expect(200)).body;
     const target = pipeline.stages.find((s: any) => s.id !== lead.currentStageId);
-    await http().delete(`/api/pipelines/${pipeline.id}`).set(auth(token)).expect(409);
+    // Un interesado eliminado no impide eliminar el embudo (CP-3590), pero sí la etapa sin decir a dónde moverlo.
     await http().delete(`/api/pipelines/${pipeline.id}/stages/${lead.currentStageId}`).set(auth(token)).expect(409);
     await http().delete(`/api/pipelines/${pipeline.id}/stages/${lead.currentStageId}?moveLeadsTo=${target.id}`).set(auth(token)).expect(200);
 

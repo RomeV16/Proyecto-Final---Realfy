@@ -26,6 +26,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { InboxIngestService } from '../inbox/inbox-ingest.service';
+import { lockLivePipeline } from '../pipelines/pipeline-lock';
 
 /**
  * Property columns exposed on the public portal. Never the address number, floor,
@@ -217,29 +218,41 @@ export class PublicService {
     }
 
     const operationType = property?.operations[0]?.operationType;
-    const pipeline = await this._resolvePipeline(tenantId, operationType);
-    if (!pipeline) {
-      throw new ConflictException({
+    const noPipeline = () =>
+      new ConflictException({
         error: 'NO_PIPELINE_CONFIGURED',
         message: 'This inmobiliaria has no embudo configured',
       });
-    }
+    if (!(await this._resolvePipeline(tenantId, operationType))) throw noPipeline();
 
     const personId = await this._findOrCreatePerson(tenantId, validated);
     const assignedToUserId = await this._roundRobinAssign(tenantId);
 
-    const lead = await this.prisma.baseClient.lead.create({
-      data: {
-        tenantId,
-        personId,
-        pipelineId: pipeline.id,
-        currentStageId: pipeline.stageId,
-        propertyId: property?.id ?? null,
-        assignedToUserId: assignedToUserId ?? null,
-        source: LeadSource.WebInquiry,
-        notes: validated.message,
-      },
-      select: { id: true },
+    // El embudo se resuelve otra vez con el elegido tomado vivo (FOR SHARE): si se eliminó a la vez, o se eliminó
+    // la etapa, se vuelve a elegir; la consulta nunca queda en un embudo o una etapa eliminados (ADR-0020).
+    const lead = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const pipeline = await this._resolvePipeline(tenantId, operationType, tx);
+        if (!pipeline) break;
+        const live =
+          (await lockLivePipeline(tx, pipeline.id, tenantId)) &&
+          (await tx.pipelineStage.findFirst({ where: { id: pipeline.stageId, pipelineId: pipeline.id } }));
+        if (!live) continue;
+        return tx.lead.create({
+          data: {
+            tenantId,
+            personId,
+            pipelineId: pipeline.id,
+            currentStageId: pipeline.stageId,
+            propertyId: property?.id ?? null,
+            assignedToUserId: assignedToUserId ?? null,
+            source: LeadSource.WebInquiry,
+            notes: validated.message,
+          },
+          select: { id: true },
+        });
+      }
+      throw noPipeline();
     });
 
     this.logger.log(`Public inquiry created: leadId=${lead.id} tenantId=${tenantId}`);
@@ -375,6 +388,7 @@ export class PublicService {
   private async _resolvePipeline(
     tenantId: string,
     operationType?: PropertyOperationType,
+    client: any = this.prisma.baseClient,
   ): Promise<{ id: string; stageId: string } | null> {
     const preferredType = !operationType
       ? undefined
@@ -382,7 +396,7 @@ export class PublicService {
         ? PipelineType.Venta
         : PipelineType.Alquiler;
 
-    const pipelines = await this.prisma.baseClient.pipeline.findMany({
+    const pipelines = await client.pipeline.findMany({
       where: { tenantId, isActive: true },
       orderBy: { type: 'asc' },
       select: {

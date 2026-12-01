@@ -86,6 +86,13 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /report-schedules/:id': 'ReportSchedule',
   }),
 
+  // Embudos y etapas: una etapa se elimina después de mover sus interesados; un embudo, sin interesados vivos,
+  // arrastra a sus etapas (`deletedVia`). Sin restauración.
+  ...soft({
+    'DELETE /pipelines/:id': 'Pipeline',
+    'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
+  }),
+
   // Catálogos y configuración
   ...pending('isActive=false', 5, {
     'DELETE /services/:id': 'Service',
@@ -93,8 +100,6 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /invoices/issuers/:id': 'ArcaIssuer',
   }),
   ...pending('borrado físico', 5, {
-    'DELETE /pipelines/:id': 'Pipeline',
-    'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
     'DELETE /index-data/:id': 'IndexData',
     'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
     'DELETE /invoices/certificate': 'ArcaCertificate',

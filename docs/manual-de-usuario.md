@@ -2579,8 +2579,10 @@ elimina interesados. Si la etapa tiene interesados, el diálogo dice cuántos so
 elegir a qué otra etapa pasan: no se puede confirmar sin elegir una. Los interesados
 se mueven con sus interacciones y visitas, la operación queda en la bitácora y las
 etapas que quedan se renumeran. Si no tiene interesados se elimina directamente. Un
-embudo que todavía tiene interesados (activos o eliminados) no se puede eliminar: el
-aviso dice que, si ya no se usa, se puede desactivar.
+embudo que todavía tiene interesados sin eliminar no se puede eliminar: el aviso dice que,
+si ya no se usa, se puede desactivar. Las etapas y los embudos eliminados no se borran:
+quedan guardados con quién y cuándo, pero no tienen restauración en la pantalla. Un
+interesado eliminado que quedó en un embudo eliminado ya no se puede restaurar.
 
 ### Valores por defecto
 

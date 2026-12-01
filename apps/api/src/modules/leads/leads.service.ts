@@ -28,6 +28,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { Prisma } from '@prisma/client';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { SALES_ROLES } from '../../common/auth/role-groups';
+import { lockLivePipeline } from '../pipelines/pipeline-lock';
 
 /**
  * Standard includes for lead queries — person, pipeline, currentStage, property, assignedToUser.
@@ -182,40 +183,6 @@ export class LeadsService {
     await assertPersonsActive(this.prisma.client, [personId]);
     await assertPropertyActive(this.prisma.client, validated.propertyId);
 
-    // Resolve pipeline and default stage
-    const pipeline = await this.prisma.client.pipeline.findFirst({
-      where: { id: validated.pipelineId },
-      include: { stages: { orderBy: { sortOrder: 'asc' } } },
-    });
-
-    if (!pipeline) {
-      throw new NotFoundException({
-        error: 'PIPELINE_NOT_FOUND',
-        message: 'Pipeline not found',
-      });
-    }
-
-    // Resolve currentStageId — use provided or find default stage
-    let currentStageId = validated.currentStageId;
-    if (currentStageId) {
-      const stageExists = pipeline.stages.some((s: any) => s.id === currentStageId);
-      if (!stageExists) {
-        throw new BadRequestException({
-          error: 'STAGE_NOT_IN_PIPELINE',
-          message: 'The specified stage does not belong to this pipeline',
-        });
-      }
-    } else {
-      // Use first stage (lowest sortOrder) as default
-      if (pipeline.stages.length === 0) {
-        throw new BadRequestException({
-          error: 'PIPELINE_HAS_NO_STAGES',
-          message: 'Pipeline has no stages — cannot create a lead without a stage',
-        });
-      }
-      currentStageId = pipeline.stages[0].id;
-    }
-
     // Resolve assignedToUserId — use provided or round-robin
     let assignedToUserId = validated.assignedToUserId;
     if (assignedToUserId) {
@@ -224,20 +191,62 @@ export class LeadsService {
       assignedToUserId = await this._roundRobinAssign(tenantId);
     }
 
-    const lead = await this.prisma.client.lead.create({
-      data: {
-        tenantId,
-        personId,
-        pipelineId: validated.pipelineId,
-        currentStageId,
-        propertyId: validated.propertyId ?? null,
-        assignedToUserId: assignedToUserId ?? null,
-        source: validated.source,
-        notes: validated.notes ?? null,
-        budget: validated.budget ?? null,
-        budgetCurrency: validated.budgetCurrency ?? undefined,
-      },
-      include: LEAD_INCLUDES,
+    // El embudo y la etapa se resuelven con el embudo vivo tomado (FOR SHARE): una eliminación del embudo o de la
+    // etapa que llega a la vez espera, o el alta la espera a ella y ve lo eliminado (ADR-0020).
+    let currentStageId = validated.currentStageId;
+    const lead = await this.prisma.client.$transaction(async (tx: any) => {
+      if (!(await lockLivePipeline(tx, validated.pipelineId, tenantId))) {
+        throw new NotFoundException({
+          error: 'PIPELINE_NOT_FOUND',
+          message: 'Pipeline not found',
+        });
+      }
+      const pipeline = await tx.pipeline.findFirst({
+        where: { id: validated.pipelineId },
+        include: { stages: { orderBy: { sortOrder: 'asc' } } },
+      });
+      if (!pipeline) {
+        throw new NotFoundException({
+          error: 'PIPELINE_NOT_FOUND',
+          message: 'Pipeline not found',
+        });
+      }
+
+      // Resolve currentStageId — use provided or find default stage
+      if (currentStageId) {
+        const stageExists = pipeline.stages.some((s: any) => s.id === currentStageId);
+        if (!stageExists) {
+          throw new BadRequestException({
+            error: 'STAGE_NOT_IN_PIPELINE',
+            message: 'The specified stage does not belong to this pipeline',
+          });
+        }
+      } else {
+        // Use first stage (lowest sortOrder) as default
+        if (pipeline.stages.length === 0) {
+          throw new BadRequestException({
+            error: 'PIPELINE_HAS_NO_STAGES',
+            message: 'Pipeline has no stages — cannot create a lead without a stage',
+          });
+        }
+        currentStageId = pipeline.stages[0].id;
+      }
+
+      return tx.lead.create({
+        data: {
+          tenantId,
+          personId,
+          pipelineId: validated.pipelineId,
+          currentStageId,
+          propertyId: validated.propertyId ?? null,
+          assignedToUserId: assignedToUserId ?? null,
+          source: validated.source,
+          notes: validated.notes ?? null,
+          budget: validated.budget ?? null,
+          budgetCurrency: validated.budgetCurrency ?? undefined,
+        },
+        include: LEAD_INCLUDES,
+      });
     });
 
     this.logger.log(`Created lead`, {
@@ -314,22 +323,31 @@ export class LeadsService {
       });
     }
 
+    const stageNotInPipeline = () =>
+      new BadRequestException({
+        error: 'STAGE_NOT_IN_PIPELINE',
+        message: 'The target stage does not belong to this lead\'s pipeline',
+      });
+
     // Validate that the new stage belongs to the same pipeline
     const stageInPipeline = lead.pipeline.stages.some(
       (s: any) => s.id === validated.newStageId,
     );
 
-    if (!stageInPipeline) {
-      throw new BadRequestException({
-        error: 'STAGE_NOT_IN_PIPELINE',
-        message: 'The target stage does not belong to this lead\'s pipeline',
-      });
-    }
+    if (!stageInPipeline) throw stageNotInPipeline();
 
-    // Escritura condicional: si otro pedido cerró el interesado entre la lectura y ésta, no se mueve.
-    const moved = await this.prisma.client.lead.updateMany({
-      where: { id, status: { in: OPEN_STATUSES } },
-      data: { currentStageId: validated.newStageId },
+    // Escritura condicional: si otro pedido cerró el interesado entre la lectura y ésta, no se mueve. Con el embudo
+    // vivo tomado (FOR SHARE) se vuelve a mirar la etapa: una eliminación de la etapa que llega a la vez espera, o el
+    // cambio la espera a ella y ya no ve la etapa (ADR-0020).
+    const moved = await this.prisma.client.$transaction(async (tx: any) => {
+      const live =
+        (await lockLivePipeline(tx, lead.pipelineId, lead.tenantId)) &&
+        (await tx.pipelineStage.findFirst({ where: { id: validated.newStageId, pipelineId: lead.pipelineId } }));
+      if (!live) throw stageNotInPipeline();
+      return tx.lead.updateMany({
+        where: { id, status: { in: OPEN_STATUSES } },
+        data: { currentStageId: validated.newStageId },
+      });
     });
     if (moved.count === 0) {
       const current = await this.prisma.client.lead.findFirst({ where: { id }, select: { status: true } });
@@ -536,16 +554,16 @@ export class LeadsService {
    *
    * - Con la persona eliminada: 409 `LEAD_PERSON_DELETED`; primero hay que restaurar a la persona (que trae de
    *   vuelta a los interesados que cayeron con ella).
-   * - Con el embudo eliminado: 409 `LEAD_PIPELINE_DELETED`. Con la etapa eliminada, pasa a la etapa por defecto
-   *   del embudo (`stageChanged`). Hoy ni una ni otro se pueden eliminar mientras tengan interesados, también
-   *   eliminados (`pipelines.service.ts`), así que es una defensa para cuando se eliminen en forma lógica.
+   * - Con el embudo eliminado: 409 `LEAD_PIPELINE_DELETED` (un embudo se elimina con interesados eliminados
+   *   adentro, que quedan ahí). Con la etapa eliminada, pasa a la etapa por defecto del embudo (`stageChanged`); hoy
+   *   no ocurre, porque eliminar una etapa mueve antes a todos sus interesados, también los eliminados.
    *
    * Vuelve en el estado que tenía; el que se había movido a otra etapa con la baja de la suya, en esa etapa.
    */
   async restore(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
     const outcome = await this.prisma.client.$transaction(async (tx: any) => {
-      const head = await tx.lead.findFirst({ where: { id, ...includeDeleted() }, select: { personId: true } });
+      const head = await tx.lead.findFirst({ where: { id, ...includeDeleted() }, select: { personId: true, pipelineId: true } });
       if (!head) throw new NotFoundException({ error: 'LEAD_NOT_FOUND', message: 'Lead not found' });
       // Si una unión movió al interesado a otra persona entre la lectura y el bloqueo, se bloquea a la nueva y se
       // vuelve a mirar (una vez): la persona que se comprueba es siempre la que está bloqueada. El interesado se
@@ -559,6 +577,9 @@ export class LeadsService {
         stable = now.personId === lockedPersonId;
         if (!stable) lockedPersonId = now.personId;
       }
+      // El embudo vivo (FOR SHARE) antes que el interesado: es el orden de la eliminación de una etapa, que toma el
+      // embudo y después mueve a sus interesados. El embudo de un interesado no cambia nunca.
+      const pipelineLive = await lockLivePipeline(tx, head.pipelineId, tenantId);
       await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id del interesado que se restaura.
         SELECT id FROM leads WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
       const lead = await tx.lead.findFirst({
@@ -583,7 +604,10 @@ export class LeadsService {
           person: { id: lead.person.id, name: personName(lead.person) },
         });
       }
-      const pipeline = await tx.pipeline.findFirst({ where: { id: lead.pipelineId }, include: { stages: true } });
+      // Con el embudo vivo tomado (FOR SHARE): una eliminación del embudo o de una etapa no se cruza con esta lectura.
+      const pipeline = pipelineLive
+        ? await tx.pipeline.findFirst({ where: { id: lead.pipelineId }, include: { stages: true } })
+        : null;
       if (!pipeline) {
         throw new ConflictException({ error: 'LEAD_PIPELINE_DELETED', message: 'El embudo del interesado ya no existe.', pipelineId: lead.pipelineId });
       }

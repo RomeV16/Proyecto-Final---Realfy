@@ -1480,6 +1480,30 @@ plantilla que se repite entre una eliminada y una viva impide volver al único c
 primero (`DELETE … WHERE "deletedAt" IS NOT NULL`, después de guardarlas con E1), y recién entonces se recrean los índices
 `…_tenantId_name_key` sin predicado y se quitan las columnas y los índices `…_tenantId_deletedAt_idx`.
 
+### Eliminación lógica de embudos y etapas
+
+La migración `20261130222923_eliminacion_logica_embudos_y_etapas` agrega `deletedAt` y `deletedById` a `pipelines` y
+`pipeline_stages` (más `deletedVia` en las etapas) y cambia los únicos `pipelines_tenantId_type_key` y
+`pipeline_stages_pipelineId_sortOrder_key` por parciales con el mismo nombre. No transforma datos (verificación 64). No
+hace falta revisar nada antes.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: los embudos y las etapas eliminados vuelven a
+verse en el tablero, con los interesados eliminados que quedaron en ellos. Antes de volver atrás, listar lo eliminado
+(solo lectura):
+
+```sql
+-- E2. Embudos y etapas eliminados desde el despliegue.
+SELECT 'pipelines' AS tabla, id, "tenantId", name, NULL AS "deletedVia", "deletedAt" FROM pipelines WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'pipeline_stages', s.id, p."tenantId", s.name, s."deletedVia", s."deletedAt"
+FROM pipeline_stages s JOIN pipelines p ON p.id = s."pipelineId" WHERE s."deletedAt" IS NOT NULL
+ORDER BY 1, 3, 6;
+```
+
+Deshacer la migración a mano (solo con la copia previa) exige antes que ninguna etapa eliminada repita el orden de una
+viva ni un embudo eliminado el tipo de uno vivo: las etapas eliminadas no tienen interesados (se movieron al
+eliminarlas) y se pueden borrar; un embudo eliminado con interesados eliminados adentro no se puede borrar, y su tipo hay
+que resolverlo con la inmobiliaria.
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,
