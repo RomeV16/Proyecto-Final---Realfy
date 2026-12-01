@@ -373,7 +373,7 @@ describe('PersonForm', () => {
         });
         const user = userEvent.setup();
         renderEs(<PersonForm mode="edit" personId="pe-1" initialData={repeated} onSuccess={vi.fn()} />);
-        for (const label of [/^Correo electrónico/, /^Teléfono/, 'Documento (DNI)']) {
+        for (const label of [/^Correo electrónico/, /^Teléfono principal/, 'Documento (DNI)']) {
           await user.click(screen.getByLabelText(label));
           await user.tab();
         }

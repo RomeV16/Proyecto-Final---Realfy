@@ -81,13 +81,24 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   const blocked = matches.blocking.length > 0 || (matches.warnings.length > 0 && !acknowledged);
 
   async function checkDuplicates() {
+    // En la edición solo se consulta lo que cambió respecto de la ficha: un DNI, CUIT, correo o teléfono repetido de
+    // antes no bloquea ni advierte mientras no se toque (igual que la API al guardar).
+    const original = mode === 'edit' ? initialData : undefined;
+    const onlyDigits = (v?: string | null) => (v ?? '').replace(/\D/g, '');
+    const changed = {
+      cuit: !original || onlyDigits(form.cuit) !== onlyDigits(original.cuit),
+      dni: !original || onlyDigits(form.dni).replace(/^0+/, '') !== onlyDigits(original.dni).replace(/^0+/, ''),
+      email: !original || form.email.trim().toLowerCase() !== (original.email ?? '').trim().toLowerCase(),
+      phone: !original || onlyDigits(form.phone) !== onlyDigits(original.phone),
+      phone2: !original || onlyDigits(form.phone2) !== onlyDigits(original.phone2),
+    };
     const query = withoutUndefined({
-      cuit: form.cuit.trim() || undefined,
-      dni: form.dni?.trim() || undefined,
+      cuit: changed.cuit ? form.cuit.trim() || undefined : undefined,
+      dni: changed.dni ? form.dni?.trim() || undefined : undefined,
       personType: form.personType || undefined,
-      email: form.email.trim() || undefined,
-      phone: form.phone.trim() || undefined,
-      phone2: form.phone2.trim() || undefined,
+      email: changed.email ? form.email.trim() || undefined : undefined,
+      phone: changed.phone ? form.phone.trim() || undefined : undefined,
+      phone2: changed.phone2 ? form.phone2.trim() || undefined : undefined,
       excludeId: mode === 'edit' ? personId : undefined,
     });
     // Solo se consulta con datos que alcanzan para comparar (los mismos umbrales que la API).
@@ -178,6 +189,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
         warnings={matches.warnings}
         acknowledged={acknowledged}
         onAcknowledge={setAcknowledged}
+        editing={mode === 'edit'}
       />
       <FormShell.Section title={tForm('personalInfo')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

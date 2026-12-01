@@ -55,6 +55,7 @@ import {
   findContactMatches,
   findCuitOwners,
   findDniOwners,
+  hideOwner,
   identityDniKeys,
   type PersonMatch,
 } from './person-identity';
@@ -244,8 +245,8 @@ export class PersonsService {
     const rest = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
-    await assertDniAvailable(this.prisma.baseClient, tenantId, rest);
-    assertAcknowledged(await findContactMatches(this.prisma.baseClient, tenantId, rest), acknowledgeDuplicates);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest);
+    assertAcknowledged([...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))], acknowledgeDuplicates);
 
     let person;
     try {
@@ -296,15 +297,16 @@ export class PersonsService {
     const input = parseOrThrow(MatchPersonSchema, data, 'Invalid match data');
     const tenantId = this.tenantContext.getTenantId()!;
     const db = this.prisma.baseClient;
-    const blocking = [
-      ...(await findCuitOwners(db, tenantId, input.cuit, input.excludeId)),
-      ...(await findDniOwners(db, tenantId, identityDniKeys(input), input.excludeId)),
-    ];
-    const warnings = await findContactMatches(db, tenantId, input, input.excludeId);
     const readable = await this.canReadDocuments();
+    // Quien no lee documentos no puede excluir una ficha: con `excludeId` elegido a gusto, la respuesta confirmaría de
+    // quién es un DNI o un CUIT. La web no le manda el guardado (le llega enmascarado), así que no pierde nada.
+    const excludeId = readable ? input.excludeId : undefined;
+    const dni = await findDniOwners(db, tenantId, identityDniKeys(input), excludeId, input.cuit);
+    const blocking = [...(await findCuitOwners(db, tenantId, input.cuit, excludeId)), ...dni.blocking];
+    const warnings = [...dni.warnings, ...(await findContactMatches(db, tenantId, input, input.excludeId))];
     return {
-      blocking: readable ? blocking : blocking.map((m) => ({ ...m, personId: null, displayName: null, roles: [] })),
-      warnings,
+      blocking: readable ? blocking : blocking.map(hideOwner),
+      warnings: readable ? warnings : warnings.map((m) => (m.field === 'dni' ? hideOwner(m) : m)),
     };
   }
 
@@ -347,10 +349,13 @@ export class PersonsService {
     const wanted = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
-    await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing);
     // Solo se advierte por el correo o el teléfono que cambia: guardar la ficha con uno compartido de antes no pregunta.
     const contact = changedContact(wanted, existing);
-    assertAcknowledged(await findContactMatches(this.prisma.baseClient, existing.tenantId, contact, id), acknowledgeDuplicates);
+    assertAcknowledged(
+      [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, existing.tenantId, contact, id))],
+      acknowledgeDuplicates,
+    );
     const rest = withoutUnchangedCuit(wanted, existing.cuit);
 
     let updated;

@@ -1790,10 +1790,11 @@
    "blockingHidden": "Another person already has that {field}. Ask an Admin or a Manager to look them up.",
    "viewPerson": "View record",
    "restorePerson": "View record to restore it",
-   "warningsTitle": "Other people have the same email or phone:",
+   "warningsTitle": "Other people have the same email, phone or DNI:",
    "sameField": "same {field}",
    "usePerson": "Use this person",
    "acknowledge": "It is a different person: create it anyway",
+   "acknowledgeEdit": "It is a different person: save anyway",
    "fields": {
     "cuit": "CUIT / CUIL",
     "dni": "DNI",

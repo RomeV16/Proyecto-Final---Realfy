@@ -48,6 +48,8 @@ interface DuplicateNoticeProps {
   onAcknowledge: (checked: boolean) => void;
   /** Si se ofrece, cada coincidencia tiene «Usar esta persona» (por ejemplo, al dar de alta un interesado). */
   onUse?: (personId: string) => void;
+  /** En la edición de una ficha la casilla dice «guardar igual» y no «crearla igual». */
+  editing?: boolean;
 }
 
 /**
@@ -55,7 +57,7 @@ interface DuplicateNoticeProps {
  * otra persona bloquea, con un enlace a su ficha (o a restaurarla); el correo o el teléfono de otra solo advierte, y
  * para seguir hay que marcar que es otra persona.
  */
-export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledge, onUse }: DuplicateNoticeProps) {
+export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledge, onUse, editing }: DuplicateNoticeProps) {
   const t = useTranslations('persons.identity');
   const tRoles = useTranslations('persons.roles');
   if (blocking.length === 0 && warnings.length === 0) return null;
@@ -112,7 +114,7 @@ export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledg
               onChange={(e) => onAcknowledge(e.target.checked)}
               className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-brand-500)]"
             />
-            {t('acknowledge')}
+            {t(editing ? 'acknowledgeEdit' : 'acknowledge')}
           </label>
         </div>
       )}

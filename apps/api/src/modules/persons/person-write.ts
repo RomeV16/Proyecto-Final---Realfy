@@ -133,6 +133,14 @@ export async function hideDocumentOwnerUnlessReadable<T>(run: () => Promise<T>, 
     if (err instanceof ConflictException && message && !(await canReadDocuments())) {
       throw new ConflictException({ error: body!.error, message });
     }
+    // La advertencia por un DNI (mismo DNI con otro CUIL) tampoco dice de quién es a quien no lee documentos.
+    if (err instanceof ConflictException && body?.error === 'PERSON_POSSIBLE_DUPLICATE' && !(await canReadDocuments())) {
+      const warnings = (body as { warnings?: { field?: string }[] }).warnings ?? [];
+      throw new ConflictException({
+        ...body,
+        warnings: warnings.map((w) => (w.field === 'dni' ? { ...w, personId: null, displayName: null, roles: [] } : w)),
+      });
+    }
     throw err;
   }
 }
@@ -161,8 +169,8 @@ export function dropBlindDocumentClears(data: Record<string, unknown>, canReadDo
   return dropped;
 }
 
-/** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. */
-export const MIN_DNI_DIGITS = 6;
+/** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. Igual que la calidad de datos (7 a 8). */
+export const MIN_DNI_DIGITS = 7;
 
 /** Dígitos del DNI que se comparan, o '' si es de relleno (menos de {@link MIN_DNI_DIGITS}). */
 export function comparableDni(dni: string | null | undefined): string {

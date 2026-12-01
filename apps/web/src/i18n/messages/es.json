@@ -1790,10 +1790,11 @@
    "blockingHidden": "Ya hay otra persona con ese {field}. Pedile a un Admin o a un Gerente que la busque.",
    "viewPerson": "Ver ficha",
    "restorePerson": "Ver ficha para restaurarla",
-   "warningsTitle": "Hay personas con el mismo correo o teléfono:",
+   "warningsTitle": "Hay personas con el mismo correo, teléfono o DNI:",
    "sameField": "mismo {field}",
    "usePerson": "Usar esta persona",
    "acknowledge": "Es otra persona: crearla igual",
+   "acknowledgeEdit": "Es otra persona: guardar igual",
    "fields": {
     "cuit": "CUIT / CUIL",
     "dni": "DNI",
