@@ -558,7 +558,7 @@ describe('Enlaces de acceso del personal (e2e)', () => {
     await complete(copy.body.token).expect(200);
     await new Promise((resolve) => setTimeout(resolve, 300));
     const logs = await prisma.baseClient.auditLog.findMany({ where: { tenantId: a.user.tenantId } });
-    const copyRows = logs.filter((l) => JSON.stringify(l.changes ?? {}).includes('invitation-link') || JSON.stringify(l.metadata ?? {}).includes('invitation-link'));
+    const copyRows = logs.filter((l) => JSON.stringify(l.changes ?? {}).includes('invitation-link'));
     expect(copyRows.length).toBeGreaterThanOrEqual(1);
     expect(copyRows.some((l) => l.entityId === inv.body.id || JSON.stringify(l).includes(inv.body.id))).toBe(true);
     const all = JSON.stringify(logs);

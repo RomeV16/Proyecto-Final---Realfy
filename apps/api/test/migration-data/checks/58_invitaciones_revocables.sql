@@ -1,8 +1,8 @@
 -- migracion: 20261201193722_invitaciones_revocables
--- La columna nace vacía: ninguna invitación existente queda revocada, y las tres de la semilla siguen como estaban.
+-- Las filas inv-enl-* las siembra seed-xx-enlaces-de-acceso (después de esta migración) y no cuentan. La columna nace vacía: ninguna invitación existente queda revocada, y las tres de la semilla siguen como estaban.
 SELECT 'invitación revocada por la migración' AS problema, i."id" AS detalle
 FROM "user_invitations" i
-WHERE i."revokedAt" IS NOT NULL
+WHERE i."revokedAt" IS NOT NULL AND i."id" NOT LIKE 'inv-enl-%'
 
 UNION ALL
 SELECT 'invitación de la semilla cambiada', e.id
