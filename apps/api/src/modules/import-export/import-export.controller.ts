@@ -16,6 +16,9 @@ import { Roles } from '../../common/auth/roles.decorator';
 import { ImportValidateRequestSchema, ImportExecuteRequestSchema } from '@realfy/shared';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 
+/** Igual al límite del cuerpo JSON (main.ts): un CSV mayor se rechaza con 413 antes de leerlo entero. */
+export const IMPORT_MAX_FILE_BYTES = 25 * 1024 * 1024;
+
 @Controller()
 export class ImportExportController {
   constructor(
@@ -31,7 +34,7 @@ export class ImportExportController {
    */
   @Roles(...MANAGEMENT_ROLES)
   @Post('import/upload')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: IMPORT_MAX_FILE_BYTES } }))
   async upload(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException({
@@ -108,6 +111,7 @@ export class ImportExportController {
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);
@@ -123,6 +127,7 @@ export class ImportExportController {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);
@@ -140,6 +145,7 @@ export class ImportExportController {
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);
@@ -155,6 +161,7 @@ export class ImportExportController {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);

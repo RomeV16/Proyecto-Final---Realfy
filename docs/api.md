@@ -1197,9 +1197,11 @@ El envío corre cada día a las 09:00 (hora de Buenos Aires). No se da por envia
 
 ## Importación y exportación
 
+Toda descarga generada al vuelo (PDF de liquidaciones, rendiciones, recibos, depósitos, estados de cuenta, cartas de cobranza, reportes, contratos por plantilla, comprobantes, y las exportaciones CSV y Excel) responde con `Cache-Control: no-store`: ni el navegador ni un intermediario las guardan.
+
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| POST | `/import/upload` | Sube el archivo y devuelve las columnas detectadas. Multipart, campo `file`. | Admin, Gerente |
+| POST | `/import/upload` | Sube el archivo y devuelve las columnas detectadas. Multipart, campo `file`, hasta 25 MB (más responde 413). | Admin, Gerente |
 | POST | `/import/validate` | Valida fila por fila con el mapeo de columnas elegido. | Admin, Gerente |
 | POST | `/import/execute` | Confirma la importación de las filas válidas. | Admin, Gerente |
 | POST | `/import/batches` | Importa o ensaya (`dryRun`) un lote JSON de `persons`, `properties`, `contracts`, `services` y `chargeRules` con upsert por `externalRef` (las reglas, por contrato, servicio y fecha). Devuelve el lote con el registro de cada fila. | Admin |

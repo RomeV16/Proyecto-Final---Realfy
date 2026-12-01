@@ -54,6 +54,7 @@ export class ImportBatchController {
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);

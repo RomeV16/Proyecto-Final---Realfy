@@ -49,6 +49,7 @@ export class RenditionsController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="rendicion-${id}.pdf"`,
+      'Cache-Control': 'no-store',
       'Content-Length': pdfBuffer.length,
     });
     res.end(pdfBuffer);

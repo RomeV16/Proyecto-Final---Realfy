@@ -14,6 +14,7 @@ import type {
   IssuerUpdateDto,
   PuntoDeVentaCreateDto,
 } from '@realfy/shared';
+import { maskCuit } from '../../common/logger/redact';
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
@@ -79,7 +80,7 @@ export class IssuersService {
         },
         include: { puntosDeVenta: true },
       });
-      this.logger.log('ArcaIssuer reactivated', { tenantId, issuerId: reactivated.id, cuit: reactivated.cuit });
+      this.logger.log('ArcaIssuer reactivated', { tenantId, issuerId: reactivated.id, cuit: maskCuit(reactivated.cuit) });
       return reactivated;
     }
 
@@ -105,7 +106,7 @@ export class IssuersService {
       include: { puntosDeVenta: true },
     });
 
-    this.logger.log('ArcaIssuer created', { tenantId, issuerId: issuer.id, cuit: issuer.cuit, isSelf });
+    this.logger.log('ArcaIssuer created', { tenantId, issuerId: issuer.id, cuit: maskCuit(issuer.cuit), isSelf });
 
     return issuer;
   }

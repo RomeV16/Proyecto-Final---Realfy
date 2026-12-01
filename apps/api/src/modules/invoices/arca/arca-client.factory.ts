@@ -7,6 +7,7 @@ import { Wsfev1Client } from './wsfev1-client';
 import { certificateMissing, resolveEnvironment } from './arca-environment';
 import type { ArcaEnvironmentName } from './arca-environment';
 import type { WsfevAuthorizedVoucher } from './wsfev1-client';
+import { maskCuit } from '../../../common/logger/redact';
 
 /**
  * ElectronicBilling-compatible binding shape.
@@ -139,7 +140,7 @@ export class ArcaClientFactory {
         expiresAt: now + TTL_MS,
       };
       this.cache.set(cacheKey, { client: mockClient, lastUsed: now });
-      this.logger.debug('Mock client created (ARCA_MOCK=1)', { tenantId, issuerId, mockCuit });
+      this.logger.debug('Mock client created (ARCA_MOCK=1)', { tenantId, issuerId, mockCuit: maskCuit(mockCuit) });
       return mockClient;
     }
 
@@ -200,7 +201,7 @@ export class ArcaClientFactory {
     this.logger.debug('WSFEv1 client binding created', {
       tenantId,
       issuerId,
-      issuerCuit: issuer.cuit,
+      issuerCuit: maskCuit(issuer.cuit),
       isProduction: cert.isProduction,
     });
 

@@ -214,6 +214,7 @@ export class LiquidacionesController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="liquidacion-${id}.pdf"`,
+      'Cache-Control': 'no-store',
       'Content-Length': pdfBuffer.length,
     });
     res.end(pdfBuffer);

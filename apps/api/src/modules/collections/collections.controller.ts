@@ -86,6 +86,7 @@ export class CollectionsController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${filename}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);
