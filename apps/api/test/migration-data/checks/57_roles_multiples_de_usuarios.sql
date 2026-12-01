@@ -1,4 +1,4 @@
--- migracion: 20261130231510_roles_multiples_de_usuarios
+-- migracion: 20261130235500_roles_multiples_de_usuarios
 -- Cada usuario y cada invitación quedan con `roles = [role]` (el rol que tenían), sin tocar `role`, y existen el CHECK
 -- de al menos un rol y los disparadores que mantienen las dos columnas.
 SELECT 'usuario sin sus roles' AS problema, u."id" AS detalle
