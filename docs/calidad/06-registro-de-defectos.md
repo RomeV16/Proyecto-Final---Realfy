@@ -505,6 +505,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
+| DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
 
 ---
 
@@ -6748,3 +6749,28 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** las tres pruebas arman sus fechas desde `todayInAR()`: el convenio y el contrato empiezan el 1 del mes siguiente y la liquidación es la del mes de hoy en Buenos Aires.
 - **Prueba de regresión:** las mismas pruebas.
 - **Evidencia rojo/verde:** rojo en la ejecución 46540010777; verde en local a las 0:20 UTC del 1 de diciembre, dentro de la franja en que fallaban (1 dic).
+
+## DEF-679 — Un reporte programado creado de noche saltea un día, una semana o un mes
+
+- **Requisito afectado:** reportes programados.
+- **Origen:** barrido del «hoy» en UTC en la API tras DEF-678.
+- **Casos que lo detectan:** CP-3765.
+- **Severidad:** baja (el proceso diario corre a las 9 de Buenos Aires; afecta el alta y la edición de un envío de 21 a 24).
+- **Resultado obtenido:** un envío mensual creado el 30/11 a las 22 quedaba para el 1/1 (salteaba diciembre); el diario, para pasado mañana.
+- **Causa raíz:** `computeNextRunAt` contaba «mañana», «el lunes» y «el mes siguiente» desde el día UTC del instante.
+- **Corrección:** cuenta desde `todayInAR(now)`.
+- **Prueba de regresión:** CP-3765.
+- **Evidencia rojo/verde:** CP-3765 falló contra el código anterior (mensual el 2027-01-01) y pasa con la corrección. Ejecutado en local (1 dic).
+
+### Barrido de pruebas que dependen de la fecha (1 dic)
+
+Las suites unitarias de la API y las de la web se corrieron con `Date` fijo (solo `Date`; los temporizadores, reales) en el 01/01/2027 01:00 UTC y el 01/02/2027 01:00 UTC, y las sospechosas además el 15/12 y el 21/12. Se corrigieron las que iban a romper antes de fin de enero, todas por la prueba y no por el código:
+
+- `emission.legacy.spec.ts` (CP-2773): el comprobante de ARCA del 29/11 quedaba fuera de la ventana de 10 días desde el 10/12; ahora su fecha es la de hoy.
+- `contract-renewal.spec.ts` y `liquidaciones-alquiler.spec.ts` (CP-2407): desde el 01/01/2027 la renovación ya rige y el informe suma enero; el reloj queda fijo en diciembre.
+- `ajuste-del-mes-en-la-liquidacion.e2e-spec.ts` (CP-1269, CP-1270) y `alquiler-conforme-al-contrato.e2e-spec.ts` (CP-2401, CP-2408, CP-2404): la emitida de diciembre vencía el 10/12 y desde el 16/12 enero llevaba su multa; ahora vence dentro de 30 días.
+- `ajuste-masivo.e2e-spec.ts` (CP-291, CP-1201): desde el 01/01/2027 vence un cuarto ajuste, y de 0 a 3 UTC del día 1 la prueba contaba los vencidos al instante; ahora los cuenta hasta el fin del día de Buenos Aires, como el barrido.
+- `ocupacion-operaciones.e2e-spec.ts` (CP-3456): el contrato siguiente «por empezar» empezaba el 15/01/2027; ahora, dentro de 45 días.
+
+Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis pruebas de la web (que fijan su propio reloj o esperan temporizadores) aparecen también con la fecha de hoy: son del reloj falso del barrido, no de la fecha.
+
