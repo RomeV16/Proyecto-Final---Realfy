@@ -416,7 +416,10 @@ o se quitan en el detalle (`/persons/[id]`).
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
 apuntar a una propiedad o a un contrato concreto: el mismo registro puede ser
-titular de una propiedad e inquilino de otra. Eliminar una persona (o un proveedor)
+titular de una propiedad e inquilino de otra. Quitar un rol no borra la asignación:
+queda guardada con quién y cuándo, y volver a asignarle el rol la recupera. Los
+contratos donde la persona ya figura no cambian; para sumarla a uno nuevo como
+inquilina o garante tiene que volver a tener el rol. Eliminar una persona (o un proveedor)
 es de Admin y Gerente: el registro no se borra, pero deja de listarse y de poder
 usarse en contratos, ventas, tickets, titularidades, servicios e importaciones. La
 baja se bloquea con un aviso si la persona es parte de un contrato Activo, Vencido o
@@ -447,7 +450,11 @@ predeterminada, y siempre tiene que haber una por moneda: para dejar otra como
 predeterminada se usa *Hacer predeterminada*, y no se puede soltar ni eliminar la
 predeterminada mientras haya otras de la misma moneda (el sistema avisa con el
 motivo). La moneda de una cuenta no se cambia: se crea otra. Eliminar pide
-confirmación.
+confirmación. La cuenta eliminada no se borra: queda guardada con quién y cuándo, deja
+de ofrecerse para cobrar y los contratos que ya la tenían la siguen mostrando con la
+marca *(eliminada)*. La cuenta donde cobra un locador de un contrato abierto no se puede
+eliminar: primero se le elige otra cuenta al locador en ese contrato (el aviso enlaza los
+contratos).
 
 **Poderes.** En *Poderes* se ven los poderes que la persona otorgó, que se
 editan o se revocan, y los que ejerce como apoderada, que son de solo lectura.
@@ -457,6 +464,8 @@ conjunta: firman todos los que comparten la misma clave de grupo), a qué aplica
 (general, un contrato o una propiedad), la vigencia y el enlace al documento del
 poder. Una persona no puede darse poder a sí misma. Un poder de cobro que un
 locador usa para que cobre su apoderado no se puede revocar mientras esté en uso.
+Un poder revocado no se borra: queda guardado con quién y cuándo, sale de la lista y ya
+no sirve para que alguien cobre en nombre de otro.
 
 **Contratos como locador.** Lista los contratos en los que la persona alquila y
 cobra, con su porcentaje de cobro, quién cobra y la vigencia, con enlace a cada

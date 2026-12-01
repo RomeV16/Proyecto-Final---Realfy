@@ -502,6 +502,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
 | DEF-653 | «Dar de baja» un servicio o una categoría y eliminarlos son lo mismo: no hay forma de eliminar, ni de saber quién y cuándo | Media | — | CP-3617, CP-3618, CP-3619 | — | Corregido (1 dic) |
 | DEF-654 | Eliminar un punto de venta impide anular o acreditar lo emitido con él, y su reintento | Alta | facturación | CP-3623, CP-3624, CP-3625 | — | Corregido (1 dic) |
+| DEF-665 | Quitar una cuenta bancaria, revocar un poder o quitar un rol los borra en duro (también los repetidos de una unión de personas): no queda la fila ni quién y cuándo | Media | — | CP-3700, CP-3703, CP-3704, CP-3707, CP-3708 | — | Corregido (1 dic) |
+| DEF-666 | Quitar la cuenta de cobro de un locador de un contrato abierto la dejaba al locador sin cuenta, sin aviso (la clave foránea la ponía en nulo) | Alta | — | CP-3701 | — | Corregido (1 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -6747,6 +6749,30 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `SET LOCAL lock_timeout = '5s'` antes de pedir el cerrojo, plazos explícitos (`maxWait` 5 s, `timeout` 15 s) y 409 `TEAM_CHANGE_BUSY` ante un 55P03 o un P2028 (ADR-0025).
 - **Prueba de regresión:** CP-3547.
 - **Evidencia rojo/verde:** las pruebas se escribieron antes del código; la unitaria no puede pasar sin el `SET LOCAL` y los plazos explícitos, y la e2e, sin `lock_timeout`, queda a merced del plazo por defecto de la transacción (P2028, 500). Pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-665 — Quitar una cuenta, un poder o un rol los borra en duro
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 6 (datos de persona).
+- **Casos que lo detectan:** CP-3700, CP-3703, CP-3704, CP-3707, CP-3708.
+- **Severidad:** media.
+- **Resultado obtenido:** `DELETE /persons/:id/bank-accounts/:accountId`, `/powers/:powerId` y `/roles/:roleId`, la baja del perfil de proveedor (rol Proveedor) y la unión de personas (roles y cuentas repetidos) borraban la fila. No quedaba quién ni cuándo, y un rol quitado y vuelto a asignar era otra fila.
+- **Causa raíz:** los modelos no estaban en la lista de eliminación lógica.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261201001408_eliminacion_logica_cuentas_poderes_y_roles`, sin relleno); los tres modelos en la lista y sus rutas en `soft`; `ensureRole` reactiva el rol quitado con su `upsert`; la unión marca los repetidos y sus reglas de repetidos leen también las filas eliminadas (un rol quitado de la conservada vuelve con los datos del vivo de la unida).
+- **Prueba de regresión:** CP-3700 a CP-3710.
+- **Evidencia rojo/verde:** 8 de los 9 casos e2e fallaron contra la rama anterior (la fila no existía o no tenía las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección; CP-3705 pasaba antes y fija que los contratos no cambian. Ejecutado en local (1 dic).
+
+## DEF-666 — Quitar la cuenta de cobro de un locador de un contrato abierto lo dejaba sin cuenta
+
+- **Requisito afectado:** pago al locador; ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 6 (datos de persona).
+- **Casos que lo detectan:** CP-3701.
+- **Severidad:** alta (dinero).
+- **Resultado obtenido:** la cuenta se borraba y la clave foránea (`onDelete: SetNull`) dejaba al locador del contrato vigente sin cuenta de cobro, sin aviso; con la eliminación lógica sin control, el locador seguiría cobrando en una cuenta quitada.
+- **Causa raíz:** quitar una cuenta no miraba si era la cuenta de cobro de un locador vigente.
+- **Corrección:** 409 `BANK_ACCOUNT_IN_USE` (con los contratos en `items`) si un locador vigente (sin fin o con fin futuro) de un contrato abierto cobra en ella; con el contrato cerrado se quita y el locador la sigue mostrando marcada. Una cuenta quitada no se puede elegir para un locador.
+- **Prueba de regresión:** CP-3701, CP-3709.
+- **Evidencia rojo/verde:** CP-3701 falló contra la rama anterior (la quita respondía 200) y pasa con la corrección. Ejecutado en local (1 dic).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
