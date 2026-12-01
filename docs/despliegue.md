@@ -1043,6 +1043,30 @@ plataforma, evitando el problema de CORS y de cookies entre dominios.
 El servicio web no declara punto de salud, así que la plataforma se limita a
 verificar que el puerto responda.
 
+### Política de contenido (CSP)
+
+El middleware de la web agrega a cada respuesta la política de contenido con un
+nonce por pedido. Hoy va en modo de solo reporte
+(`Content-Security-Policy-Report-Only`): no bloquea nada, y las violaciones llegan
+a `POST /csp-report`, que escribe en el registro de la web una línea
+`csp report directiva=<d> bloqueado=<destino> pagina=<ruta>` (sin consulta,
+fragmento ni muestra de código; hasta 8 KB y 30 informes por minuto y por
+origen). `next.config.ts` fija además `X-Content-Type-Options`, `Referrer-Policy`
+y `Permissions-Policy`.
+
+| Variable | Cuándo se aplica | Valor |
+|---|---|---|
+| `CSP_MODE` | Ejecución | `report-only` (por defecto), `enforce` o `off`. |
+| `PUBLIC_MEDIA_BASE_URL` | Ejecución | Origen público de los medios (imágenes y archivos); se permite en `img-src`, `connect-src` y `frame-src`. |
+| `CSP_EXTRA_IMG_SRC`, `CSP_EXTRA_CONNECT_SRC` | Ejecución | Orígenes adicionales separados por coma, si el reporte muestra uno legítimo. |
+
+El origen de la API sale de `NEXT_PUBLIC_API_URL` (si es relativa, `'self'` alcanza).
+Las páginas prerenderizadas no reciben el nonce en sus scripts propios y pueden
+aparecer en el reporte. Para pasar a vigor: una semana sin violaciones legítimas
+en el registro de la web, agregar a las variables los orígenes que falten y
+fijar `CSP_MODE=enforce` en el servicio `web` (reinicio, sin reconstruir).
+Volver atrás es `CSP_MODE=report-only`.
+
 ### Dominio propio del micrositio
 
 El micrositio de cada inmobiliaria se sirve siempre por `/es/p/<slug>`. Para

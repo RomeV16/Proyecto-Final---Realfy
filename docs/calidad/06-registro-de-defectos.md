@@ -7190,3 +7190,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** NFKC antes de todo; se quitan el prefijo `DNI`, `LE` o `LC` y los espacios, puntos y guiones entre dígitos; lo mismo para CUIT, CBU y alias.
 - **Prueba de regresión:** CP-3924.
 - **Evidencia rojo/verde:** el núcleo todavía no está en `main`; verde en local (1 dic).
+
+## DEF-765 — La web no enviaba ninguna política de contenido ni encabezados de seguridad
+
+- **Requisito afectado:** endurecimiento de la web ante inyección de scripts, clickjacking y filtración de direcciones.
+- **Origen:** revisión de seguridad de documentos, punto H4.
+- **Casos que lo detectan:** CP-4320, CP-4323, CP-4325, CP-4327, CP-4328.
+- **Severidad:** media.
+- **Resultado obtenido:** las respuestas de la web no llevaban `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy` ni `Permissions-Policy`, y cualquier sitio podía enmarcarla.
+- **Causa raíz:** el middleware solo resolvía idioma y sesión, y `next.config.ts` no declaraba encabezados.
+- **Corrección:** el middleware agrega `Content-Security-Policy-Report-Only` con un nonce por pedido (`CSP_MODE=enforce` la pone en vigor) y `/csp-report` recibe y registra las violaciones; `next.config.ts` fija los tres encabezados restantes.
+- **Prueba de regresión:** CP-4320 a CP-4329.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic), con `next build` y un servidor de producción local que respondió los encabezados y el nonce en los scripts.
