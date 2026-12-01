@@ -361,7 +361,7 @@ describe('Enlaces de acceso del personal (e2e)', () => {
 
     it('CP-4136 — la migración cancela la cola vieja de invitaciones (Pendiente o Bloqueada) y no toca lo demás ni lo enviado', async () => {
       const a = await admin('migra');
-      const sql = readFileSync(join(__dirname, '../../prisma/migrations/20261201160500_enlaces_de_acceso/migration.sql'), 'utf8');
+      const sql = readFileSync(join(__dirname, '../../prisma/migrations/20261201193822_enlaces_de_acceso/migration.sql'), 'utf8');
       const statement = /UPDATE "message_outbox"[\s\S]*?;/.exec(sql)![0];
       const base = { tenantId: a.user.tenantId, channel: 'Email', to: 'x@migra.test', scheduledAt: new Date(), relatedType: 'UserInvitation', relatedId: 'inv-vieja' } as const;
       const mk = (key: string, extra: Record<string, unknown>) =>

@@ -1,4 +1,4 @@
--- migracion: 20261201001424_invitaciones_revocables
+-- migracion: 20261201193722_invitaciones_revocables
 -- La columna nace vacía: ninguna invitación existente queda revocada, y las tres de la semilla siguen como estaban.
 SELECT 'invitación revocada por la migración' AS problema, i."id" AS detalle
 FROM "user_invitations" i
