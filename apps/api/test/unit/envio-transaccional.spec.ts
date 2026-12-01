@@ -2,13 +2,13 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 /**
- * CP-3657: el correo transaccional (sale aunque `MESSAGING_MODE=off`) tiene una sola puerta. Solo la invitación al
- * equipo puede encolarlo; cualquier otro uso de `enqueueTransactional` hace fallar esta prueba hasta que alguien lo
+ * CP-3657: el correo transaccional (sale aunque `MESSAGING_MODE=off`) tiene una sola puerta. Solo el servicio de enlaces
+ * de acceso puede encolarlo; cualquier otro uso de `enqueueTransactional` hace fallar esta prueba hasta que alguien lo
  * revise, porque un mensaje mal declarado le llegaría a un cliente real del piloto con el envío apagado.
  */
 const SRC = join(__dirname, '..', '..', 'src');
 const ALLOWED: Record<string, string> = {
-  'modules/users/users.service.ts': 'invitación al equipo (plantilla user_invitation)',
+  'common/access/access-links.service.ts': 'enlaces de acceso (plantilla user_invitation)',
 };
 
 function sources(dir: string): string[] {
@@ -20,7 +20,7 @@ function sources(dir: string): string[] {
 }
 
 describe('Correo transaccional con una sola puerta (CP-3657)', () => {
-  it('CP-3657 — solo la invitación al equipo llama a `enqueueTransactional`', () => {
+  it('CP-3657 — solo el servicio de enlaces de acceso llama a `enqueueTransactional`', () => {
     const callers = sources(SRC)
       .filter((f) => /\.enqueueTransactional\s*\(/.test(readFileSync(f, 'utf8')))
       .map((f) => relative(SRC, f))

@@ -92,13 +92,14 @@ describe('Invitation Flow (e2e)', () => {
     });
 
     // Create invitation directly with expired date
-    const invitation = await prisma.baseClient.userInvitation.create({
+    const invitation = await prisma.baseClient.accessLink.create({
       data: {
         email: 'expired@test.com',
-        role: 'Lectura',
+        purpose: 'StaffInvitation',
+        roles: ['Lectura'],
         tenantId: admin.user.tenantId,
-        invitedByUserId: admin.user.id,
-        token: hashToken('expired-token-123'),
+        createdById: admin.user.id,
+        tokenHash: hashToken('expired-token-123'),
         expiresAt: new Date('2020-01-01'), // expired
       },
     });
@@ -113,7 +114,7 @@ describe('Invitation Flow (e2e)', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('INVITATION_EXPIRED');
+    expect(res.body.error).toBe('ACCESS_LINK_EXPIRED');
   });
 
   it('Cannot accept an already-accepted invitation', async () => {
@@ -153,7 +154,7 @@ describe('Invitation Flow (e2e)', () => {
       });
 
     expect(secondRes.status).toBe(400);
-    expect(secondRes.body.error).toBe('INVITATION_ALREADY_ACCEPTED');
+    expect(secondRes.body.error).toBe('ACCESS_LINK_USED');
   });
 
   it('Cannot accept with invalid token', async () => {
@@ -167,7 +168,7 @@ describe('Invitation Flow (e2e)', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('INVITATION_NOT_FOUND');
+    expect(res.body.error).toBe('ACCESS_LINK_INVALID');
   });
 
   it('Refresh token rotation: login → refresh → old token rejected → new works', async () => {

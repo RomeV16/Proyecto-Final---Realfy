@@ -201,6 +201,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   await db.arcaCertificate.deleteMany();
   await db.reportSchedule.deleteMany();
   await db.auditLog.deleteMany();
+  await db.accessLink.deleteMany();
   await db.userInvitation.deleteMany();
   await db.passwordResetToken.deleteMany();
   await db.refreshToken.deleteMany();

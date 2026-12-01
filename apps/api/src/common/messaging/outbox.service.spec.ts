@@ -148,9 +148,9 @@ describe('OutboxService: invitaciones transaccionales (CP-3655)', () => {
     templateKey: 'user_invitation' as const,
     vars: { link: 'https://app.example/auth/accept-invitation#t=tok' },
     to: 'nueva@example.com',
-    relatedType: 'UserInvitation',
+    relatedType: 'AccessLink',
     relatedId: 'inv-1',
-    idempotencyKey: 'UserInvitation:inv-1:abcdef0123456789',
+    idempotencyKey: 'AccessLink:inv-1:abcdef0123456789',
   };
 
   it('CP-3655 — `enqueue` rechaza una plantilla transaccional: solo entra por `enqueueTransactional`', async () => {

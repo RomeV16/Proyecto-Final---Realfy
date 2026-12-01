@@ -14,8 +14,8 @@ import type { MessageVars } from './message-templates';
 import { includeDeleted } from '../prisma/soft-delete';
 import { assertNotDeleted } from '../errors/assert-active';
 
-/** El documento al que pertenece un mensaje transaccional: la invitación al equipo. */
-export const TRANSACTIONAL_RELATED_TYPE = 'UserInvitation';
+/** El documento al que pertenece un mensaje transaccional: el enlace de acceso (`AccessLink`). */
+export const TRANSACTIONAL_RELATED_TYPE = 'AccessLink';
 
 export interface EnqueueInput {
   channel: MessageChannel;

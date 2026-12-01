@@ -108,7 +108,25 @@ export class UsersController {
     return this.usersService.revokeInvitation(id);
   }
 
-  /** POST /users/:id/invitation/resend — `:id` es el de la invitación pendiente. Admin only. */
+  /** POST /users/invitations/:id/resend — rota el token y manda el correo de nuevo. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('invitation-resend')
+  @Post('invitations/:id/resend')
+  @HttpCode(200)
+  async resendInvitationById(@Param('id') id: string) {
+    return this.usersService.resendInvitation(id);
+  }
+
+  /** POST /users/invitations/:id/link — «Copiar enlace»: rota sin mandar y devuelve el enlace una vez. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('invitation-link')
+  @Post('invitations/:id/link')
+  @HttpCode(200)
+  async invitationLink(@Param('id') id: string) {
+    return this.usersService.copyInvitationLink(id);
+  }
+
+  /** POST /users/:id/invitation/resend (alias de `invitations/:id/resend`) — `:id` es el de la invitación pendiente. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('invitation-resend')
   @Post(':id/invitation/resend')

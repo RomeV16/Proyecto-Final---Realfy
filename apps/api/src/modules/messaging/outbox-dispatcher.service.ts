@@ -162,18 +162,18 @@ export class OutboxDispatcherService extends CronBaseService {
   }
 
   /**
-   * El enlace de una invitación al equipo sigue sirviendo: la invitación existe, no se aceptó, no se revocó, no venció
-   * y el mensaje es el de su último token (la clave del mensaje lleva el comienzo del hash; un reenvío lo rota).
+   * El enlace de acceso sigue sirviendo: existe, no se usó, no se revocó, no venció y el mensaje es el de su último
+   * token (la clave del mensaje lleva el comienzo del hash; una rotación lo cambia).
    */
   private async linkStillValid(message: any, now: Date): Promise<boolean> {
-    if (message.relatedType !== 'UserInvitation' || !message.relatedId) return false;
-    const invitation = await this.prisma.client.userInvitation.findFirst({
+    if (message.relatedType !== 'AccessLink' || !message.relatedId) return false;
+    const link = await this.prisma.client.accessLink.findFirst({
       where: { id: message.relatedId },
-      select: { id: true, token: true, acceptedAt: true, revokedAt: true, expiresAt: true },
+      select: { id: true, tokenHash: true, usedAt: true, revokedAt: true, expiresAt: true },
     });
-    if (!invitation || invitation.acceptedAt || invitation.revokedAt) return false;
-    if (new Date(invitation.expiresAt).getTime() <= now.getTime()) return false;
-    return String(message.idempotencyKey ?? '').endsWith(`:${String(invitation.token).slice(0, 16)}`);
+    if (!link || link.usedAt || link.revokedAt) return false;
+    if (new Date(link.expiresAt).getTime() <= now.getTime()) return false;
+    return String(message.idempotencyKey ?? '').endsWith(`:${String(link.tokenHash).slice(0, 16)}`);
   }
 
   /** Destinatarios eliminados entre los mensajes de la tanda, en una sola consulta. */

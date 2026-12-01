@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AcceptInvitationFormSchema, type AuthResponse } from '@realfy/shared';
+import { AcceptInvitationFormSchema, type AccessInspection, type AuthResponse } from '@realfy/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, setStoredUser } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -14,15 +15,33 @@ import { PasswordFields } from './password-fields';
 
 const INITIAL = { firstName: '', lastName: '', password: '', confirmPassword: '' };
 
-/** Pantalla pública a la que llega quien recibió el enlace de invitación. */
-export function AcceptInvitationForm({ token }: { token: string | null }) {
-  const t = useTranslations('auth.acceptInvitation');
+type Inspection = { state: 'loading' } | { state: 'ready'; data: AccessInspection } | { state: 'failed'; error: unknown };
+
+/**
+ * Página común de activación de un enlace de acceso. Lee para quién es el enlace (`/access/inspect`), pide la
+ * contraseña (y el nombre) y activa (`/access/complete`), que además abre la sesión. Hoy sirve a la invitación del
+ * equipo; el portal del inquilino y del titular usarán la misma pantalla.
+ */
+export function ActivateForm({ token }: { token: string | null }) {
+  const t = useTranslations('auth.activate');
   const router = useRouter();
-  const { values, set, errors, formError, setFormError, submitting, submit } = useZodForm({
+  const [inspection, setInspection] = useState<Inspection>({ state: 'loading' });
+  const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: AcceptInvitationFormSchema,
     initialValues: INITIAL,
     translate: useSchemaMessages(),
   });
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    void apiClient<AccessInspection>('/access/inspect', { method: 'POST', body: JSON.stringify({ token }) })
+      .then((data) => !cancelled && setInspection({ state: 'ready', data }))
+      .catch((error: unknown) => !cancelled && setInspection({ state: 'failed', error }));
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   if (!token) {
     return (
@@ -33,8 +52,27 @@ export function AcceptInvitationForm({ token }: { token: string | null }) {
     );
   }
 
+  if (inspection.state === 'loading') {
+    return (
+      <div className="flex items-center gap-3 text-sm text-[var(--color-muted)]" role="status">
+        <Spinner className="w-4 h-4" />
+        {t('loading')}
+      </div>
+    );
+  }
+
+  if (inspection.state === 'failed') {
+    return (
+      <div className="space-y-5">
+        <h1 className="h1">{t('title')}</h1>
+        <ErrorNotice error={inspection.error} fallback={t('error')} />
+        <p className="text-sm text-[var(--color-muted)]">{t('askNew')}</p>
+      </div>
+    );
+  }
+
   const handleSubmit = submit(async (data) => {
-    const created = await apiClient<{ email: string }>('/users/accept-invitation', {
+    const session = await apiClient<AuthResponse>('/access/complete', {
       method: 'POST',
       body: JSON.stringify({
         token,
@@ -43,24 +81,17 @@ export function AcceptInvitationForm({ token }: { token: string | null }) {
         lastName: data.lastName,
       }),
     });
-    try {
-      const session = await apiClient<AuthResponse>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: created.email, password: data.password }),
-      });
-      setStoredUser(session.user);
-      router.push('/');
-    } catch {
-      // La cuenta ya existe: solo falló el ingreso automático.
-      setFormError(t('loginFailed'));
-    }
+    setStoredUser(session.user);
+    router.push('/');
   });
 
   return (
     <div>
       <div className="mb-9">
         <h1 className="h1">{t('title')}</h1>
-        <p className="lead mt-3 text-base">{t('subtitle')}</p>
+        <p className="lead mt-3 text-base">
+          {t('intro', { agency: inspection.data.agencyName, email: inspection.data.emailMasked })}
+        </p>
       </div>
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         {formError != null && (

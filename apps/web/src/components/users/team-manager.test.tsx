@@ -59,7 +59,7 @@ const LINK = {
   email: 'nuevo@example.test',
   expiresAt: '2026-12-31T15:00:00.000Z',
   token: 'tok',
-  link: 'https://app.example.test/auth/accept-invitation#t=tok',
+  link: 'https://app.example.test/activar#t=tok',
   emailQueued: false,
 };
 
@@ -161,13 +161,15 @@ describe('TeamManager', () => {
     expect(toast.success).toHaveBeenCalledWith('Invitación creada');
   });
 
-  it('copia el enlace y avisa si el portapapeles falla', async () => {
-    mockApi({ 'POST /users/i1/invitation/resend': () => ({ ...LINK, emailQueued: true }) });
+  it('«Copiar enlace» de una invitación pendiente rota el enlace sin mandar correo y lo muestra una sola vez; copia y avisa si el portapapeles falla', async () => {
+    mockApi({ 'POST /users/invitations/i1/link': () => LINK });
     const { user, table } = await setup();
     const row = table().getByText('nuevo@example.test').closest('tr')!;
-    await user.click(within(row).getByRole('button', { name: 'Reenviar invitación' }));
+    await user.click(within(row).getByRole('button', { name: 'Copiar enlace' }));
     const share = await screen.findByRole('dialog');
-    expect(await within(share).findByText('También quedó en la cola de envío por correo: el estado se ve en Mensajería.')).toBeInTheDocument();
+    expect(await within(share).findByText(/reemplaza al anterior/)).toBeInTheDocument();
+    expect(within(share).getByLabelText('Enlace')).toHaveValue(LINK.link);
+    expect(apiClient.mock.calls.some(([p]) => p === '/users/i1/invitation/resend')).toBe(false);
 
     await user.click(within(share).getByRole('button', { name: 'Copiar enlace' }));
     expect(await navigator.clipboard.readText()).toBe(LINK.link);
@@ -179,6 +181,34 @@ describe('TeamManager', () => {
 
     await user.click(within(share).getByRole('button', { name: 'Listo' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('reenviar con el correo en camino no muestra el enlace (la API no lo manda): solo avisa; sin correo, lo muestra', async () => {
+    const { token: _t, link: _l, ...WITHOUT } = LINK;
+    mockApi({ 'POST /users/invitations/i1/resend': () => ({ ...WITHOUT, emailQueued: true }) });
+    const { user, table } = await setup();
+    const row = table().getByText('nuevo@example.test').closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Reenviar invitación' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Invitación enviada por correo a nuevo@example.test'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    mockApi({ 'POST /users/invitations/i1/resend': () => LINK });
+    await user.click(within(row).getByRole('button', { name: 'Reenviar invitación' }));
+    const share = await screen.findByRole('dialog');
+    expect(within(share).getByLabelText('Enlace')).toHaveValue(LINK.link);
+    expect(within(share).getByText(/no envía correos/)).toBeInTheDocument();
+  });
+
+  it('crear una invitación cuyo correo salió no muestra el enlace: avisa por correo', async () => {
+    const { token: _t, link: _l, ...WITHOUT } = LINK;
+    mockApi({ 'POST /users/invite': () => ({ ...WITHOUT, emailQueued: true }) });
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Invitar usuario' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Correo electrónico/), 'nuevo@example.test');
+    await user.click(within(dialog).getByRole('button', { name: 'Crear invitación' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Invitación enviada por correo a nuevo@example.test'));
+    expect(screen.queryByLabelText('Enlace')).not.toBeInTheDocument();
   });
 
   it('muestra los errores de invitar según el código', async () => {

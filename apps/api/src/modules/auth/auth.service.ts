@@ -225,6 +225,29 @@ export class AuthService {
   }
 
   /**
+   * Abre la sesión de un usuario recién activado (el enlace de acceso lo identificó: no hay contraseña que comparar).
+   */
+  async startSession(userId: string): Promise<{ user: any; tokens: AuthTokens }> {
+    const user = await this.prisma.baseClient.user.update({
+      where: { id: userId },
+      data: { lastLoginAt: new Date() },
+    });
+    const tokens = await this.generateTokens(user.id, user.tenantId, user.roles);
+    this.logger.log(`Session started from an access link: userId=${user.id} tenantId=${user.tenantId}`);
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        ...staffRoles(user.roles),
+        tenantId: user.tenantId,
+      },
+      tokens,
+    };
+  }
+
+  /**
    * Refresh tokens. Rotates the refresh token — old one is revoked.
    */
   async refreshToken(token: string): Promise<AuthTokens> {

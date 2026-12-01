@@ -1,6 +1,7 @@
 // Enums
 export {
   UserRole,
+  AccessLinkPurpose,
   TenantTier,
   Currency,
   AuditAction,
@@ -120,6 +121,7 @@ export {
   InviteUserSchema,
   UpdateUserSchema,
   AcceptInvitationSchema,
+  CompleteAccessSchema,
   ChangePasswordSchema,
   PasswordResetRequestSchema,
   PasswordResetConfirmSchema,
@@ -137,6 +139,8 @@ export type {
   UserStatus,
   TeamMember,
   ShareableLink,
+  AccessInspection,
+  InvitationLink,
 } from './schemas/user.schema';
 
 // Roles del equipo: rol principal y unión de permisos

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { AccessController } from '../../src/modules/access/access.controller';
 import { AuthController } from '../../src/modules/auth/auth.controller';
 import { UsersController } from '../../src/modules/users/users.controller';
 import { PortalAuthController } from '../../src/modules/portal-auth/portal-auth.controller';
@@ -30,6 +31,8 @@ describe('Límite de intentos en los endpoints con credenciales', () => {
     ['pedido de recupero', AuthController, 'requestPasswordReset'],
     ['confirmación de recupero', AuthController, 'confirmPasswordReset'],
     ['aceptar invitación', UsersController, 'acceptInvitation'],
+    ['CP-4032 — ver para quién es un enlace de acceso', AccessController, 'inspect'],
+    ['CP-4032 — activar un enlace de acceso', AccessController, 'complete'],
     ['ingreso del portal', PortalAuthController, 'login'],
     ['definir la contraseña del portal', PortalAuthController, 'setPassword'],
   ])('%s: 5 intentos por minuto', (_label, controller, method) => {

@@ -14,6 +14,8 @@ const REDACTED_FIELDS = new Set([
   'currentPassword',
   'newPassword',
   'secret',
+  // El enlace de acceso lleva el token en el fragmento: nunca queda en la bitácora.
+  'link',
   // Certificado de ARCA: la clave privada nunca queda en la bitácora.
   'keyPem',
   'certPem',
