@@ -474,14 +474,15 @@ export class DashboardService {
     // describe el pasado: proyecta hacia atrás la foto de hoy, y una propiedad
     // alquilada esta semana apareceria como ocupada todos los meses anteriores.
     const results = await Promise.all(
-      months.map(async ({ label, eom }) => {
+      months.map(async ({ label, eom, eomInstant }) => {
         const [conContrato, enCartera] = await Promise.all([
           (this.prisma.client as any).contract.findMany({
             where: {
               tenantId,
               startDate: { lte: eom },
               OR: [
-                { closedAt: { gte: eom } },
+                // `closedAt` es el instante en que se cerró: se compara con el fin del mes en Buenos Aires.
+                { closedAt: { gte: eomInstant } },
                 { closedAt: null, actualEndDate: { gte: eom } },
                 { closedAt: null, actualEndDate: null, endDate: { gte: eom } },
                 // Rescindido con las llaves todavía afuera: sigue ocupando la propiedad.
@@ -496,7 +497,7 @@ export class DashboardService {
               tenantId,
               operationType: 'Alquiler',
               state: { not: 'Archivado' },
-              createdAt: { lte: eom },
+              createdAt: { lte: eomInstant },
             },
             select: { propertyId: true },
             distinct: ['propertyId'],
