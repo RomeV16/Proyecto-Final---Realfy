@@ -93,16 +93,24 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
   }),
 
-  // Catálogos y configuración
-  ...pending('isActive=false', 5, {
-    'DELETE /services/:id': 'Service',
-    'DELETE /ticket-categories/:id': 'TicketCategory',
-    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
-  }),
-  ...pending('borrado físico', 5, {
+  // Índices cargados a mano: el cálculo vuelve al valor del sistema; cargarlo otra vez reactiva la fila
+  ...soft({
     'DELETE /index-data/:id': 'IndexData',
+  }),
+
+  // ARCA: el emisor con comprobantes no se da de baja; lo emitido guarda el número de punto de venta, no la fila;
+  // el certificado eliminado pierde su material cifrado. Dar de alta otra vez reactiva la misma fila.
+  ...soft({
+    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
     'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
     'DELETE /invoices/certificate': 'ArcaCertificate',
+  }),
+
+  // Servicios y categorías de reclamo: pausar es `PATCH isActive: false` (se reactiva); `DELETE` elimina, sin
+  // restauración. Lo que ya los usaba (boletas, reclamos) no cambia.
+  ...soft({
+    'DELETE /services/:id': 'Service',
+    'DELETE /ticket-categories/:id': 'TicketCategory',
   }),
 
   // Adjuntos y datos de persona y propiedad
@@ -188,11 +196,6 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
   ContractTermsVersion: {
     kind: 'internal',
     reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
-  },
-  ArcaCertificateAccessLog: {
-    kind: 'internal',
-    reason:
-      'El registro de accesos de un certificado sale con él, en la misma transacción, desde que la clave dejó de borrar en cascada (certificate.service). Cuando el certificado pase a eliminación lógica (PR 5), este borrado sobra.',
   },
 };
 

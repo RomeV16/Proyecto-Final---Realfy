@@ -1504,6 +1504,98 @@ viva ni un embudo eliminado el tipo de uno vivo: las etapas eliminadas no tienen
 eliminarlas) y se pueden borrar; un embudo eliminado con interesados eliminados adentro no se puede borrar, y su tipo hay
 que resolverlo con la inmobiliaria.
 
+### Eliminación lógica de los índices cargados a mano
+
+La migración `20261130224413_eliminacion_logica_indices_cargados_a_mano` agrega `deletedAt` y `deletedById` a
+`index_data`. No transforma datos ni cambia ningún valor (verificación 62), así que el cálculo de ajustes lee lo mismo
+antes y después. No hace falta revisar nada antes.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: un valor eliminado después del despliegue
+vuelve a tapar al del sistema en el cálculo de ajustes. Antes de volver atrás, listar los eliminados (solo lectura) y
+borrarlos a mano con la copia previa, o decidir con la inmobiliaria:
+
+```sql
+-- E3. Índices eliminados desde el despliegue.
+SELECT id, "tenantId", "indexType", period, value, "deletedAt" FROM index_data WHERE "deletedAt" IS NOT NULL ORDER BY 2, 3, 4;
+```
+
+Y al revés: un período eliminado que se vuelve a cargar **con la imagen anterior** actualiza la fila sin limpiar
+`deletedAt` (el código anterior no la conoce), así que al volver a la nueva queda oculto y el cálculo cae al valor del
+sistema sin avisar. `index_data` no tiene `updatedAt`, así que una recarga no se distingue en la fila: después de
+volver a la nueva, listar con E3 los eliminados y revisarlos con la inmobiliaria (la auditoría de `POST /index-data`
+dice qué se cargó con la imagen anterior); el que corresponda se vuelve a cargar desde la pantalla.
+
+### Eliminación lógica del emisor, el punto de venta y el certificado ARCA
+
+La migración `20261130225206_eliminacion_logica_emisor_punto_de_venta_y_certificado` agrega `deletedAt` y `deletedById`
+a `arca_issuers`, `arca_puntos_de_venta` y `arca_certificates`, y **rellena** los emisores dados de baja: todo emisor con
+`isActive = false` queda eliminado (su baja era lo único que escribía ese valor), con la fecha y el autor del último
+DELETE de la auditoría con su id, o con `updatedAt` y sin autor si no hay. `isActive` no se toca. Los puntos de venta y
+los certificados se borraban en duro: ninguno nace eliminado (verificación 63). Antes de desplegar, en el ambiente (solo
+lectura, con el esquema viejo):
+
+```sql
+-- A1. Los emisores que quedan eliminados, con su fecha y autor según la auditoría, y sus comprobantes (deberían ser 0).
+SELECT i.id, i."tenantId", i.cuit, i."businessName", i."updatedAt",
+       (SELECT max(l."createdAt") FROM audit_logs l WHERE l."tenantId" = i."tenantId" AND l."entityId" = i.id AND l.action = 'DELETE') AS baja_auditada,
+       (SELECT count(*) FROM comprobantes c WHERE c."issuerId" = i.id) AS comprobantes
+FROM arca_issuers i WHERE i."isActive" = false ORDER BY 2, 4;
+```
+
+Un emisor de la lista con comprobantes (no debería haber: la baja los rechazaba) sigue mostrándolos enteros, pero
+conviene revisarlo con la inmobiliaria.
+
+**Volver a la imagen anterior.** La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
+mismo. Si con la imagen anterior se reactiva un emisor por CUIT (pone `isActive = true` sin conocer `deletedAt`), al volver
+a la nueva la reparación del arranque le limpia la marca y queda vivo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
+anterior (el certificado, sin material: no se puede usar y hay que subirlo otra vez). Listarlos antes de volver atrás:
+
+```sql
+-- E4. Puntos de venta y certificados eliminados desde el despliegue.
+SELECT 'arca_puntos_de_venta' AS tabla, id, "tenantId", number::text AS detalle, "deletedAt" FROM arca_puntos_de_venta WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'arca_certificates', id, "tenantId", "commonName", "deletedAt" FROM arca_certificates WHERE "deletedAt" IS NOT NULL
+ORDER BY 1, 3;
+```
+
+### Eliminación lógica de servicios y categorías de reclamo
+
+La migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo` agrega `deletedAt` y `deletedById` a
+`services` y `ticket_categories` y cambia `ticket_categories_tenantId_name_key` por un único parcial con el mismo nombre.
+**No rellena nada:** hasta este cambio «Dar de baja» llamaba a DELETE y la fila seguía a la vista y reactivable, así que
+todo servicio o categoría con `isActive = false` queda vivo y pausado (ante la duda, viva; verificación 67). Desde el
+despliegue, *Dar de baja* pausa (`PATCH isActive: false`) y *Eliminar* es una acción aparte.
+
+Antes de desplegar, para revisar con la inmobiliaria (solo lectura, con el esquema viejo): los apagados cuyo último
+evento sobre la pausa fue un DELETE, que con el criterio de la auditoría se habrían dado por eliminados. Siguen vivos y
+pausados; si la inmobiliaria quiere eliminarlos, se hace después desde la pantalla.
+
+```sql
+-- S1. Servicios y categorías apagados, con su último DELETE o cambio de isActive auditado.
+WITH apagados AS (
+  SELECT 'services' AS tabla, s.id, s."tenantId", s."serviceType"::text AS detalle, s."updatedAt" FROM services s WHERE NOT s."isActive"
+  UNION ALL
+  SELECT 'ticket_categories', c.id, c."tenantId", c.name, c."updatedAt" FROM ticket_categories c WHERE NOT c."isActive"
+)
+SELECT a.*, ultimo.action AS ultimo_evento, ultimo."createdAt" AS fecha, ultimo."userId" AS autor
+FROM apagados a
+LEFT JOIN LATERAL (
+  SELECT l.action, l."createdAt", l."userId"
+  FROM audit_logs l
+  WHERE l."tenantId" = a."tenantId" AND l."entityId" = a.id
+    AND (l.action = 'DELETE' OR (l.action = 'UPDATE' AND l.changes::text LIKE '%"isActive"%'))
+  ORDER BY l."createdAt" DESC
+  LIMIT 1
+) ultimo ON true
+ORDER BY 1, 3, 4;
+```
+
+Las filas con `ultimo_evento = 'DELETE'` son las que la regla del plan habría eliminado; las demás (sin evento o con un
+UPDATE) son pausas.
+
+**Volver a la imagen anterior.** La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
+muestra dadas de baja y reactivables. El único parcial de categorías tiene que volver a ser completo: antes, renombrar o
+borrar (con la copia previa) las categorías eliminadas cuyo nombre repite el de una viva.
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,

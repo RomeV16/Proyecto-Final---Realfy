@@ -883,9 +883,11 @@ En la ficha de una propiedad (o de un edificio), *Servicios e impuestos* lista l
 cuentas de luz, gas, agua, tasas e impuestos con su proveedor, número de cuenta,
 importe vigente, día de vencimiento y frecuencia (mensual, bimestral, trimestral o
 anual). Quien tiene permiso de gestión comercial (Admin, Gerente y Ventas) puede
-agregar un servicio, editarlo y reactivarlo; dar de baja es de Admin
-y Gerente. La baja es lógica: el servicio deja de ofrecerse en las reglas de los
-contratos nuevos y se conserva su historial y sus reglas.
+agregar un servicio, editarlo y reactivarlo; dar de baja y eliminar es de Admin
+y Gerente. *Dar de baja* es una pausa: el servicio deja de ofrecerse en las reglas de los
+contratos nuevos, sigue en la lista con la marca *De baja* y se reactiva cuando haga falta.
+*Eliminar* (con su confirmación) lo saca de la lista para siempre: no se reactiva ni vuelve
+con una importación, pero no se borra, y sus boletas y reglas ya cargadas se conservan.
 
 - **Proveedor**: si es uno de la lista (Aguas Cordobesas, Ecogas, EPEC, Municipalidad
   o Rentas de Córdoba), las boletas se obtienen solas. La cuenta se escribe tal como
@@ -1767,9 +1769,16 @@ pestañas que puede usar):
   el cambio de ambiente queda guardado pero no tiene efecto hasta que se desactive.
 - **Emisores.** Se dan de alta, propios o delegados, y se verifica su delegación. *Dar
   de baja* pide confirmación; un emisor que ya emitió comprobantes no se puede dar
-  de baja, y uno dado de baja se vuelve a dar de alta cargando el mismo CUIT.
+  de baja, y uno dado de baja se vuelve a dar de alta cargando el mismo CUIT (vuelve con
+  sus puntos de venta). La baja no borra al emisor: queda guardado con quién y cuándo.
 - **Puntos de venta.** Se sincronizan desde ARCA, se agregan a mano o se dan de baja.
-  Cada acción muestra su error si falla.
+  Cada acción muestra su error si falla. Un punto de venta dado de baja no se usa para
+  facturas nuevas, pero lo ya emitido con él conserva su número y se puede anular o
+  acreditar (la nota de crédito sale en ese punto). Se recupera cargándolo otra vez a
+  mano; *Sincronizar* no lo revive.
+- **Eliminar el certificado** (solo Admin) deja de facturar hasta que se suba otro. Queda
+  registrado quién lo eliminó y cuándo, pero no se guarda la clave privada: para volver a
+  facturar hay que subir el certificado y su clave otra vez.
 - **Libro IVA.** Lista los libros IVA Ventas: uno por emisor y por mes (lo que se facturó
   por cuenta de un locador va a su libro y no al de la inmobiliaria), generado solo el
   primer día del mes siguiente. *Generar libro* arma el de un mes y cada generación
@@ -2260,6 +2269,8 @@ Las categorías se administran en **Configuración** → *Categorías de tickets
 baja (dejan de ofrecerse en los tickets nuevos, los que ya la tienen no cambian) y
 se reactivan. Crear una categoría con el nombre de una dada de baja la reactiva con
 su orden y su color; con el nombre de una activa, el sistema avisa que ya existe.
+*Eliminar* una categoría (con su confirmación) la saca de la lista: no se reactiva, su
+nombre queda libre para una nueva y los tickets que ya la tenían la siguen mostrando.
 
 El listado ordena los tickets por plazo, en tres grupos: *Fuera de plazo*, *En curso*
 y *Cerrados*, y el orden no cambia al pasar de página. Cada fila muestra la
@@ -2789,7 +2800,9 @@ que todas estén bien.
 
 Un valor cargado a mano tiene prioridad sobre el del sistema para el mismo
 índice y período, y vale solo para la inmobiliaria que lo cargó. Si después se
-lo borra, el ajuste vuelve a usar el valor del sistema.
+lo elimina, el ajuste vuelve a usar el valor del sistema; los ajustes ya aplicados no
+cambian. El valor eliminado no se borra: queda guardado con quién y cuándo, y cargar otra
+vez ese índice y período lo reemplaza con el valor nuevo.
 
 ### Perfil
 

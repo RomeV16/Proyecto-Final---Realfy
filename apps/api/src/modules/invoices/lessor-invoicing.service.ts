@@ -27,7 +27,7 @@ import {
 import type { EmitInvoiceDto, InvoicingSettings, LessorInvoicingOverride } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, restoreData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -114,6 +114,9 @@ const JOB_ERROR_TEXT: Record<string, string> = {
   LESSOR_ISSUER_REQUIRED: 'El locador no tiene un emisor de ARCA delegado.',
   ISSUER_NOT_FOUND: 'El emisor de ARCA del locador ya no existe.',
   ARCA_NOT_CONFIGURED: 'Falta configurar el emisor de ARCA.',
+  ARCA_CERTIFICATE_MISSING: 'Falta el certificado de ARCA: el Admin lo sube en la configuración fiscal.',
+  ISSUER_INACTIVE: 'El emisor de ARCA del locador está dado de baja.',
+  PDV_DELETED: 'El punto de venta se eliminó: cargalo otra vez o usá otro.',
   NO_PUNTO_DE_VENTA: 'El emisor no tiene punto de venta: traelos desde ARCA.',
   NO_CONTRACT: 'El importe a facturar no tiene contrato: no hay a quién facturarle.',
   CURRENCY_NOT_SUPPORTED: 'Todavía no se factura en esa moneda.',
@@ -223,8 +226,8 @@ export class LessorInvoicingService {
     };
     if (existing) {
       return this.prisma.client.arcaIssuer.update({
-        where: { id: existing.id },
-        data: { ...issuerData, isActive: true, delegationStatus: 'Pending', delegationLastError: null },
+        where: { id: existing.id, ...includeDeleted() },
+        data: { ...issuerData, ...restoreData(), isActive: true, delegationStatus: 'Pending', delegationLastError: null },
         include: { puntosDeVenta: true },
       });
     }
@@ -794,7 +797,8 @@ export class LessorInvoicingService {
 
   private async findIssuer(personId: string, activeOnly = true) {
     return this.prisma.client.arcaIssuer.findFirst({
-      where: { tenantId: this.tenantId, personId, ...(activeOnly ? { isActive: true } : {}) },
+      // Sin `activeOnly` se busca también el dado de baja, para reactivarlo (el único por persona es completo).
+      where: { tenantId: this.tenantId, personId, ...(activeOnly ? { isActive: true } : includeDeleted()) },
       include: { puntosDeVenta: { orderBy: { number: 'asc' } } },
     });
   }

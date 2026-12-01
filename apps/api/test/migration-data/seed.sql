@@ -285,3 +285,32 @@ INSERT INTO "pipeline_stages" ("id", "pipelineId", "name", "sortOrder", "isDefau
   ('st-a2', 'pl-a', 'En visita', 2, false, '2026-07-15 10:00:00'),
   ('st-b1', 'pl-b', 'Nuevo', 0, true, '2026-07-15 10:00:00'),
   ('st-b2', 'pl-b', 'Oferta', 1, false, '2026-07-15 10:00:00');
+
+-- Índices, para su eliminación lógica (verificación 62): un valor del sistema y uno propio de tenant-a para el mismo
+-- período (el propio tapa al del sistema), y uno propio de tenant-b. Ninguno estimado (verificación 05).
+INSERT INTO "index_data" ("id", "tenantId", "indexType", "period", "value", "source") VALUES
+  ('ix-sys', '__system__', 'IPC', '2026-05-01 00:00:00', 2.100000, 'INDEC'),
+  ('ix-a1', 'tenant-a', 'IPC', '2026-05-01 00:00:00', 2.700000, 'Carga manual'),
+  ('ix-b1', 'tenant-b', 'ICL', '2026-05-15 00:00:00', 25.123456, NULL);
+
+-- Emisores dados de baja, para la eliminación lógica de ARCA (verificación 63): iss-a2 con su DELETE en la auditoría
+-- (y uno anterior a su alta, que no cuenta), iss-a3 sin auditoría; y un punto de venta vivo de iss-a. iss-a, iss-b y
+-- los certificados de arriba siguen vivos.
+INSERT INTO "arca_issuers" ("id", "tenantId", "cuit", "businessName", "fiscalCondition", "isActive", "createdAt", "updatedAt") VALUES
+  ('iss-a2', 'tenant-a', '20000000033', 'Persona Tres', 'Monotributista', false, '2026-06-01 10:00:00', '2026-07-01 10:00:00'),
+  ('iss-a3', 'tenant-a', '20000000044', 'Persona Cuatro', 'Monotributista', false, '2026-06-01 10:00:00', '2026-08-10 10:00:00');
+INSERT INTO "arca_puntos_de_venta" ("id", "tenantId", "issuerId", "number", "updatedAt") VALUES
+  ('pdv-a1', 'tenant-a', 'iss-a', 1, '2026-06-01 10:00:00');
+INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
+  ('aud-iss-1', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-05-01 10:00:00'),
+  ('aud-iss-2', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-06-20 10:00:00');
+
+-- Servicios y categorías dados de baja antes de separar pausa y eliminación (verificación 67): svc-2 apagado por
+-- DELETE (con su auditoría) y una categoría apagada; todos tienen que quedar vivos y pausados.
+UPDATE "services" SET "isActive" = false WHERE "id" = 'svc-2';
+INSERT INTO "ticket_categories" ("id", "tenantId", "name", "isActive", "sortOrder", "updatedAt") VALUES
+  ('tc-a1', 'tenant-a', 'Plomería', true, 1, '2026-07-01 10:00:00'),
+  ('tc-a2', 'tenant-a', 'Electricidad', false, 2, '2026-07-02 10:00:00'),
+  ('tc-b1', 'tenant-b', 'Electricidad', true, 1, '2026-07-03 10:00:00');
+INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
+  ('aud-svc-2', 'tenant-a', 'user-a', 'DELETE', 'Service', 'svc-2', NULL, '2026-07-05 10:00:00');

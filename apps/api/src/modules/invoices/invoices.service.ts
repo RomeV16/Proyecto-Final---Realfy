@@ -11,6 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   ComprobanteFilterSchema,
@@ -103,14 +104,17 @@ export class InvoicesService {
    * Resolve the ArcaIssuer to use for emission.
    * If `issuerId` is provided, use it. Otherwise, find the self-issuer for the tenant.
    */
-  private async resolveIssuerContext(tenantId: string, issuerId?: string) {
+  private async resolveIssuerContext(tenantId: string, issuerId?: string, options: { allowInactive?: boolean } = {}) {
     if (issuerId) {
+      // También el dado de baja (ADR-0020): para decir que lo está antes de reservar nada, o para contestar el reintento
+      // de algo ya autorizado (`allowInactive`; quien llama controla después con `assertIssuerActive`).
       const issuer = await this.prisma.client.arcaIssuer.findFirst({
-        where: { id: issuerId, tenantId },
+        where: { id: issuerId, tenantId, ...includeDeleted() },
       });
       if (!issuer) {
         throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: `ArcaIssuer ${issuerId} not found` });
       }
+      if (!options.allowInactive) this.assertIssuerActive(issuer);
       return issuer;
     }
 
@@ -127,11 +131,41 @@ export class InvoicesService {
     });
   }
 
+  /** Un emisor dado de baja no emite nada nuevo (ADR-0020). */
+  private assertIssuerActive(issuer: { id: string; deletedAt: Date | null; isActive: boolean }) {
+    if (issuer.deletedAt || !issuer.isActive) {
+      throw new BadRequestException({ error: 'ISSUER_INACTIVE', message: `ArcaIssuer ${issuer.id} is inactive` });
+    }
+  }
+
   /**
-   * Resolve the punto de venta: explicit param → first active PdV for issuer.
+   * Un punto de venta eliminado no se usa para una factura ni una nota de débito nuevas; uno que no está cargado lo
+   * valida ARCA, como siempre. Una nota de crédito no pasa por acá: se emite en el punto del comprobante que acredita,
+   * aunque se haya eliminado, para que lo emitido se pueda anular siempre.
    */
-  async resolvePuntoDeVenta(issuerId: string, explicit?: number): Promise<number> {
-    if (explicit !== undefined) return explicit;
+  private async assertPdvNotDeleted(issuerId: string, number: number) {
+    const deleted = await this.prisma.client.arcaPuntoDeVenta.findFirst({
+      where: { issuerId, number, ...onlyDeleted() },
+      select: { id: true },
+    });
+    if (deleted) {
+      throw new BadRequestException({
+        error: 'PDV_DELETED',
+        message: `Punto de venta ${number} was deleted: create it again or use another one`,
+        ptoVta: number,
+      });
+    }
+  }
+
+  /**
+   * Resolve the punto de venta: explicit param → first active PdV for issuer. Con `checkDeleted`, uno explícito que se
+   * eliminó responde 400 `PDV_DELETED` (ver {@link assertPdvNotDeleted}).
+   */
+  async resolvePuntoDeVenta(issuerId: string, explicit?: number, options: { checkDeleted?: boolean } = {}): Promise<number> {
+    if (explicit !== undefined) {
+      if (options.checkDeleted) await this.assertPdvNotDeleted(issuerId, explicit);
+      return explicit;
+    }
 
     const pdv = await this.prisma.client.arcaPuntoDeVenta.findFirst({
       where: { issuerId, bloqueado: false },
@@ -424,7 +458,8 @@ export class InvoicesService {
     }
     this.assertEmittable(issuer, dto);
 
-    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
+    // Una nota de crédito va al punto del comprobante que acredita, aunque se haya eliminado.
+    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta, { checkDeleted: isCreditable(dto.cbteTipo) });
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
     const original = await this.resolveOriginal(tenantId, issuer.id, environment, dto);
     const payload = this.buildEmitPayload(dto, puntoDeVenta, issuer.cuit, original?.cbteFch);
@@ -490,7 +525,9 @@ export class InvoicesService {
   ): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
     const tenantId = this.tenantContext.getTenantId()!;
     const validated = this.revalidate(input, operation);
-    const issuer = await this.resolveIssuerContext(tenantId, validated.issuerId);
+    // El emisor y el punto de venta se controlan DESPUÉS de buscar el reintento: repetir un pedido ya autorizado devuelve
+    // lo guardado aunque después se haya dado de baja el emisor o eliminado el punto de venta (ADR-0020).
+    const issuer = await this.resolveIssuerContext(tenantId, validated.issuerId, { allowInactive: true });
     const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, validated.ptoVta);
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
 
@@ -549,6 +586,10 @@ export class InvoicesService {
       { issuerId: issuer.id, puntoDeVenta, cbteTipo: dto.cbteTipo, docNro: dto.receptor.docNro, impTotal: dto.impTotal },
     );
     if (replay) return { comprobante: this.replayOf(replay), isIdempotentReplay: true };
+    this.assertIssuerActive(issuer);
+    // Una nota de crédito sale en el punto del comprobante que acredita, aunque se haya eliminado: lo emitido se anula
+    // siempre. Una factura o una nota de débito nuevas, no.
+    if (validated.ptoVta !== undefined && isCreditable(dto.cbteTipo)) await this.assertPdvNotDeleted(issuer.id, puntoDeVenta);
     this.assertEmittable(issuer, dto);
 
     // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar

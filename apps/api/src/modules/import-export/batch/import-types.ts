@@ -94,9 +94,9 @@ export async function resolveRef(
   field: string,
   deleted?: { refs: DeletedRefs; role: string },
 ): Promise<string> {
-  // Personas y propiedades se buscan también entre lo eliminado, para que el error sea
+  // Personas, propiedades y servicios se buscan también entre lo eliminado, para que el error sea
   // REFERENCE_INACTIVE y no REFERENCE_NOT_FOUND (ADR-0020).
-  const soft = model === 'person' || model === 'property';
+  const soft = model === 'person' || model === 'property' || model === 'service';
   const found = await db[model].findFirst({
     where: { tenantId: ctx.tenantId, externalRef, ...(soft ? includeDeleted() : {}) },
     select: { id: true, ...(soft ? { deletedAt: true } : {}) },
@@ -139,13 +139,14 @@ export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<
 }
 
 /**
- * Antes de dar de alta por `externalRef`: si la referencia es de una persona o propiedad
- * eliminada, la fila es un error (`EXTERNAL_REF_DELETED`). La referencia sigue siendo única
- * entre lo eliminado (ADR-0020), y lo que corresponde es restaurar esa fila, no crear otra.
+ * Antes de dar de alta por `externalRef`: si la referencia es de una persona, propiedad o servicio
+ * eliminado, la fila es un error (`EXTERNAL_REF_DELETED`). La referencia sigue siendo única
+ * entre lo eliminado (ADR-0020): una persona o propiedad se restaura; un servicio eliminado no
+ * vuelve (no se reactiva solo con un reenvío del sistema anterior).
  */
 export async function assertRefNotDeleted(
   db: Db,
-  model: 'person' | 'property',
+  model: 'person' | 'property' | 'service',
   ctx: ImportContext,
   externalRef: string,
 ): Promise<void> {
@@ -156,7 +157,9 @@ export async function assertRefNotDeleted(
   if (deleted) {
     throw new ImportRowError(
       'EXTERNAL_REF_DELETED',
-      `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted (${deleted.id}): restore it instead of importing it again`,
+      model === 'service'
+        ? `Service with externalRef "${externalRef}" was deleted (${deleted.id}): it is not imported again`
+        : `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted (${deleted.id}): restore it instead of importing it again`,
       'externalRef',
     );
   }

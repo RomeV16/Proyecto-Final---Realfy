@@ -13,6 +13,7 @@ import { ComprobanteStatus, ComprobanteType, voucherTypeInfo } from '@realfy/sha
 import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { INVOICING_CLAIM_TTL_MS, emissionMayBeAlive, lockPayment, notifyManagers, notifyUnresolvedClaimOnce } from './payment-invoice-guard';
 import { ArcaService } from './arca/arca.service';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
@@ -507,7 +508,10 @@ export class EmissionService {
    * auditoría dice que viene de una marca heredada.
    */
   async registerLegacy(attempt: AttemptRow, found: WsfevAuthorizedVoucher, source: 'reconciliation' | 'numbering-sync') {
-    const issuerRow = await this.prisma.client.arcaIssuer.findFirst({ where: { id: attempt.issuerId, tenantId: attempt.tenantId } });
+    // Registra lo que ARCA ya autorizó: también si el emisor se dio de baja después (ADR-0020).
+    const issuerRow = await this.prisma.client.arcaIssuer.findFirst({
+      where: { id: attempt.issuerId, tenantId: attempt.tenantId, ...includeDeleted() },
+    });
     if (!issuerRow) throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: 'Issuer not found' });
     const issuer: IssuerSnapshot = {
       cuit: issuerRow.cuit,

@@ -112,6 +112,7 @@ describe('ArcaService', () => {
         },
         arcaPuntoDeVenta: {
           upsert: jest.fn().mockResolvedValue({ id: 'pdv-1', number: 1 }),
+          findMany: jest.fn().mockResolvedValue([]),
         },
       },
     };

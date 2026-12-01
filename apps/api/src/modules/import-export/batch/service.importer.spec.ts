@@ -44,16 +44,25 @@ describe('serviceImporter.upsert', () => {
     notes: null,
     ...extra,
   });
-  function fakeDb(existing: any | null, property: any | null = { id: 'p1' }) {
+  function fakeDb(existing: any | null, property: any | null = { id: 'p1' }, deleted: { id: string } | null = null) {
     return {
       property: { findFirst: jest.fn().mockResolvedValue(property) },
       service: {
-        findFirst: jest.fn().mockResolvedValue(existing),
+        // La búsqueda de una referencia eliminada (`onlyDeleted()`) devuelve `deleted`; las demás, `existing`.
+        findFirst: jest.fn().mockImplementation(async (args: any) => (args.where?.deletedAt?.not === null ? deleted : existing)),
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'new', ...data })),
         update: jest.fn().mockResolvedValue({}),
       },
     };
   }
+
+  it('CP-3620 — la referencia de un servicio eliminado es EXTERNAL_REF_DELETED: no crea otro ni lo reactiva', async () => {
+    const db = fakeDb(null, { id: 'p1' }, { id: 's-baja' });
+    const err = await serviceImporter.upsert(db, ctx, parseService()).catch((e) => e);
+    expect(err.details[0]).toMatchObject({ code: 'EXTERNAL_REF_DELETED', field: 'externalRef' });
+    expect(db.service.create).not.toHaveBeenCalled();
+    expect(db.service.update).not.toHaveBeenCalled();
+  });
 
   it('crea el servicio con los valores por defecto y la referencia', async () => {
     const db = fakeDb(null);

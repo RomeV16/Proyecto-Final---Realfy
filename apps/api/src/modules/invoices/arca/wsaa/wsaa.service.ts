@@ -13,13 +13,14 @@
  * Replaces the `ArcaTaManager` + `ArcaClientFactory` TA acquisition path.
  */
 
-import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { createCallDeadline } from '../call-deadline';
 import * as https from 'https';
 import * as http from 'http';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
 import { CryptoService } from '../../../../common/crypto/crypto.service';
 import { buildTra, signTra } from './tra-signer';
+import { certificateMissing } from '../arca-environment';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -198,7 +199,7 @@ export class WsaaService {
       where: { tenantId, isActive: true },
     });
     if (!current) {
-      throw new NotFoundException(`No active ArcaCertificate for tenant ${tenantId}`);
+      throw certificateMissing(tenantId);
     }
     const stamp = current.updatedAt ? new Date(current.updatedAt).getTime() : 0;
     const key = `${tenantId}:${service}:${current.isProduction ? 'prod' : 'homo'}:${stamp}`;
@@ -248,7 +249,7 @@ export class WsaaService {
     });
 
     if (!cert) {
-      throw new NotFoundException(`No active ArcaCertificate for tenant ${tenantId}`);
+      throw certificateMissing(tenantId);
     }
 
     // Un ticket vigente guardado (de otra instancia o de antes de un reinicio) se reutiliza: pedir otro mientras el

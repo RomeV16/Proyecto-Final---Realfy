@@ -22,9 +22,23 @@ sus etapas con `deletedVia`; el tipo de embudo y el orden de etapa son únicos s
 los vivos. Como la clave foránea de un interesado ya no frena un alta o un cambio de etapa
 que llega a la vez que la eliminación, quien elimina toma el embudo con `FOR UPDATE` y quien
 pone un interesado en él lo toma vivo con `FOR SHARE` (`modules/pipelines/pipeline-lock.ts`).
-Siguen pendientes servicios y categorías de reclamo, emisores, puntos de venta y
-certificado ARCA, índices cargados a mano, adjuntos y datos de persona y propiedad, y
-borradores de liquidación.
+Los índices cargados a mano también: el SQL directo del listado y del último valor
+filtra `deletedAt`, el cálculo de ajustes lee por la extensión, y el único por
+inmobiliaria, índice y período sigue completo (cargar otra vez el período reactiva la
+fila con un `upsert` que pone `deletedAt: null`). También la configuración de
+ARCA: el emisor (con escritura doble en `isActive`, que solo escribía la baja, y la reparación
+al arrancar), el punto de venta y el certificado. Los únicos siguen completos y dar de alta
+otra vez reactiva la fila; los comprobantes leen al emisor por la relación a-uno (sin filtro)
+y guardan el número de punto de venta, así que lo emitido sigue legible. Un emisor con
+comprobantes sigue sin poder darse de baja. El certificado eliminado conserva la fila y su
+registro de accesos pero no su material cifrado: una clave privada eliminada no se guarda.
+También servicios y categorías de reclamo, con una decisión propia: hasta acá «Dar de baja»
+llamaba a `DELETE` y solo apagaba `isActive`, con la fila a la vista y reactivable, así que la
+pausa y la eliminación se separan (`PATCH isActive: false` pausa; `DELETE` elimina, con escritura
+doble en `isActive`) y la migración no rellena nada: todo lo apagado antes queda vivo y pausado
+(ante la duda, viva). El nombre de categoría pasa a único parcial; la referencia externa de un
+servicio sigue completa y la importación no recrea ni reactiva uno eliminado. Siguen pendientes
+adjuntos y datos de persona y propiedad, y borradores de liquidación.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa
@@ -196,15 +210,15 @@ persona, referencia de una propiedad o de un servicio, CUIT de un emisor, númer
 punto de venta, índice por período) sigue con su único completo: una fila eliminada
 sigue ocupándolo y el alta choca con ella, que es lo que permite ofrecer restaurarla en
 lugar de cargar un duplicado. Un nombre que elige el usuario (plantilla de contrato,
-plantilla de correo, tipo de embudo, orden de una etapa; más adelante categoría de
-reclamo) pasa a un único **parcial** (`WHERE "deletedAt" IS NULL`): una plantilla eliminada
+plantilla de correo, tipo de embudo, orden de una etapa, categoría de reclamo) pasa a un
+único **parcial** (`WHERE "deletedAt" IS NULL`): una plantilla eliminada
 no impide crear otra con su nombre. El índice parcial conserva el nombre del completo, así
 que el código que traduce P2002 a 400 `TEMPLATE_NAME_EXISTS` no cambia. Prisma no modela
 índices parciales: el `@@unique` sale del esquema, un comentario `///` en el modelo
 apunta a la migración que lo crea, y el control de deriva del CI no lo ve (la consulta de
 índices del motor de Prisma descarta los parciales), así que no aparece como diferencia.
-Las verificaciones 59 y 64 del ensayo de migraciones comprueban que cada índice exista
-con su predicado y que no quede un único completo.
+Las verificaciones 59, 64 y 67 del ensayo de migraciones comprueban que cada índice
+exista con su predicado y que no quede un único completo.
 
 **Restauración.** Personas, propiedades, interesados y proveedores se restauran
 desde la interfaz (`POST /<entidad>/:id/restore`, los mismos roles que eliminan); lo

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as forge from 'node-forge';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted, onlyDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -259,11 +260,22 @@ export class CertificateService {
       kekVersion: 1,
     };
 
+    // Uno por inmobiliaria (único completo): el eliminado se reutiliza y vuelve a estar vivo (ADR-0020). Su ambiente
+    // no cuenta: un certificado nuevo sobre uno eliminado arranca en homologación salvo que se pida otro.
+    const deleted = existing
+      ? null
+      : await this.prisma.client.arcaCertificate.findFirst({ where: { tenantId, ...onlyDeleted() }, select: { id: true } });
+
     let row: any;
     if (existing) {
       row = await this.prisma.client.arcaCertificate.update({
         where: { id: existing.id },
         data: certData,
+      });
+    } else if (deleted) {
+      row = await this.prisma.client.arcaCertificate.update({
+        where: { id: deleted.id, ...includeDeleted() },
+        data: { ...certData, ...restoreData() },
       });
     } else {
       row = await this.prisma.client.arcaCertificate.create({
@@ -403,10 +415,21 @@ export class CertificateService {
       }
     }
 
-    // El registro de accesos ya no se borra en cascada: sale con el certificado, en una sola transacción.
+    // Eliminación lógica (ADR-0020): la fila queda con nombre, vigencia, quién y cuándo, y su registro de accesos
+    // sigue; el material cifrado (certificado, clave privada y sus claves de datos) se vacía, porque una clave
+    // privada eliminada no se conserva. Subir otro certificado reutiliza la fila.
     await this.prisma.client.$transaction(async (tx: any) => {
-      await tx.arcaCertificateAccessLog.deleteMany({ where: { certificateId: row.id } });
-      await tx.arcaCertificate.delete({ where: { id: row.id } });
+      const empty = Buffer.alloc(0);
+      await tx.arcaCertificate.update({
+        where: { id: row.id },
+        data: {
+          ...softDeleteData(this.tenantContext.getUserId()),
+          certEncrypted: empty,
+          keyEncrypted: empty,
+          dekWrapped: empty,
+          keyDekWrapped: null,
+        },
+      });
       await this.audit.record(tx, {
         action: 'DELETE',
         entity: 'ArcaCertificate',
@@ -416,6 +439,7 @@ export class CertificateService {
       });
     });
     this.dropCachedAccess(tenantId);
+    await this.recordAccess(tenantId, row.id, 'certificate:deleted');
     this.logger.log('Certificate deleted', { tenantId, certId: row.id, force });
   }
 

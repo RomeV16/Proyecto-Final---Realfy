@@ -11,6 +11,7 @@ import {
   UpdateTicketCategorySchema,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { softDeleteData } from '../../common/prisma/soft-delete';
 
 @Injectable()
 export class TicketCategoriesService {
@@ -33,7 +34,8 @@ export class TicketCategoriesService {
       where: { tenantId, name: validated.name },
     });
     if (existing && !existing.isActive) {
-      // Recrear una categoría dada de baja la reactiva con los datos nuevos.
+      // Recrear una categoría pausada la reactiva con los datos nuevos. Una eliminada no se encuentra acá (ADR-0020):
+      // su nombre queda libre y se crea otra.
       const reactivated = await this.prisma.client.ticketCategory.update({
         where: { id: existing.id },
         data: {
@@ -108,6 +110,11 @@ export class TicketCategoriesService {
 
   // ─── Soft Delete ──────────────────────────────────────
 
+  /**
+   * Eliminación lógica (ADR-0020): `deletedAt` y `deletedById`, y `isActive = false` por la escritura doble. Sale de
+   * los listados y de las altas de reclamos, y su nombre queda libre (único parcial); los reclamos que ya la tenían la
+   * siguen mostrando. No se reactiva. Pausar es `PATCH { isActive: false }`.
+   */
   async softDelete(id: string) {
     const existing = await this.prisma.client.ticketCategory.findUnique({
       where: { id },
@@ -121,7 +128,7 @@ export class TicketCategoriesService {
 
     const category = await this.prisma.client.ticketCategory.update({
       where: { id },
-      data: { isActive: false },
+      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
     });
 
     this.logger.log(`Category soft-deleted: id=${category.id}`);

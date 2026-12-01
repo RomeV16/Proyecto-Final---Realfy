@@ -7,14 +7,13 @@
  * - cache: second call returns cached TA without re-calling WSAA
  * - expiry refresh: expired TA triggers a new WSAA call
  * - homo vs prod endpoint selection based on isProduction
- * - auth failure: NotFoundException when cert missing
+ * - auth failure: ARCA_CERTIFICATE_MISSING (409) when cert missing
  */
 
 import { Test } from '@nestjs/testing';
 import { WsaaService } from './wsaa.service';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
 import { CryptoService } from '../../../../common/crypto/crypto.service';
-import { NotFoundException } from '@nestjs/common';
 
 // ─── Mock node-forge ──────────────────────────────────────────────────────────
 
@@ -381,10 +380,10 @@ describe('WsaaService', () => {
       expect(capturedRequestOptions?.hostname).toBe('wsaa.afip.gov.ar');
     });
 
-    it('throws NotFoundException when no active certificate', async () => {
+    it('CP-3626: sin certificado vivo responde 409 ARCA_CERTIFICATE_MISSING', async () => {
       prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(null);
 
-      await expect(service.getTa('tenant-1', 'wsfe')).rejects.toThrow(NotFoundException);
+      await expect(service.getTa('tenant-1', 'wsfe')).rejects.toMatchObject({ response: { error: 'ARCA_CERTIFICATE_MISSING' } });
     });
 
     it('different services get different cache entries', async () => {

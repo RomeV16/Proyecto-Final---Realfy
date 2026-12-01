@@ -25,6 +25,12 @@ export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.
   'ReportSchedule',
   'Pipeline',
   'PipelineStage',
+  'IndexData',
+  'ArcaIssuer',
+  'ArcaPuntoDeVenta',
+  'ArcaCertificate',
+  'Service',
+  'TicketCategory',
 ]);
 
 /**

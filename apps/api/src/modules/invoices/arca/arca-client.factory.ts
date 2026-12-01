@@ -1,9 +1,10 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { includeDeleted } from '../../../common/prisma/soft-delete';
 import { CryptoService } from '../../../common/crypto/crypto.service';
 import { WsaaService } from './wsaa/wsaa.service';
 import { Wsfev1Client } from './wsfev1-client';
-import { resolveEnvironment } from './arca-environment';
+import { certificateMissing, resolveEnvironment } from './arca-environment';
 import type { ArcaEnvironmentName } from './arca-environment';
 import type { WsfevAuthorizedVoucher } from './wsfev1-client';
 
@@ -122,7 +123,7 @@ export class ArcaClientFactory {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { MockAfipConstructor } = require('./__mocks__/afip-mock');
       const mockIssuer = await this.prisma.client.arcaIssuer.findFirst({
-        where: { id: issuerId, tenantId },
+        where: { id: issuerId, tenantId, ...includeDeleted() },
       });
       const mockCuit = mockIssuer?.cuit ?? '00-00000000-0';
       const mockInstance = new MockAfipConstructor({
@@ -145,12 +146,13 @@ export class ArcaClientFactory {
     // El certificado es el mismo que fijó el ambiente de la clave de la caché.
     const cert = certificate;
     if (!cert) {
-      throw new NotFoundException(`No active ArcaCertificate found for tenant ${tenantId}`);
+      throw certificateMissing(tenantId);
     }
 
-    // Load ArcaIssuer
+    // Load ArcaIssuer. También el dado de baja: el cliente sirve para consultar lo ya emitido; emitir lo frena
+    // `ArcaService.resolveIssuer` (ADR-0020).
     const issuer = await this.prisma.client.arcaIssuer.findFirst({
-      where: { id: issuerId, tenantId },
+      where: { id: issuerId, tenantId, ...includeDeleted() },
     });
 
     if (!issuer) {
