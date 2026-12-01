@@ -36,7 +36,14 @@ function message(over: Row = {}): Row {
 }
 
 function build(
-  opts: { env?: Record<string, string>; rows?: Row[]; consents?: Row[]; window?: { fromHour: number; untilHour: number }; deletedPeople?: string[] } = {},
+  opts: {
+    env?: Record<string, string>;
+    rows?: Row[];
+    consents?: Row[];
+    window?: { fromHour: number; untilHour: number };
+    deletedPeople?: string[];
+    invitations?: Row[];
+  } = {},
 ) {
   const rows = opts.rows ?? [message()];
   const consents = opts.consents ?? [];
@@ -44,7 +51,15 @@ function build(
   const client: any = {
     person: { findMany: jest.fn(async () => (opts.deletedPeople ?? []).map((id) => ({ id }))) },
     messageOutbox: {
-      findMany: jest.fn(async ({ where }: any = {}) => rows.filter((r) => r.status === (where?.status ?? 'Pending') && (!where?.updatedAt || r.updatedAt < where.updatedAt.lt))),
+      findMany: jest.fn(async ({ where }: any = {}) =>
+        rows.filter(
+          (r) =>
+            r.status === (where?.status ?? 'Pending') &&
+            (!where?.updatedAt || r.updatedAt < where.updatedAt.lt) &&
+            (!where?.templateKey?.in || where.templateKey.in.includes(r.templateKey)) &&
+            (!where?.templateKey?.notIn || !where.templateKey.notIn.includes(r.templateKey)),
+        ),
+      ),
       update: jest.fn(async ({ where, data }: any) => Object.assign(rows.find((r) => r.id === where.id)!, data)),
       updateMany: jest.fn(async ({ where, data }: any) => {
         let count = 0;
@@ -55,6 +70,7 @@ function build(
           if (where.updatedAt && !(r.updatedAt < where.updatedAt.lt)) continue;
           if (where.OR && r.statusReason === 'MESSAGING_OFF') continue;
           if (where.firstHeldAt === null && r.firstHeldAt) continue;
+          if (where.templateKey?.notIn?.includes(r.templateKey)) continue;
           const { attempts, ...rest } = data;
           Object.assign(r, rest);
           if (attempts?.increment) r.attempts += attempts.increment;
@@ -75,6 +91,9 @@ function build(
       count: jest.fn(async () => 0),
     },
     conversation: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    accessLink: {
+      findFirst: jest.fn(async ({ where }: any) => (opts.invitations ?? []).find((i) => i.id === where.id) ?? null),
+    },
     ownerStatement: {
       updateMany: jest.fn(async ({ where, data }: any) => {
         const s = statements.find((x) => x.id === where.id && x.status === where.status);
@@ -245,16 +264,19 @@ describe('OutboxDispatcherService', () => {
       expect(rows[0].nextAttemptAt.getTime() - NOON.getTime()).toBe(5 * 60_000);
     });
 
-    it('agotados los intentos queda fallido, borra los secretos y avisa a la gerencia', async () => {
+    it('CP-4028 — agotados los intentos queda fallido, borra los secretos y avisa a la gerencia', async () => {
       const { dispatcher, rows, email, notifications } = build({
         rows: [
           message({
             templateKey: 'user_invitation',
-            vars: { link: 'https://app.example.com/auth/accept-invitation?token=abc' },
+            vars: { link: 'https://app.example.com/auth/accept-invitation#t=abc' },
             attempts: MAX_ATTEMPTS - 1,
-            relatedType: 'UserInvitation',
+            relatedType: 'AccessLink',
+            relatedId: 'inv-9',
+            idempotencyKey: 'AccessLink:inv-9:0123456789abcdef',
           }),
         ],
+        invitations: [{ id: 'inv-9', tokenHash: '0123456789abcdef9999', usedAt: null, revokedAt: null, expiresAt: new Date('2026-12-01T00:00:00Z') }],
       });
       email.failNext('application_error: boom', true);
       const s = await dispatcher.dispatchTenant('t-1', NOON);
@@ -461,8 +483,18 @@ describe('OutboxDispatcherService', () => {
     });
 
     it('CP-2264 — la invitación vieja (enlace de un solo uso) sale: es la única excepción', async () => {
+      // Su enlace sigue sirviendo (CP-3656): la invitación está abierta y el mensaje es el de su último token.
       const { dispatcher, email } = build({
-        rows: [held({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' } })],
+        rows: [
+          held({
+            templateKey: 'user_invitation',
+            vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' },
+            relatedType: 'AccessLink',
+            relatedId: 'inv-old',
+            idempotencyKey: 'AccessLink:inv-old:fedcba9876543210',
+          }),
+        ],
+        invitations: [{ id: 'inv-old', tokenHash: 'fedcba9876543210aaaa', usedAt: null, revokedAt: null, expiresAt: new Date('2026-11-05T00:00:00Z') }],
       });
       const summary = await dispatcher.dispatchTenant('t-1', NOON);
       expect(summary.expired).toBe(0);
@@ -492,5 +524,62 @@ describe('clave del aviso de mensajes vencidos (DEF-561, CP-3083)', () => {
     expect(notifications.createNotification).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'SystemAlert', entityId: 'expired-2026-11-02' }),
     );
+  });
+
+  describe('invitaciones del equipo: correo transaccional (CP-3656)', () => {
+    const invitation = (over: Row = {}) => ({
+      id: 'inv-1',
+      tokenHash: 'abcdef0123456789ffff',
+      usedAt: null,
+      revokedAt: null,
+      expiresAt: new Date('2026-11-09T00:00:00Z'),
+      ...over,
+    });
+    const invite = (over: Row = {}) =>
+      message({
+        id: 'm-inv',
+        personId: null,
+        to: 'nueva@example.com',
+        templateKey: 'user_invitation',
+        vars: { link: 'https://app.example/auth/accept-invitation#t=tok' },
+        relatedType: 'AccessLink',
+        relatedId: 'inv-1',
+        idempotencyKey: 'AccessLink:inv-1:abcdef0123456789',
+        ...over,
+      });
+
+    it('CP-3656 y CP-4028 — con el envío apagado la invitación sale igual (y borra su enlace de la bandeja) y todo lo demás queda retenido', async () => {
+      const rows = [message(), invite()];
+      const { dispatcher, email } = build({ rows, env: { MESSAGING_MODE: 'off' }, invitations: [invitation()] });
+      const s = await dispatcher.dispatchTenant('t-1', NOON);
+      expect(email.sent.map((m) => m.templateKey)).toEqual(['user_invitation']);
+      expect(rows[1]).toMatchObject({ status: 'Sent', vars: { link: '[oculto]' } });
+      expect(rows[0]).toMatchObject({ status: 'Pending', statusReason: 'MESSAGING_OFF' });
+      expect(s).toMatchObject({ sent: 1, held: 1 });
+    });
+
+    it('CP-3656 — en lista permitida y fuera de horario la invitación sale aunque el correo no esté en la lista', async () => {
+      const rows = [invite()];
+      const { dispatcher, email } = build({ rows, env: { MESSAGING_MODE: 'allowlist', MESSAGING_ALLOWLIST: 'otro@example.com' }, invitations: [invitation()] });
+      await dispatcher.dispatchTenant('t-1', NIGHT);
+      expect(email.sent).toHaveLength(1);
+    });
+
+    it('CP-3656 — una invitación revocada, aceptada, vencida o cuyo token cambió no sale: el mensaje se cancela y se borra el enlace', async () => {
+      for (const inv of [
+        invitation({ revokedAt: new Date('2026-11-01T00:00:00Z') }),
+        invitation({ usedAt: new Date('2026-11-01T00:00:00Z') }),
+        invitation({ expiresAt: new Date('2026-11-01T00:00:00Z') }),
+        invitation({ tokenHash: '9999990123456789ffff' }),
+        null,
+      ]) {
+        const rows = [invite()];
+        const { dispatcher, email } = build({ rows, env: { MESSAGING_MODE: 'off' }, invitations: inv ? [inv] : [] });
+        await dispatcher.dispatchTenant('t-1', NOON);
+        expect(email.sent).toHaveLength(0);
+        expect(rows[0]).toMatchObject({ status: 'Cancelled', statusReason: 'LINK_NO_LONGER_VALID' });
+        expect(rows[0].vars).toEqual({ link: '[oculto]' });
+      }
+    });
   });
 });

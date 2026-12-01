@@ -170,7 +170,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       expect(resA.body.error).toBe('INVITATION_EXPIRED');
     });
 
-    it('CP-3007 — dos invitaciones del equipo al mismo correo aceptadas a la vez: una crea la cuenta y la otra responde INVITATION_EXPIRED, nunca un error de bloqueo', async () => {
+    it('CP-3007 — dos invitaciones del equipo al mismo correo aceptadas a la vez: una crea la cuenta y la otra responde ACCESS_LINK_EXPIRED o EMAIL_IN_USE, nunca un error de bloqueo', async () => {
       const a = await agency('equipo-simultaneo-a');
       const b = await agency('equipo-simultaneo-b');
       const email = 'doble-aceptacion@pendientes.test';
@@ -184,8 +184,8 @@ describe('Pendientes del despliegue (e2e)', () => {
       const statuses = results.map((r) => r.status);
       expect(statuses.filter((st) => st === 201)).toHaveLength(1);
       const failed = results.find((r) => r.status !== 201)!;
-      expect(failed.status).toBe(400);
-      expect(['INVITATION_EXPIRED', 'USER_ALREADY_EXISTS']).toContain(failed.body.error);
+      expect([400, 409]).toContain(failed.status);
+      expect(['ACCESS_LINK_EXPIRED', 'EMAIL_IN_USE']).toContain(failed.body.error);
       expect(await prisma.baseClient.user.count({ where: { email } })).toBe(1);
     });
   });
@@ -205,7 +205,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       await http().post('/api/auth/login').send({ email: a.admin.user.email, password: 'ClaveNueva123' }).expect(200);
     });
 
-    it('CP-2989 — aceptar la invitación de un correo vence las demás pendientes de ese correo (también las de otra inmobiliaria)', async () => {
+    it('CP-2989 — aceptar la invitación de un correo no vence las de otra inmobiliaria: al activarla, el correo ocupado responde 409 y el listado no revela nada', async () => {
       const a = await agency('inv-equipo-a');
       const b = await agency('inv-equipo-b');
       const email = 'nueva-integrante@pendientes.test';
@@ -213,15 +213,14 @@ describe('Pendientes del despliegue (e2e)', () => {
       const fromB = await http().post('/api/users/invite').set(b.auth).send({ email, role: 'Gerente' }).expect(201);
       const body = { password: 'ClaveNueva123', firstName: 'Nueva', lastName: 'Integrante' };
       await http().post('/api/users/accept-invitation').send({ ...body, token: fromA.body.token }).expect(201);
-      const other = await http().post('/api/users/accept-invitation').send({ ...body, token: fromB.body.token }).expect(400);
-      expect(other.body.error).toBe('INVITATION_EXPIRED');
-      const row = await prisma.baseClient.userInvitation.findUniqueOrThrow({ where: { id: fromB.body.id } });
-      expect(row.acceptedAt).toBeNull();
-      expect(row.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
-      // CP-3008: la otra inmobiliaria ve por qué venció.
       const team = (await http().get('/api/users').set(b.auth).expect(200)).body;
       const list = Array.isArray(team) ? team : (team.items ?? team.members ?? []);
-      expect(list.find((m: any) => m.id === fromB.body.id)).toMatchObject({ invitationExpired: true, invitationExpiredReason: 'EMAIL_REGISTERED' });
+      // CP-3008 / CP-4030 / CP-4129: la otra inmobiliaria no ve ningún cambio por una cuenta ajena.
+      expect(list.find((m: any) => m.id === fromB.body.id)).toMatchObject({ invitationExpired: false, invitationExpiredReason: null });
+      const other = await http().post('/api/users/accept-invitation').send({ ...body, token: fromB.body.token }).expect(409);
+      expect(other.body.error).toBe('EMAIL_IN_USE');
+      const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: fromB.body.id } });
+      expect(row.usedAt).toBeNull();
     });
   });
 

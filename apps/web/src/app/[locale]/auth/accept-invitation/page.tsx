@@ -1,17 +1,19 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { AcceptInvitationForm } from '@/components/auth/accept-invitation-form';
+import { useEffect } from 'react';
+import { useRouter } from '@/i18n/navigation';
+import { useLinkToken } from '@/lib/link-token';
 
-function Content() {
-  return <AcceptInvitationForm token={useSearchParams().get('token')} />;
-}
-
+/**
+ * Los enlaces de invitación de antes apuntan acá: la activación vive en `/activar` y el token pasa al fragmento (se
+ * lee y se borra de la dirección en `useLinkToken`).
+ */
 export default function AcceptInvitationPage() {
-  return (
-    <Suspense fallback={null}>
-      <Content />
-    </Suspense>
-  );
+  const token = useLinkToken();
+  const router = useRouter();
+  useEffect(() => {
+    if (token === undefined) return;
+    router.replace(token ? `/activar#t=${encodeURIComponent(token)}` : '/activar');
+  }, [token, router]);
+  return null;
 }

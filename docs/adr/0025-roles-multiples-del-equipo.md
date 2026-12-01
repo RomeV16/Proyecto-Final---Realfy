@@ -99,6 +99,10 @@ está vacía.
 - **Una restricción diferida en la base para el último Admin.** Para un caso que solo ocurre en dos operaciones es más
   difícil de explicar y de probar que el cerrojo.
 
+### Choques de correo al pasar a minúsculas y despliegue de los enlaces de acceso
+
+La migración `enlaces_de_acceso` pasa los correos del equipo a minúsculas salvo donde otro usuario ya tiene ese correo escrito distinto (cualquier inmobiliaria) y deja al final un aviso con la cantidad de choques sin resolver (sin direcciones). Procedimiento antes de desplegar en un ambiente con datos reales: correr `SELECT count(*) FROM (SELECT lower(email) FROM users GROUP BY 1 HAVING count(*) > 1) c`; si no es cero, listar los pares con una consulta de solo lectura en el ambiente y resolver a mano (desactivar o renombrar la cuenta sobrante) antes de migrar. Mientras haya un choque el ingreso toma la cuenta más vieja. La migración también cancela los correos de invitación que seguían en cola (los enlaces nuevos usan el envío transaccional; el Admin reenvía la invitación si la quiere), y el `?token=` de las invitaciones copiadas se acepta solo hasta el 31/01/2027.
+
 ## Consecuencias
 
 - Asignar `Ventas` y `Liquidaciones` da acceso a lo comercial **y** a lo financiero. La pantalla de asignación (paso 2)

@@ -7,41 +7,24 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ConfigService } from '@nestjs/config';
 import {
-  AcceptInvitationSchema,
   InviteUserSchema,
-  MessageChannel,
-  MessageStatus,
   UpdateUserRolesSchema,
   UpdateUserSchema,
   UserRole,
   primaryUserRole,
   sortUserRoles,
-  type ShareableLink,
+  type InvitationLink,
   type TeamMember,
 } from '@realfy/shared';
-import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { CommonEmailService } from '../../common/email/common-email.service';
-import { OutboxService } from '../../common/messaging/outbox.service';
+import { AccessLinksService, type IssuedAccessLink } from '../../common/access/access-links.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
-import {
-  buildWebLink,
-  expiryFromNow,
-  generateOneTimeToken,
-  hashToken,
-  INVITATION_TTL_MS,
-  isExpired,
-  resolveWebBaseUrl,
-} from '../../common/auth/one-time-token';
+import { isExpired } from '../../common/auth/one-time-token';
 
-const ACCEPT_PATH = '/auth/accept-invitation';
-
-/** Plazos de la transacción del cerrojo de los Admin: esperar para abrirla y para terminarla (la espera del cerrojo es de 5 s). */
 const ADMINS_LOCK_TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
 
 /** La espera del cerrojo se agotó (`lock_timeout`, 55P03) o la transacción venció (P2028). */
@@ -62,14 +45,11 @@ function rolesView(roles: readonly string[]): { role: UserRole; roles: UserRole[
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
-  private readonly bcryptRounds = 12;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly config: ConfigService,
-    private readonly email: CommonEmailService,
-    private readonly outbox: OutboxService,
+    private readonly access: AccessLinksService,
     private readonly audit: AuditService,
   ) {}
 
@@ -91,23 +71,15 @@ export class UsersService {
           createdAt: true,
         },
       }),
-      this.prisma.client.userInvitation.findMany({
-        where: { acceptedAt: null },
-        select: {
-          id: true,
-          email: true,
-          roles: true,
-          expiresAt: true,
-          createdAt: true,
-        },
-      }),
+      this.access.listOpenStaff(),
     ]);
 
-    // Una invitación vencida porque su correo ya tiene cuenta (se aceptó otra, acá o en otra inmobiliaria) lo dice.
+    // Una invitación vencida porque su correo ya tiene cuenta lo dice. Solo se mira la propia inmobiliaria: quien invita
+    // no puede averiguar qué correos tienen cuenta en otra.
     const expiredEmails = invitations.filter((i: any) => isExpired(i.expiresAt)).map((i: any) => i.email);
     const registered = new Set<string>(
       expiredEmails.length
-        ? (await this.prisma.baseClient.user.findMany({ where: { email: { in: expiredEmails } }, select: { email: true } })).map(
+        ? (await this.prisma.client.user.findMany({ where: { email: { in: expiredEmails } }, select: { email: true } })).map(
             (u: { email: string }) => u.email,
           )
         : [],
@@ -188,52 +160,6 @@ export class UsersService {
     return { ...user, ...rolesView(user.roles) };
   }
 
-  private acceptLink(token: string): string {
-    return buildWebLink(
-      resolveWebBaseUrl({
-        WEB_BASE_URL: this.config.get<string>('WEB_BASE_URL'),
-        CORS_ORIGINS: this.config.get<string>('CORS_ORIGINS'),
-      }),
-      ACCEPT_PATH,
-      token,
-    );
-  }
-
-  /**
-   * Encola el enlace por correo en la bandeja de salida si hay servicio de
-   * correo (ADR-0013); sin servicio, el Admin lo comparte a mano como antes.
-   * Un reenvío cancela el mensaje anterior, que lleva un enlace que ya no
-   * sirve. Nunca hace fallar la operación.
-   */
-  private async mailInvitation(invitation: { id: string; email: string }, link: string, tokenHash: string): Promise<boolean> {
-    if (!this.email.isConfigured()) return false;
-    try {
-      await this.prisma.client.messageOutbox.updateMany({
-        where: {
-          relatedType: 'UserInvitation',
-          relatedId: invitation.id,
-          status: { in: [MessageStatus.Pending, MessageStatus.Blocked] },
-        },
-        data: { status: MessageStatus.Cancelled, vars: {} },
-      });
-      await this.outbox.enqueue(this.prisma.client, {
-        channel: MessageChannel.Email,
-        templateKey: 'user_invitation',
-        vars: { link },
-        to: invitation.email,
-        relatedType: 'UserInvitation',
-        relatedId: invitation.id,
-        // Una clave por enlace: el reenvío rota el token y encola un mensaje nuevo.
-        idempotencyKey: `UserInvitation:${invitation.id}:${tokenHash.slice(0, 16)}`,
-        createdByUserId: this.tenantContext.getUserId() ?? null,
-      });
-      return true;
-    } catch (err) {
-      this.logger.error(`Invitation email not queued: invitationId=${invitation.id} error=${(err as Error).message}`);
-      return false;
-    }
-  }
-
   private requireAdminContext(): { tenantId: string; userId: string } {
     const tenantId = this.tenantContext.getTenantId();
     const userId = this.tenantContext.getUserId();
@@ -254,207 +180,80 @@ export class UsersService {
     return { tenantId, userId };
   }
 
+  /** La vista que devuelve la API de una invitación emitida. El enlace viaja solo si el correo no pudo salir. */
+  private shareable(issued: IssuedAccessLink, emailQueued: boolean): InvitationLink {
+    const { link, token, url } = issued;
+    return {
+      id: link.id,
+      email: link.email,
+      ...rolesView(link.roles),
+      expiresAt: link.expiresAt.toISOString(),
+      ...(emailQueued ? {} : { token, link: url }),
+      emailQueued,
+    };
+  }
+
   /**
-   * Un correo, una cuenta en todo el sistema. Se mira con el cliente base (todas las inmobiliarias) y el
-   * rechazo es el mismo exista el correo en la propia inmobiliaria o en otra: no revela dónde está.
+   * Invita a alguien al equipo de la inmobiliaria. El token es aleatorio (256 bits), solo se guarda su SHA-256 y sale
+   * por correo transaccional; el enlace vuelve en la respuesta únicamente si el correo no puede salir. NO controla si
+   * el correo tiene cuenta en otra inmobiliaria (eso lo ve el invitado al aceptar): así quien invita no averigua nada.
    */
-  private async assertEmailFree(email: string): Promise<void> {
-    const existing = await this.prisma.baseClient.user.findFirst({
-      where: { email: sameEmail(email) },
-      select: { id: true },
-    });
-    if (existing) {
+  async invite(data: unknown): Promise<InvitationLink> {
+    const validated = parseOrThrow(InviteUserSchema, data, 'Invalid invitation data');
+    const { tenantId, userId } = this.requireAdminContext();
+    const email = normalizeLoginEmail(validated.email);
+
+    // Dentro de la propia inmobiliaria sí: el Admin ve su equipo.
+    const own = await this.prisma.client.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
+    if (own) {
       throw new BadRequestException({
         error: 'USER_ALREADY_EXISTS',
         message: 'A user with this email already exists',
       });
     }
+
+    const issued = await this.access.issueStaff({ tenantId, actorId: userId, email, roles: validated.roles }, { forSend: true });
+    const emailQueued = await this.access.send(issued, userId);
+    this.logger.log(`User invited: invitationId=${issued.link.id} roles=${validated.roles.join(',')}`);
+    return this.shareable(issued, emailQueued);
   }
 
   /**
-   * Invite a user to the current tenant. The token is random (256 bits), only
-   * its SHA-256 is stored, and it is returned once, to the Admin, as a link.
+   * Revoca una invitación pendiente: el enlace deja de servir, deja de listarse y el correo que todavía no salió se
+   * cancela. El mismo correo se puede volver a invitar. Admin only, own tenant.
    */
-  async invite(data: unknown): Promise<ShareableLink> {
-    const validated = parseOrThrow(InviteUserSchema, data, 'Invalid invitation data');
-    const { tenantId, userId } = this.requireAdminContext();
-    const email = normalizeLoginEmail(validated.email);
-
-    await this.assertEmailFree(email);
-
-    const pending = await this.prisma.client.userInvitation.findFirst({
-      where: { email: sameEmail(email), acceptedAt: null },
-    });
-    if (pending && !isExpired(pending.expiresAt)) {
-      throw new ConflictException({
-        error: 'INVITATION_ALREADY_PENDING',
-        message: 'There is already a pending invitation for this email',
-      });
-    }
-
-    const { token, tokenHash } = generateOneTimeToken();
-    const expiresAt = expiryFromNow(INVITATION_TTL_MS);
-
-    // Una invitación vencida del mismo correo se reutiliza en vez de duplicarla.
-    const invitation = pending
-      ? await this.prisma.client.userInvitation.update({
-          where: { id: pending.id },
-          data: {
-            roles: validated.roles,
-            token: tokenHash,
-            expiresAt,
-            invitedByUserId: userId,
-          },
-        })
-      : await this.prisma.client.userInvitation.create({
-          data: {
-            email,
-            tenantId,
-            // `role` lo exige el modelo mientras exista la columna; el disparador lo deja en el principal de `roles`.
-            role: primaryUserRole(validated.roles) ?? UserRole.Lectura,
-            roles: validated.roles,
-            invitedByUserId: userId,
-            token: tokenHash,
-            expiresAt,
-          },
-        });
-
-    const link = this.acceptLink(token);
-    const emailQueued = await this.mailInvitation(invitation, link, tokenHash);
-    this.logger.log(`User invited: invitationId=${invitation.id} roles=${validated.roles.join(',')}`);
-
-    return {
-      id: invitation.id,
-      email: invitation.email,
-      ...rolesView(invitation.roles),
-      expiresAt: invitation.expiresAt.toISOString(),
-      token,
-      link,
-      emailQueued,
-    };
+  async revokeInvitation(invitationId: string): Promise<{ id: string; revoked: true }> {
+    const { userId } = this.requireAdminContext();
+    await this.access.revoke(invitationId, userId);
+    return { id: invitationId, revoked: true };
   }
 
   /** Reenvío: rota el token (el anterior deja de servir) y renueva el plazo. */
-  async resendInvitation(invitationId: string): Promise<ShareableLink> {
-    this.requireAdminContext();
-
-    const invitation = await this.prisma.client.userInvitation.findFirst({
-      where: { id: invitationId, acceptedAt: null },
-    });
-    if (!invitation) {
-      throw new NotFoundException({
-        error: 'INVITATION_NOT_FOUND',
-        message: 'Pending invitation not found in your organization',
-      });
-    }
-
-    const { token, tokenHash } = generateOneTimeToken();
-    const expiresAt = expiryFromNow(INVITATION_TTL_MS);
-    await this.prisma.client.userInvitation.update({
-      where: { id: invitation.id },
-      data: { token: tokenHash, expiresAt },
-    });
-
-    const link = this.acceptLink(token);
-    const emailQueued = await this.mailInvitation(invitation, link, tokenHash);
-    this.logger.log(`Invitation resent: invitationId=${invitation.id}`);
-
-    return {
-      id: invitation.id,
-      email: invitation.email,
-      ...rolesView(invitation.roles),
-      expiresAt: expiresAt.toISOString(),
-      token,
-      link,
-      emailQueued,
-    };
+  async resendInvitation(invitationId: string): Promise<InvitationLink> {
+    const { userId } = this.requireAdminContext();
+    const issued = await this.access.rotate(invitationId, { forSend: true });
+    const emailQueued = await this.access.send(issued, userId);
+    this.logger.log(`Invitation resent: invitationId=${invitationId}`);
+    return this.shareable(issued, emailQueued);
   }
 
   /**
-   * Accept an invitation — creates a user in the inviter's tenant.
-   * @Public endpoint — no JWT required.
+   * «Copiar enlace»: rota el token SIN mandar correo y devuelve el enlace una sola vez. El del correo que ya salió
+   * deja de servir. Admin only; queda auditado (el enlace no: `link` se tapa en la bitácora).
+   */
+  async copyInvitationLink(invitationId: string): Promise<InvitationLink> {
+    this.requireAdminContext();
+    const issued = await this.access.rotate(invitationId);
+    this.logger.log(`Invitation link copied: invitationId=${invitationId}`);
+    return this.shareable(issued, false);
+  }
+
+  /**
+   * `POST /users/accept-invitation` (alias de `POST /access/complete` por un ciclo): activa la invitación y devuelve el
+   * usuario creado, sin abrir sesión. @Public — no JWT required.
    */
   async acceptInvitation(data: unknown) {
-    const validated = parseOrThrow(
-      AcceptInvitationSchema,
-      data,
-      'token, password, firstName and lastName are required',
-    );
-
-    const invitation = await this.prisma.baseClient.userInvitation.findUnique({
-      where: { token: hashToken(validated.token) },
-    });
-
-    if (!invitation) {
-      throw new BadRequestException({
-        error: 'INVITATION_NOT_FOUND',
-        message: 'Invitation not found',
-      });
-    }
-    if (invitation.acceptedAt) {
-      throw new BadRequestException({
-        error: 'INVITATION_ALREADY_ACCEPTED',
-        message: 'This invitation has already been accepted',
-      });
-    }
-    if (isExpired(invitation.expiresAt)) {
-      throw new BadRequestException({
-        error: 'INVITATION_EXPIRED',
-        message: 'This invitation has expired',
-      });
-    }
-
-    // Un correo, una cuenta en todo el sistema: la invitación pudo emitirse antes de que otra inmobiliaria lo usara.
-    await this.assertEmailFree(invitation.email);
-
-    const passwordHash = await bcrypt.hash(validated.password, this.bcryptRounds);
-
-    const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
-      // Primero se bloquean, ordenadas por id, todas las invitaciones pendientes de ese correo: dos aceptaciones a la
-      // vez de invitaciones distintas al mismo correo se turnan en vez de interbloquearse.
-      await tx.$queryRaw(Prisma.sql`
-        SELECT id FROM user_invitations
-        WHERE lower(email) = lower(${invitation.email}) AND "acceptedAt" IS NULL
-        ORDER BY id
-        FOR UPDATE`);
-      // Reclama la invitación primero: si dos pedidos llegan juntos, solo uno
-      // pasa de acceptedAt = null.
-      const now = new Date();
-      const claimed = await tx.userInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
-        data: { acceptedAt: now },
-      });
-      if (claimed.count !== 1) {
-        // Ya aceptada, o vencida mientras tanto (otra invitación del mismo correo se aceptó primero).
-        const current = await tx.userInvitation.findUnique({ where: { id: invitation.id }, select: { acceptedAt: true } });
-        throw new BadRequestException(
-          current?.acceptedAt
-            ? { error: 'INVITATION_ALREADY_ACCEPTED', message: 'This invitation has already been accepted' }
-            : { error: 'INVITATION_EXPIRED', message: 'This invitation has expired' },
-        );
-      }
-      // Un correo, una cuenta: las demás invitaciones pendientes de ese correo (de esta o de otra inmobiliaria) vencen
-      // en la misma transacción y ya no se pueden usar.
-      await tx.userInvitation.updateMany({
-        where: { email: { equals: invitation.email, mode: 'insensitive' }, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
-        data: { expiresAt: now },
-      });
-      return tx.user.create({
-        data: {
-          email: normalizeLoginEmail(invitation.email),
-          passwordHash,
-          firstName: validated.firstName,
-          lastName: validated.lastName,
-          roles: invitation.roles,
-          tenantId: invitation.tenantId,
-        },
-      });
-    });
-
-    this.logger.log(
-      `Invitation accepted: userId=${result.id} tenantId=${invitation.tenantId} roles=${invitation.roles.join(',')}`,
-    );
-
+    const result = await this.access.completeStaff(data);
     return {
       id: result.id,
       email: result.email,
@@ -587,6 +386,10 @@ export class UsersService {
       return { before: current, updated: saved, changed: true };
     });
 
+    // Quien deja de ser Admin ya no puede invitar: lo que invitó deja de servir.
+    if (changed && before.includes(UserRole.Admin) && !roles.includes(UserRole.Admin)) {
+      await this.access.revokeOpenCreatedBy(userId, this.tenantContext.getUserId() ?? userId);
+    }
     if (changed) this.logger.log(`User roles updated: userId=${userId} from=${before.join(',')} to=${roles.join(',')}`);
     return { id: updated.id, email: updated.email, ...rolesView(updated.roles) };
   }
@@ -609,6 +412,8 @@ export class UsersService {
       where: { userId },
       data: { isRevoked: true },
     });
+    // Lo que invitó sigue sin servir: las invitaciones abiertas que creó se revocan.
+    await this.access.revokeOpenCreatedBy(userId, this.tenantContext.getUserId() ?? userId);
 
     this.logger.log(`User deactivated: userId=${userId}`);
     return { id: updated.id, email: updated.email, isActive: updated.isActive };

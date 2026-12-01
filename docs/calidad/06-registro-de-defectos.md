@@ -7044,3 +7044,64 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** `debtSummary` trae todas las liquidaciones por cobrar con sus cobros y suma en memoria; `getDelinquencyRate` lanza 26 consultas `count` por pedido (2 más 24 de la tendencia de 12 meses).
 - **Corrección propuesta:** un `groupBy` por estado y moneda para la deuda y una sola consulta con `FILTER` por mes para la tendencia.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
+
+
+## DEF-734 — Invitar a un correo con cuenta en otra inmobiliaria revelaba que la tenía
+
+- **Requisito afectado:** gestión del equipo, privacidad entre inmobiliarias.
+- **Origen:** plan de personas y usuarios (§8.1, enumeración de cuentas).
+- **Casos que lo detectan:** CP-4029, CP-1672.
+- **Severidad:** media: un Admin podía comprobar qué correos tienen cuenta en cualquier otra inmobiliaria.
+- **Resultado obtenido:** `POST /users/invite` miraba todas las inmobiliarias y respondía 400 `USER_ALREADY_EXISTS` si el correo existía en cualquiera.
+- **Causa raíz:** el control de correo ocupado estaba en el momento de invitar, que ve quien invita.
+- **Corrección:** invitar solo controla la propia inmobiliaria; el control global (`EMAIL_IN_USE`) pasa a aceptar, que solo ve quien tiene el token. **Cobertura parcial:** quien tiene el token, incluido el Admin que lo copió con «Copiar enlace», sí ve si el correo está ocupado; desde DEF-736 cada prueba gasta la invitación (queda revocada), así que cuesta una invitación nueva y choca con los topes de DEF-737. Que el dueño del correo lo verifique antes de crear la cuenta es una decisión de diseño pendiente.
+- **Prueba de regresión:** CP-4029, CP-4021, CP-1672.
+- **Evidencia rojo/verde:** CP-4029 y CP-1672 fallaban con el código anterior (400 en lugar de 201). Ejecutado en local (1 dic).
+
+## DEF-735 — El listado del equipo revelaba si el correo de una invitación vencida tenía cuenta en otra inmobiliaria
+
+- **Requisito afectado:** gestión del equipo, privacidad entre inmobiliarias.
+- **Origen:** revisión del paso A1 (§8.1).
+- **Casos que lo detectan:** CP-4030.
+- **Severidad:** baja: hacía falta que la invitación estuviera vencida.
+- **Resultado obtenido:** `GET /users` buscaba los correos de las invitaciones vencidas con el cliente de todas las inmobiliarias y marcaba `EMAIL_REGISTERED` también si la cuenta era de otra.
+- **Causa raíz:** el motivo se calculaba sin acotar a la inmobiliaria del pedido.
+- **Corrección:** se busca solo entre los usuarios de la propia inmobiliaria. **Cobertura parcial:** cubre el motivo `EMAIL_REGISTERED` del listado; el vencimiento anticipado de las invitaciones abiertas de otras inmobiliarias que dejaba ver `invitationExpiresAt` se eliminó en DEF-736 (CP-4129).
+- **Prueba de regresión:** CP-4030.
+- **Evidencia rojo/verde:** CP-4030 falla contra la consulta anterior (se hacía con el cliente base). Ejecutado en local (1 dic).
+
+## DEF-736 — Un enlace con un correo ocupado se podía repetir gratis y su activación vencía invitaciones de otras inmobiliarias
+
+- **Requisito afectado:** gestión del equipo, privacidad entre inmobiliarias.
+- **Origen:** revisión de seguridad del paso A1 (R2, R3, R4, R5 y R6).
+- **Casos que lo detectan:** CP-4128, CP-4129, CP-4130, CP-4131, CP-4132, CP-4134, CP-4135.
+- **Severidad:** media.
+- **Resultado obtenido:** `EMAIL_IN_USE` revertía la transacción y el enlace no se gastaba: quien lo tenía (también el Admin con «Copiar enlace») probaba cuantos correos quisiera. Activar una invitación vencía las abiertas del mismo correo en otras inmobiliarias (se veía en `invitationExpiresAt`). El reclamo no exigía el token vigente, dar de baja a quien invitó dejaba sus enlaces vivos, `complete` aceptaba un formulario de otro sitio y el registro no tomaba el cerrojo por correo.
+- **Causa raíz:** el reclamo se hacía por `id`; el control de correo ocupado y la baja no tocaban el enlace; `complete` no miraba el tipo de contenido ni el origen.
+- **Corrección:** `EMAIL_IN_USE` revoca el enlace (fuera de la transacción); se quitó el vencimiento cruzado; el reclamo exige `tokenHash`; la baja o la pérdida del rol Admin revocan lo que invitó; `complete` exige JSON y rechaza pedidos de otro sitio; el registro toma el cerrojo por correo.
+- **Prueba de regresión:** CP-4128 a CP-4135.
+- **Evidencia rojo/verde:** las pruebas no existían antes y fallan contra el código anterior (el enlace seguía abierto, `invitationExpiresAt` cambiaba, el formulario creaba la cuenta). Ejecutado en local (1 dic).
+
+## DEF-737 — La invitación por correo no tenía tope y sale aunque el envío esté apagado
+
+- **Requisito afectado:** reputación del dominio de correo y abuso por registro abierto.
+- **Origen:** revisión de seguridad del paso A1 (R1).
+- **Casos que lo detectan:** CP-4125, CP-4126, CP-4127, CP-4136, CP-4137.
+- **Severidad:** alta (bloqueante del piloto).
+- **Resultado obtenido:** cualquiera que se registrara podía invitar a direcciones ajenas o reenviar en bucle, y el correo salía por `notificaciones@` aunque `MESSAGING_MODE=off`. Además, las invitaciones retenidas antes del despliegue salían en la primera pasada del despacho.
+- **Causa raíz:** sin límite propio en `invite`/`resend`/`link`, sin tope por enlace ni por inmobiliaria.
+- **Corrección:** límite de 10 por minuto, 5 envíos por enlace (`ACCESS_LINK_SEND_LIMIT`) y 50 por inmobiliaria cada 24 horas (`ACCESS_DAILY_SEND_LIMIT`, configurable); la migración cancela la cola vieja de invitaciones y el despacho solo manda las de un `AccessLink`.
+- **Prueba de regresión:** CP-4125, CP-4126, CP-4127, CP-4136, CP-4137.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
+
+## DEF-738 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
+
+- **Requisito afectado:** reputación del dominio de correo y abuso por registro abierto.
+- **Origen:** segunda pasada de la revisión de seguridad del paso A1 (N1, N2 y N3).
+- **Casos que lo detectan:** CP-4141, CP-4142, CP-4143, CP-4144.
+- **Severidad:** alta (bloqueante del piloto).
+- **Resultado obtenido:** el tope de 50 por día era por inmobiliaria y cualquiera puede registrar inmobiliarias nuevas, así que un atacante llegaba a decenas de miles de correos por día desde una IP. Pedidos simultáneos veían el mismo conteo y pasaban todos. Sin servicio de correo el conteo nunca subía.
+- **Causa raíz:** el conteo salía de la bandeja de mensajes de la inmobiliaria, se hacía fuera de toda transacción y no había tope global ni para inmobiliarias recién creadas.
+- **Corrección:** tabla `access_link_sends` (un registro por envío reservado); tope global de 300 por día (`ACCESS_LINK_GLOBAL_DAILY_CAP`, 429 `ACCESS_GLOBAL_SEND_LIMIT`); 10 por día para inmobiliarias de menos de 7 días (`ACCESS_LINK_NEW_AGENCY_DAILY_CAP`); comprobar y anotar en una transacción con `pg_advisory_xact_lock` (global y por inmobiliaria), que también suma el `sendCount` del enlace.
+- **Prueba de regresión:** CP-4141 a CP-4144.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).

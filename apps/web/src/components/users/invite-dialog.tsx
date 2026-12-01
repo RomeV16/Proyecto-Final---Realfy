@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { InviteUserFormSchema, UserRole, type ShareableLink } from '@realfy/shared';
+import { InviteUserFormSchema, UserRole, type InvitationLink } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -14,7 +14,7 @@ import { RoleCheckboxes } from './role-checkboxes';
 interface InviteDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreated: (link: ShareableLink) => void;
+  onCreated: (link: InvitationLink) => void;
 }
 
 const INITIAL = { email: '', roles: [UserRole.Ventas] as string[] };
@@ -35,7 +35,7 @@ export function InviteDialog({ open, onClose, onCreated }: InviteDialogProps) {
   }
 
   const handleSubmit = submit(async (data) => {
-    const link = await apiClient<ShareableLink>('/users/invite', {
+    const link = await apiClient<InvitationLink>('/users/invite', {
       method: 'POST',
       body: JSON.stringify(data),
     });

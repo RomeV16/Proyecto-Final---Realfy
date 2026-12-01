@@ -94,6 +94,13 @@ describe('CP-1931: la bitácora no guarda el certificado ni la clave privada', (
 });
 
 describe('sanitizeChanges', () => {
+  it('CP-4033 — el enlace de acceso (lleva el token) y el token nunca quedan en la bitácora, tampoco anidados', () => {
+    const clean = sanitizeChanges({ link: 'https://app/activar#t=abc', token: 'abc', roles: ['Ventas'], nested: [{ link: 'x' }] });
+    expect(clean).toEqual({ link: '[REDACTED]', token: '[REDACTED]', roles: ['Ventas'], nested: [{ link: '[REDACTED]' }] });
+    expect(JSON.stringify(clean)).not.toContain('abc');
+  });
+
+
   it('leaves primitives, null and dates alone', () => {
     const d = new Date();
     expect(sanitizeChanges(null)).toBeNull();

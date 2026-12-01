@@ -674,32 +674,27 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
   });
 
   describe('Un correo, una cuenta', () => {
-    it('CP-1672: invitar el correo de un usuario de otra inmobiliaria se rechaza sin decir dónde existe', async () => {
+    it('CP-1672: invitar el correo de un usuario de otra inmobiliaria NO se rechaza ni dice nada (el control es al aceptar)', async () => {
       const a = await admin('uno@altas.test');
       const b = await registerUser(app, { email: 'dos@altas.test', password: 'Password123!', firstName: 'Bea', lastName: 'Dos' });
       const ajeno = await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'dos@altas.test', role: UserRole.Ventas });
+      const libre = await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'libre@altas.test', role: UserRole.Ventas });
+      // Quien invita no averigua qué correos tienen cuenta en otra inmobiliaria: la respuesta es la misma que con un correo libre.
+      expect(ajeno.status).toBe(201);
+      expect(libre.status).toBe(201);
+      expect(Object.keys(ajeno.body).sort()).toEqual(Object.keys(libre.body).sort());
+      // Dentro de la propia inmobiliaria sí se avisa: el Admin ve su equipo.
       const propio = await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'uno@altas.test', role: UserRole.Ventas });
-      expect(ajeno.status).toBe(400);
-      expect(ajeno.body.error).toBe('USER_ALREADY_EXISTS');
-      // Igual que cuando el correo es de la propia inmobiliaria.
-      expect(propio.status).toBe(ajeno.status);
-      expect(propio.body.error).toBe(ajeno.body.error);
-      expect(propio.body.message).toBe(ajeno.body.message);
-      expect(await prisma.baseClient.userInvitation.count({ where: { tenantId: a.user.tenantId } })).toBe(0);
+      expect(propio.status).toBe(400);
+      expect(propio.body.error).toBe('USER_ALREADY_EXISTS');
+      // Lo ve solo el invitado, al aceptar.
+      const accept = await http()
+        .post('/api/access/complete')
+        .send({ token: ajeno.body.token, password: 'Password123!', firstName: 'Bea', lastName: 'Dos' });
+      expect(accept.status).toBe(409);
+      expect(accept.body.error).toBe('EMAIL_IN_USE');
+      expect(await prisma.baseClient.user.count({ where: { tenantId: a.user.tenantId, email: 'dos@altas.test' } })).toBe(0);
       expect(b.user.tenantId).not.toBe(a.user.tenantId);
-    });
-
-    it('CP-1672: aceptar una invitación (anterior) para un correo que ya tiene cuenta en otra inmobiliaria se rechaza', async () => {
-      await admin('victima@altas.test');
-      const b = await registerUser(app, { email: 'atacante@altas.test', password: 'Password123!', firstName: 'At', lastName: 'Acante' });
-      const { hashToken } = await import('../../src/common/auth/one-time-token');
-      await prisma.baseClient.userInvitation.create({
-        data: { email: 'Victima@Altas.test', tenantId: b.user.tenantId, role: UserRole.Admin, invitedByUserId: b.user.id, token: hashToken('tok-ataque'), expiresAt: new Date(Date.now() + 3600_000) },
-      });
-      const res = await http().post('/api/users/accept-invitation').send({ token: 'tok-ataque', password: 'Password123!', firstName: 'X', lastName: 'Y' });
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('USER_ALREADY_EXISTS');
-      expect(await prisma.baseClient.user.count({ where: { tenantId: b.user.tenantId, email: { contains: 'victima', mode: 'insensitive' } } })).toBe(0);
     });
 
     it('CP-1673: con dos cuentas con el mismo correo gana siempre la más antigua, en el ingreso y en el restablecimiento', async () => {

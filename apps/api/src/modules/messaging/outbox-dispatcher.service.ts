@@ -6,7 +6,9 @@ import {
   MessageChannel,
   MessageStatus,
   OwnerStatementStatus,
+  TRANSACTIONAL_TEMPLATE_KEYS,
   isInsideSendingWindow,
+  isTransactionalTemplate,
   nextSendingWindowStart,
   redactMessageVars,
   todayIsoInAR,
@@ -98,24 +100,32 @@ export class OutboxDispatcherService extends CronBaseService {
     const summary = emptySummary();
     await this.failStale(now);
 
-    if (this.config.mode === 'off') {
+    const off = this.config.mode === 'off';
+    if (off) {
       // Los encolados antes de apagar el modo también muestran por qué no salen, y quedan marcados desde cuándo
       // están retenidos (la marca no se pisa: el vencimiento se cuenta desde ahí aunque después los frene otro motivo).
+      // Los transaccionales (la invitación al equipo) no se retienen: salen abajo.
+      const notTransactional = { templateKey: { notIn: [...TRANSACTIONAL_TEMPLATE_KEYS] } };
       await this.prisma.client.messageOutbox.updateMany({
-        where: { status: MessageStatus.Pending, firstHeldAt: null },
+        where: { status: MessageStatus.Pending, firstHeldAt: null, ...notTransactional },
         data: { firstHeldAt: now },
       });
       const { count } = await this.prisma.client.messageOutbox.updateMany({
-        where: { status: MessageStatus.Pending, OR: [{ statusReason: null }, { statusReason: { not: 'MESSAGING_OFF' } }] },
+        where: {
+          status: MessageStatus.Pending,
+          ...notTransactional,
+          OR: [{ statusReason: null }, { statusReason: { not: 'MESSAGING_OFF' } }],
+        },
         data: { statusReason: 'MESSAGING_OFF' },
       });
       summary.held = count;
-      return summary;
     }
 
+    // Con el envío apagado solo se buscan los transaccionales; si no, todo lo pendiente.
     const due = await this.prisma.client.messageOutbox.findMany({
       where: {
         status: MessageStatus.Pending,
+        ...(off ? { templateKey: { in: [...TRANSACTIONAL_TEMPLATE_KEYS] } } : {}),
         scheduledAt: { lte: now },
         OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
       },
@@ -149,6 +159,21 @@ export class OutboxDispatcherService extends CronBaseService {
       await this.alertMissingProvider(tenantId, channel);
     }
     return summary;
+  }
+
+  /**
+   * El enlace de acceso sigue sirviendo: existe, no se usó, no se revocó, no venció y el mensaje es el de su último
+   * token (la clave del mensaje lleva el comienzo del hash; una rotación lo cambia).
+   */
+  private async linkStillValid(message: any, now: Date): Promise<boolean> {
+    if (message.relatedType !== 'AccessLink' || !message.relatedId) return false;
+    const link = await this.prisma.client.accessLink.findFirst({
+      where: { id: message.relatedId },
+      select: { id: true, tokenHash: true, usedAt: true, revokedAt: true, expiresAt: true },
+    });
+    if (!link || link.usedAt || link.revokedAt) return false;
+    if (new Date(link.expiresAt).getTime() <= now.getTime()) return false;
+    return String(message.idempotencyKey ?? '').endsWith(`:${String(link.tokenHash).slice(0, 16)}`);
   }
 
   /** Destinatarios eliminados entre los mensajes de la tanda, en una sola consulta. */
@@ -224,20 +249,38 @@ export class OutboxDispatcherService extends CronBaseService {
       return 'expired';
     }
 
+    // Un transaccional (la invitación al equipo) solo sale si su enlace sigue sirviendo y es el del último token.
+    const transactional = isTransactionalTemplate(message.templateKey);
+    if (transactional && !(await this.linkStillValid(message, now))) {
+      await db.messageOutbox.update({
+        where: { id: message.id },
+        data: {
+          status: MessageStatus.Cancelled,
+          statusReason: 'LINK_NO_LONGER_VALID',
+          nextAttemptAt: null,
+          vars: redactMessageVars(message.templateKey, message.vars),
+        },
+      });
+      return 'blocked';
+    }
+
     const provider = this.provider(message.channel);
     if (!provider?.isConfigured()) {
       await hold('PROVIDER_NOT_CONFIGURED', new Date(now.getTime() + PROVIDER_RECHECK_MS));
       return 'held';
     }
-    if (!this.config.allowsAddress(message.to)) {
+    // La lista permitida y el consentimiento son de los mensajes a la cartera: la invitación va a quien entra al equipo.
+    if (!transactional && !this.config.allowsAddress(message.to)) {
       await block('NOT_IN_ALLOWLIST');
       return 'blocked';
     }
-    const latest = await latestConsent(db, { channel: message.channel, personId: message.personId, address: message.to });
-    const consent = consentBlock(latest, message.channel, message.templateKey);
-    if (consent) {
-      await block(consent);
-      return 'blocked';
+    if (!transactional) {
+      const latest = await latestConsent(db, { channel: message.channel, personId: message.personId, address: message.to });
+      const consent = consentBlock(latest, message.channel, message.templateKey);
+      if (consent) {
+        await block(consent);
+        return 'blocked';
+      }
     }
     const audience = MESSAGE_TEMPLATES[message.templateKey as MessageTemplateKey]?.audience;
     if (audience === 'client' && !isInsideSendingWindow(now, window)) {

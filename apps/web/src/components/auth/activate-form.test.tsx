@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderEs } from '../index-data/test-utils';
+
+const { apiClient, push, setStoredUser } = vi.hoisted(() => ({
+  apiClient: vi.fn(),
+  push: vi.fn(),
+  setStoredUser: vi.fn(),
+}));
+
+vi.mock('@/lib/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api-client')>()),
+  apiClient: (...args: unknown[]) => apiClient(...args),
+  setStoredUser: (...args: unknown[]) => setStoredUser(...args),
+}));
+vi.mock('@/i18n/navigation', () => ({
+  useRouter: () => ({ push }),
+  Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+import { ApiRequestError } from '@/lib/api-client';
+import ActivatePage from '@/app/[locale]/activar/page';
+import { ActivateForm } from './activate-form';
+
+const GOOD = 'ClaveSegura123';
+const INSPECTION = { purpose: 'StaffInvitation', agencyName: 'Inmobiliaria Sur', emailMasked: 'n***@example.test', needsName: true };
+
+describe('ActivateForm (/activar)', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    push.mockReset();
+    setStoredUser.mockReset();
+  });
+
+  async function fill(user: ReturnType<typeof userEvent.setup>, password = GOOD, confirm = GOOD) {
+    await user.type(await screen.findByLabelText(/^Nombre/), ' Nuria ');
+    await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+    await user.type(screen.getByLabelText(/^Contraseña/), password);
+    await user.type(screen.getByLabelText(/^Repetí la contraseña/), confirm);
+  }
+
+  it('CP-4034 — sin token avisa que falta el enlace y no llama a la API', () => {
+    renderEs(<ActivateForm token={null} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Falta el enlace de acceso');
+    expect(apiClient).not.toHaveBeenCalled();
+  });
+
+  it('CP-4035 — muestra para quién es el enlace (inmobiliaria y correo tapado) con el token en el cuerpo, no en la dirección', async () => {
+    apiClient.mockResolvedValue(INSPECTION);
+    renderEs(<ActivateForm token="tok" />);
+    expect(await screen.findByText(/Inmobiliaria Sur te invitó/)).toHaveTextContent('n***@example.test');
+    expect(apiClient.mock.calls[0][0]).toBe('/access/inspect');
+    expect(JSON.parse(apiClient.mock.calls[0][1].body)).toEqual({ token: 'tok' });
+  });
+
+  it.each([
+    ['ACCESS_LINK_INVALID', 'no es válido'],
+    ['ACCESS_LINK_EXPIRED', 'venció'],
+    ['ACCESS_LINK_USED', 'ya se usó'],
+  ])('CP-4036 — un enlace %s dice el motivo y pide uno nuevo a la inmobiliaria', async (code, text) => {
+    apiClient.mockRejectedValue(new ApiRequestError(400, code, 'x'));
+    renderEs(<ActivateForm token="tok" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByText('Pedile a la inmobiliaria un enlace nuevo.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Activar mi cuenta' })).not.toBeInTheDocument();
+  });
+
+  it('CP-4037 — valida nombre y contraseña antes de enviar', async () => {
+    apiClient.mockResolvedValue(INSPECTION);
+    const user = userEvent.setup();
+    renderEs(<ActivateForm token="tok" />);
+    await user.click(await screen.findByRole('button', { name: 'Activar mi cuenta' }));
+    expect(screen.getAllByText('Este campo es obligatorio')).toHaveLength(2);
+    await fill(user, 'corta', 'corta');
+    await user.click(screen.getByRole('button', { name: 'Activar mi cuenta' }));
+    expect(screen.getByText('La contraseña debe tener al menos 8 caracteres')).toBeInTheDocument();
+    expect(apiClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('CP-4038 — activa con contraseña, guarda al usuario y entra al panel', async () => {
+    apiClient.mockImplementation((path: string) =>
+      Promise.resolve(path === '/access/inspect' ? INSPECTION : { user: { id: 'u1' } }),
+    );
+    const user = userEvent.setup();
+    renderEs(<ActivateForm token="tok" />);
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Activar mi cuenta' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
+    const complete = apiClient.mock.calls.find(([p]) => p === '/access/complete')!;
+    expect(JSON.parse(complete[1].body)).toEqual({ token: 'tok', password: GOOD, firstName: 'Nuria', lastName: 'Prueba' });
+    expect(setStoredUser).toHaveBeenCalledWith({ id: 'u1' });
+  });
+
+  it('CP-4039 — si el correo ya tiene cuenta lo dice solo acá y no entra', async () => {
+    apiClient.mockImplementation((path: string) =>
+      path === '/access/inspect' ? Promise.resolve(INSPECTION) : Promise.reject(new ApiRequestError(409, 'EMAIL_IN_USE', 'x')),
+    );
+    const user = userEvent.setup();
+    renderEs(<ActivateForm token="tok" />);
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Activar mi cuenta' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este correo ya tiene una cuenta');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('la página lee el token del fragmento y lo borra de la dirección', async () => {
+    apiClient.mockResolvedValue(INSPECTION);
+    window.history.replaceState(null, '', '/es/activar#t=abc%2Bdef');
+    renderEs(<ActivatePage />);
+    expect(await screen.findByRole('button', { name: 'Activar mi cuenta' })).toBeInTheDocument();
+    expect(JSON.parse(apiClient.mock.calls[0][1].body)).toEqual({ token: 'abc+def' });
+    expect(window.location.hash).toBe('');
+    expect(document.querySelector('meta[name="referrer"]')).not.toBeNull();
+  });
+});

@@ -1,4 +1,12 @@
 {
+  "src/modules/access/access.controller.ts#AccessController.inspect": null,
+  "src/modules/access/access.controller.ts#AccessController.complete": null,
+  "src/modules/users/users.controller.ts#UsersController.resendInvitationById": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.invitationLink": [
+    "Admin"
+  ],
   "src/modules/ai/ai.controller.ts#AiController.getPriorities": [
     "Admin",
     "Gerente"
@@ -1815,6 +1823,9 @@
     "Admin"
   ],
   "src/modules/users/users.controller.ts#UsersController.reactivate": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.revokeInvitation": [
     "Admin"
   ],
   "src/modules/users/users.controller.ts#UsersController.resendInvitation": [

@@ -141,3 +141,35 @@ describe('OutboxService.pickChannel', () => {
     expect(await service().pickChannel(db, { ...person, deletedAt: at('2026-11-01') }, 'payment_reminder_1')).toBeNull();
   });
 });
+
+describe('OutboxService: invitaciones transaccionales (CP-3655)', () => {
+  const INVITE = {
+    channel: MessageChannel.Email,
+    templateKey: 'user_invitation' as const,
+    vars: { link: 'https://app.example/auth/accept-invitation#t=tok' },
+    to: 'nueva@example.com',
+    relatedType: 'AccessLink',
+    relatedId: 'inv-1',
+    idempotencyKey: 'AccessLink:inv-1:abcdef0123456789',
+  };
+
+  it('CP-3655 — `enqueue` rechaza una plantilla transaccional: solo entra por `enqueueTransactional`', async () => {
+    await expect(service({ MESSAGING_MODE: 'live' }).enqueue(memoryDb(), INVITE)).rejects.toMatchObject({
+      response: { error: 'TRANSACTIONAL_TEMPLATE' },
+    });
+  });
+
+  it('CP-3655 — `enqueueTransactional` la encola sin retenerla aunque el envío esté apagado, y solo para una invitación', async () => {
+    const db = memoryDb();
+    const res = await service({ MESSAGING_MODE: 'off' }).enqueueTransactional(db, INVITE);
+    expect(res).toMatchObject({ status: 'Pending', statusReason: null, created: true });
+    expect(db.rows[0]).toMatchObject({ statusReason: null, firstHeldAt: null, to: 'nueva@example.com' });
+    await expect(
+      service({ MESSAGING_MODE: 'off' }).enqueueTransactional(memoryDb(), { ...INVITE, templateKey: 'receipt' as never }),
+    ).rejects.toMatchObject({ response: { error: 'NOT_TRANSACTIONAL' } });
+    await expect(
+      service({ MESSAGING_MODE: 'off' }).enqueueTransactional(memoryDb(), { ...INVITE, relatedType: 'Receipt' }),
+    ).rejects.toMatchObject({ response: { error: 'NOT_TRANSACTIONAL' } });
+  });
+});
+

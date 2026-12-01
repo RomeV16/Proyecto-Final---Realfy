@@ -4,6 +4,7 @@ import {
   MESSAGE_TEMPLATES,
   MessageChannel,
   MessageStatus,
+  isTransactionalTemplate,
   normalizeAddress,
   type MessageTemplateKey,
 } from '@realfy/shared';
@@ -12,6 +13,9 @@ import { MessagingConfigService } from './messaging-config.service';
 import type { MessageVars } from './message-templates';
 import { includeDeleted } from '../prisma/soft-delete';
 import { assertNotDeleted } from '../errors/assert-active';
+
+/** El documento al que pertenece un mensaje transaccional: el enlace de acceso (`AccessLink`). */
+export const TRANSACTIONAL_RELATED_TYPE = 'AccessLink';
 
 export interface EnqueueInput {
   channel: MessageChannel;
@@ -55,6 +59,33 @@ export class OutboxService {
   constructor(private readonly config: MessagingConfigService) {}
 
   async enqueue(db: Db, input: EnqueueInput): Promise<EnqueuedMessage> {
+    if (isTransactionalTemplate(input.templateKey)) {
+      throw new BadRequestException({
+        error: 'TRANSACTIONAL_TEMPLATE',
+        message: `Template ${input.templateKey} is transactional: use enqueueTransactional`,
+        templateKey: input.templateKey,
+      });
+    }
+    return this.insert(db, input, this.config.mode === 'off' ? 'MESSAGING_OFF' : null);
+  }
+
+  /**
+   * Encola un correo transaccional (la invitación al equipo): no queda retenido por el envío apagado y el despacho lo
+   * manda igual. Es la única puerta para estas plantillas y exige el documento al que pertenecen, para que el despacho
+   * pueda comprobar antes de mandarlo que el enlace sigue sirviendo.
+   */
+  async enqueueTransactional(db: Db, input: EnqueueInput): Promise<EnqueuedMessage> {
+    if (!isTransactionalTemplate(input.templateKey) || input.relatedType !== TRANSACTIONAL_RELATED_TYPE || !input.relatedId) {
+      throw new BadRequestException({
+        error: 'NOT_TRANSACTIONAL',
+        message: 'Only a staff invitation is sent as a transactional message',
+        templateKey: input.templateKey,
+      });
+    }
+    return this.insert(db, input, null);
+  }
+
+  private async insert(db: Db, input: EnqueueInput, statusReason: string | null): Promise<EnqueuedMessage> {
     const template = MESSAGE_TEMPLATES[input.templateKey];
     if (!template?.channels.includes(input.channel)) {
       throw new BadRequestException({
@@ -66,8 +97,7 @@ export class OutboxService {
     }
 
     const to = await this.resolveAddress(db, input);
-    // Con el modo apagado el mensaje se guarda igual y se ve en la bandeja con el motivo.
-    const statusReason = this.config.mode === 'off' ? 'MESSAGING_OFF' : null;
+    // Con el modo apagado el mensaje se guarda igual y se ve en la bandeja con el motivo (salvo los transaccionales).
 
     // ON CONFLICT DO NOTHING: una clave repetida no aborta la transacción de quien llama.
     const { count } = await db.messageOutbox.createMany({

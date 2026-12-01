@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { sortUserRoles, type ShareableLink, type TeamMember } from '@realfy/shared';
+import { sortUserRoles, type InvitationLink, type ShareableLink, type TeamMember } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -78,10 +78,40 @@ export function TeamManager() {
     await run(`/users/${member.id}/${key}`, { method: 'POST' }, t(`confirm.${deactivating ? 'deactivated' : 'reactivated'}`));
   }
 
-  async function share(kind: SharedLink['kind'], member: TeamMember) {
-    const path = kind === 'invitation' ? `/users/${member.id}/invitation/resend` : `/users/${member.id}/password-reset-link`;
-    const data = await run<ShareableLink>(path, { method: 'POST' });
-    if (data) setShared({ kind, data });
+  async function revokeInvitation(member: TeamMember) {
+    const ok = await confirm({
+      title: t('confirm.revokeTitle'),
+      body: t('confirm.revokeBody', { email: member.email }),
+      confirmLabel: t('confirm.revokeConfirm'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    await run(`/users/invitations/${member.id}/revoke`, { method: 'POST' }, t('confirm.revoked'));
+  }
+
+  /** Muestra el enlace una sola vez; si el correo salió, el servidor no lo manda y solo se avisa. */
+  function showOrNotify(kind: SharedLink['kind'], data: InvitationLink, email: string) {
+    if (data.link) {
+      setShared({ kind, data: { email: data.email, link: data.link, expiresAt: data.expiresAt, emailQueued: data.emailQueued } });
+    } else {
+      toast.success(t('confirm.invitationSent', { email }));
+    }
+  }
+
+  async function resend(member: TeamMember) {
+    const data = await run<InvitationLink>(`/users/invitations/${member.id}/resend`, { method: 'POST' });
+    if (data) showOrNotify('invitation', data, member.email);
+  }
+
+  /** «Copiar enlace»: rota el enlace sin mandar correo y lo muestra una sola vez. */
+  async function copyLink(member: TeamMember) {
+    const data = await run<InvitationLink>(`/users/invitations/${member.id}/link`, { method: 'POST' });
+    if (data) showOrNotify('copy', data, member.email);
+  }
+
+  async function resetLink(member: TeamMember) {
+    const data = await run<ShareableLink>(`/users/${member.id}/password-reset-link`, { method: 'POST' });
+    if (data) setShared({ kind: 'reset', data });
   }
 
   if (!canView) {
@@ -144,16 +174,24 @@ export function TeamManager() {
       render: (m) => (
         <div className="flex flex-wrap gap-1.5">
           {m.status === 'invited' ? (
-            <Button size="sm" variant="secondary" onClick={() => share('invitation', m)}>
-              {t('actions.resendInvitation')}
-            </Button>
+            <>
+              <Button size="sm" variant="secondary" onClick={() => resend(m)}>
+                {t('actions.resendInvitation')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => copyLink(m)}>
+                {t('actions.copyInvitationLink')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => revokeInvitation(m)}>
+                {t('actions.revokeInvitation')}
+              </Button>
+            </>
           ) : (
             <>
               <Button size="sm" variant="ghost" onClick={() => setRoleTarget(m)}>
                 {t('actions.changeRole')}
               </Button>
               {m.status === 'active' && (
-                <Button size="sm" variant="ghost" onClick={() => share('reset', m)}>
+                <Button size="sm" variant="ghost" onClick={() => resetLink(m)}>
                   {t('actions.resetLink')}
                 </Button>
               )}
@@ -197,7 +235,7 @@ export function TeamManager() {
         onCreated={(data) => {
           setInviteOpen(false);
           toast.success(t('modal.success'));
-          setShared({ kind: 'invitation', data });
+          showOrNotify('invitation', data, data.email);
           void load();
         }}
       />

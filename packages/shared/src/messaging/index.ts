@@ -291,6 +291,18 @@ export function redactMessageVars(
   return out;
 }
 
+/**
+ * Plantillas transaccionales: salen aunque el envío esté apagado (`MESSAGING_MODE=off`) o en lista permitida, porque
+ * sin ellas nadie puede entrar al sistema (decisión del responsable de producto: las invitaciones salen siempre). Es
+ * una lista cerrada: solo se encolan con `enqueueTransactional`, que exige el documento al que pertenecen, y nada más
+ * puede saltarse el modo del ambiente.
+ */
+export const TRANSACTIONAL_TEMPLATE_KEYS = ['user_invitation'] as const satisfies readonly MessageTemplateKey[];
+
+export function isTransactionalTemplate(key: string): boolean {
+  return (TRANSACTIONAL_TEMPLATE_KEYS as readonly string[]).includes(key);
+}
+
 export const REDACTED = '[oculto]';
 
 /** Si un mensaje de una persona necesita su alta explícita: WhatsApp a la cartera, sí. */

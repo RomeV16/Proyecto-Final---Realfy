@@ -27,6 +27,10 @@ Token de refresco emitido al usuario, rotado en cada uso.
 - `id`, `token`, `userId`, `expiresAt`, `isRevoked`, `createdAt`.
 - No lleva `tenantId`: su aislamiento depende de la relación con `User`. El token se guarda tal cual y la revocación es una marca booleana, no una fecha.
 
+### AccessLink
+
+Enlace de acceso de un solo uso (invitación del equipo; el portal del inquilino y del titular usarán la misma tabla). `purpose` (`StaffInvitation`, `PortalInvitation`, `PortalPasswordReset`, `StaffEmailChange`), `email` en minúsculas, `roles`, `tokenHash` único (SHA-256; el token en claro no se guarda), `expiresAt`, `usedAt`, `revokedAt`/`revokedById`, `createdById`, `sendCount`, `lastSentAt`. Un índice único parcial deja una sola invitación abierta por correo e inmobiliaria. Reemplaza a `UserInvitation`, que queda sin escritura hasta su retiro.
+
 ### UserInvitation
 
 Invitación pendiente para incorporar un usuario nuevo.
@@ -945,7 +949,7 @@ Un mensaje saliente por fila (`message_outbox`).
 - `id`, `tenantId`, `channel` (`Email` o `WhatsApp`), `personId` (opcional; queda vacío si la persona se borra), `to` (dirección normalizada: mail en minúsculas o teléfono en dígitos con código de país), `templateKey`, `vars` (JSON con las variables ya formateadas), `status`, `statusReason`, `providerMsgId`, `error`, `attempts`, `nextAttemptAt`, `scheduledAt`, `sentAt`, `deliveredAt`, `relatedType`, `relatedId`, `idempotencyKey`, `createdByUserId`.
 - `status`: `Pending`, `Sending`, `Sent`, `Delivered`, `Read`, `Failed`, `Blocked`, `Cancelled`. `statusReason` dice por qué uno sigue pendiente o quedó bloqueado (`MESSAGING_OFF`, `PROVIDER_NOT_CONFIGURED`, `QUIET_HOURS`, `NOT_IN_ALLOWLIST`, `OPTED_OUT`, `NO_OPT_IN`).
 - `idempotencyKey` es única: la misma operación encola un solo mensaje. `providerMsgId` también es única y es la que usan los webhooks para ubicar el mensaje sin depender de la inmobiliaria.
-- `relatedType`/`relatedId` apuntan al documento (`Receipt`, `OwnerStatement`, `Liquidacion`, `UserInvitation`, `Notification`, `Ticket`, `TicketComment`) sin clave foránea: el PDF se genera desde ahí al despachar.
+- `relatedType`/`relatedId` apuntan al documento (`Receipt`, `OwnerStatement`, `Liquidacion`, `AccessLink`, `Notification`, `Ticket`, `TicketComment`) sin clave foránea: el PDF se genera desde ahí al despachar.
 - Índices `[tenantId, status, scheduledAt]` (despacho), `[tenantId, relatedType, relatedId]`, `[tenantId, personId]` y `[tenantId, createdAt]`.
 
 ### ContactConsent

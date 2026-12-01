@@ -50,7 +50,7 @@ mensaje ya encolado sin abortar la transacción de quien llama.
 
 Las claves dicen qué operación representan: `Receipt:<id>:<canal>`,
 `OwnerStatement:<id>:<canal>`, `Liquidacion:<id>:Email`,
-`UserInvitation:<id>:<hash del enlace>`, `Notification:<id>:Email`,
+`AccessLink:<id>:<hash del enlace>`, `Notification:<id>:Email`,
 `TicketComment:<id>`. Un doble clic o un reintento del proceso no duplica el
 mensaje.
 

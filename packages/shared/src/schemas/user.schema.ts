@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UserRole } from '../enums';
+import { AccessLinkPurpose, UserRole } from '../enums';
 
 export const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -70,6 +70,17 @@ export const AcceptInvitationSchema = z.object({
   password: newPassword,
   firstName: required.max(100),
   lastName: required.max(100),
+});
+
+/**
+ * Activar un enlace de acceso (`POST /access/complete`): el token, la contraseña y, si el enlace lo pide (`needsName`),
+ * el nombre. Los tres de la invitación del equipo.
+ */
+export const CompleteAccessSchema = z.object({
+  token: z.string().min(1),
+  password: newPassword,
+  firstName: required.max(100).optional(),
+  lastName: required.max(100).optional(),
 });
 
 export const ChangePasswordSchema = z.object({
@@ -160,3 +171,19 @@ export interface ShareableLink {
    */
   emailQueued: boolean;
 }
+
+/** Para quién es un enlace de acceso (`POST /access/inspect`): lo único que ve quien tiene el token. */
+export interface AccessInspection {
+  purpose: `${AccessLinkPurpose}`;
+  agencyName: string;
+  /** El correo del destinatario con el medio tapado (`a***@dominio.com`). */
+  emailMasked: string;
+  /** `true` si la activación pide nombre y apellido (la invitación al equipo). */
+  needsName: boolean;
+}
+
+/**
+ * Respuesta de invitar, reenviar o «Copiar enlace» del equipo. El token y el enlace solo vienen si el correo no pudo
+ * salir (`emailQueued: false`) o con «Copiar enlace»: si el correo sale, el secreto no pasa por la pantalla del Admin.
+ */
+export type InvitationLink = Omit<ShareableLink, 'token' | 'link'> & { token?: string; link?: string };

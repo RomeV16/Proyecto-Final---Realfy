@@ -6,9 +6,8 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@realfy/shared';
 import { UsersService } from './users.service';
-import { hashToken } from '../../common/auth/one-time-token';
 
-function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boolean } = {}) {
+function build(opts: { role?: UserRole; emailQueued?: boolean } = {}) {
   const client = {
     user: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -23,24 +22,10 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
         ...data,
       })),
     },
-    userInvitation: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'inv-1', ...data })),
-      update: jest.fn().mockImplementation(async ({ data }) => ({
-        id: 'inv-1',
-        email: 'a@example.com',
-        role: 'Ventas',
-        roles: ['Ventas'],
-        ...data,
-      })),
-    },
   };
   const base = {
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     user: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
-    userInvitation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    $transaction: jest.fn(),
   };
   // La transacción del cerrojo de los Admin entrega un `tx` propio: el cerrojo y las escrituras solo existen en él, así
   // que una escritura hecha con el cliente (fuera de la transacción) no encuentra `$queryRaw` ni queda en `tx`.
@@ -63,107 +48,102 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
     noteServiceAudit: jest.fn(),
     hasAnyRole: (allowed: readonly string[]) => allowed.includes(opts.role ?? UserRole.Admin),
   };
-  const config: any = {
-    get: (k: string) => (k === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined),
+  const row = {
+    id: 'inv-1',
+    tenantId: 't1',
+    purpose: 'StaffInvitation',
+    email: 'n@x.com',
+    roles: ['Ventas'],
+    tokenHash: 'h'.repeat(64),
+    expiresAt: new Date(Date.now() + 7 * 86400000),
+    usedAt: null,
+    revokedAt: null,
   };
-  (client as any).messageOutbox = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
-  const email: any = { isConfigured: jest.fn().mockReturnValue(opts.mailConfigured ?? false) };
-  const outbox: any = {
-    enqueue:
-      opts.mailOk === false
-        ? jest.fn().mockRejectedValue(new Error('NO_CONTACT_ADDRESS'))
-        : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
+  const issued = { link: row, token: 'tok-en-claro', url: 'https://app.example.com/activar#t=tok-en-claro' };
+  const access: any = {
+    listOpenStaff: jest.fn().mockResolvedValue([]),
+    issueStaff: jest.fn().mockResolvedValue(issued),
+    rotate: jest.fn().mockResolvedValue(issued),
+    revoke: jest.fn().mockResolvedValue(undefined),
+    revokeOpenCreatedBy: jest.fn().mockResolvedValue(0),
+    send: jest.fn().mockResolvedValue(opts.emailQueued ?? false),
+    completeStaff: jest
+      .fn()
+      .mockResolvedValue({ id: 'u', email: 'n@x.com', firstName: 'N', lastName: 'U', roles: ['Ventas'], tenantId: 't1' }),
   };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new UsersService(prisma, tenantContext, config, email, outbox, audit);
-  return { service, client, base, email, outbox, audit, tx, tenantContext };
+  const service = new UsersService(prisma, tenantContext, access, audit);
+  return { service, client, base, access, audit, tx, tenantContext, issued };
 }
 
 describe('UsersService', () => {
   describe('findAll', () => {
     it('une usuarios e invitaciones con su estado', async () => {
-      const { service, client } = build();
+      const { service, client, access } = build();
       const past = new Date('2020-01-01');
       client.user.findMany.mockResolvedValue([
         { id: 'u1', email: 'a@x.com', firstName: 'A', lastName: 'B', role: 'Admin', roles: ['Admin'], isActive: true, lastLoginAt: null, createdAt: new Date('2026-01-01') },
         { id: 'u2', email: 'b@x.com', firstName: 'C', lastName: 'D', role: 'Ventas', roles: ['Ventas'], isActive: false, lastLoginAt: new Date('2026-02-01'), createdAt: new Date('2026-01-02') },
       ]);
-      client.userInvitation.findMany.mockResolvedValue([
-        { id: 'i1', email: 'c@x.com', role: 'Lectura', roles: ['Lectura'], expiresAt: past, createdAt: new Date('2026-01-03') },
+      access.listOpenStaff.mockResolvedValue([
+        { id: 'i1', email: 'c@x.com', roles: ['Lectura'], expiresAt: past, createdAt: new Date('2026-01-03') },
       ]);
       const list = await service.findAll();
       expect(list.map((m) => m.status)).toEqual(['active', 'inactive', 'invited']);
       expect(list[2]).toMatchObject({ invitationExpired: true, firstName: null });
-      expect(client.userInvitation.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { acceptedAt: null } }),
-      );
+    });
+
+    it('CP-4030 — el motivo "correo ya registrado" se mira solo en la propia inmobiliaria (no revela cuentas de otra)', async () => {
+      const { service, client, base, access } = build();
+      access.listOpenStaff.mockResolvedValue([
+        { id: 'i1', email: 'c@x.com', roles: ['Lectura'], expiresAt: new Date('2020-01-01'), createdAt: new Date('2026-01-03') },
+      ]);
+      // El único «c@x.com» está en otra inmobiliaria: el cliente de la propia no lo ve.
+      client.user.findMany.mockResolvedValue([]);
+      base.user.findMany.mockResolvedValue([{ email: 'c@x.com' }]);
+      const list = await service.findAll();
+      expect(list[0]).toMatchObject({ invitationExpired: true, invitationExpiredReason: null });
+      expect(base.user.findMany).not.toHaveBeenCalled();
     });
   });
 
   describe('invite', () => {
-    it('guarda solo el hash y devuelve el token y el enlace', async () => {
-      const { service, client } = build();
-      const res = await service.invite({ email: 'new@x.com', role: 'Ventas' });
-      const stored = client.userInvitation.create.mock.calls[0][0].data;
-      expect(stored.token).toBe(hashToken(res.token));
-      expect(stored.token).not.toBe(res.token);
-      expect(res.link).toBe(`https://app.example.com/auth/accept-invitation?token=${encodeURIComponent(res.token)}`);
-      expect(res.emailQueued).toBe(false);
+    it('devuelve el enlace solo si el correo no pudo salir, y el token no vuelve si salió', async () => {
+      const { service, access } = build();
+      const res = await service.invite({ email: 'N@x.com', role: 'Ventas' });
+      expect(access.issueStaff).toHaveBeenCalledWith({ tenantId: 't1', actorId: 'me', email: 'n@x.com', roles: ['Ventas'] }, { forSend: true });
+      expect(res).toMatchObject({ id: 'inv-1', emailQueued: false, token: 'tok-en-claro', link: 'https://app.example.com/activar#t=tok-en-claro' });
       expect(new Date(res.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86400000);
+
+      const sent = build({ emailQueued: true });
+      const res2 = await sent.service.invite({ email: 'n@x.com', role: 'Ventas' });
+      expect(res2.emailQueued).toBe(true);
+      expect(res2).not.toHaveProperty('token');
+      expect(res2).not.toHaveProperty('link');
     });
 
-    it('solo un Admin recibe el enlace', async () => {
+    it('solo un Admin invita', async () => {
       const { service } = build({ role: UserRole.Gerente });
       await expect(service.invite({ email: 'n@x.com', role: 'Ventas' })).rejects.toThrow(ForbiddenException);
     });
 
-    it('CP-1672: rechaza un correo que ya es usuario en cualquier inmobiliaria, con el cliente base', async () => {
+    it('CP-4029 — no mira otras inmobiliarias al invitar (sin enumeración): solo la propia', async () => {
       const { service, client, base } = build();
-      base.user.findFirst.mockResolvedValue({ id: 'u' });
+      base.user.findFirst.mockResolvedValue({ id: 'otra-inmobiliaria' });
+      await expect(service.invite({ email: 'N@x.com', role: 'Ventas' })).resolves.toMatchObject({ id: 'inv-1' });
+      expect(base.user.findFirst).not.toHaveBeenCalled();
+      expect(client.user.findFirst.mock.calls[0][0].where).toEqual({ email: { equals: 'n@x.com', mode: 'insensitive' } });
+
+      client.user.findFirst.mockResolvedValue({ id: 'propio' });
       await expect(service.invite({ email: 'N@x.com', role: 'Ventas' })).rejects.toMatchObject({
-        response: { error: 'USER_ALREADY_EXISTS', message: 'A user with this email already exists' },
+        response: { error: 'USER_ALREADY_EXISTS' },
       });
-      expect(base.user.findFirst.mock.calls[0][0].where).toEqual({ email: { equals: 'n@x.com', mode: 'insensitive' } });
-      expect(client.user.findFirst).not.toHaveBeenCalled();
     });
 
-    it('rechaza una invitación vigente y reutiliza una vencida', async () => {
-      const { service, client } = build();
-      client.userInvitation.findFirst.mockResolvedValueOnce({ id: 'old', expiresAt: new Date(Date.now() + 1000) });
+    it('propaga el conflicto de una invitación vigente', async () => {
+      const { service, access } = build();
+      access.issueStaff.mockRejectedValue(new ConflictException({ error: 'INVITATION_ALREADY_PENDING' }));
       await expect(service.invite({ email: 'n@x.com', role: 'Ventas' })).rejects.toThrow(ConflictException);
-
-      client.userInvitation.findFirst.mockResolvedValueOnce({ id: 'old', expiresAt: new Date('2020-01-01') });
-      await service.invite({ email: 'n@x.com', role: 'Gerente' });
-      expect(client.userInvitation.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'old' } }),
-      );
-      expect(client.userInvitation.create).not.toHaveBeenCalled();
-    });
-
-    it('encola el correo en la bandeja de salida si hay servicio y no falla si no se puede encolar', async () => {
-      const ok = build({ mailConfigured: true });
-      const res = await ok.service.invite({ email: 'n@x.com', role: 'Ventas' });
-      expect(res.emailQueued).toBe(true);
-      expect(ok.outbox.enqueue).toHaveBeenCalledTimes(1);
-      const [, input] = ok.outbox.enqueue.mock.calls[0];
-      expect(input).toMatchObject({
-        channel: 'Email',
-        templateKey: 'user_invitation',
-        to: 'n@x.com',
-        vars: { link: res.link },
-        relatedType: 'UserInvitation',
-        relatedId: 'inv-1',
-      });
-      expect(input.idempotencyKey).toMatch(/^UserInvitation:inv-1:[0-9a-f]{16}$/);
-
-      const bad = build({ mailConfigured: true, mailOk: false });
-      expect((await bad.service.invite({ email: 'n@x.com', role: 'Ventas' })).emailQueued).toBe(false);
-    });
-
-    it('sin servicio de correo no encola nada: el enlace se comparte a mano', async () => {
-      const off = build({ mailConfigured: false });
-      expect((await off.service.invite({ email: 'n@x.com', role: 'Ventas' })).emailQueued).toBe(false);
-      expect(off.outbox.enqueue).not.toHaveBeenCalled();
     });
 
     it('valida el cuerpo', async () => {
@@ -172,105 +152,55 @@ describe('UsersService', () => {
     });
   });
 
-  describe('resendInvitation', () => {
-    it('rota el token y renueva el plazo', async () => {
-      const { service, client } = build();
-      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas', roles: ['Ventas'] });
-      const res = await service.resendInvitation('inv-1');
-      const data = client.userInvitation.update.mock.calls[0][0].data;
-      expect(data.token).toBe(hashToken(res.token));
+  describe('revokeInvitation (CP-3659)', () => {
+    it('CP-3659 — revoca por el servicio de enlaces con quien actúa, y solo un Admin', async () => {
+      const { service, access } = build();
+      await expect(service.revokeInvitation('inv-1')).resolves.toEqual({ id: 'inv-1', revoked: true });
+      expect(access.revoke).toHaveBeenCalledWith('inv-1', 'me');
+      await expect(build({ role: UserRole.Gerente }).service.revokeInvitation('x')).rejects.toThrow(ForbiddenException);
     });
 
-    it('cancela el correo anterior, que lleva un enlace vencido, y encola uno nuevo', async () => {
-      const { service, client, outbox } = build({ mailConfigured: true });
-      client.userInvitation.findFirst.mockResolvedValue({ id: 'inv-1', email: 'a@example.com', role: 'Ventas', roles: ['Ventas'] });
+    it('CP-3659 — sin una pendiente de la inmobiliaria responde 404', async () => {
+      const { service, access } = build();
+      access.revoke.mockRejectedValue(new NotFoundException());
+      await expect(service.revokeInvitation('x')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('resendInvitation y copyInvitationLink', () => {
+    it('reenvía: rota, manda el correo y no devuelve el secreto si salió', async () => {
+      const { service, access } = build({ emailQueued: true });
       const res = await service.resendInvitation('inv-1');
+      expect(access.rotate).toHaveBeenCalledWith('inv-1', { forSend: true });
+      expect(access.send).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-en-claro' }), 'me');
       expect(res.emailQueued).toBe(true);
-      expect((client as any).messageOutbox.updateMany).toHaveBeenCalledWith({
-        where: { relatedType: 'UserInvitation', relatedId: 'inv-1', status: { in: ['Pending', 'Blocked'] } },
-        data: { status: 'Cancelled', vars: {} },
-      });
-      expect(outbox.enqueue.mock.calls[0][1].vars).toEqual({ link: res.link });
+      expect(res).not.toHaveProperty('link');
+    });
+
+    it('CP-4016 — «Copiar enlace» rota SIN mandar correo y devuelve el enlace una vez', async () => {
+      const { service, access } = build({ emailQueued: true });
+      const res = await service.copyInvitationLink('inv-1');
+      expect(access.rotate).toHaveBeenCalledWith('inv-1');
+      expect(access.send).not.toHaveBeenCalled();
+      expect(res).toMatchObject({ emailQueued: false, link: 'https://app.example.com/activar#t=tok-en-claro' });
+      await expect(build({ role: UserRole.Gerente }).service.copyInvitationLink('x')).rejects.toThrow(ForbiddenException);
     });
 
     it('404 si no hay invitación pendiente en la inmobiliaria', async () => {
-      const { service } = build();
+      const { service, access } = build();
+      access.rotate.mockRejectedValue(new NotFoundException());
       await expect(service.resendInvitation('x')).rejects.toThrow(NotFoundException);
     });
   });
 
-  describe('acceptInvitation', () => {
-    const body = { token: 'tok', password: 'Password123!', firstName: 'N', lastName: 'U' };
-
-    it('busca por hash y distingue inexistente, usada y vencida', async () => {
-      const { service, base } = build();
-      base.userInvitation.findUnique.mockResolvedValueOnce(null);
-      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_NOT_FOUND' } });
-      expect(base.userInvitation.findUnique).toHaveBeenCalledWith({ where: { token: hashToken('tok') } });
-
-      base.userInvitation.findUnique.mockResolvedValueOnce({ acceptedAt: new Date(), expiresAt: new Date(Date.now() + 1e6) });
-      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_ALREADY_ACCEPTED' } });
-
-      base.userInvitation.findUnique.mockResolvedValueOnce({ acceptedAt: null, expiresAt: new Date('2020-01-01') });
-      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_EXPIRED' } });
-    });
-
-    it('exige contraseña de al menos 8 caracteres', async () => {
-      const { service } = build();
-      await expect(service.acceptInvitation({ ...body, password: 'short' })).rejects.toThrow(BadRequestException);
-    });
-
-    it('la reclamación concurrente perdedora no crea usuario', async () => {
-      const { service, base } = build();
-      base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
-      });
-      const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
-        userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findUnique: jest.fn().mockResolvedValue({ acceptedAt: new Date() }) },
-        user: { create: jest.fn() },
-      };
-      base.$transaction.mockImplementation((fn: any) => fn(tx));
-      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_ALREADY_ACCEPTED' } });
-      expect(tx.user.create).not.toHaveBeenCalled();
-      // Vencida mientras tanto (se aceptó otra del mismo correo): INVITATION_EXPIRED.
-      tx.userInvitation.findUnique.mockResolvedValue({ acceptedAt: null });
-      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_EXPIRED' } });
-    });
-
-    it('CP-3007 — bloquea primero, ordenadas por id, las invitaciones pendientes del correo y después vence las demás', async () => {
-      const { service, base } = build();
-      base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
-      });
-      const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
-        userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        user: { create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'u', ...data })) },
-      };
-      base.$transaction.mockImplementation((fn: any) => fn(tx));
-      await service.acceptInvitation(body);
-      const sql = tx.$queryRaw.mock.calls[0][0].sql;
-      expect(sql).toMatch(/ORDER BY id\s+FOR UPDATE/);
-      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.userInvitation.updateMany.mock.invocationCallOrder[0]);
-      expect(tx.userInvitation.updateMany.mock.calls[1][0].where).toMatchObject({ acceptedAt: null, id: { not: 'i' } });
-    });
-
-    it('crea el usuario con el rol de la invitación', async () => {
-      const { service, base } = build();
-      base.userInvitation.findUnique.mockResolvedValue({
-        id: 'i', email: 'n@x.com', role: 'Ventas', roles: ['Ventas'], tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
-      });
-      const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
-        userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        user: { create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'u', ...data })) },
-      };
-      base.$transaction.mockImplementation((fn: any) => fn(tx));
+  describe('acceptInvitation (alias de /access/complete)', () => {
+    it('crea el usuario por el servicio de enlaces y no devuelve el hash', async () => {
+      const { service, access } = build();
+      const body = { token: 'tok', password: 'Password123!', firstName: 'N', lastName: 'U' };
       const res = await service.acceptInvitation(body);
+      expect(access.completeStaff).toHaveBeenCalledWith(body);
       expect(res).toMatchObject({ email: 'n@x.com', role: 'Ventas', tenantId: 't1' });
       expect(res).not.toHaveProperty('passwordHash');
-      expect(tx.user.create.mock.calls[0][0].data.passwordHash).not.toBe(body.password);
     });
   });
 

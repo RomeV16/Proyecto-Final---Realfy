@@ -42,27 +42,7 @@ class LoginDto {
   password!: string;
 }
 
-// Cookie domain: use parent domain so api.realfy.app cookies work on app.realfy.app
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || undefined; // e.g., '.realfy.app'
-
-const COOKIE_OPTS_ACCESS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  path: '/',
-  maxAge: 15 * 60 * 1000, // 15 minutes
-  domain: COOKIE_DOMAIN,
-};
-
-const COOKIE_OPTS_REFRESH = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  path: '/',
-  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  domain: COOKIE_DOMAIN,
-};
-
+import { COOKIE_DOMAIN, COOKIE_OPTS_ACCESS, COOKIE_OPTS_REFRESH } from './auth-cookies';
 
 @Controller('auth')
 export class AuthController {
