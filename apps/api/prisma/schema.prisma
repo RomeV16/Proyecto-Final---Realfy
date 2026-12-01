@@ -357,6 +357,7 @@ model Tenant {
   users               User[]
   invitations         UserInvitation[]
   accessLinks         AccessLink[]
+  accessLinkSends     AccessLinkSend[]
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
   importBatches       ImportBatch[]
@@ -543,6 +544,21 @@ model AccessLink {
   @@index([personId])
   @@index([userId])
   @@map("access_links")
+}
+
+/// Un envío por correo de un enlace de acceso, anotado al reservarlo (antes de encolar): de aquí salen los topes diarios,
+/// con o sin servicio de correo configurado. Sin FK al enlace: el registro sobrevive al enlace y al borrado de la cola.
+model AccessLinkSend {
+  id           String   @id @default(uuid())
+  tenantId     String
+  accessLinkId String?
+  createdAt    DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@map("access_link_sends")
 }
 
 /// Enlace de un solo uso para elegir una contraseña nueva. Solo se guarda el

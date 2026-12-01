@@ -15,6 +15,7 @@ import {
   UserRole,
   type AccessInspection,
 } from '@realfy/shared';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { CommonEmailService } from '../email/common-email.service';
@@ -41,6 +42,15 @@ export const MAX_SENDS_PER_LINK = 5;
 
 /** Invitaciones por correo que una inmobiliaria puede mandar en 24 horas, salvo que `ACCESS_LINK_DAILY_SEND_LIMIT` diga otra cosa. */
 export const DEFAULT_DAILY_SENDS_PER_TENANT = 50;
+
+/** Invitaciones por correo de todas las inmobiliarias juntas en 24 horas (`ACCESS_LINK_GLOBAL_DAILY_CAP`): el registro es público. */
+export const DEFAULT_GLOBAL_DAILY_CAP = 300;
+
+/** Tope diario de una inmobiliaria creada hace menos de `NEW_AGENCY_DAYS` días (`ACCESS_LINK_NEW_AGENCY_DAILY_CAP`). */
+export const DEFAULT_NEW_AGENCY_DAILY_CAP = 10;
+const NEW_AGENCY_DAYS = 7;
+
+const GLOBAL_SEND_LOCK = 'realfy:access-link-send:global';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -120,28 +130,53 @@ export class AccessLinksService {
     );
   }
 
+  private intEnv(name: string, fallback: number): number {
+    const raw = Number(this.config.get<string>(name));
+    return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+  }
+
   /** Tope diario de envíos por inmobiliaria: `ACCESS_LINK_DAILY_SEND_LIMIT` (por defecto 50). */
   private dailyLimit(): number {
-    const raw = Number(this.config.get<string>('ACCESS_LINK_DAILY_SEND_LIMIT'));
-    return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_DAILY_SENDS_PER_TENANT;
+    return this.intEnv('ACCESS_LINK_DAILY_SEND_LIMIT', DEFAULT_DAILY_SENDS_PER_TENANT);
   }
 
   /**
-   * Antes de emitir o rotar para mandar: la inmobiliaria no pasó su tope de las últimas 24 horas (se cuentan los correos
-   * encolados, también los cancelados) y, si ya hay un enlace, tampoco el suyo. El correo de este canal sale aunque el
-   * modo de mensajes esté apagado, así que el tope es lo que impide usarlo para mandar correo a cualquiera.
+   * Reserva un envío por correo: dentro de una transacción con cerrojos (primero el global, después el de la
+   * inmobiliaria, siempre en ese orden) comprueba los topes y anota el envío. El registro propio (`access_link_sends`)
+   * es lo que se cuenta, no la bandeja de mensajes: el conteo es el mismo sin servicio de correo. Topes: los envíos de
+   * un mismo enlace, los de la inmobiliaria en 24 horas (menos para una creada hace poco: el registro es público) y
+   * los de todas las inmobiliarias juntas. El correo de este canal sale aunque el modo de mensajes esté apagado, así
+   * que esto es lo que impide usarlo para mandar correo a cualquiera. Con `link`, también suma su `sendCount`.
    */
-  async assertCanSend(link?: { sendCount: number } | null): Promise<void> {
-    if (link && link.sendCount >= MAX_SENDS_PER_LINK) {
-      throw tooMany('ACCESS_LINK_SEND_LIMIT', 'This invitation was already sent too many times: revoke it and invite again');
-    }
-    const since = new Date(Date.now() - DAY_MS);
-    const sent = await this.prisma.client.messageOutbox.count({
-      where: { relatedType: TRANSACTIONAL_RELATED_TYPE, templateKey: 'user_invitation', createdAt: { gte: since } },
+  async assertCanSend(tenantId: string, link?: { id: string; sendCount: number } | null): Promise<void> {
+    await this.prisma.baseClient.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${GLOBAL_SEND_LOCK}))::text AS locked`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:access-link-send:${tenantId}`}))::text AS locked`);
+      if (link) {
+        const fresh = await tx.accessLink.findUnique({ where: { id: link.id }, select: { sendCount: true } });
+        if ((fresh?.sendCount ?? link.sendCount) >= MAX_SENDS_PER_LINK) {
+          throw tooMany('ACCESS_LINK_SEND_LIMIT', 'This invitation was already sent too many times: revoke it and invite again');
+        }
+      }
+      const since = new Date(Date.now() - DAY_MS);
+      const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { createdAt: true } });
+      const isNew = !!tenant && Date.now() - tenant.createdAt.getTime() < NEW_AGENCY_DAYS * DAY_MS;
+      const tenantLimit = isNew
+        ? Math.min(this.dailyLimit(), this.intEnv('ACCESS_LINK_NEW_AGENCY_DAILY_CAP', DEFAULT_NEW_AGENCY_DAILY_CAP))
+        : this.dailyLimit();
+      const ofTenant = await tx.accessLinkSend.count({ where: { tenantId, createdAt: { gte: since } } });
+      if (ofTenant >= tenantLimit) {
+        throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
+      }
+      const overall = await tx.accessLinkSend.count({ where: { createdAt: { gte: since } } });
+      if (overall >= this.intEnv('ACCESS_LINK_GLOBAL_DAILY_CAP', DEFAULT_GLOBAL_DAILY_CAP)) {
+        throw tooMany('ACCESS_GLOBAL_SEND_LIMIT', 'The service reached its daily limit of invitation emails: try again tomorrow or copy the link');
+      }
+      await tx.accessLinkSend.create({ data: { tenantId, accessLinkId: link?.id ?? null } });
+      if (link) {
+        await tx.accessLink.update({ where: { id: link.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
+      }
     });
-    if (sent >= this.dailyLimit()) {
-      throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
-    }
   }
 
   /** Las invitaciones del equipo abiertas (sin usar ni revocar) de la inmobiliaria del pedido. */
@@ -165,7 +200,7 @@ export class AccessLinksService {
       where: { purpose: 'StaffInvitation', email, usedAt: null, revokedAt: null },
     });
     if (open && open.expiresAt.getTime() > Date.now()) throw alreadyPending();
-    if (options.forSend) await this.assertCanSend(open);
+    if (options.forSend) await this.assertCanSend(input.tenantId, open);
     const { token, tokenHash } = generateOneTimeToken();
     const expiresAt = expiryFromNow(INVITATION_TTL_MS);
     try {
@@ -183,6 +218,8 @@ export class AccessLinksService {
               tokenHash,
               expiresAt,
               createdById: input.actorId,
+              // El envío ya quedó reservado y contado arriba (`assertCanSend` solo suma a un enlace que ya existía).
+              ...(options.forSend ? { sendCount: 1, lastSentAt: new Date() } : {}),
             },
           });
       return { link: row as AccessLinkRow, token, url: this.buildUrl(token) };
@@ -207,7 +244,7 @@ export class AccessLinksService {
    */
   async rotate(id: string, options: { forSend?: boolean } = {}): Promise<IssuedAccessLink> {
     const row = await this.findOpen(id);
-    if (options.forSend) await this.assertCanSend(row);
+    if (options.forSend) await this.assertCanSend(row.tenantId, row);
     const { token, tokenHash } = generateOneTimeToken();
     const expiresAt = expiryFromNow(INVITATION_TTL_MS);
     const { count } = await this.prisma.client.accessLink.updateMany({
@@ -285,10 +322,6 @@ export class AccessLinksService {
         // Una clave por token: el reenvío rota el token y encola un mensaje nuevo.
         idempotencyKey: `AccessLink:${link.id}:${link.tokenHash.slice(0, 16)}`,
         createdByUserId: actorId,
-      });
-      await this.prisma.client.accessLink.update({
-        where: { id: link.id },
-        data: { sendCount: { increment: 1 }, lastSentAt: new Date() },
       });
       return true;
     } catch (err) {

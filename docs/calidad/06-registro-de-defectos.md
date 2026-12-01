@@ -7093,3 +7093,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** límite de 10 por minuto, 5 envíos por enlace (`ACCESS_LINK_SEND_LIMIT`) y 50 por inmobiliaria cada 24 horas (`ACCESS_DAILY_SEND_LIMIT`, configurable); la migración cancela la cola vieja de invitaciones y el despacho solo manda las de un `AccessLink`.
 - **Prueba de regresión:** CP-4125, CP-4126, CP-4127, CP-4136, CP-4137.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
+
+## DEF-738 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
+
+- **Requisito afectado:** reputación del dominio de correo y abuso por registro abierto.
+- **Origen:** segunda pasada de la revisión de seguridad del paso A1 (N1, N2 y N3).
+- **Casos que lo detectan:** CP-4141, CP-4142, CP-4143, CP-4144.
+- **Severidad:** alta (bloqueante del piloto).
+- **Resultado obtenido:** el tope de 50 por día era por inmobiliaria y cualquiera puede registrar inmobiliarias nuevas, así que un atacante llegaba a decenas de miles de correos por día desde una IP. Pedidos simultáneos veían el mismo conteo y pasaban todos. Sin servicio de correo el conteo nunca subía.
+- **Causa raíz:** el conteo salía de la bandeja de mensajes de la inmobiliaria, se hacía fuera de toda transacción y no había tope global ni para inmobiliarias recién creadas.
+- **Corrección:** tabla `access_link_sends` (un registro por envío reservado); tope global de 300 por día (`ACCESS_LINK_GLOBAL_DAILY_CAP`, 429 `ACCESS_GLOBAL_SEND_LIMIT`); 10 por día para inmobiliarias de menos de 7 días (`ACCESS_LINK_NEW_AGENCY_DAILY_CAP`); comprobar y anotar en una transacción con `pg_advisory_xact_lock` (global y por inmobiliaria), que también suma el `sendCount` del enlace.
+- **Prueba de regresión:** CP-4141 a CP-4144.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).

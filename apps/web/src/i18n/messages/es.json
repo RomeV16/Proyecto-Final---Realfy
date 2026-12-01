@@ -509,6 +509,7 @@
    "ACCESS_LINK_USED": "Este enlace ya se usó. Si ya activaste tu cuenta, iniciá sesión.",
    "ACCESS_LINK_SEND_LIMIT": "Esta invitación ya se mandó demasiadas veces. Revocala y volvé a invitar.",
    "ACCESS_DAILY_SEND_LIMIT": "Tu inmobiliaria llegó al máximo de invitaciones por correo de hoy. Probá de nuevo mañana o copiá el enlace.",
+   "ACCESS_GLOBAL_SEND_LIMIT": "El servicio llegó al máximo de invitaciones por correo de hoy. Probá de nuevo mañana o copiá el enlace.",
    "CROSS_SITE_REQUEST": "Este pedido no viene de Realfy. Abrí el enlace de nuevo desde tu correo.",
    "EMAIL_IN_USE": "Este correo ya tiene una cuenta. Iniciá sesión o pedí que te inviten con otro correo.",
    "INVITATION_NOT_FOUND": "Este enlace de invitación no es válido o ya no está pendiente. Pedí uno nuevo.",
