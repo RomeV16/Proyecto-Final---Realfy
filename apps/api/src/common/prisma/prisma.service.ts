@@ -22,6 +22,7 @@ function createPlainClient() {
         bankName: true,
         cbu: true,
         bankAlias: true,
+        searchText: true,
         cuitEnc: true,
         dniEnc: true,
         cuitBidx: true,
@@ -30,6 +31,7 @@ function createPlainClient() {
       },
       personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
       tenant: { piiIndexKeyVersion: true },
+      property: { searchText: true },
     },
   });
 }

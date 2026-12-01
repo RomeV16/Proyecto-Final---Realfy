@@ -12,6 +12,7 @@ import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import {
@@ -34,6 +35,7 @@ import {
   PersonRole,
   canReadResource,
   personName,
+  normalizeSearch,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, restoreData } from '../../common/prisma/soft-delete';
@@ -234,12 +236,15 @@ export class ProvidersService {
     else if (deleted === 'only') prismaWhere.providerProfile = { is: profileFilters };
     else prismaWhere.AND = [{ OR: [live, { deletedAt: { not: null }, providerProfile: { is: profileFilters } }] }];
 
-    // Text search on person firstName, lastName
+    // Cada palabra del texto debe estar en el nombre o el apellido, sin importar acentos ni mayúsculas
     if (where.search) {
-      prismaWhere.OR = [
-        { firstName: { contains: where.search, mode: 'insensitive' } },
-        { lastName: { contains: where.search, mode: 'insensitive' } },
-      ];
+      const words = searchWords(where.search);
+      if (words.length > 0) {
+        prismaWhere.AND = [
+          ...(prismaWhere.AND ?? []),
+          ...words.map((word) => ({ searchText: { contains: escapeLike(normalizeSearch(word)) } })),
+        ];
+      }
     }
 
     const [data, total] = await Promise.all([

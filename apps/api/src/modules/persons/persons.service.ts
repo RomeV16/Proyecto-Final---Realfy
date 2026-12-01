@@ -32,6 +32,7 @@ import {
   PersonRole,
   canReadResource,
   personName,
+  normalizeSearch,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
@@ -102,7 +103,7 @@ async function withMergedInto<T extends { mergedIntoId?: string | null }>(
 }
 
 /** Campos de la persona por los que busca el listado. */
-const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
+const PERSON_SEARCH_FIELDS = ['dni', 'cuit', 'email', 'phone'] as const;
 /**
  * Los mismos sin los documentos: a un rol al que la política se los oculta, buscar por un DNI o un CUIT le serviría para
  * confirmar de quién es aunque la respuesta los enmascare.
@@ -198,8 +199,10 @@ export class PersonsService {
     if (words.length > 0) {
       const documents = await this.canReadDocuments();
       const fields = documents ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
+      // El nombre se busca en `searchText` (sin acentos ni mayúsculas); el resto, tal cual se escribió.
       where.AND = words.map((word) => ({
         OR: [
+          { searchText: { contains: escapeLike(normalizeSearch(word)) } },
           ...fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
           ...(documents ? documentSearchConditions(word) : []),
         ],

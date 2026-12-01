@@ -23,6 +23,7 @@ import {
   TransitionPropertyStateSchema,
   PropertyState,
   ListingStatus,
+  normalizeSearch,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -38,7 +39,6 @@ import { assertPropertyRemovable, lockForRemoval } from '../../common/errors/ass
 const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
 
 /** Campos de la propiedad por los que busca el listado. */
-const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
 
 @Injectable()
 export class PropertiesService {
@@ -67,12 +67,10 @@ export class PropertiesService {
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
-    // Cada palabra debe estar en el título, la calle, el número o la ciudad ("Belgrano 100").
+    // Cada palabra debe estar en el título, la calle, el número o la ciudad, sin importar acentos ni mayúsculas ("Belgrano 100").
     const words = searchWords(filters.search);
     if (words.length > 0) {
-      where.AND = words.map((word) => ({
-        OR: PROPERTY_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
-      }));
+      where.AND = words.map((word) => ({ searchText: { contains: escapeLike(normalizeSearch(word)) } }));
     }
 
     // Price range filter on the property's display price
