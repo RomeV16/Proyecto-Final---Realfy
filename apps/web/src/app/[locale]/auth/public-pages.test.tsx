@@ -24,15 +24,16 @@ describe('páginas públicas de acceso', () => {
     search.value = '';
   });
 
-  it('aceptar invitación lee el token de la URL', () => {
-    search.value = 'token=abc';
+  it('aceptar invitación lee el token del fragmento de la URL', async () => {
+    window.history.replaceState(null, '', '/es/auth/accept-invitation#t=abc');
     renderEs(<AcceptInvitationPage />);
-    expect(screen.getByRole('button', { name: 'Crear mi cuenta' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Crear mi cuenta' })).toBeInTheDocument();
   });
 
-  it('aceptar invitación sin token avisa que falta el enlace', () => {
+  it('aceptar invitación sin token avisa que falta el enlace', async () => {
+    window.history.replaceState(null, '', '/es/auth/accept-invitation');
     renderEs(<AcceptInvitationPage />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Falta el enlace de invitación');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falta el enlace de invitación');
   });
 
   it('recuperar contraseña: con token elige la nueva, sin token pide el correo', () => {
