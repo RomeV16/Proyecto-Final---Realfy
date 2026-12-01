@@ -16,7 +16,7 @@ const MAILTO_PARAMS = new Set(['subject', 'body', 'cc', 'bcc']);
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const ENCODED_CONTROL = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
 
-export function isWebLink(uri: string): boolean {
+function isWebLink(uri: string): boolean {
   return WEB.test(uri);
 }
 

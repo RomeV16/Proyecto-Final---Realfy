@@ -1,13 +1,6 @@
-import { isAllowedLink, isSafeMailto, isWebLink } from './pdf-links';
+import { isAllowedLink, isSafeMailto } from './pdf-links';
 
 describe('CP-3976 — direcciones admitidas en un enlace de un PDF', () => {
-  it('http y https son enlaces web, con o sin espacios al principio; mailto y lo demás no', () => {
-    expect(isWebLink('https://www.example.com/boleta')).toBe(true);
-    expect(isWebLink('  HTTP://example.com')).toBe(true);
-    expect(isWebLink('mailto:a@b.example')).toBe(false);
-    expect(isWebLink('ftp://example.com')).toBe(false);
-  });
-
   it.each([
     'mailto:a@b.example',
     'MAILTO:a@b.example',
@@ -36,7 +29,9 @@ describe('CP-3976 — direcciones admitidas en un enlace de un PDF', () => {
     expect(isSafeMailto(uri)).toBe(false);
   });
 
-  it('un enlace se admite según las reglas del propósito: web si admite web, mailto solo si lo pide expresamente', () => {
+  it('un enlace se admite según las reglas del propósito: web (con o sin espacios al principio) si admite web, mailto solo si lo pide expresamente', () => {
+    expect(isAllowedLink('  HTTP://example.com', { allowWebLinks: true })).toBe(true);
+    expect(isAllowedLink('ftp://example.com', { allowWebLinks: true })).toBe(false);
     expect(isAllowedLink('https://example.com', { allowWebLinks: true })).toBe(true);
     expect(isAllowedLink('https://example.com', { allowWebLinks: false })).toBe(false);
     expect(isAllowedLink('mailto:a@b.example', { allowWebLinks: true })).toBe(false);
