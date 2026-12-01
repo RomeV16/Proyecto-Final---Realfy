@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -1039,8 +1040,10 @@ describe('Liquidaciones (e2e)', () => {
 
       await prisma.baseClient.payment.deleteMany({ where: { liquidacionId: liquidacion.id } });
       await request(app.getHttpServer()).delete(`/api/liquidaciones/${liquidacion.id}`).set(auth).expect(200);
+      // Eliminación lógica (ADR-0020): la fila y sus renglones quedan, marcados, y no se ven.
       expect(await prisma.baseClient.liquidacion.count({ where: { id: liquidacion.id } })).toBe(0);
-      expect(await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } })).toBe(0);
+      expect(await rawPrisma().liquidacion.count({ where: { id: liquidacion.id, deletedAt: { not: null } } })).toBe(1);
+      expect(await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } })).toBe(items);
     });
   });
 });
