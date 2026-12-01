@@ -64,28 +64,50 @@ const row = (id: string, cuit: string | null, extra: Record<string, unknown> = {
 describe('Mismo DNI con CUIL distintos (CP-3665)', () => {
   it('CP-3665 — si las dos personas tienen CUIL y son distintos, la coincidencia por DNI solo advierte', async () => {
     const db = clientWith([row('otra', '27-12345678-0')]);
-    const res = await findDniOwners(db, 't', ['12345678'], undefined, '20-12345678-6');
+    const res = await findDniOwners(db, 't', ['12345678'], undefined, '20-12345678-6', true);
     expect(res.blocking).toEqual([]);
     expect(res.warnings).toEqual([expect.objectContaining({ personId: 'otra', field: 'dni', deleted: false })]);
   });
 
   it('CP-3665 — con el mismo CUIL, o si a alguna de las dos le falta, sigue bloqueando', async () => {
-    const same = await findDniOwners(clientWith([row('a', '20123456786')]), 't', ['12345678'], undefined, '20-12345678-6');
+    const same = await findDniOwners(clientWith([row('a', '20123456786')]), 't', ['12345678'], undefined, '20-12345678-6', true);
     expect(same.blocking).toHaveLength(1);
     expect(same.warnings).toEqual([]);
-    const noOwn = await findDniOwners(clientWith([row('a', '27123456780')]), 't', ['12345678'], undefined, null);
+    const noOwn = await findDniOwners(clientWith([row('a', '27123456780')]), 't', ['12345678'], undefined, null, true);
     expect(noOwn.blocking).toHaveLength(1);
-    const noOther = await findDniOwners(clientWith([row('a', null)]), 't', ['12345678'], undefined, '20-12345678-6');
+    const noOther = await findDniOwners(clientWith([row('a', null)]), 't', ['12345678'], undefined, '20-12345678-6', true);
     expect(noOther.blocking).toHaveLength(1);
   });
 
   it('CP-3665 — al dar de alta, el DNI de otra con CUIL distinto no lanza 409 y devuelve la advertencia para confirmarla', async () => {
     const db = clientWith([row('otra', '27123456780')]);
-    const warnings = await assertDniAvailable(db, 't', { dni: '12345678', cuit: '20-12345678-6' });
+    const warnings = await assertDniAvailable(db, 't', { dni: '12345678', cuit: '20-12345678-6' }, undefined, undefined, true);
     expect(warnings).toEqual([expect.objectContaining({ personId: 'otra', field: 'dni' })]);
-    await expect(assertDniAvailable(clientWith([row('x', '20123456786')]), 't', { dni: '12345678', cuit: '20-12345678-6' })).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      assertDniAvailable(clientWith([row('x', '20123456786')]), 't', { dni: '12345678', cuit: '20-12345678-6' }, undefined, undefined, true),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('CP-3668 — a quien no lee documentos el DNI repetido bloquea aunque los CUIL difieran: no hay advertencia que confirmar por id', async () => {
+    const db = clientWith([row('otra', '27123456780')]);
+    const res = await findDniOwners(db, 't', ['12345678'], undefined, '20-12345678-6', false);
+    expect(res.warnings).toEqual([]);
+    expect(res.blocking).toEqual([expect.objectContaining({ personId: 'otra' })]);
+    await expect(assertDniAvailable(db, 't', { dni: '12345678', cuit: '20-12345678-6' })).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('DNI escrito de otra forma (CP-3940)', () => {
+  it('CP-3940 — guiones, puntos, espacios y el prefijo «DNI» dan la misma clave que el número solo', () => {
+    const plain = identityDniKeys({ dni: '12345678' });
+    for (const v of ['12-345-678', '12.345.678', ' 12 345 678 ', 'DNI 12.345.678', 'dni: 12345678', 'DNI-12-345-678', '１２３４５６７８']) {
+      expect(identityDniKeys({ dni: v })).toEqual(plain);
+    }
+  });
+
+  it('CP-3940 — un guion con un solo carácter al final es el verificador de un documento extranjero, no un DNI', () => {
+    expect(identityDniKeys({ dni: '1234567-8' })).toEqual(['T:12345678']);
+    expect(identityDniKeys({ dni: '1234567-8' })).not.toEqual(identityDniKeys({ dni: '12345678' }));
   });
 });
 

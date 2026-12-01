@@ -245,7 +245,7 @@ export class PersonsService {
     const rest = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
-    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest, undefined, undefined, await this.canReadDocuments());
     assertAcknowledged([...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))], acknowledgeDuplicates);
 
     let person;
@@ -301,7 +301,7 @@ export class PersonsService {
     // Quien no lee documentos no puede excluir una ficha: con `excludeId` elegido a gusto, la respuesta confirmaría de
     // quién es un DNI o un CUIT. La web no le manda el guardado (le llega enmascarado), así que no pierde nada.
     const excludeId = readable ? input.excludeId : undefined;
-    const dni = await findDniOwners(db, tenantId, identityDniKeys(input), excludeId, input.cuit);
+    const dni = await findDniOwners(db, tenantId, identityDniKeys(input), excludeId, input.cuit ?? input.ownCuit, readable);
     const blocking = [...(await findCuitOwners(db, tenantId, input.cuit, excludeId)), ...dni.blocking];
     const warnings = [...dni.warnings, ...(await findContactMatches(db, tenantId, input, input.excludeId))];
     return {
@@ -349,7 +349,7 @@ export class PersonsService {
     const wanted = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
-    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing, await this.canReadDocuments());
     // Solo se advierte por el correo o el teléfono que cambia: guardar la ficha con uno compartido de antes no pregunta.
     const contact = changedContact(wanted, existing);
     assertAcknowledged(

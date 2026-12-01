@@ -3041,7 +3041,7 @@ Banda CP-3613 a CP-3639 (usados aquí CP-3617 a CP-3622). Origen: plan de elimin
 | CP-3622 | Ensayo de la migración | con la semilla ampliada (un servicio apagado por DELETE con su auditoría, categorías activas y una apagada, el mismo nombre en las dos inmobiliarias): ninguna fila nace eliminada, la pausa y los conteos no cambian, el único de nombre de categoría es parcial y no queda uno completo | `test/migration-data/checks/67_eliminacion_logica_servicios_y_categorias_de_reclamo.sql` | verde (1 dic, local: el ensayo contra `main` pasó con 57 verificaciones) |
 ## Roles en el alta de una persona
 
-Banda CP-3640 a CP-3699 (usados CP-3640 a CP-3652 y CP-3662 a CP-3668; CP-3643 a CP-3652 y CP-3662 a CP-3668 son de los duplicados, ADR-0026). Origen: observación del profesor de la tesis («asignar varios roles» a una persona desde su alta) y plan de personas y usuarios (§1.2 y §2.1). Las pruebas se escribieron antes del código.
+Banda CP-3640 a CP-3699 (usados CP-3640 a CP-3652 y CP-3662 a CP-3668; CP-3643 a CP-3652, CP-3662 a CP-3668 y CP-3940 a CP-3945 son de los duplicados, ADR-0026). Origen: observación del profesor de la tesis («asignar varios roles» a una persona desde su alta) y plan de personas y usuarios (§1.2 y §2.1). Las pruebas se escribieron antes del código.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -3183,7 +3183,13 @@ Banda CP-3480 a CP-3519 (usados CP-3480 a CP-3499). Origen: la revisión del pro
 | CP-3665 | Duplicados, regla | si las dos personas tienen CUIL y son distintos, el mismo DNI solo advierte (se confirma por id); con el mismo CUIL o si falta uno, bloquea | `persons/person-identity.spec.ts::CP-3665` | verde (1 dic, local); rojo antes |
 | CP-3666 | Duplicados, regla | un documento con letras o con guion de verificador se compara completo, sin espacios, puntos ni guiones, y no choca con un DNI numérico | `persons/person-identity.spec.ts::CP-3666` | verde (1 dic, local); rojo antes |
 | CP-3667 | Duplicados, regla | el DNI numérico se compara con 7 u 8 dígitos, igual que la calidad de datos | `persons/person-identity.spec.ts::CP-3667` | verde (1 dic, local); rojo antes |
-| CP-3668 | Duplicados, API (e2e) | dos personas con el mismo DNI y CUIL distintos: el alta avisa (409 `PERSON_POSSIBLE_DUPLICATE`, campo `dni`) y se crea al confirmar; sin CUIL sigue bloqueando | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3668` | verde (1 dic, local); rojo antes |
+| CP-3668 | Duplicados, API (e2e) | dos personas con el mismo DNI y CUIL distintos: el alta avisa (409 `PERSON_POSSIBLE_DUPLICATE`, campo `dni`) y se crea al confirmar; sin CUIL sigue bloqueando; a quien no lee documentos bloquea (`PERSON_DNI_EXISTS` sin id) | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3668`, `persons/person-identity.spec.ts::CP-3668` | verde (1 dic, local); rojo antes |
+| CP-3940 | Duplicados, regla | el DNI con guiones, puntos, espacios, prefijo «DNI» o en ancho completo (NFKC) da la misma clave; un guion final de un carácter es verificador extranjero | `persons/person-identity.spec.ts::CP-3940` | verde (1 dic, local); rojo antes |
+| CP-3941 | Duplicados, API (e2e) | `12-345-678`, `DNI 12.345.678` y ` 12 345 678` chocan con el `12345678` cargado (409 con la persona) y en `/persons/match` | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3941` | verde (1 dic, local); rojo antes |
+| CP-3942 | Duplicados, API (e2e) | `/persons/match` con `ownCuit` advierte (no bloquea) cuando la edición solo cambia el DNI y los CUIL difieren | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3942` | verde (1 dic, local); rojo antes |
+| CP-3943 | Duplicados, API (e2e) | a quien no lee documentos, `acknowledgeDuplicates` con el id real o con uno cualquiera da la misma respuesta y no crea: no hay oráculo de ids | `test/e2e/personas-duplicados.e2e-spec.ts::CP-3668` | verde (1 dic, local); rojo antes |
+| CP-3944 | Formulario de persona | al editar solo el DNI de quien tiene CUIL, se manda `ownCuit` (no `cuit`) para que la pantalla advierta como la API | `components/persons/person-form.test.tsx::CP-3944` | verde (1 dic, local); rojo antes |
+| CP-3945 | Formulario de persona | al editar, el mismo DNI con otros separadores o prefijo no se reconsulta; un documento con letras distinto, sí | `components/persons/person-form.test.tsx::CP-3945` | verde (1 dic, local); rojo antes |
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)

@@ -394,6 +394,34 @@ describe('PersonForm', () => {
         expect(JSON.parse(matchCalls()[0][1].body)).toEqual({ email: 'nuevo@prueba.test', personType: undefined, excludeId: 'pe-1' });
       });
 
+      it('CP-3944 — al cambiar solo el DNI de quien tiene CUIL, se manda el CUIL guardado como ownCuit y no como cuit', async () => {
+        match({ blocking: [], warnings: [] });
+        const user = userEvent.setup();
+        renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...repeated, cuit: '27-34567890-0' }} onSuccess={vi.fn()} />);
+        const dni = screen.getByLabelText('Documento (DNI)');
+        await user.clear(dni);
+        await user.type(dni, '12345678');
+        await user.tab();
+        await waitFor(() => expect(matchCalls()).toHaveLength(1));
+        expect(JSON.parse(matchCalls()[0][1].body)).toEqual({ dni: '12345678', ownCuit: '27-34567890-0', excludeId: 'pe-1' });
+      });
+
+      it('CP-3945 — el mismo DNI con otros separadores o con prefijo no se vuelve a consultar; uno con letras distinto, sí', async () => {
+        match({ blocking: [], warnings: [] });
+        const user = userEvent.setup();
+        renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...repeated, dni: '30111222' }} onSuccess={vi.fn()} />);
+        const dni = screen.getByLabelText('Documento (DNI)');
+        await user.clear(dni);
+        await user.type(dni, 'DNI 30.111.222');
+        await user.tab();
+        expect(matchCalls()).toHaveLength(0);
+        await user.clear(dni);
+        await user.type(dni, 'AAB123456');
+        await user.tab();
+        await waitFor(() => expect(matchCalls()).toHaveLength(1));
+        expect(JSON.parse(matchCalls()[0][1].body)).toEqual({ dni: 'AAB123456', excludeId: 'pe-1' });
+      });
+
       it('CP-3664 — al editar, confirmar una coincidencia dice «guardar igual», no «crearla igual»', async () => {
         match({ blocking: [], warnings: [{ personId: 'p-3', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }] });
         const user = userEvent.setup();

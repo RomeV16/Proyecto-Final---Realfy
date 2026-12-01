@@ -85,9 +85,12 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     // antes no bloquea ni advierte mientras no se toque (igual que la API al guardar).
     const original = mode === 'edit' ? initialData : undefined;
     const onlyDigits = (v?: string | null) => (v ?? '').replace(/\D/g, '');
+    // El documento se compara como la API: sin prefijo «DNI», separadores ni ceros a la izquierda, y con letras si las tiene.
+    const documentKey = (v?: string | null) =>
+      (v ?? '').normalize('NFKC').replace(/^\s*DNI[\s.:-]*/i, '').replace(/[\s.-]/g, '').toUpperCase().replace(/^0+/, '');
     const changed = {
       cuit: !original || onlyDigits(form.cuit) !== onlyDigits(original.cuit),
-      dni: !original || onlyDigits(form.dni).replace(/^0+/, '') !== onlyDigits(original.dni).replace(/^0+/, ''),
+      dni: !original || documentKey(form.dni) !== documentKey(original.dni),
       email: !original || form.email.trim().toLowerCase() !== (original.email ?? '').trim().toLowerCase(),
       phone: !original || onlyDigits(form.phone) !== onlyDigits(original.phone),
       phone2: !original || onlyDigits(form.phone2) !== onlyDigits(original.phone2),
@@ -95,6 +98,8 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     const query = withoutUndefined({
       cuit: changed.cuit ? form.cuit.trim() || undefined : undefined,
       dni: changed.dni ? form.dni?.trim() || undefined : undefined,
+      // Si solo cambia el DNI, el CUIL guardado dice si el otro dueño del DNI solo advierte (la API compara igual).
+      ownCuit: original && !changed.cuit && changed.dni ? form.cuit.trim() || undefined : undefined,
       personType: form.personType || undefined,
       email: changed.email ? form.email.trim() || undefined : undefined,
       phone: changed.phone ? form.phone.trim() || undefined : undefined,
@@ -105,7 +110,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     const digits = (v?: string) => (v ?? '').replace(/\D/g, '');
     const comparable =
       digits(query.cuit as string | undefined).length === 11 ||
-      digits(query.dni as string | undefined).replace(/^0+/, '').length >= 6 ||
+      documentKey(query.dni as string | undefined).length >= 6 ||
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((query.email as string | undefined) ?? '') ||
       digits(query.phone as string | undefined).length >= 8 ||
       digits(query.phone2 as string | undefined).length >= 8;

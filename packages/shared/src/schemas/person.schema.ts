@@ -102,6 +102,8 @@ export const UpdatePersonSchema = PersonFieldsSchema.partial().extend({ acknowle
 export const MatchPersonSchema = z
   .object({
     cuit: z.string().max(20).optional().nullable(),
+    /** El CUIT/CUIL ya guardado de la persona que se edita: solo sirve para comparar con el del otro dueño del DNI. */
+    ownCuit: z.string().max(20).optional().nullable(),
     dni: z.string().max(20).optional().nullable(),
     personType: z.nativeEnum(PersonType).optional().nullable(),
     email: z.string().max(300).optional().nullable(),

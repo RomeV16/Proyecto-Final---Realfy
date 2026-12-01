@@ -6919,6 +6919,30 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3662 a CP-3668.
 - **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron contra el código anterior; pasan con la corrección. Ejecutado en local (1 dic).
 
+## DEF-716 — A quien no lee documentos, el aviso por «mismo DNI con otro CUIL» no se podía confirmar y servía para probar ids
+
+- **Requisito afectado:** RF-02 (personas); protección de documentos.
+- **Origen:** segunda pasada de la revisión de la rama de duplicados (ADR-0026).
+- **Casos que lo detectan:** CP-3668 (Ventas), CP-3943.
+- **Severidad:** alta.
+- **Resultado obtenido:** el aviso llegaba sin id a un rol sin lectura de documentos, así que no podía confirmarlo y el alta quedaba imposible; además `acknowledgeDuplicates` con hasta 50 ids por pedido respondía 409 o 201 según el dueño del DNI estuviera o no entre ellos.
+- **Causa raíz:** la coincidencia por DNI con CUIL distinto se separaba como advertencia sin mirar si el rol lee documentos.
+- **Corrección:** a quien no lee documentos el DNI repetido bloquea siempre (`PERSON_DNI_EXISTS` sin id), en el alta y la edición de personas y proveedores y en `/persons/match`.
+- **Prueba de regresión:** CP-3668, CP-3943.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-717 — El DNI con guiones o prefijo no coincidía y la edición mostraba un bloqueo donde la API solo advertía
+
+- **Requisito afectado:** RF-02 (personas).
+- **Origen:** segunda pasada de la revisión de la rama de duplicados (ADR-0026).
+- **Casos que lo detectan:** CP-3940 a CP-3945.
+- **Severidad:** media.
+- **Resultado obtenido:** `12-345-678` y `DNI 12.345.678` se tomaban por documentos extranjeros y dejaban de coincidir con `12345678`; al editar solo el DNI de quien tiene CUIL la pantalla bloqueaba aunque la API iba a advertir; un cambio de documento con letras no se reconsultaba.
+- **Causa raíz:** la clave del DNI no ignoraba guiones ni prefijo; la web no mandaba el CUIL guardado y comparaba solo dígitos.
+- **Corrección:** se normaliza igual que la calidad de datos (prefijo, separadores, NFKC), el guion final de un carácter queda como verificador extranjero, `match` acepta `ownCuit` y la web lo manda cuando solo cambia el DNI y compara el documento completo.
+- **Prueba de regresión:** CP-3940 a CP-3945.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

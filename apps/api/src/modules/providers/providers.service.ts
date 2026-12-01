@@ -93,7 +93,7 @@ export class ProvidersService {
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
     // El mismo control de duplicados que el alta de una persona: DNI repetido bloquea, correo o teléfono advierten.
-    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, personFields);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, personFields, undefined, undefined, await this.canReadDocuments());
     assertAcknowledged([...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, personFields))], acknowledgeDuplicates);
 
     // Create Person + Proveedor role + ProviderProfile in one transaction
@@ -334,7 +334,7 @@ export class ProvidersService {
     if (isActive !== undefined) profileData.isActive = isActive;
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
-    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing);
+    const dniWarnings = await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing, await this.canReadDocuments());
     assertAcknowledged(
       [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, existing.tenantId, changedContact(wanted, existing), id))],
       acknowledgeDuplicates,

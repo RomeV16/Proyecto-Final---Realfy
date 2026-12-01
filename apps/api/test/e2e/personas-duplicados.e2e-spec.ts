@@ -219,7 +219,7 @@ describe('Duplicados de personas (e2e)', () => {
   });
 
   describe('mismo DNI con CUIL distintos (CP-3668)', () => {
-    it('CP-3668 — dos personas con el mismo DNI y CUIL distintos: avisa, se confirma por id y se crea', async () => {
+    it('CP-3668 — a quien lee documentos, dos personas con el mismo DNI y CUIL distintos: avisa, se confirma por id y se crea', async () => {
       const a = await agency('cuildistinto');
       const varon = await createPerson(a.admin, { firstName: 'Juan', lastName: 'Libreta', dni: '12345678', cuit: '20-12345678-6' }).expect(201);
       const base = { firstName: 'Julia', lastName: 'Libreta', dni: '12.345.678' };
@@ -231,6 +231,61 @@ describe('Duplicados de personas (e2e)', () => {
       expect(aviso.status).toBe(409);
       expect(aviso.body).toMatchObject({ error: 'PERSON_POSSIBLE_DUPLICATE', warnings: [expect.objectContaining({ field: 'dni' })] });
       await createPerson(a.admin, { ...base, cuit: '27-12345678-0', acknowledgeDuplicates: [varon.body.id] }).expect(201);
+    });
+
+    it('CP-3668 — a quien no lee documentos el DNI repetido bloquea aunque el CUIL difiera, sin decir de quién es, y confirmar ids no lo destraba (CP-3943)', async () => {
+      const a = await agency('cuilventas');
+      await http()
+        .put('/api/tenants/me/read-policy')
+        .set(auth(a.admin))
+        .send({ ...DEFAULT_READ_POLICY, 'persons.document': ['Admin'] })
+        .expect(200);
+      const varon = await createPerson(a.admin, { firstName: 'Juan', lastName: 'Libreta', dni: '12345678', cuit: '20-12345678-6' }).expect(201);
+      const body = { firstName: 'Julia', lastName: 'Libreta', dni: '12.345.678', cuit: '27-12345678-0' };
+      const blocked = await createPerson(a.ventas, body);
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error).toBe('PERSON_DNI_EXISTS');
+      expect(blocked.body).not.toHaveProperty('personId');
+      // CP-3943: confirmar el id real o uno cualquiera da la misma respuesta, así no se prueban ids a ciegas.
+      const withReal = await createPerson(a.ventas, { ...body, acknowledgeDuplicates: [varon.body.id] });
+      const withRandom = await createPerson(a.ventas, { ...body, acknowledgeDuplicates: ['5c1f2d7e-3b0a-4c55-9a52-0a1b2c3d4e5f'] });
+      expect(withReal.status).toBe(409);
+      const stable = ({ correlationId, timestamp, ...rest }: Record<string, unknown>) => rest;
+      expect(stable(withReal.body)).toEqual(stable(withRandom.body));
+      expect(stable(withReal.body)).toEqual(stable(blocked.body));
+      expect(await prisma.baseClient.person.count({ where: { tenantId: a.tenantId } })).toBe(1);
+      // El match tampoco advierte: bloquea, sin id.
+      const match = await http().post('/api/persons/match').set(auth(a.ventas)).send({ dni: '12345678', cuit: '27-12345678-0' }).expect(200);
+      expect(match.body.warnings).toEqual([]);
+      expect(match.body.blocking).toEqual([expect.objectContaining({ field: 'dni', personId: null })]);
+      // Un Admin sí puede confirmar.
+      await createPerson(a.admin, { ...body, acknowledgeDuplicates: [varon.body.id] }).expect(201);
+    });
+
+    it('CP-3941 — el DNI con guiones o con el prefijo «DNI» coincide con el cargado de otra forma', async () => {
+      const a = await agency('dniforma');
+      const ana = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Original', dni: '12345678' }).expect(201);
+      for (const dni of ['12-345-678', 'DNI 12.345.678', ' 12 345 678']) {
+        const res = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Copia', dni });
+        expect(res.status).toBe(409);
+        expect(res.body).toMatchObject({ error: 'PERSON_DNI_EXISTS', personId: ana.body.id });
+      }
+      const other = await createPerson(a.admin, { firstName: 'Beto', lastName: 'Guiones', dni: '23-456-789' }).expect(201);
+      const dup = await http().post('/api/persons/match').set(auth(a.admin)).send({ dni: 'DNI: 23456789' }).expect(200);
+      expect(dup.body.blocking).toEqual([expect.objectContaining({ personId: other.body.id, field: 'dni' })]);
+    });
+
+    it('CP-3942 — editar solo el DNI de quien tiene CUIL: el match con ownCuit advierte (no bloquea) como la API', async () => {
+      const a = await agency('owncuit');
+      await createPerson(a.admin, { firstName: 'Juan', lastName: 'Libreta', dni: '12345678', cuit: '20-12345678-6' }).expect(201);
+      const julia = await createPerson(a.admin, { firstName: 'Julia', lastName: 'Libreta', dni: '34567890', cuit: '27-34567890-0' }).expect(201);
+      const res = await http()
+        .post('/api/persons/match')
+        .set(auth(a.admin))
+        .send({ dni: '12345678', ownCuit: '27-34567890-0', excludeId: julia.body.id })
+        .expect(200);
+      expect(res.body.blocking).toEqual([]);
+      expect(res.body.warnings).toEqual([expect.objectContaining({ field: 'dni' })]);
     });
   });
 

@@ -36,11 +36,13 @@ alta y la edición de proveedores y el alta de interesados:
 - **Mismo DNI con CUIL distintos:** si las dos personas tienen CUIL o CUIT y son distintos, la coincidencia por DNI no
   bloquea: advierte (`PERSON_POSSIBLE_DUPLICATE`, campo `dni`) y se confirma por id como el correo. Las libretas de
   enrolamiento (varones) y cívicas (mujeres) tenían series separadas, así que dos personas pueden repetir el número;
-  las distingue el CUIL (20- y 27-). Con el mismo CUIL, o si a alguna le falta, sigue bloqueando. La advertencia por
-  DNI tampoco dice de quién es a quien no lee documentos.
-- **Documentos con letras:** solo un documento 100 % numérico (se ignoran espacios y puntos) se compara como DNI. Uno
+  las distingue el CUIL (20- y 27-). Con el mismo CUIL, o si a alguna le falta, sigue bloqueando. **Solo vale para quien
+  lee documentos**: a quien no los lee el mismo DNI bloquea siempre (409 `PERSON_DNI_EXISTS` sin id ni nombre, «pedile a un
+  Admin»). Una advertencia que se confirma por id le serviría para probar ids de a 50 y averiguar de quién es un DNI.
+- **Documentos con letras:** solo un documento 100 % numérico (se ignoran el prefijo «DNI», espacios, puntos y guiones; NFKC) se compara como DNI. Uno
   con letras o guion de verificador (pasaporte, CI de otro país) se compara completo, en mayúsculas y sin espacios,
-  puntos ni guiones, y nunca coincide con un DNI numérico.
+  puntos ni guiones, y nunca coincide con un DNI numérico. Un guion con un solo carácter al final (`-7`, `-K`) es el
+  verificador de un documento extranjero, no un separador.
 - **Quien no lee documentos y `excludeId`:** a ese rol `POST /persons/match` le ignora `excludeId` al calcular lo que
   bloquea; si no, el pedido serviría para averiguar de quién es un DNI o un CUIT.
 - **Correo o teléfono repetidos:** 409 `PERSON_POSSIBLE_DUPLICATE` con las coincidencias (`personId`, nombre, dato,

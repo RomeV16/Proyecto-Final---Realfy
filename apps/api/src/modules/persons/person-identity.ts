@@ -47,22 +47,37 @@ function numericDniKey(digits: string): string | null {
   return key.length >= MIN_DNI_DIGITS && key.length <= 8 ? key : null;
 }
 
+/** El prefijo «DNI» (con sus separadores) que a veces se escribe delante del número. */
+const DNI_PREFIX = /^\s*DNI[\s.:-]*/i;
+
 /**
- * Clave de un documento: un DNI 100 % numérico (solo se ignoran espacios y puntos) se compara por sus dígitos sin ceros
+ * Un documento solo de dígitos, con espacios, puntos o guiones como separadores. Un guion con un único carácter al
+ * final (`-7`, `-K`) es el verificador de un documento extranjero: no es un DNI.
+ */
+function isNumericDocument(raw: string): boolean {
+  return /^[\d\s.-]*$/.test(raw) && !/-[0-9A-Za-z]$/.test(raw);
+}
+
+/**
+ * Clave de un documento: un DNI 100 % numérico (se ignoran prefijo «DNI», espacios, puntos y guiones, y se normaliza NFKC) se compara por sus dígitos sin ceros
  * a la izquierda; uno de relleno (menos de {@link MIN_DNI_DIGITS} dígitos) no se compara. Cualquier otro (pasaporte,
  * CI con verificador) se compara completo, en mayúsculas y sin espacios, puntos ni guiones.
  */
 function dniKey(value: string | null | undefined): string | null {
-  const raw = (value ?? '').trim();
-  if (/^[\d\s.]*$/.test(raw)) return numericDniKey(raw.replace(/\D/g, ''));
+  const raw = (value ?? '').normalize('NFKC').replace(DNI_PREFIX, '').trim();
+  if (isNumericDocument(raw)) return numericDniKey(raw.replace(/\D/g, ''));
   const full = raw.replace(/[\s.-]/g, '').toUpperCase();
   return full.length >= MIN_DOCUMENT_CHARS ? `${TEXT_KEY_PREFIX}${full}` : null;
 }
 
+/** `persons.dni` en NFKC y sin el prefijo «DNI» ni los blancos de los extremos (como en {@link dniKey}). */
+const STORED_DNI_RAW = Prisma.sql`btrim(regexp_replace(normalize(coalesce(p.dni, ''), NFKC), '^[[:space:]]*[Dd][Nn][Ii][[:space:].:-]*', ''))`;
+
 /** La misma clave que {@link dniKey}, calculada sobre `persons.dni` en la base. */
 const STORED_DNI_KEY = Prisma.sql`(CASE
-  WHEN coalesce(p.dni, '') ~ '^[0-9[:space:].]*$' THEN ltrim(regexp_replace(coalesce(p.dni, ''), '[^0-9]', '', 'g'), '0')
-  ELSE '${Prisma.raw(TEXT_KEY_PREFIX)}' || upper(regexp_replace(p.dni, '[[:space:].-]', '', 'g'))
+  WHEN ${STORED_DNI_RAW} ~ '^[0-9[:space:].-]*$' AND ${STORED_DNI_RAW} !~ '-[0-9A-Za-z]$'
+    THEN ltrim(regexp_replace(${STORED_DNI_RAW}, '[^0-9]', '', 'g'), '0')
+  ELSE '${Prisma.raw(TEXT_KEY_PREFIX)}' || upper(regexp_replace(${STORED_DNI_RAW}, '[[:space:].-]', '', 'g'))
 END)`;
 
 /**
@@ -140,7 +155,8 @@ const cuitDigits = (value: string | null | undefined): string | null => {
  *
  * `blocking` son las que bloquean. Si las dos personas tienen CUIL/CUIT y son distintos, la coincidencia solo advierte
  * (`warnings`, solo entre las vivas): un varón y una mujer pueden repetir el número de libreta. `ownCuit` es el de
- * la persona que se carga.
+ * la persona que se carga. Quien no lee documentos (`canReadDocuments` falso) no recibe advertencias: todo bloquea, así
+ * la advertencia, que se confirma por id, no sirve para probar de quién es un DNI.
  */
 export async function findDniOwners(
   db: RawClient,
@@ -148,6 +164,7 @@ export async function findDniOwners(
   keys: readonly string[],
   exceptPersonId?: string,
   ownCuit?: string | null,
+  canReadDocuments = false,
 ): Promise<{ blocking: PersonMatch[]; warnings: PersonMatch[] }> {
   if (keys.length === 0) return { blocking: [], warnings: [] };
   const rows = await db.$queryRaw<(MatchRow & { cuit: string | null })[]>(Prisma.sql`
@@ -167,7 +184,7 @@ export async function findDniOwners(
       )
     ORDER BY (p."deletedAt" IS NOT NULL), p."createdAt", p.id
     LIMIT 10`);
-  const mine = cuitDigits(ownCuit);
+  const mine = canReadDocuments ? cuitDigits(ownCuit) : null;
   const blocking: PersonMatch[] = [];
   const warnings: PersonMatch[] = [];
   for (const row of rows) {
@@ -263,7 +280,7 @@ export function changedContact(
  * su id; si está eliminada, `PERSON_DNI_BELONGS_TO_DELETED` con su id, para ofrecer restaurarla. En la edición solo se
  * controla si la clave cambia, así una ficha con un DNI repetido de antes se puede seguir editando.
  *
- * Si las dos tienen CUIL y son distintos no bloquea: devuelve esas coincidencias para que quien llama las sume a las
+ * Si las dos tienen CUIL y son distintos y quien escribe lee documentos, no bloquea: devuelve esas coincidencias para que quien llama las sume a las
  * advertencias que se confirman por id ({@link assertAcknowledged}).
  */
 export async function assertDniAvailable(
@@ -272,10 +289,11 @@ export async function assertDniAvailable(
   input: { dni?: string | null; cuit?: string | null; personType?: string | null },
   exceptPersonId?: string,
   current?: { dni?: string | null; cuit?: string | null; personType?: string | null },
+  canReadDocuments = false,
 ): Promise<PersonMatch[]> {
   const before = current ? identityDniKeys(current) : [];
   const keys = identityDniKeys(input).filter((k) => !before.includes(k));
-  const { blocking, warnings } = await findDniOwners(db, tenantId, keys, exceptPersonId, input.cuit);
+  const { blocking, warnings } = await findDniOwners(db, tenantId, keys, exceptPersonId, input.cuit, canReadDocuments);
   const [owner] = blocking;
   if (!owner) return warnings;
   throw new ConflictException(
