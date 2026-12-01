@@ -1,6 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { routing } from './i18n/routing';
+import { CSP_NONCE_HEADER, buildCsp, cspHeaderName, cspMode, generateNonce } from './lib/csp';
 import { REQUEST_PATH_HEADER, micrositeRewritePath, slugForHost } from './lib/microsite-host';
 
 const intlMiddleware = createMiddleware(routing);
@@ -60,7 +61,27 @@ function withRequestPath(response: NextResponse, request: NextRequest): NextResp
   return next;
 }
 
-export default function middleware(request: NextRequest) {
+/** Suma encabezados al pedido que ve la aplicación, en cualquier tipo de respuesta (siguiente, reescritura). */
+function forwardRequestHeaders(response: NextResponse, request: NextRequest, extra: Record<string, string>): void {
+  // Next conserva solo los encabezados listados: sin una lista previa hay que repetir los del pedido.
+  const current = response.headers.get('x-middleware-override-headers');
+  const names = new Set<string>();
+  if (current) {
+    current.split(',').forEach((n) => names.add(n));
+  } else {
+    request.headers.forEach((value, key) => {
+      names.add(key);
+      response.headers.set(`x-middleware-request-${key}`, value);
+    });
+  }
+  for (const [key, value] of Object.entries(extra)) {
+    names.add(key);
+    response.headers.set(`x-middleware-request-${key}`, value);
+  }
+  response.headers.set('x-middleware-override-headers', [...names].join(','));
+}
+
+function handle(request: NextRequest): NextResponse {
   // Dominio propio de un micrositio: todo el sitio es el portal público de esa inmobiliaria,
   // sin idioma ni `/p/<slug>` en la dirección, y sin acceso al panel ni a la autenticación.
   const micrositeSlug = slugForHost(request.headers.get('x-forwarded-host') ?? request.headers.get('host'));
@@ -127,8 +148,27 @@ export default function middleware(request: NextRequest) {
   return response;
 }
 
+/**
+ * Agrega la política de seguridad de contenido (hoy solo en modo de reporte) con un nonce por pedido.
+ * El nonce viaja en el encabezado del pedido para que Next lo ponga en sus propios scripts.
+ */
+export default function middleware(request: NextRequest): NextResponse {
+  const name = cspHeaderName(cspMode(process.env));
+  const response = handle(request);
+  if (!name) return response;
+
+  const nonce = generateNonce();
+  const policy = buildCsp(nonce, process.env);
+  response.headers.set(name, policy);
+  // Una redirección no renderiza nada: no hace falta el nonce.
+  if (!response.headers.get('location')) {
+    forwardRequestHeaders(response, request, { [CSP_NONCE_HEADER]: nonce, [name.toLowerCase()]: policy });
+  }
+  return response;
+}
+
 export const config = {
   // Match all pathnames except for
   // - API routes, Next.js internals, static assets
-  matcher: '/((?!api|trpc|_next|_vercel|.*\\..*).*)',
+  matcher: '/((?!api|trpc|csp-report|_next|_vercel|.*\\..*).*)',
 };

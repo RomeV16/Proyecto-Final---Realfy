@@ -5,6 +5,19 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  async headers() {
+    // La política de contenido va en el middleware (lleva un nonce por pedido); acá, los encabezados fijos.
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     // Proxy de /api al backend para que el frontend lo consuma same-origin
     // (evita problemas de CORS y de cookies entre dominios).
