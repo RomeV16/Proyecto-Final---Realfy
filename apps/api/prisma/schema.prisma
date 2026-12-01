@@ -915,17 +915,36 @@ model PersonRoleAssignment {
   @@map("person_role_assignments")
 }
 
+/// Tipo de documento de una persona. Lo elige quien lo sube; no cambia la clase del archivo (siempre sensible).
+enum PersonDocumentKind {
+  DniFrente
+  DniDorso
+  Pasaporte
+  ConstanciaCuil
+  ComprobanteIngresos
+  Garantia
+  ContratoFirmado
+  Otro
+}
+
+/// Documento de una persona. El contenido vive cifrado en el almacén de archivos (`fileId`, ADR-0024). `url` solo
+/// lo tienen las filas anteriores al almacén, hasta que se migren (S8); desde S3 nada nuevo la escribe.
 model PersonDocument {
-  id         String   @id @default(uuid())
+  id         String             @id @default(uuid())
   personId   String
   tenantId   String
+  /// Filas anteriores: el nombre que subió el usuario. Desde el almacén, un rótulo neutro: el nombre original va
+  /// cifrado en el archivo y solo lo ve quien puede abrirlo.
   fileName   String
-  url        String
+  url        String?
   mimeType   String
   sizeBytes  Int?
-  uploadedAt DateTime @default(now())
+  kind       PersonDocumentKind @default(Otro)
+  fileId     String?            @unique
+  uploadedAt DateTime           @default(now())
 
-  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  person Person      @relation(fields: [personId], references: [id], onDelete: Restrict)
+  file   StoredFile? @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([personId])
@@ -4440,8 +4459,9 @@ model StoredFile {
   deletedAt          DateTime?
   deletedById        String?
 
-  parent    StoredFile? @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
-  thumbnail StoredFile? @relation("StoredFileVariants")
+  parent         StoredFile?     @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
+  thumbnail      StoredFile?     @relation("StoredFileVariants")
+  personDocument PersonDocument?
 
   @@index([tenantId, ownerType, ownerId])
   @@index([tenantId, purpose])

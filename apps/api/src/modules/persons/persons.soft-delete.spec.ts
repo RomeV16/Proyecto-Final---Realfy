@@ -25,6 +25,7 @@ describe('PersonsService.softDelete', () => {
       {} as any,
       {} as any,
       audit as any,
+      {} as any,
     );
     return { service, client };
   }

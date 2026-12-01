@@ -34,7 +34,7 @@ const ALLOWED_URL_FIELDS: Record<string, string> = {
 
 /** Columnas que todavía guardan una dirección del almacenamiento, con el cambio que las deja de escribir o quita. */
 const PENDING_URL_FIELDS: Record<string, string> = {
-  'PersonDocument.url': 'S3: documentos de persona sobre StoredFile',
+  'PersonDocument.url': 'S9: solo las filas anteriores al almacén (S8 las migra); desde S3 no se escribe',
   'TicketAttachment.url': 'S5: fotos de reclamos cifradas',
   'TicketAttachment.thumbnailUrl': 'S5: fotos de reclamos cifradas',
   'PropertyMedia.url': 'S6: fotos privadas y copia pública',
@@ -52,7 +52,6 @@ const PENDING_URL_FIELDS: Record<string, string> = {
 const PENDING_SDK_FILES: Record<string, string> = {
   'common/media/s3.service.ts': 'S9: se retiran getObjectUrl y getPresignedUrl',
   'common/media/media.service.ts': 'S6: las fotos pasan por el almacén',
-  'modules/persons/persons.service.ts': 'S3: documentos de persona',
   'modules/bills-intake/bill-document-storage.service.ts': 'S7: boletas',
 };
 

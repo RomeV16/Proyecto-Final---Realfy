@@ -11,13 +11,12 @@ import { fetchRoleTargetName } from '@/components/persons/role-target-name';
 import { PersonForm, type PersonFormData } from '@/components/persons/person-form';
 import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { PersonConsents } from '@/components/persons/person-consents';
+import { PersonDocuments, type PersonDocument } from '@/components/persons/person-documents';
 import { PersonPortalAccess } from '@/components/persons/person-portal-access';
-import { EntityRow } from '@/components/ui/entity-card';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { LoadFailure } from '@/components/ui/load-failure';
 import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { useCan, useCanRead } from '@/lib/permissions';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
@@ -40,16 +39,6 @@ interface PersonRoleAssignment {
   assignedAt: string;
   propertyId?: string | null;
   guarantorForPersonId?: string | null;
-}
-
-interface PersonDocument {
-  id: string;
-  fileName: string;
-  /** Tamaño en bytes (la API puede no tenerlo). */
-  sizeBytes?: number | null;
-  mimeType: string;
-  url: string;
-  uploadedAt: string;
 }
 
 interface PersonBankAccount {
@@ -114,13 +103,6 @@ function toFormData(detail: PersonDetail): PersonFormData {
     bankAlias: '',
     notes: detail.notes || '',
   };
-}
-
-function formatFileSize(bytes?: number | null): string {
-  if (bytes == null || !Number.isFinite(bytes)) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /* ──────────── Role Management Section ──────────── */
@@ -364,167 +346,6 @@ function RoleSection({
           >
             {tRoles('add')}
           </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ──────────── Documents Section ──────────── */
-
-function DocumentsSection({
-  personId,
-  documents,
-  onDocumentsChange,
-  canEdit,
-}: {
-  personId: string;
-  documents: PersonDocument[];
-  onDocumentsChange: (docs: PersonDocument[]) => void;
-  canEdit: boolean;
-}) {
-  const t = useTranslations('persons.documents');
-  const confirm = useConfirm();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setError(null);
-
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      // El cliente de la API renueva la sesión si venció y devuelve el motivo real del rechazo.
-      const res = await apiClient<PersonDocument>(`/persons/${personId}/documents`, {
-        method: 'POST',
-        body: formData,
-      });
-      onDocumentsChange([...documents, res]);
-    } catch (err) {
-      if (err instanceof ApiRequestError) setError(err);
-      else setError(t('uploadError'));
-    } finally {
-      setUploading(false);
-      // Reset file input
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }
-
-  async function handleDelete(docId: string) {
-    const ok = await confirm({
-      body: t('deleteConfirm'),
-      confirmLabel: t('delete'),
-      tone: 'danger',
-    });
-    if (!ok) return;
-    setDeletingId(docId);
-    setError(null);
-    try {
-      await apiClient(`/persons/${personId}/documents/${docId}`, { method: 'DELETE' });
-      onDocumentsChange(documents.filter((d) => d.id !== docId));
-    } catch (err) {
-      if (err instanceof ApiRequestError) setError(err);
-      else setError(t('deleteError'));
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 p-5">
-      <h3 className="text-base font-semibold text-slate-900 pb-2 mb-4 border-b border-slate-100">
-        {t('title')}
-      </h3>
-
-      {error != null && <ErrorNotice error={error} className="mb-3" />}
-
-      {documents.length === 0 ? (
-        <p className="text-sm text-slate-400 mb-4">{t('noDocuments')}</p>
-      ) : (
-        <div className="space-y-2.5 mb-4">
-          {documents.map((doc) => (
-            <EntityRow
-              key={doc.id}
-              leading={
-                <span
-                  className="flex h-10 w-10 items-center justify-center rounded-full"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in oklab, var(--color-info) 14%, var(--color-surface))',
-                    color: 'var(--color-info)',
-                  }}
-                >
-                  <Icon name="contracts" className="h-5 w-5" strokeWidth={1.9} />
-                </span>
-              }
-              title={
-                <a
-                  href={doc.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="relative z-[2] truncate transition-colors hover:text-[var(--color-brand-600)]"
-                >
-                  {doc.fileName}
-                </a>
-              }
-              subtitle={`${formatFileSize(doc.sizeBytes)} · ${formatLocalDate(doc.uploadedAt, 'numeric')}`}
-              actions={
-                <>
-                  <EntityRow.Action
-                    href={doc.url}
-                    icon="download"
-                    variant="ghost"
-                    className="hidden sm:inline-flex"
-                  >
-                    {t('download')}
-                  </EntityRow.Action>
-                  {canEdit && (
-                    <EntityRow.Action
-                      variant="quiet"
-                      disabled={deletingId === doc.id}
-                      onClick={() => void handleDelete(doc.id)}
-                      title={t('delete')}
-                      className="text-[var(--color-danger)] hover:bg-[color-mix(in_oklab,var(--color-danger)_10%,var(--color-surface))]"
-                    >
-                      {t('delete')}
-                    </EntityRow.Action>
-                  )}
-                </>
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Upload button */}
-      {canEdit && (
-        <div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff"
-            onChange={handleFileChange}
-            className="hidden"
-            id="doc-upload"
-          />
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-dashed border-slate-300 text-sm text-slate-600 hover:border-brand-400 hover:text-brand-600 hover:bg-brand-50/50 transition-colors disabled:opacity-50"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
-            </svg>
-            {uploading ? '...' : t('upload')}
-          </button>
-          <p className="text-xs text-slate-400 mt-1.5">{t('uploadHint')}</p>
         </div>
       )}
     </div>
@@ -828,6 +649,7 @@ export default function PersonDetailPage() {
   const canEdit = useCan('persons.manage') && !deleted;
   const canDelete = useCan('persons.delete') && !deleted;
   const canReadDocument = useCanRead('persons.document');
+  const canOpenFiles = useCanRead('persons.files');
   const canScore = useCan('persons.scoring');
 
   const loadPerson = useCallback(async () => {
@@ -1115,11 +937,12 @@ export default function PersonDetailPage() {
           <PersonPortalAccess personId={person.id} />
 
           {/* Documents */}
-          <DocumentsSection
+          <PersonDocuments
             personId={person.id}
             documents={person.documents || []}
             onDocumentsChange={(documents) => setPerson((prev) => prev ? { ...prev, documents } : null)}
             canEdit={canEdit}
+            canShare={canOpenFiles}
           />
 
           {/* Scoring — Admin/Gerente only */}

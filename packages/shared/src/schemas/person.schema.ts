@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
-import { PersonRole, FiscalCondition, PersonType, PayoutMethod, Currency } from '../enums';
+import { PersonRole, FiscalCondition, PersonType, PayoutMethod, Currency, PortalAudience, PersonDocumentKind } from '../enums';
 import { multiEnum } from './multi-value';
 import { cuitDigits, isValidCuit } from '../cuit';
 
@@ -155,3 +155,29 @@ export const CreatePersonBankAccountSchema = z.object({
 export const UpdatePersonBankAccountSchema = CreatePersonBankAccountSchema.omit({
   currency: true,
 }).partial();
+
+// ─── Documents ──────────────────────────────────────────
+
+/** Un campo de texto de un formulario multipart llega como texto: `Inquilino,Propietario` o vacío. */
+const audienceList = z.preprocess(
+  (value) => (typeof value === 'string' ? value.split(',').map((v) => v.trim()).filter(Boolean) : value),
+  z
+    .array(z.nativeEnum(PortalAudience))
+    .max(10)
+    .transform((list) => [...new Set(list)]),
+);
+
+/** Campos de texto de la subida de un documento (el archivo va aparte): el tipo es obligatorio. */
+export const UploadPersonDocumentSchema = z.object({
+  kind: z.nativeEnum(PersonDocumentKind),
+  sharedWith: audienceList.optional().default([]),
+});
+
+/** Cambia el tipo o con quién se comparte; el contenido no se reemplaza (se sube otro y se elimina el anterior). */
+export const UpdatePersonDocumentSchema = z
+  .object({
+    kind: z.nativeEnum(PersonDocumentKind).optional(),
+    sharedWith: audienceList.optional(),
+  })
+  .strict()
+  .refine((value) => value.kind !== undefined || value.sharedWith !== undefined, { message: 'Nothing to update' });

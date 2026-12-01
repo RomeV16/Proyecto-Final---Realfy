@@ -53,6 +53,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   const db = rawPrisma();
   // Almacén de archivos (ADR-0024): las miniaturas antes que sus originales. El registro de accesos es de solo
   // inserción (la base rechaza borrarlo) y no tiene relación con nada: sus filas quedan, separadas por inmobiliaria.
+  await db.personDocument.deleteMany();
   await db.storedFile.deleteMany({ where: { parentId: { not: null } } });
   await db.storedFile.deleteMany();
   // Order matters — delete children before parents
@@ -183,7 +184,6 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
 
   // Person tables
   await db.personBankAccount.deleteMany();
-  await db.personDocument.deleteMany();
   await db.personRoleAssignment.deleteMany();
   await db.providerProfile.deleteMany();
   await db.person.deleteMany();

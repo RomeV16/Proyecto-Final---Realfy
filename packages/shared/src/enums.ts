@@ -1129,3 +1129,15 @@ export enum PortalAudience {
   Inquilino = 'Inquilino',
   Propietario = 'Propietario',
 }
+
+/** Tipo de documento de una persona. No cambia quién puede abrirlo: todo documento de persona es sensible. */
+export enum PersonDocumentKind {
+  DniFrente = 'DniFrente',
+  DniDorso = 'DniDorso',
+  Pasaporte = 'Pasaporte',
+  ConstanciaCuil = 'ConstanciaCuil',
+  ComprobanteIngresos = 'ComprobanteIngresos',
+  Garantia = 'Garantia',
+  ContratoFirmado = 'ContratoFirmado',
+  Otro = 'Otro',
+}

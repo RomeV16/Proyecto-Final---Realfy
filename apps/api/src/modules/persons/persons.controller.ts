@@ -182,7 +182,8 @@ export class PersonsController {
   // ─── Documents ──────────────────────────────────────
 
   /**
-   * POST /persons/:id/documents — Upload a document (image or PDF).
+   * POST /persons/:id/documents — Upload a document (image or PDF). Multipart: `file` y `kind` (obligatorio),
+   * `sharedWith` (opcional). Se guarda cifrado en el almacén de archivos.
    * Multer memory storage, 10MB limit, image/* and application/pdf filter.
    * Admin, Gerente, Ventas roles.
    */
@@ -211,6 +212,7 @@ export class PersonsController {
   async uploadDocument(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
+    @Body() fields: Record<string, unknown>,
   ) {
     if (!file) {
       throw new BadRequestException({
@@ -218,7 +220,21 @@ export class PersonsController {
         message: 'A file is required',
       });
     }
-    return this.personsService.uploadDocument(id, file);
+    return this.personsService.uploadDocument(id, file, fields);
+  }
+
+  /**
+   * PATCH /persons/:id/documents/:docId — Cambia el tipo o con quién del portal se comparte un documento.
+   * Admin, Gerente, Ventas roles; compartir exige además poder abrir los archivos (`persons.files`).
+   */
+  @Roles(...SALES_ROLES)
+  @Patch(':id/documents/:docId')
+  async updateDocument(
+    @Param('id') id: string,
+    @Param('docId') docId: string,
+    @Body() body: unknown,
+  ) {
+    return this.personsService.updateDocument(id, docId, body);
   }
 
   /**

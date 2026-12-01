@@ -75,8 +75,16 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
       }
       return fn();
     });
-  const store = (input: StoreFileInput, tenantId = tenantA) =>
-    asTenant(tenantId, userIds[UserRole.Admin] ?? null, () => app.get(FileService).store(input));
+  const store = async (input: StoreFileInput, tenantId = tenantA) => {
+    const ids = await asTenant(tenantId, userIds[UserRole.Admin] ?? null, () => app.get(FileService).store(input));
+    // Un documento de persona se abre solo con su fila de negocio (la que crea `POST /persons/:id/documents`).
+    if (input.purpose === 'PersonDocument') {
+      await rawPrisma().personDocument.create({
+        data: { tenantId, personId: input.ownerId, fileId: ids.id, fileName: '', mimeType: 'application/octet-stream' },
+      });
+    }
+    return ids;
+  };
 
   const download = (token: string | undefined, id: string, query = '') => {
     const req = request(app.getHttpServer()).get(`/api/files/${id}${query}`).buffer(true).parse(binary);

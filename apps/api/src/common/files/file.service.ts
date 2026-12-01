@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { userRolesLabel } from '@realfy/shared';
 import type { FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
@@ -7,7 +7,7 @@ import { FileTooLargeError } from '../file-crypto/errors';
 import { FileCryptoService, type FileRef } from '../file-crypto/file-crypto.service';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { softDeleteData } from '../prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../prisma/soft-delete';
 import { OBJECT_STORAGE, type ObjectStorage, privateObjectKey } from '../storage/object-storage';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import type { PortalAudience } from './file-access.policy';
@@ -207,6 +207,79 @@ export class FileService {
           ipAddress: this.tenantContext.getIpAddress() ?? null,
         },
       });
+    });
+  }
+
+  /**
+   * Cambia con quién del portal se comparte un archivo. Deja una fila `Share` (se agrega una audiencia) o `Unshare`
+   * (se quita una) por cada cambio. 404 si el archivo no existe o está eliminado.
+   */
+  async setSharedWith(fileId: string, sharedWith: PortalAudience[]): Promise<void> {
+    const tenantId = this.requireTenant();
+    const userId = this.tenantContext.getUserId() ?? null;
+    const found = await this.prisma.client.storedFile.findFirst({ where: { id: fileId, variant: 'Original' }, select: { sharedWith: true } });
+    if (!found) throw new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
+    const next = [...new Set(sharedWith)];
+    const added = next.filter((a) => !found.sharedWith.includes(a));
+    const removed = found.sharedWith.filter((a) => !next.includes(a));
+    if (added.length === 0 && removed.length === 0) return;
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.storedFile.updateMany({ where: { id: fileId }, data: { sharedWith: next } });
+      for (const action of [added.length ? 'Share' : null, removed.length ? 'Unshare' : null]) {
+        if (!action) continue;
+        await tx.sensitiveAccessLog.create({
+          data: {
+            tenantId,
+            resource: 'file',
+            subjectId: fileId,
+            actorType: userId ? 'Staff' : 'System',
+            actorId: userId,
+            actorRole: userRolesLabel(this.tenantContext.getUserRoles()),
+            action,
+            outcome: 'Granted',
+            ipAddress: this.tenantContext.getIpAddress() ?? null,
+          },
+        });
+      }
+    });
+  }
+
+  /**
+   * Cambio legítimo de dueño (la fusión de personas): vuelve a envolver la clave de datos del archivo, y de su
+   * miniatura si la tiene, para el dueño nuevo, sin recifrar el contenido, y repunta la fila en la misma
+   * transacción `tx` que quien llama (el sobre y el dueño de la fila nunca quedan distintos). Incluye lo eliminado:
+   * si el archivo vuelve (la persona se restaura), su sobre ya es el del dueño vigente. Falla cerrado: sin clave
+   * maestra, con un sobre que no abre o si otro proceso cambió el sobre entre la lectura y la escritura, lanza el
+   * error y la transacción de quien llama se deshace.
+   */
+  async reassignOwner(tx: Pick<PrismaService['client'], 'storedFile' | 'sensitiveAccessLog'>, fileId: string, newOwnerId: string): Promise<void> {
+    const tenantId = this.requireTenant();
+    const rows = await tx.storedFile.findMany({ where: { OR: [{ id: fileId }, { parentId: fileId }], ...includeDeleted() } });
+    if (rows.length === 0) throw new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
+    for (const row of rows) {
+      const ref: FileRef = { fileId: row.id, purpose: row.purpose, variant: row.variant, ownerType: row.ownerType, ownerId: row.ownerId };
+      const next = await this.crypto.rewrap(row.dekWrapped, ref, { owner: { ownerType: row.ownerType, ownerId: newOwnerId } });
+      const changed = await tx.storedFile.updateMany({
+        where: { id: row.id, dekWrapped: new Uint8Array(next.previous), ...includeDeleted() },
+        data: { ownerId: newOwnerId, dekWrapped: new Uint8Array(next.envelope) },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException({ error: 'FILE_CHANGED_CONCURRENTLY', message: 'El archivo cambió mientras se unía: volvé a intentarlo.' });
+      }
+    }
+    const userId = this.tenantContext.getUserId() ?? null;
+    await tx.sensitiveAccessLog.create({
+      data: {
+        tenantId,
+        resource: 'file',
+        subjectId: fileId,
+        actorType: userId ? 'Staff' : 'System',
+        actorId: userId,
+        actorRole: userRolesLabel(this.tenantContext.getUserRoles()),
+        action: 'Rewrap',
+        outcome: 'Granted',
+        ipAddress: this.tenantContext.getIpAddress() ?? null,
+      },
     });
   }
 

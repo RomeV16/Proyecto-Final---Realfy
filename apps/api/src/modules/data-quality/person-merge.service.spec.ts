@@ -89,11 +89,11 @@ const person = (id: string, extra: Row = {}): Row => ({
   ...extra,
 });
 
-function setup(seed: Record<string, Row[]>) {
+function setup(seed: Record<string, Row[]>, files: Record<string, unknown> = {}) {
   const db = fakeDb({ person: [person(KEEP), person(A), person(B)], ...seed });
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any);
-  return { db, audit, service };
+  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any, files as any);
+  return { db, audit, service, files };
 }
 
 describe('PersonMergeService', () => {
@@ -223,6 +223,32 @@ describe('PersonMergeService', () => {
     // Solo un Comprador quitado puede pasar (el único es completo); el otro queda con su unida.
     expect(rows.get('a-com')).toMatchObject({ personId: KEEP, deletedAt: gone });
     expect(rows.get('b-com')).toMatchObject({ personId: B, deletedAt: gone });
+  });
+
+  it('CP-4348 — los documentos con archivo cifrado vuelven a envolver su clave para la conservada antes de repuntarse; los anteriores al almacén solo se repuntan', async () => {
+    const reassignOwner = jest.fn().mockResolvedValue(undefined);
+    const { service, db } = setup(
+      {
+        personDocument: [
+          { id: 'd-1', personId: A, fileId: 'f-1' },
+          { id: 'd-2', personId: B, fileId: 'f-2' },
+          { id: 'd-3', personId: A, fileId: null },
+          { id: 'd-4', personId: KEEP, fileId: 'f-4' },
+        ],
+      },
+      { reassignOwner },
+    );
+    await service.merge({ keepId: KEEP, mergeIds: [A, B] });
+    expect(reassignOwner.mock.calls.map((c) => [c[1], c[2]]).sort()).toEqual([['f-1', KEEP], ['f-2', KEEP]]);
+    expect(db.tables.personDocument.map((d: Row) => d.personId)).toEqual([KEEP, KEEP, KEEP, KEEP]);
+  });
+
+  it('CP-4348 — si no se puede volver a envolver (clave ausente o sobre que no abre), la unión falla entera y no mueve nada', async () => {
+    const reassignOwner = jest.fn().mockRejectedValue(new Error('FILES_KEY_UNAVAILABLE'));
+    const { service, db } = setup({ personDocument: [{ id: 'd-1', personId: A, fileId: 'f-1' }] }, { reassignOwner });
+    await expect(service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toThrow('FILES_KEY_UNAVAILABLE');
+    expect(db.tables.personDocument[0].personId).toBe(A);
+    expect(db.tables.person.find((p: Row) => p.id === A).deletedAt).toBeNull();
   });
 
   it('la vista previa cuenta sin cambiar nada', async () => {

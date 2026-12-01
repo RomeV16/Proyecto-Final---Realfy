@@ -19,6 +19,7 @@ import { comparableDni } from '../persons/person-write';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
 import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
 import { byCode } from '../../common/compare';
+import { FileService } from '../../common/files/file.service';
 
 /**
  * Las filas eliminadas de la persona unida también pasan a la conservada (un interesado
@@ -80,6 +81,7 @@ export class PersonMergeService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly tenantContext: TenantContextService,
+    private readonly files: FileService,
   ) {}
 
   /** Qué se movería y qué se descartaría, sin cambiar nada. */
@@ -451,6 +453,13 @@ export class PersonMergeService {
   ) {
     const { rule } = o;
     if (rule.kind === 'repoint') {
+      // Los archivos de los documentos van atados a su dueño (ADR-0024): con la fila pasa también su clave, vuelta a
+      // envolver para la conservada y en esta misma transacción. Sin esto el documento quedaría ilegible.
+      const movedFiles =
+        rule.delegate === 'personDocument'
+          ? await tx.personDocument.findMany({ where: { personId: { in: mergeIds }, fileId: { not: null } }, select: { fileId: true } })
+          : [];
+      for (const { fileId } of movedFiles) await this.files.reassignOwner(tx, fileId, keepId);
       await tx[rule.delegate].updateMany({
         where: {
           [rule.field]: { in: mergeIds },

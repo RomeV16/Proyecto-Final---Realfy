@@ -135,3 +135,11 @@ export const maxBytesFor = (rule: PurposeRule, kind: StoredFileKind): number => 
 
 /** El mayor tope de todos: se controla antes de mirar el contenido, para no recorrer un archivo que se rechaza igual. */
 export const MAX_UPLOAD_BYTES = Math.max(MAX_IMAGE_BYTES, ...Object.values(PURPOSE_RULES).map((rule) => rule.maxPdfBytes));
+
+/**
+ * Los PDF que sube una persona (documentos de persona, S3) entran al almacén solo con `FILES_PDF_UPLOADS=on`. El ADR-0024
+ * pide antes, en el pedido que conecte una subida con PDF de afuera, normalizar el PDF antes de guardarlo, probarlo con
+ * lectores de escritorio reales y ampliar la prueba diferencial: hasta que eso esté hecho, se apaga. Las imágenes no
+ * dependen de esto (se recodifican siempre).
+ */
+export const pdfUploadsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.FILES_PDF_UPLOADS === 'on';
