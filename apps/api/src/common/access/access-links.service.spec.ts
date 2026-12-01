@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
-import { AccessLinksService, maskEmail } from './access-links.service';
+import { AccessLinksService, DEFAULT_DAILY_SENDS_PER_TENANT, MAX_SENDS_PER_LINK, maskEmail } from './access-links.service';
 import { hashToken } from '../auth/one-time-token';
 
 const GOOD = { password: 'ClaveSegura123', firstName: 'Nuria', lastName: 'Prueba' };
 
-function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean } = {}) {
+function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: Record<string, string> } = {}) {
   const rows: any[] = [];
   const accessLink = {
     findFirst: jest.fn(async ({ where }: any) => rows.find((r) => (!where.id || r.id === where.id) && (!where.email || r.email === where.email) && r.usedAt === null && r.revokedAt === null) ?? null),
@@ -19,13 +19,15 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean } = {}) 
     }),
     update: jest.fn(async ({ where, data }: any) => Object.assign(rows.find((r) => r.id === where.id), data)),
     updateMany: jest.fn(async ({ where, data }: any) => {
-      const row = rows.find((r) => r.id === where.id && r.usedAt === null && r.revokedAt === null);
-      if (!row) return { count: 0 };
-      Object.assign(row, data);
-      return { count: 1 };
+      const ids: string[] = where.id?.in ?? [where.id];
+      const hit = rows.filter(
+        (r) => ids.includes(r.id) && r.usedAt === null && r.revokedAt === null && (!where.tokenHash || r.tokenHash === where.tokenHash),
+      );
+      for (const row of hit) Object.assign(row, data);
+      return { count: hit.length };
     }),
   };
-  const messageOutbox = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
+  const messageOutbox = { updateMany: jest.fn().mockResolvedValue({ count: 0 }), count: jest.fn().mockResolvedValue(0) };
   const client = { accessLink, messageOutbox };
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -41,10 +43,11 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean } = {}) 
   };
   const baseClient = {
     accessLink,
+    messageOutbox,
     tenant: { findUnique: jest.fn().mockResolvedValue({ name: 'Inmobiliaria Sur' }) },
     $transaction: jest.fn(async (fn: any) => fn(tx)),
   };
-  const config: any = { get: (k: string) => (k === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined) };
+  const config: any = { get: (k: string) => (k === 'WEB_BASE_URL' ? 'https://app.example.com' : opts.env?.[k]) };
   const email: any = { isConfigured: jest.fn().mockReturnValue(opts.mailConfigured ?? true) };
   const outbox: any = {
     enqueueTransactional: opts.enqueueFails
@@ -185,6 +188,52 @@ describe('AccessLinksService', () => {
     });
   });
 
+  describe('topes de envío', () => {
+    it('CP-4125 — un enlace enviado MAX_SENDS_PER_LINK veces no se reenvía más (429 ACCESS_LINK_SEND_LIMIT)', async () => {
+      const { service, rows } = build();
+      const issued = await service.issueStaff(staff);
+      rows[0].sendCount = MAX_SENDS_PER_LINK - 1;
+      await service.rotate(issued.link.id, { forSend: true });
+      rows[0].sendCount = MAX_SENDS_PER_LINK;
+      await expect(service.rotate(issued.link.id, { forSend: true })).rejects.toMatchObject({ status: 429, response: { error: 'ACCESS_LINK_SEND_LIMIT' } });
+      // «Copiar enlace» no manda correo: no cuenta contra el tope.
+      await service.rotate(issued.link.id);
+    });
+
+    it('CP-4126 — la inmobiliaria con su tope diario de correos no invita ni reenvía (429 ACCESS_DAILY_SEND_LIMIT); el tope se configura', async () => {
+      const { service, messageOutbox, accessLink } = build();
+      messageOutbox.count.mockResolvedValue(DEFAULT_DAILY_SENDS_PER_TENANT - 1);
+      await service.issueStaff(staff, { forSend: true });
+      messageOutbox.count.mockResolvedValue(DEFAULT_DAILY_SENDS_PER_TENANT);
+      await expect(service.issueStaff({ ...staff, email: 'otra@ejemplo.com' }, { forSend: true })).rejects.toMatchObject({
+        status: 429,
+        response: { error: 'ACCESS_DAILY_SEND_LIMIT' },
+      });
+      expect(accessLink.create).toHaveBeenCalledTimes(1);
+      const where = messageOutbox.count.mock.calls[0][0].where;
+      expect(where).toMatchObject({ templateKey: 'user_invitation', relatedType: 'AccessLink' });
+      expect(where.createdAt.gte.getTime()).toBeGreaterThan(Date.now() - 25 * 3600_000);
+
+      const small = build({ env: { ACCESS_LINK_DAILY_SEND_LIMIT: '3' } });
+      small.messageOutbox.count.mockResolvedValue(3);
+      await expect(small.service.assertCanSend()).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
+      small.messageOutbox.count.mockResolvedValue(2);
+      await expect(small.service.assertCanSend()).resolves.toBeUndefined();
+    });
+
+    it('CP-4131 — revocar lo que invitó un usuario dado de baja: revoca los abiertos que creó y cancela sus correos', async () => {
+      const { service, rows, accessLink, messageOutbox } = build();
+      const issued = await service.issueStaff(staff);
+      accessLink.findMany.mockResolvedValueOnce([{ id: issued.link.id }]);
+      expect(await service.revokeOpenCreatedBy('me', 'admin-2')).toBe(1);
+      expect(accessLink.findMany.mock.calls[0][0].where).toMatchObject({ createdById: 'me', usedAt: null, revokedAt: null });
+      expect(rows[0]).toMatchObject({ revokedById: 'admin-2' });
+      expect(rows[0].revokedAt).toBeInstanceOf(Date);
+      expect(messageOutbox.updateMany).toHaveBeenCalled();
+      expect(await service.revokeOpenCreatedBy('me', 'admin-2')).toBe(0);
+    });
+  });
+
   describe('completeStaff', () => {
     it('CP-4019 — crea el usuario con los roles de la invitación y el correo en minúsculas, reclamando el enlace una vez', async () => {
       const { service, rows, tx } = build();
@@ -196,6 +245,19 @@ describe('AccessLinksService', () => {
       // El cerrojo por correo va antes de reclamar.
       expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.accessLink.updateMany.mock.invocationCallOrder[0]);
       expect(tx.$queryRaw.mock.calls[0][0].values).toEqual(['realfy:email:nueva@ejemplo.com']);
+      // CP-4129 — no vence ninguna otra invitación (de esta ni de otra inmobiliaria): el control de correo ocupado alcanza.
+      expect(tx.accessLink.updateMany.mock.calls.every(([a]: any) => a.where.email === undefined)).toBe(true);
+    });
+
+    it('CP-4130 — el reclamo exige el token vigente: uno rotado mientras se calculaba el hash no crea la cuenta', async () => {
+      const { service, rows, accessLink, tx } = build();
+      const issued = await service.issueStaff(staff);
+      accessLink.findUnique.mockResolvedValueOnce({ ...rows[0] });
+      rows[0].tokenHash = 'rotado-por-el-admin';
+      await expect(service.completeStaff({ token: issued.token, ...GOOD })).rejects.toMatchObject({ response: { error: 'ACCESS_LINK_INVALID' } });
+      expect(tx.accessLink.updateMany.mock.calls[0][0].where).toMatchObject({ tokenHash: hashToken(issued.token) });
+      expect(tx.user.create).not.toHaveBeenCalled();
+      expect(rows[0].usedAt).toBeNull();
     });
 
     it('CP-4020 — el reclamo es atómico: si otro pedido gastó el enlace entre la lectura y la escritura, no se crea usuario', async () => {
@@ -217,6 +279,20 @@ describe('AccessLinksService', () => {
       await expect(service.completeStaff({ token: issued.token, ...GOOD })).rejects.toMatchObject({ status: 409, response: { error: 'EMAIL_IN_USE' } });
       expect(tx.user.create).not.toHaveBeenCalled();
       expect(tx.user.findFirst.mock.calls[0][0].where).toEqual({ email: { equals: 'nueva@ejemplo.com', mode: 'insensitive' } });
+    });
+
+    it('CP-4128 — al responder EMAIL_IN_USE el enlace queda revocado (no se puede probar otro correo gratis) y se cancela su correo', async () => {
+      const { service, rows, tx, messageOutbox } = build();
+      const issued = await service.issueStaff(staff);
+      // La transacción se revierte al fallar: el reclamo (`usedAt`) no queda.
+      tx.user.findFirst.mockImplementationOnce(async () => {
+        rows[0].usedAt = null;
+        return { id: 'otra-cuenta' };
+      });
+      await expect(service.completeStaff({ token: issued.token, ...GOOD })).rejects.toMatchObject({ status: 409 });
+      expect(rows[0].revokedAt).toBeInstanceOf(Date);
+      expect(messageOutbox.updateMany).toHaveBeenCalled();
+      await expect(service.completeStaff({ token: issued.token, ...GOOD })).rejects.toMatchObject({ response: { error: 'ACCESS_LINK_INVALID' } });
     });
 
     it('CP-4022 — exige contraseña válida y nombre; un enlace inválido, usado o vencido no llega a crear nada', async () => {

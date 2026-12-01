@@ -1,8 +1,9 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Res } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { AccessLinksService } from '../../common/access/access-links.service';
 import { AuthService } from '../auth/auth.service';
 import { COOKIE_OPTS_ACCESS, COOKIE_OPTS_REFRESH } from '../auth/auth-cookies';
@@ -32,7 +33,13 @@ export class AccessController {
   @Throttle(CREDENTIALS_THROTTLE)
   @Post('complete')
   @HttpCode(HttpStatus.OK)
-  async complete(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
+  async complete(
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // Abre una sesión sin credenciales previas: no se acepta desde un formulario de otro sitio (CSRF de inicio de sesión).
+    assertSameSiteJson(req);
     const user = await this.access.completeStaff(body);
     const session = await this.auth.startSession(user.id);
     res.cookie('access_token', session.tokens.accessToken, COOKIE_OPTS_ACCESS);

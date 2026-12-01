@@ -2,7 +2,7 @@
 -- destinatarios: personal, inquilino y titular (esta migración solo emite el del personal). Solo se guarda el SHA-256
 -- del token. Las invitaciones del equipo pendientes se copian con el mismo id y el mismo hash (los enlaces ya mandados
 -- siguen sirviendo) y `user_invitations` queda sin escritura hasta su retiro. Los correos del equipo pasan a minúsculas
--- donde no haya choque.
+-- donde no haya choque, y los que chocan se cuentan al final.
 
 -- CreateEnum
 CREATE TYPE "AccessLinkPurpose" AS ENUM ('StaffInvitation', 'PortalInvitation', 'PortalPasswordReset', 'StaffEmailChange');
@@ -73,15 +73,18 @@ WHERE i."acceptedAt" IS NULL AND i."revokedAt" IS NULL
 ORDER BY i."tenantId", lower(i."email"), i."createdAt" DESC, i."id" DESC
 ON CONFLICT DO NOTHING;
 
--- Los correos en cola de esas invitaciones apuntan al enlace nuevo (misma clave por token, otro prefijo).
+-- Los correos de invitación que seguían en cola (retenidos por el envío apagado o bloqueados) NO se mandan por el
+-- despliegue: el envío transaccional es solo de los enlaces creados después. Se cancelan sin tocar su relación (siguen
+-- apuntando a la invitación vieja, que el despacho nunca manda) y se les borra el enlace. El Admin reenvía la
+-- invitación desde la pantalla del equipo si la quiere.
 UPDATE "message_outbox"
-SET "relatedType" = 'AccessLink',
-    "idempotencyKey" = 'AccessLink:' || substr("idempotencyKey", length('UserInvitation:') + 1)
+SET "status" = 'Cancelled',
+    "statusReason" = 'NOT_SENT_AT_DEPLOY',
+    "nextAttemptAt" = NULL,
+    "vars" = '{}'::jsonb
 WHERE "relatedType" = 'UserInvitation'
   AND "templateKey" = 'user_invitation'
-  AND "status" IN ('Pending', 'Blocked')
-  AND "idempotencyKey" LIKE 'UserInvitation:%'
-  AND EXISTS (SELECT 1 FROM "access_links" a WHERE a."id" = "relatedId");
+  AND "status" IN ('Pending', 'Blocked');
 
 -- Correos del equipo en minúsculas, salvo donde otro usuario (de cualquier inmobiliaria) ya tiene ese correo (el choque se resuelve a mano).
 UPDATE "users" u
@@ -91,3 +94,15 @@ WHERE u."email" <> lower(u."email")
     SELECT 1 FROM "users" o
     WHERE o."id" <> u."id" AND lower(o."email") = lower(u."email")
   );
+
+-- Choques de mayúsculas que quedan: solo se cuentan (sin direcciones) para que el procedimiento los resuelva a mano
+-- antes del despliegue (ADR 0025, «Choques de correo al pasar a minúsculas»). Mientras haya uno, esa cuenta no entra
+-- por el ingreso (gana la más vieja).
+DO $$
+DECLARE choques integer;
+BEGIN
+  SELECT count(*) INTO choques FROM (
+    SELECT lower("email") FROM "users" GROUP BY lower("email") HAVING count(*) > 1
+  ) c;
+  RAISE NOTICE 'access_links: % correos del equipo con choque de mayúsculas sin resolver', choques;
+END $$;

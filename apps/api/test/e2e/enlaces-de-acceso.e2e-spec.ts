@@ -5,10 +5,12 @@ import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../h
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { hashToken } from '../../src/common/auth/one-time-token';
 
 const PASSWORD = 'Password123!';
-const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST'] as const;
+const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST', 'ACCESS_LINK_DAILY_SEND_LIMIT'] as const;
 
 /** Enlaces de acceso del personal: `AccessLink`, envío transaccional y página común de activación (plan A1). */
 describe('Enlaces de acceso del personal (e2e)', () => {
@@ -147,13 +149,18 @@ describe('Enlaces de acceso del personal (e2e)', () => {
     expect(await prisma.baseClient.user.count({ where: { email: 'nueva@carrera.test' } })).toBe(1);
   });
 
-  it('CP-4021 — correo ocupado en otra inmobiliaria: invitar no lo revela, el invitado ve EMAIL_IN_USE al activar y el enlace no se gasta en otra cuenta', async () => {
+  it('CP-4021 — correo ocupado en otra inmobiliaria: invitar no lo revela, el invitado ve EMAIL_IN_USE al activar, no se crea otra cuenta y el enlace no se usa para crearla', async () => {
     const a = await admin('ocupado-a');
     await admin('ocupado-b');
     const inv = await invite(a.accessToken, 'admin@ocupado-b.test').expect(201);
     const res = await complete(inv.body.token).expect(409);
     expect(res.body.error).toBe('EMAIL_IN_USE');
     expect(await prisma.baseClient.user.count({ where: { email: 'admin@ocupado-b.test' } })).toBe(1);
+    // No se gastó para crear una cuenta (`usedAt` sigue en null): quedó revocado (CP-4128) y sin usuario asociado.
+    const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } });
+    expect(row.usedAt).toBeNull();
+    expect(row.userId).toBeNull();
+    expect(row.revokedAt).not.toBeNull();
   });
 
   it('CP-4022 — contraseña corta o sin nombre: 400 y el enlace sigue sirviendo', async () => {
@@ -277,6 +284,199 @@ describe('Enlaces de acceso del personal (e2e)', () => {
     });
   });
 
+  describe('topes de envío (R1)', () => {
+    let email: any;
+    beforeEach(() => {
+      email = (app.get<MessageProvider[]>(MESSAGE_PROVIDERS) as any[]).find((p) => p.channel === 'Email');
+      email.reset();
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      process.env.MESSAGING_MODE = 'off';
+    });
+    afterEach(() => jest.restoreAllMocks());
+    const queued = (tenantId: string) =>
+      prisma.baseClient.messageOutbox.count({ where: { tenantId, templateKey: 'user_invitation' } });
+
+    it('CP-4125 — un mismo enlace se manda como mucho 5 veces: el reenvío siguiente es 429 ACCESS_LINK_SEND_LIMIT y no encola nada', async () => {
+      const a = await admin('tope-enlace');
+      const inv = await invite(a.accessToken, 'nueva@tope-enlace.test').expect(201);
+      for (let i = 0; i < 4; i++) {
+        await http().post(`/api/users/invitations/${inv.body.id}/resend`).set(auth(a.accessToken)).expect(200);
+      }
+      expect(await queued(a.user.tenantId)).toBe(5);
+      const blocked = await http().post(`/api/users/invitations/${inv.body.id}/resend`).set(auth(a.accessToken)).expect(429);
+      expect(blocked.body.error).toBe('ACCESS_LINK_SEND_LIMIT');
+      await http().post(`/api/users/invitations/${inv.body.id}/resend`).set(auth(a.accessToken)).expect(429);
+      expect(await queued(a.user.tenantId)).toBe(5);
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } })).sendCount).toBe(5);
+      // Copiar el enlace a mano sigue siendo posible: no manda correo.
+      await http().post(`/api/users/invitations/${inv.body.id}/link`).set(auth(a.accessToken)).expect(200);
+    });
+
+    it('CP-4126 — una inmobiliaria no manda más que su tope diario (configurable): 429 ACCESS_DAILY_SEND_LIMIT, sin afectar a otra', async () => {
+      process.env.ACCESS_LINK_DAILY_SEND_LIMIT = '3';
+      const a = await admin('tope-dia-a');
+      const b = await admin('tope-dia-b');
+      for (const n of [1, 2, 3]) await invite(a.accessToken, `nueva${n}@tope-dia.test`).expect(201);
+      const blocked = await invite(a.accessToken, 'nueva4@tope-dia.test').expect(429);
+      expect(blocked.body.error).toBe('ACCESS_DAILY_SEND_LIMIT');
+      expect(await prisma.baseClient.accessLink.count({ where: { tenantId: a.user.tenantId } })).toBe(3);
+      expect(await queued(a.user.tenantId)).toBe(3);
+      const first = await prisma.baseClient.accessLink.findFirstOrThrow({ where: { tenantId: a.user.tenantId } });
+      await http().post(`/api/users/invitations/${first.id}/resend`).set(auth(a.accessToken)).expect(429);
+      // Otra inmobiliaria sigue pudiendo, y pasadas las 24 horas la primera también.
+      await invite(b.accessToken, 'nueva@tope-dia.test').expect(201);
+      await prisma.baseClient.messageOutbox.updateMany({
+        where: { tenantId: a.user.tenantId },
+        data: { createdAt: new Date(Date.now() - 25 * 3600_000) },
+      });
+      await invite(a.accessToken, 'nueva4@tope-dia.test').expect(201);
+    });
+
+    it('CP-4137 — un correo de invitación retenido de antes (relacionado con la invitación vieja) no sale aunque el enlace siga abierto', async () => {
+      const a = await admin('retenido');
+      const inv = await invite(a.accessToken, 'nueva@retenido.test').expect(201);
+      const link = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } });
+      await prisma.baseClient.messageOutbox.deleteMany({ where: { relatedId: inv.body.id } });
+      const old = await prisma.baseClient.messageOutbox.create({
+        data: {
+          tenantId: a.user.tenantId,
+          channel: 'Email',
+          to: 'nueva@retenido.test',
+          templateKey: 'user_invitation',
+          vars: { link: 'https://x.invalid/activar#t=viejo' },
+          status: 'Pending',
+          statusReason: 'MESSAGING_OFF',
+          scheduledAt: new Date(Date.now() - 60_000),
+          relatedType: 'UserInvitation',
+          relatedId: inv.body.id,
+          idempotencyKey: `UserInvitation:${inv.body.id}:${link.tokenHash.slice(0, 16)}`,
+        } as any,
+      });
+      await http().post('/api/outbox/_run-now').set(auth(a.accessToken)).expect(200);
+      expect(email.sent).toHaveLength(0);
+      const after = await prisma.baseClient.messageOutbox.findUniqueOrThrow({ where: { id: old.id } });
+      expect(after.status).toBe('Cancelled');
+      expect(JSON.stringify(after.vars)).not.toContain('activar');
+    });
+
+    it('CP-4136 — la migración cancela la cola vieja de invitaciones (Pendiente o Bloqueada) y no toca lo demás ni lo enviado', async () => {
+      const a = await admin('migra');
+      const sql = readFileSync(join(__dirname, '../../prisma/migrations/20261201160500_enlaces_de_acceso/migration.sql'), 'utf8');
+      const statement = /UPDATE "message_outbox"[\s\S]*?;/.exec(sql)![0];
+      const base = { tenantId: a.user.tenantId, channel: 'Email', to: 'x@migra.test', scheduledAt: new Date(), relatedType: 'UserInvitation', relatedId: 'inv-vieja' } as const;
+      const mk = (key: string, extra: Record<string, unknown>) =>
+        prisma.baseClient.messageOutbox.create({
+          data: { ...base, templateKey: 'user_invitation', vars: { link: 'https://x.invalid/activar#t=secreto' }, idempotencyKey: `UserInvitation:${key}`, ...extra } as any,
+        });
+      const pending = await mk('p', { status: 'Pending', statusReason: 'MESSAGING_OFF' });
+      const blocked = await mk('b', { status: 'Blocked', statusReason: 'NOT_IN_ALLOWLIST' });
+      const sent = await mk('s', { status: 'Sent' });
+      const other = await mk('o', { status: 'Pending', templateKey: 'payment_reminder_1', relatedType: 'Invoice' });
+      await prisma.baseClient.$executeRawUnsafe(statement);
+      const get = (id: string) => prisma.baseClient.messageOutbox.findUniqueOrThrow({ where: { id } });
+      for (const row of [await get(pending.id), await get(blocked.id)]) {
+        expect(row).toMatchObject({ status: 'Cancelled', statusReason: 'NOT_SENT_AT_DEPLOY', nextAttemptAt: null, vars: {} });
+      }
+      expect((await get(sent.id)).status).toBe('Sent');
+      expect((await get(other.id))).toMatchObject({ status: 'Pending', statusReason: null });
+      // Y lo que sale después del despliegue sí usa el envío transaccional (CP-4024).
+      const inv = await invite(a.accessToken, 'nueva@migra.test').expect(201);
+      expect(inv.body.emailQueued).toBe(true);
+      await http().post('/api/outbox/_run-now').set(auth(a.accessToken)).expect(200);
+      expect(email.sent.map((m: any) => m.to)).toEqual(['nueva@migra.test']);
+    });
+  });
+
+  it('CP-4128 — al responder EMAIL_IN_USE el enlace queda revocado: no se puede probar el mismo token otra vez ni hay otra respuesta distinta', async () => {
+    const a = await admin('revoca-a');
+    await admin('revoca-b');
+    const inv = await invite(a.accessToken, 'admin@revoca-b.test').expect(201);
+    expect((await complete(inv.body.token).expect(409)).body.error).toBe('EMAIL_IN_USE');
+    expect((await complete(inv.body.token).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    expect((await http().post('/api/access/inspect').send({ token: inv.body.token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    const team = await http().get('/api/users').set(auth(a.accessToken)).expect(200);
+    expect(team.body.some((m: any) => m.email === 'admin@revoca-b.test')).toBe(false);
+    // Cada prueba cuesta una invitación nueva.
+    await invite(a.accessToken, 'admin@revoca-b.test').expect(201);
+  });
+
+  it('CP-4129 — activar una invitación de otra inmobiliaria no vence la mía ni cambia `invitationExpiresAt`; el correo ocupado se ve recién al activar (409)', async () => {
+    const a = await admin('vence-a');
+    const b = await admin('vence-b');
+    const mine = await invite(a.accessToken, 'compartido@vence.test').expect(201);
+    const theirs = await invite(b.accessToken, 'compartido@vence.test').expect(201);
+    const before = (await http().get('/api/users').set(auth(a.accessToken)).expect(200)).body.find((m: any) => m.email === 'compartido@vence.test');
+    await complete(theirs.body.token).expect(200);
+    const after = (await http().get('/api/users').set(auth(a.accessToken)).expect(200)).body.find((m: any) => m.email === 'compartido@vence.test');
+    expect(after.invitationExpiresAt).toBe(before.invitationExpiresAt);
+    expect(after.invitationExpired).toBe(false);
+    expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: mine.body.id } })).expiresAt.toISOString()).toBe(before.invitationExpiresAt);
+    expect((await complete(mine.body.token).expect(409)).body.error).toBe('EMAIL_IN_USE');
+    expect(await prisma.baseClient.user.count({ where: { email: 'compartido@vence.test' } })).toBe(1);
+  });
+
+  describe('invitaciones de quien deja de ser Admin (R4)', () => {
+    async function secondAdmin(a: Awaited<ReturnType<typeof admin>>, tag: string) {
+      const inv = await invite(a.accessToken, `adm@${tag}.test`, [UserRole.Admin]).expect(201);
+      const done = await complete(inv.body.token).expect(200);
+      return { id: done.body.user.id as string, accessToken: done.body.tokens.accessToken as string };
+    }
+
+    it('CP-4131 — dar de baja a un Admin revoca las invitaciones abiertas que creó (y no las de otros)', async () => {
+      const a = await admin('baja');
+      const second = await secondAdmin(a, 'baja');
+      const hers = await invite(second.accessToken, 'nueva@baja.test').expect(201);
+      const mine = await invite(a.accessToken, 'mia@baja.test').expect(201);
+      await http().post(`/api/users/${second.id}/deactivate`).set(auth(a.accessToken)).expect(201);
+      const row = await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: hers.body.id } });
+      expect(row.revokedAt).not.toBeNull();
+      expect(row.revokedById).toBe(a.user.id);
+      expect((await complete(hers.body.token).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: mine.body.id } })).revokedAt).toBeNull();
+    });
+
+    it('CP-4132 — quitarle el rol Admin también revoca las que creó; si sigue siendo Admin, no', async () => {
+      const a = await admin('quita');
+      const second = await secondAdmin(a, 'quita');
+      const hers = await invite(second.accessToken, 'nueva@quita.test').expect(201);
+      await http().patch(`/api/users/${second.id}/roles`).set(auth(a.accessToken)).send({ roles: [UserRole.Admin, UserRole.Ventas] }).expect(200);
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: hers.body.id } })).revokedAt).toBeNull();
+      await http().patch(`/api/users/${second.id}/roles`).set(auth(a.accessToken)).send({ roles: [UserRole.Ventas] }).expect(200);
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: hers.body.id } })).revokedAt).not.toBeNull();
+      expect((await complete(hers.body.token).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    });
+  });
+
+  it('CP-4134 — `complete` rechaza un formulario de otro sitio: no crea la cuenta ni gasta el enlace', async () => {
+    const a = await admin('csrf');
+    const inv = await invite(a.accessToken, 'nueva@csrf.test').expect(201);
+    const form = await http()
+      .post('/api/access/complete')
+      .type('form')
+      .send({ token: inv.body.token, password: PASSWORD, firstName: 'Nuria', lastName: 'Prueba' })
+      .expect(415);
+    expect(form.body.error).toBe('JSON_REQUIRED');
+    expect((await complete(inv.body.token).set('Sec-Fetch-Site', 'cross-site').expect(403)).body.error).toBe('CROSS_SITE_REQUEST');
+    expect((await complete(inv.body.token).set('Origin', 'https://malo.example').expect(403)).body.error).toBe('CROSS_SITE_REQUEST');
+    expect(await prisma.baseClient.user.count({ where: { email: 'nueva@csrf.test' } })).toBe(0);
+    expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } })).usedAt).toBeNull();
+    await complete(inv.body.token).set('Origin', 'http://localhost:3000').set('Sec-Fetch-Site', 'same-site').expect(200);
+  });
+
+  it('CP-4135 — un registro y una activación del mismo correo a la vez dejan una sola cuenta (el registro toma el mismo cerrojo)', async () => {
+    const a = await admin('carrera-registro');
+    for (let i = 0; i < 3; i++) {
+      const address = `igual${i}@carrera-registro.test`;
+      const inv = await invite(a.accessToken, address).expect(201);
+      const [activated, registered] = await Promise.all([
+        complete(inv.body.token),
+        http().post('/api/auth/register').send({ email: address, password: PASSWORD, firstName: 'Re', lastName: 'Gistro' }),
+      ]);
+      expect([activated.status, registered.status].filter((st) => st < 300)).toHaveLength(1);
+      expect(await prisma.baseClient.user.count({ where: { email: address } })).toBe(1);
+    }
+  });
+
   it('CP-4033 — «Copiar enlace» queda auditado y la bitácora no guarda el token ni el enlace', async () => {
     const a = await admin('audita');
     const inv = await invite(a.accessToken, 'nueva@audita.test').expect(201);
@@ -285,7 +485,9 @@ describe('Enlaces de acceso del personal (e2e)', () => {
     await complete(copy.body.token).expect(200);
     await new Promise((resolve) => setTimeout(resolve, 300));
     const logs = await prisma.baseClient.auditLog.findMany({ where: { tenantId: a.user.tenantId } });
-    expect(logs.some((l) => JSON.stringify(l.changes ?? {}).includes('invitation-link') || l.entity === 'User')).toBe(true);
+    const copyRows = logs.filter((l) => JSON.stringify(l.changes ?? {}).includes('invitation-link') || JSON.stringify(l.metadata ?? {}).includes('invitation-link'));
+    expect(copyRows.length).toBeGreaterThanOrEqual(1);
+    expect(copyRows.some((l) => l.entityId === inv.body.id || JSON.stringify(l).includes(inv.body.id))).toBe(true);
     const all = JSON.stringify(logs);
     for (const secret of [inv.body.token, copy.body.token, copy.body.link]) expect(all).not.toContain(secret);
   });
