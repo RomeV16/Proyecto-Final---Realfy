@@ -479,6 +479,8 @@ model UserInvitation {
   token           String     @unique
   expiresAt       DateTime
   acceptedAt      DateTime?
+  /// Revocada por un Admin: el enlace deja de servir y la invitación no se lista.
+  revokedAt       DateTime?
   createdAt       DateTime   @default(now())
 
   tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)

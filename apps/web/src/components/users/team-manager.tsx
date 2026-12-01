@@ -78,6 +78,17 @@ export function TeamManager() {
     await run(`/users/${member.id}/${key}`, { method: 'POST' }, t(`confirm.${deactivating ? 'deactivated' : 'reactivated'}`));
   }
 
+  async function revokeInvitation(member: TeamMember) {
+    const ok = await confirm({
+      title: t('confirm.revokeTitle'),
+      body: t('confirm.revokeBody', { email: member.email }),
+      confirmLabel: t('confirm.revokeConfirm'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    await run(`/users/invitations/${member.id}/revoke`, { method: 'POST' }, t('confirm.revoked'));
+  }
+
   async function share(kind: SharedLink['kind'], member: TeamMember) {
     const path = kind === 'invitation' ? `/users/${member.id}/invitation/resend` : `/users/${member.id}/password-reset-link`;
     const data = await run<ShareableLink>(path, { method: 'POST' });
@@ -144,9 +155,14 @@ export function TeamManager() {
       render: (m) => (
         <div className="flex flex-wrap gap-1.5">
           {m.status === 'invited' ? (
-            <Button size="sm" variant="secondary" onClick={() => share('invitation', m)}>
-              {t('actions.resendInvitation')}
-            </Button>
+            <>
+              <Button size="sm" variant="secondary" onClick={() => share('invitation', m)}>
+                {t('actions.resendInvitation')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => revokeInvitation(m)}>
+                {t('actions.revokeInvitation')}
+              </Button>
+            </>
           ) : (
             <>
               <Button size="sm" variant="ghost" onClick={() => setRoleTarget(m)}>

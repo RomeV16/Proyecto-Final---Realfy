@@ -5,6 +5,7 @@ import {
   Patch,
   Param,
   Body,
+  HttpCode,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { UsersService } from './users.service';
@@ -96,6 +97,15 @@ export class UsersController {
   @Post(':id/reactivate')
   async reactivate(@Param('id') id: string) {
     return this.usersService.reactivate(id);
+  }
+
+  /** POST /users/invitations/:id/revoke — revoca una invitación pendiente (el enlace deja de servir). Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('invitation-revoke')
+  @Post('invitations/:id/revoke')
+  @HttpCode(200)
+  async revokeInvitation(@Param('id') id: string) {
+    return this.usersService.revokeInvitation(id);
   }
 
   /** POST /users/:id/invitation/resend — `:id` es el de la invitación pendiente. Admin only. */

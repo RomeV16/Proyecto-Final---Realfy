@@ -92,7 +92,7 @@ export class UsersService {
         },
       }),
       this.prisma.client.userInvitation.findMany({
-        where: { acceptedAt: null },
+        where: { acceptedAt: null, revokedAt: null },
         select: {
           id: true,
           email: true,
@@ -196,6 +196,7 @@ export class UsersService {
       }),
       ACCEPT_PATH,
       token,
+      { fragment: true },
     );
   }
 
@@ -216,7 +217,8 @@ export class UsersService {
         },
         data: { status: MessageStatus.Cancelled, vars: {} },
       });
-      await this.outbox.enqueue(this.prisma.client, {
+      // Transaccional: sale aunque el envío del ambiente esté apagado (decisión del responsable de producto).
+      await this.outbox.enqueueTransactional(this.prisma.client, {
         channel: MessageChannel.Email,
         templateKey: 'user_invitation',
         vars: { link },
@@ -283,7 +285,7 @@ export class UsersService {
     await this.assertEmailFree(email);
 
     const pending = await this.prisma.client.userInvitation.findFirst({
-      where: { email: sameEmail(email), acceptedAt: null },
+      where: { email: sameEmail(email), acceptedAt: null, revokedAt: null },
     });
     if (pending && !isExpired(pending.expiresAt)) {
       throw new ConflictException({
@@ -334,12 +336,42 @@ export class UsersService {
     };
   }
 
+  /**
+   * Revoca una invitación pendiente: el enlace deja de servir, deja de listarse y el correo que todavía no salió se
+   * cancela. El mismo correo se puede volver a invitar. Admin only, own tenant.
+   */
+  async revokeInvitation(invitationId: string): Promise<{ id: string; revoked: true }> {
+    this.requireAdminContext();
+    const open = { id: invitationId, acceptedAt: null, revokedAt: null };
+    const invitation = await this.prisma.client.userInvitation.findFirst({ where: open });
+    if (!invitation) {
+      throw new NotFoundException({
+        error: 'INVITATION_NOT_FOUND',
+        message: 'Pending invitation not found in your organization',
+      });
+    }
+    // Condicionada: si se aceptó entre la lectura y la escritura, no se revoca.
+    const { count } = await this.prisma.client.userInvitation.updateMany({ where: open, data: { revokedAt: new Date() } });
+    if (count !== 1) {
+      throw new NotFoundException({
+        error: 'INVITATION_NOT_FOUND',
+        message: 'Pending invitation not found in your organization',
+      });
+    }
+    await this.prisma.client.messageOutbox.updateMany({
+      where: { relatedType: 'UserInvitation', relatedId: invitationId, status: { in: [MessageStatus.Pending, MessageStatus.Blocked] } },
+      data: { status: MessageStatus.Cancelled, statusReason: 'INVITATION_REVOKED', vars: {} },
+    });
+    this.logger.log(`Invitation revoked: invitationId=${invitationId}`);
+    return { id: invitationId, revoked: true };
+  }
+
   /** Reenvío: rota el token (el anterior deja de servir) y renueva el plazo. */
   async resendInvitation(invitationId: string): Promise<ShareableLink> {
     this.requireAdminContext();
 
     const invitation = await this.prisma.client.userInvitation.findFirst({
-      where: { id: invitationId, acceptedAt: null },
+      where: { id: invitationId, acceptedAt: null, revokedAt: null },
     });
     if (!invitation) {
       throw new NotFoundException({
@@ -397,6 +429,12 @@ export class UsersService {
         message: 'This invitation has already been accepted',
       });
     }
+    if (invitation.revokedAt) {
+      throw new BadRequestException({
+        error: 'INVITATION_REVOKED',
+        message: 'This invitation was revoked: ask the agency for a new one',
+      });
+    }
     if (isExpired(invitation.expiresAt)) {
       throw new BadRequestException({
         error: 'INVITATION_EXPIRED',
@@ -421,7 +459,7 @@ export class UsersService {
       // pasa de acceptedAt = null.
       const now = new Date();
       const claimed = await tx.userInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
+        where: { id: invitation.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
         data: { acceptedAt: now },
       });
       if (claimed.count !== 1) {

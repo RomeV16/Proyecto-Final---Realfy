@@ -35,15 +35,20 @@ export function isExpired(expiresAt: Date, now: Date = new Date()): boolean {
 
 /**
  * Arma el enlace público que se comparte con la persona. El middleware de la
- * web agrega el prefijo de idioma.
+ * web agrega el prefijo de idioma. Con `fragment`, el token va después de `#t=`:
+ * el fragmento no llega a ningún servidor (ni a los registros de acceso) ni al
+ * encabezado `Referer`.
  */
 export function buildWebLink(
   baseUrl: string | undefined,
   path: string,
   token: string,
+  opts: { fragment?: boolean } = {},
 ): string {
   const base = (baseUrl || 'http://localhost:3000').replace(/\/+$/, '');
-  return `${base}${path}?token=${encodeURIComponent(token)}`;
+  return opts.fragment
+    ? `${base}${path}#t=${encodeURIComponent(token)}`
+    : `${base}${path}?token=${encodeURIComponent(token)}`;
 }
 
 /** `WEB_BASE_URL` y, si falta, el primer origen de `CORS_ORIGINS`. */

@@ -445,6 +445,7 @@
    "USER_NOT_FOUND": "The user no longer exists in your agency.",
    "INVITATION_NOT_FOUND": "This invitation link is not valid or is no longer pending. Ask for a new one.",
    "INVITATION_EXPIRED": "The invitation expired. Ask your administrator to resend it.",
+   "INVITATION_REVOKED": "The agency revoked this invitation. If you need to join, ask for a new one.",
    "INVITATION_ALREADY_ACCEPTED": "This invitation was already used. If you already created your account, sign in.",
    "INVITATION_ALREADY_PENDING": "There is already a pending invitation for this email. Resend it from the list.",
    "USER_ALREADY_EXISTS": "There is already a user with this email.",
@@ -913,6 +914,7 @@
    "deactivate": "Deactivate",
    "activate": "Activate",
    "resendInvitation": "Resend invitation",
+   "revokeInvitation": "Revoke invitation",
    "resetLink": "Password change link"
   },
   "readOnly": "Only an administrator can invite or modify users.",
@@ -961,7 +963,11 @@
    "reactivateTitle": "Reactivate user",
    "reactivateBody": "{name} will be able to sign in again with their password.",
    "reactivateConfirm": "Reactivate",
-   "reactivated": "User reactivated"
+   "reactivated": "User reactivated",
+   "revokeTitle": "Revoke invitation",
+   "revokeBody": "The link sent to {email} stops working and the invitation leaves the list. You can invite them again if needed.",
+   "revokeConfirm": "Revoke",
+   "revoked": "Invitation revoked"
   },
   "share": {
    "invitationTitle": "Invitation link",
