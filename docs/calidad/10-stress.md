@@ -3,6 +3,8 @@
 Versión 1.0 — 20 de octubre de 2026. Cierra el desvío D-05 del informe de
 tesis ("no se hicieron pruebas de carga") para el módulo de índices.
 
+> La prueba de la **API completa** (escenario de 10 inmobiliarias, recorrido de usuario y rampa hasta la ruptura) está en [`../prueba-de-estres.md`](../prueba-de-estres.md); este documento cubre el módulo de índices.
+
 ## Qué se mide y por qué
 
 La operación más consultada del módulo es la lectura de índices: el
