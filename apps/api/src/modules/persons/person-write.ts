@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { cuitDigits } from '@realfy/shared';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
@@ -152,21 +152,40 @@ export async function hideDocumentOwnerUnlessReadable<T>(run: () => Promise<T>, 
 const DOCUMENT_FIELDS = ['dni', 'cuit'] as const;
 
 /**
- * Edición de un rol al que la política le oculta los documentos: le llegaron enmascarados, así que un DNI o un CUIT
- * vacío o nulo en el pedido no es una decisión de borrarlo sino el hueco del enmascarado. Se ignora y el dato guardado
- * se conserva. Un valor nuevo no vacío se escribe como siempre. Devuelve los campos ignorados.
+ * Edición de un rol al que la política le oculta los documentos (regla 22): le llegaron enmascarados, así que lo que
+ * mande en `dni` o `cuit` no es una decisión informada.
+ * - La ficha no tiene ese documento: puede cargarlo; vacío o nulo no cambia nada (se ignora).
+ * - La ficha ya lo tiene: si el pedido no trae el campo se conserva; si lo trae, con cualquier valor (igual, distinto,
+ *   vacío o nulo), 403 `DOCUMENT_READ_REQUIRED`. No se compara con el guardado: una respuesta distinta según el valor
+ *   serviría de oráculo para adivinar el documento oculto.
+ * Devuelve los campos ignorados.
  */
-export function dropBlindDocumentClears(data: Record<string, unknown>, canReadDocuments: boolean): string[] {
+export function guardBlindDocumentWrites(
+  data: Record<string, unknown>,
+  existing: Partial<Record<'dni' | 'cuit', string | null>>,
+  canReadDocuments: boolean,
+): string[] {
   if (canReadDocuments) return [];
-  const dropped: string[] = [];
+  const ignored: string[] = [];
   for (const field of DOCUMENT_FIELDS) {
+    if (!(field in data)) continue;
     const value = data[field];
-    if (value === null || (typeof value === 'string' && value.trim() === '')) {
-      delete data[field];
-      dropped.push(field);
+    const empty = value === null || (typeof value === 'string' && value.trim() === '');
+    const stored = existing[field];
+    if (!stored) {
+      if (empty) {
+        delete data[field];
+        ignored.push(field);
+      }
+      continue;
     }
+    throw new ForbiddenException({
+      error: 'DOCUMENT_READ_REQUIRED',
+      message: 'Para cambiar, borrar o confirmar el DNI o el CUIT de una ficha hace falta poder leerlos.',
+      field,
+    });
   }
-  return dropped;
+  return ignored;
 }
 
 /** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. Igual que la calidad de datos (7 a 8). */

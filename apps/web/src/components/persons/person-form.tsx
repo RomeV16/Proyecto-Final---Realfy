@@ -78,6 +78,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   // deja guardar.
   const { canRead: canReadDocument, loading: policyLoading } = useReadAccessForWrite('persons.document');
   const waitingPolicy = mode === 'edit' && policyLoading;
+  const hiddenDocument = mode === 'edit' && !policyLoading && !canReadDocument;
   const blocked = matches.blocking.length > 0 || (matches.warnings.length > 0 && !acknowledged);
 
   async function checkDuplicates() {
@@ -250,7 +251,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
             )}
           </FormField>
           <FormField label={tForm('dni')} error={errors.dni}>
-            {(c) => <Input {...c} value={form.dni} maxLength={20} onChange={(e) => set('dni', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={tForm('dniPlaceholder')} />}
+            {(c) => <Input {...c} value={form.dni} maxLength={20} onChange={(e) => set('dni', e.target.value)} onBlur={() => void checkDuplicates()} placeholder={hiddenDocument ? tForm('documentHidden') : tForm('dniPlaceholder')} />}
           </FormField>
           <FormField label={tForm('address')} error={errors.address} className="sm:col-span-2">
             {(c) => <Input {...c} value={form.address} maxLength={500} onChange={(e) => set('address', e.target.value)} placeholder={tForm('addressPlaceholder')} />}
@@ -274,7 +275,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
       <FormShell.Section title={tForm('fiscalData')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('cuit')} error={errors.cuit}>
-            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuitInput(e.target.value))} onBlur={() => void checkDuplicates()} placeholder={tForm('cuitPlaceholder')} maxLength={13} />}
+            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuitInput(e.target.value))} onBlur={() => void checkDuplicates()} placeholder={hiddenDocument ? tForm('documentHidden') : tForm('cuitPlaceholder')} maxLength={13} />}
           </FormField>
           <FormField label={tForm('fiscalCondition')} error={errors.fiscalCondition}>
             {(c) => (

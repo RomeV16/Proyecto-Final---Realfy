@@ -61,7 +61,7 @@ import {
 } from './person-identity';
 import {
   assertCuitAvailable,
-  dropBlindDocumentClears,
+  guardBlindDocumentWrites,
   dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
   pickPersonFields,
@@ -319,8 +319,6 @@ export class PersonsService {
 
   private async updatePerson(id: string, data: unknown) {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
-    dropBlindDocumentClears(validated, await this.canReadDocuments());
-
     const existing = await this.prisma.client.person.findFirst({
       where: { id, ...includeDeleted() },
     });
@@ -334,6 +332,7 @@ export class PersonsService {
 
     // Una persona eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
     assertNotDeleted(existing, 'person');
+    guardBlindDocumentWrites(validated, existing, await this.canReadDocuments());
 
     const { acknowledgeDuplicates, ...fields } = validated as Record<string, any>;
     const { rest: body, bank } = splitBankShortcut(fields);

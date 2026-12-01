@@ -14,7 +14,7 @@ import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import {
   assertCuitAvailable,
-  dropBlindDocumentClears,
+  guardBlindDocumentWrites,
   dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
   pickPersonFields,
@@ -291,8 +291,6 @@ export class ProvidersService {
 
   private async updateProvider(id: string, body: unknown) {
     const validated = parseOrThrow(UpdateProviderSchema, body, 'Invalid provider data');
-    dropBlindDocumentClears(validated as Record<string, unknown>, await this.canReadDocuments());
-
     // Find provider (person with providerProfile)
     const existing = await this.prisma.client.person.findFirst({
       where: { id, ...HAS_PROVIDER_ROLE_AND_PROFILE, ...includeDeleted() },
@@ -315,6 +313,8 @@ export class ProvidersService {
         providerId: id,
       });
     }
+
+    guardBlindDocumentWrites(validated as Record<string, unknown>, existing, await this.canReadDocuments());
 
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
     const { rubros, coverageZones, notes, isActive, acknowledgeDuplicates, ...personData } = validated;

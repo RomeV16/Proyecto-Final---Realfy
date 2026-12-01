@@ -527,6 +527,8 @@
    "USER_CANNOT_MANAGE_LEADS": "Ese usuario no puede gestionar interesados: elegí a alguien del equipo con un rol comercial.",
    "PERSON_CUIT_EXISTS": "Ya hay otra persona con ese CUIT o CUIL en tu inmobiliaria.",
    "PERSON_DNI_EXISTS": "Ya hay otra persona con ese DNI en tu inmobiliaria.",
+   "BANK_ACCOUNTS_READ_REQUIRED": "Tu rol no puede ver las cuentas bancarias de esta ficha, así que no puede agregarlas, cambiarlas ni quitarlas. Pedile el cambio a un Admin, a un Gerente o a Liquidaciones.",
+  "DOCUMENT_READ_REQUIRED": "Tu rol no puede ver el DNI ni el CUIT de esta ficha, así que no puede cambiarlos ni borrarlos. Pedile el cambio a un Admin o a un Gerente.",
    "PERSON_POSSIBLE_DUPLICATE": "Hay personas parecidas (mismo correo, teléfono o DNI): revisalas y confirmá el alta si es otra persona.",
    "INVALID_CURRENT_PASSWORD": "La contraseña actual no es correcta.",
    "PASSWORD_RESET_INVALID": "Este enlace no es válido. Pedí uno nuevo a tu administrador.",
@@ -1779,6 +1781,7 @@
    "personTypePlaceholder": "Seleccioná un tipo",
    "dni": "Documento (DNI)",
    "dniPlaceholder": "Ej: 12345678",
+   "documentHidden": "Oculto por la política",
    "address": "Domicilio",
    "addressPlaceholder": "Calle, número, localidad",
    "maritalStatus": "Estado civil",
@@ -5481,6 +5484,7 @@
    "phonePlaceholder": "Ej: +54 11 4567-8900",
    "cuit": "CUIT / CUIL",
    "cuitPlaceholder": "XX-XXXXXXXX-X",
+   "documentHidden": "Oculto por la política",
    "cuitInvalid": "El CUIT o CUIL no es válido: revisá los números (el último es un dígito verificador).",
    "reusedNotice": "Ya había una persona con ese CUIT: se reutilizó su ficha y se le sumó el perfil de proveedor (rubros, zonas y notas).",
    "reusedIgnored": "No se cambiaron sus datos actuales ({fields}): si hace falta, editá su ficha.",
@@ -7053,7 +7057,8 @@
  },
  "readGate": {
   "title": "Sin acceso",
-  "body": "Tu rol no tiene acceso a esta información. Pedile al administrador que lo habilite."
+  "body": "Tu rol no tiene acceso a esta información. Pedile al administrador que lo habilite.",
+  "hiddenByPolicy": "Oculto por la política"
  },
  "operationalDefaults": {
   "title": "Valores por defecto",

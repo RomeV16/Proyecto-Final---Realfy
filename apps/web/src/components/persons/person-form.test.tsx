@@ -70,6 +70,21 @@ describe('PersonForm', () => {
     expect(sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH')).toMatchObject({ dni: '30111222' });
   });
 
+  it('CP-4311 — con el DNI y el CUIT ocultos, el formulario de edición lo dice en el campo y el PATCH no los incluye', async () => {
+    readAccess.document = false;
+    const user = userEvent.setup({ delay: null });
+    apiClient.mockResolvedValue({});
+    renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...existing, address: 'Calle 1' }} onSuccess={vi.fn()} />);
+    expect(screen.getByLabelText('Documento (DNI)')).toHaveAttribute('placeholder', 'Oculto por la política');
+    expect(screen.getByLabelText('CUIT / CUIL')).toHaveAttribute('placeholder', 'Oculto por la política');
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH');
+    expect(body).toMatchObject({ address: 'Calle 1' });
+    expect(body).not.toHaveProperty('dni');
+    expect(body).not.toHaveProperty('cuit');
+  });
+
   it('cada campo tiene su etiqueta asociada y los obligatorios lo declaran', () => {
     renderEs(<PersonForm mode="create" />);
     expect(screen.getByLabelText(/^Nombre/)).toHaveAttribute('aria-required', 'true');

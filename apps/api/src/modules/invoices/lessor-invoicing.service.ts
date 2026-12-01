@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   Logger,
   NotFoundException,
   UnprocessableEntityException,
@@ -27,6 +28,8 @@ import {
 import type { EmitInvoiceDto, InvoicingSettings, LessorInvoicingOverride } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
+import { unreadableForCurrentUser } from '../../common/read-policy/current-reader';
 import { includeDeleted, restoreData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -170,6 +173,7 @@ export class LessorInvoicingService {
     private readonly issuers: IssuersService,
     private readonly operationalDefaults: OperationalDefaultsService,
     private readonly audit: AuditService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
   private get tenantId(): string {
@@ -184,8 +188,11 @@ export class LessorInvoicingService {
     const issuer = await this.findIssuer(personId);
     const agency = (await this.operationalDefaults.get(this.tenantId)).invoicing;
     const stored = this.storedOf(issuer);
+    // El CUIT de la persona es un dato de la ficha: se rige por `persons.document`. El del emisor (`issuer.cuit`) es fiscal.
+    const hidden = await unreadableForCurrentUser(this.readPolicy, this.tenantContext, ['persons.document']);
+    const personCuit = hidden.length ? null : person.cuit;
     return {
-      person: { id: person.id, name: personName(person), cuit: person.cuit, fiscalCondition: person.fiscalCondition },
+      person: { id: person.id, name: personName(person), cuit: personCuit, fiscalCondition: person.fiscalCondition },
       issuer: issuer
         ? {
             id: issuer.id,

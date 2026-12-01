@@ -808,6 +808,7 @@ export default function PersonDetailPage() {
   const t = useTranslations('persons');
   const tTabs = useTranslations('parties.personTabs');
   const tCommon = useTranslations('common');
+  const tReadGate = useTranslations('readGate');
   const router = useRouter();
   const params = useParams();
   const personId = params.id as string;
@@ -958,7 +959,7 @@ export default function PersonDetailPage() {
                 <div className="space-y-1">
                   <h2 className="text-xl font-bold text-slate-900">{fullName}</h2>
                   {(person.cuit || !canReadDocument) && (
-                    <p className="text-sm text-slate-500 tabular-nums">{person.cuit || '—'}</p>
+                    <p className="text-sm text-slate-500 tabular-nums">{person.cuit || t('form.documentHidden')}</p>
                   )}
                   {person.email && (
                     <p className="text-sm text-slate-600">{person.email}</p>
@@ -1010,7 +1011,14 @@ export default function PersonDetailPage() {
 
           <div role="tabpanel" id="person-tabpanel" aria-labelledby={`person-tab-${tab}`} className="space-y-6">
             {tab === 'accounts' && (
-              <ReadGate resource="persons.bankAccounts">
+              <ReadGate
+                resource="persons.bankAccounts"
+                fallback={
+                  <p role="note" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+                    {tReadGate('hiddenByPolicy')}
+                  </p>
+                }
+              >
                 <PersonBankAccounts personId={person.id} canEdit={canEdit} />
               </ReadGate>
             )}
@@ -1027,7 +1035,7 @@ export default function PersonDetailPage() {
               <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {([
                   ['personType', person.personType ? t(`personTypes.${person.personType}`) : null],
-                  ['dni', person.dni || (canReadDocument ? null : '—')],
+                  ['dni', person.dni || (canReadDocument ? null : t('form.documentHidden'))],
                   ['address', person.address],
                   ['maritalStatus', person.maritalStatus],
                   ['nationality', person.nationality],

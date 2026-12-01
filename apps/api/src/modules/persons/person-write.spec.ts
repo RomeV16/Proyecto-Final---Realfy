@@ -1,8 +1,9 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { NotFoundException } from '@nestjs/common';
 import {
   assertCuitAvailable,
   dniTwinForReader,
+  guardBlindDocumentWrites,
   hideDocumentOwnerUnlessReadable,
   isCuitConflict,
   pickPersonFields,
@@ -131,5 +132,39 @@ describe('dniTwinForReader (CP-3276)', () => {
     expect(dniTwinForReader(summary, true)).toBe(summary);
     expect(dniTwinForReader(summary, false)).toEqual({ personId: 'p1', dniTwin: { id: null, name: null } });
     expect(dniTwinForReader({ personId: 'p1', dniTwin: null }, false)).toEqual({ personId: 'p1', dniTwin: null });
+  });
+});
+
+describe('guardBlindDocumentWrites (CP-4309)', () => {
+  const stored = { dni: '30.111.222', cuit: '20-12345678-6' };
+
+  it('CP-4309 — quien lee documentos no pasa por la regla y el pedido queda como vino', () => {
+    const data: Record<string, unknown> = { dni: null, cuit: '27-11111111-4' };
+    expect(guardBlindDocumentWrites(data, stored, true)).toEqual([]);
+    expect(data).toEqual({ dni: null, cuit: '27-11111111-4' });
+  });
+
+  it('CP-4309 — quien no los lee y no manda el campo: el dato se conserva', () => {
+    const data: Record<string, unknown> = { address: 'X' };
+    expect(guardBlindDocumentWrites(data, stored, false)).toEqual([]);
+    expect(data).toEqual({ address: 'X' });
+  });
+
+  it('CP-4309 — quien no los lee no puede vaciar, cambiar ni repetir el que ya está (CP-4313, sin comparar con el guardado): 403 DOCUMENT_READ_REQUIRED', () => {
+    for (const bad of [{ dni: null }, { dni: '  ' }, { dni: '30111223' }, { cuit: null }, { cuit: '27-11111111-4' }, { dni: '30111222' }, { dni: 'dni 30.111.222' }, { cuit: '20123456786' }]) {
+      try {
+        guardBlindDocumentWrites({ ...bad }, stored, false);
+        throw new Error('no lanzó');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ForbiddenException);
+        expect((err as ForbiddenException).getResponse()).toMatchObject({ error: 'DOCUMENT_READ_REQUIRED' });
+      }
+    }
+  });
+
+  it('CP-4309 — en una ficha sin documento puede cargarlo; vacío o nulo se ignora', () => {
+    const data: Record<string, unknown> = { dni: '30111222', cuit: null };
+    expect(guardBlindDocumentWrites(data, { dni: null, cuit: null }, false)).toEqual(['cuit']);
+    expect(data).toEqual({ dni: '30111222' });
   });
 });

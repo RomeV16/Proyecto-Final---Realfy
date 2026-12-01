@@ -517,6 +517,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Abierto |
 | DEF-706 | El sellado de la auditoría tomaba por ya sellado cualquier `{"$sealed": …}` de la entrada: texto en claro, o un documento entero ilegible | Media | — | CP-3920, CP-3923 | — | Corregido (1 dic) |
 | DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
+| DEF-760 | Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas | Media | — | CP-4300, CP-4302, CP-4305, CP-4306, CP-3130 | — | Corregido (1 dic) |
+| DEF-761 | La regla 22 ignoraba el DNI o CUIT igual al guardado y rechazaba el distinto: quien no lee documentos podía adivinar el oculto | Media | — | CP-4313, CP-4309, CP-3130 | — | Corregido (1 dic) |
+| DEF-762 | `GET /persons/:id/invoicing-settings` entregaba el CUIT de cualquier persona a Liquidaciones y a Lectura | Alta | — | CP-4314 | — | Corregido (1 dic) |
+| DEF-763 | Las cuentas bancarias de las personas las leían todos los roles por defecto | Media | — | CP-258, CP-4315, CP-4316 | — | Corregido (1 dic) |
+| DEF-764 | Un rol que no lee las cuentas podía agregarlas, cambiarlas o quitarlas sin verlas | Media | — | CP-4315, CP-4319 | — | Corregido (1 dic) |
 
 ---
 
@@ -7202,3 +7207,63 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el middleware agrega `Content-Security-Policy-Report-Only` con un nonce por pedido (`CSP_MODE=enforce` la pone en vigor) y `/csp-report` recibe y registra las violaciones; `next.config.ts` fija los tres encabezados restantes.
 - **Prueba de regresión:** CP-4320 a CP-4329.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic), con `next build` y un servidor de producción local que respondió los encabezados y el nonce en los scripts.
+
+## DEF-760 — Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4).
+- **Origen:** decisión del responsable de producto: el DNI y el CUIT los leen solo Admin y Gerente.
+- **Casos que lo detectan:** CP-4300, CP-4302, CP-4305, CP-4306, CP-3130.
+- **Severidad:** media.
+- **Resultado obtenido:** sin política guardada, Ventas, Liquidaciones, Marketing, Soporte y Lectura recibían `dni` y `cuit` en las fichas, los contratos, los interesados y la exportación. Además, un rol sin lectura podía mandar un DNI distinto en una edición y el cambio quedaba guardado sin que pudiera ver el original.
+- **Causa raíz:** `persons.document` tenía como valor por defecto todos los roles, y la edición ignoraba los vacíos pero aceptaba cualquier valor sobre un documento ya cargado.
+- **Corrección:** `persons.document` por defecto es Admin y Gerente (una política guardada se respeta); la regla 22 devuelve 403 `DOCUMENT_READ_REQUIRED` a quien no lee y quiere vaciar o cambiar un documento ya cargado; la web muestra «Oculto por la política» y no manda los campos ocultos.
+- **Prueba de regresión:** CP-4300 a CP-4312.
+- **Evidencia rojo/verde:** el valor por defecto anterior hacía fallar CP-4300, CP-4302 y CP-4305. Ejecutado en local (1 dic).
+
+## DEF-761 — La regla 22 servía de oráculo del DNI y del CUIT ocultos
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, regla 22).
+- **Origen:** revisión de la regla 22 contra el plan: quien no lee documentos solo puede cargarlos en una ficha que no los tiene.
+- **Casos que lo detectan:** CP-4313, CP-4309, CP-3130.
+- **Severidad:** media.
+- **Resultado obtenido:** un rol sin lectura que mandaba `dni` o `cuit` recibía 200 si coincidía con el guardado (en cualquier formato) y 403 si no, así que podía comprobar valores hasta acertar el documento oculto.
+- **Causa raíz:** la guarda comparaba el valor enviado con el guardado.
+- **Corrección:** si la ficha ya tiene el documento y el pedido trae el campo, con cualquier valor, responde 403 `DOCUMENT_READ_REQUIRED` sin comparar; sin el campo se conserva.
+- **Prueba de regresión:** CP-4313.
+- **Evidencia rojo/verde:** con la comparación anterior, CP-4313 recibía 200 con el valor igual. Ejecutado en local (1 dic).
+
+## DEF-762 — La facturación por cuenta del locador entregaba el CUIT de cualquier persona
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-4314.
+- **Severidad:** alta.
+- **Resultado obtenido:** Liquidaciones y Lectura, pidiendo `GET /persons/:id/invoicing-settings` con el id de cualquier persona, obtenían su CUIT o CUIL aunque no leyeran documentos.
+- **Causa raíz:** la ruta es una excepción fiscal por diseño (`@UnmaskedReads`) y devolvía el CUIT de la ficha, que no es un dato fiscal.
+- **Corrección:** `person.cuit` solo viaja a quien lee `persons.document`; el CUIT del emisor sigue siendo fiscal. La ruta sale de las excepciones del barrido de datos sensibles.
+- **Prueba de regresión:** CP-4314.
+- **Evidencia rojo/verde:** antes del cambio, CP-4314 recibía el CUIT. Ejecutado en local (1 dic).
+
+## DEF-763 — Las cuentas bancarias de las personas las leían todos los roles por defecto
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, decisión D2).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-258, CP-4315, CP-4316.
+- **Severidad:** media.
+- **Resultado obtenido:** sin política guardada, Ventas, Soporte, Marketing y Lectura veían CBU, alias y banco.
+- **Causa raíz:** `persons.bankAccounts` no tenía valor por defecto propio.
+- **Corrección:** por defecto lo leen Admin, Gerente y Liquidaciones; una política guardada se respeta tal cual. La ficha de la web muestra «Oculto por la política».
+- **Prueba de regresión:** CP-258, CP-4315, CP-4316.
+- **Evidencia rojo/verde:** antes del cambio, CP-258 recibía 200 en las cuentas de todos los roles. Ejecutado en local (1 dic).
+
+## DEF-764 — Un rol que no lee las cuentas podía cambiarlas sin verlas
+
+- **Requisito afectado:** protección de datos personales (plan de identidad y cifrado, PR4, regla 22).
+- **Origen:** revisión del PR de la política de lectura.
+- **Casos que lo detectan:** CP-4315, CP-4319.
+- **Severidad:** media.
+- **Resultado obtenido:** Ventas, sin ver las cuentas, podía pisar o quitar un CBU oculto o cambiar la predeterminada.
+- **Causa raíz:** las rutas de escritura de cuentas solo miraban el rol, no la política de lectura.
+- **Corrección:** alta, edición y baja responden 403 `BANK_ACCOUNTS_READ_REQUIRED` a quien no lee `persons.bankAccounts` (unión de roles), sin escribir.
+- **Prueba de regresión:** CP-4315, CP-4319.
+- **Evidencia rojo/verde:** antes del cambio, CP-4315 recibía 200. Ejecutado en local (1 dic).

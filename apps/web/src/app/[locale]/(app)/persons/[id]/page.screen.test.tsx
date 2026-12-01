@@ -732,17 +732,17 @@ describe('PersonDetailPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await user.click(screen.getByRole('tab', { name: 'Cuentas bancarias' }));
-    expect(await screen.findByRole('note')).toHaveTextContent('Sin acceso');
+    expect(await screen.findByRole('note')).toHaveTextContent('Oculto por la política');
     expect(apiClient).not.toHaveBeenCalledWith('/persons/pe-1/bank-accounts');
   });
 
-  it('con el documento enmascarado por la API muestra un guion en lugar de ocultarlo', async () => {
+  it('CP-4310 — con el documento enmascarado por la política la ficha dice «Oculto por la política» en el CUIT y el DNI', async () => {
     mockApi({
       denied: ['persons.document'],
       person: () => person({ personType: 'Fisica', cuit: null, dni: null, address: 'Calle Ficticia 1' }),
     });
     await renderPage();
-    await waitFor(() => expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.getAllByText('Oculto por la política').length).toBeGreaterThanOrEqual(2));
     expect(screen.queryByText('20-00000000-1')).not.toBeInTheDocument();
   });
 
