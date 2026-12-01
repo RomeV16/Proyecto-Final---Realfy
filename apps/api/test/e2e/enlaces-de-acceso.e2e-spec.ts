@@ -1,16 +1,17 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { UserRole } from '@realfy/shared';
-import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, listeningUrl } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MAX_SENDS_PER_LINK } from '../../src/common/access/access-links.service';
 import { hashToken } from '../../src/common/auth/one-time-token';
 
 const PASSWORD = 'Password123!';
-const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST', 'ACCESS_LINK_DAILY_SEND_LIMIT'] as const;
+const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST', 'ACCESS_LINK_DAILY_SEND_LIMIT', 'ACCESS_LINK_GLOBAL_DAILY_CAP', 'ACCESS_LINK_NEW_AGENCY_DAILY_CAP'] as const;
 
 /** Enlaces de acceso del personal: `AccessLink`, envío transaccional y página común de activación (plan A1). */
 describe('Enlaces de acceso del personal (e2e)', () => {
@@ -325,11 +326,83 @@ describe('Enlaces de acceso del personal (e2e)', () => {
       await http().post(`/api/users/invitations/${first.id}/resend`).set(auth(a.accessToken)).expect(429);
       // Otra inmobiliaria sigue pudiendo, y pasadas las 24 horas la primera también.
       await invite(b.accessToken, 'nueva@tope-dia.test').expect(201);
-      await prisma.baseClient.messageOutbox.updateMany({
+      await prisma.baseClient.accessLinkSend.updateMany({
         where: { tenantId: a.user.tenantId },
         data: { createdAt: new Date(Date.now() - 25 * 3600_000) },
       });
       await invite(a.accessToken, 'nueva4@tope-dia.test').expect(201);
+    });
+
+    const oldAgency = (tenantId: string) =>
+      prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { createdAt: new Date(Date.now() - 30 * 86400_000) } });
+
+    it('CP-4141 — tope global: entre todas las inmobiliarias no pasan ACCESS_LINK_GLOBAL_DAILY_CAP en 24 horas (429 ACCESS_GLOBAL_SEND_LIMIT)', async () => {
+      process.env.ACCESS_LINK_GLOBAL_DAILY_CAP = '3';
+      const a = await admin('global-a');
+      const b = await admin('global-b');
+      await invite(a.accessToken, 'n1@global.test').expect(201);
+      await invite(b.accessToken, 'n2@global.test').expect(201);
+      await invite(a.accessToken, 'n3@global.test').expect(201);
+      const blocked = await invite(b.accessToken, 'n4@global.test').expect(429);
+      expect(blocked.body.error).toBe('ACCESS_GLOBAL_SEND_LIMIT');
+      expect(await prisma.baseClient.accessLink.count({ where: { email: 'n4@global.test' } })).toBe(0);
+      const first = await prisma.baseClient.accessLink.findFirstOrThrow({ where: { tenantId: a.user.tenantId } });
+      await http().post(`/api/users/invitations/${first.id}/resend`).set(auth(a.accessToken)).expect(429);
+      // «Copiar enlace» no manda correo: no cuenta.
+      await http().post(`/api/users/invitations/${first.id}/link`).set(auth(a.accessToken)).expect(200);
+      await prisma.baseClient.accessLinkSend.updateMany({ data: { createdAt: new Date(Date.now() - 25 * 3600_000) } });
+      await invite(b.accessToken, 'n4@global.test').expect(201);
+    });
+
+    it('CP-4142 — una inmobiliaria creada hace menos de 7 días manda 10 por día; una de más de 7, 50', async () => {
+      const nueva = await admin('nueva-ag');
+      for (let n = 1; n <= 10; n++) await invite(nueva.accessToken, `n${n}@nueva-ag.test`).expect(201);
+      expect((await invite(nueva.accessToken, 'n11@nueva-ag.test').expect(429)).body.error).toBe('ACCESS_DAILY_SEND_LIMIT');
+      await oldAgency(nueva.user.tenantId);
+      await invite(nueva.accessToken, 'n11@nueva-ag.test').expect(201);
+    });
+
+    it('CP-4143 — sin servicio de correo los envíos igual se cuentan y topan (ni se encola ni se pierde el conteo)', async () => {
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(false);
+      process.env.ACCESS_LINK_DAILY_SEND_LIMIT = '2';
+      const a = await admin('sin-correo');
+      const first = await invite(a.accessToken, 'n1@sin-correo.test').expect(201);
+      expect(first.body.token).toBeDefined();
+      await invite(a.accessToken, 'n2@sin-correo.test').expect(201);
+      expect((await invite(a.accessToken, 'n3@sin-correo.test').expect(429)).body.error).toBe('ACCESS_DAILY_SEND_LIMIT');
+      expect(await queued(a.user.tenantId)).toBe(0);
+      expect(await prisma.baseClient.accessLinkSend.count({ where: { tenantId: a.user.tenantId } })).toBe(2);
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: first.body.id } })).sendCount).toBe(1);
+    });
+
+    it('CP-4144 — pedidos en paralelo con el tope en tope-1: pasa exactamente uno', async () => {
+      process.env.ACCESS_LINK_GLOBAL_DAILY_CAP = '3';
+      const a = await admin('paralelo');
+      await oldAgency(a.user.tenantId);
+      await invite(a.accessToken, 'n0@paralelo.test').expect(201);
+      await invite(a.accessToken, 'n1@paralelo.test').expect(201);
+      const base = await listeningUrl(app);
+      const results = await Promise.all(
+        [1, 2, 3, 4, 5, 6].map((n) =>
+          request(base).post('/api/users/invite').set(auth(a.accessToken)).send({ email: `p${n}@paralelo.test`, roles: [UserRole.Ventas] }),
+        ),
+      );
+      const codes = results.map((r) => r.status).sort();
+      expect(codes).toEqual([201, 429, 429, 429, 429, 429]);
+      expect(await prisma.baseClient.accessLinkSend.count()).toBe(3);
+    });
+
+    it('CP-4144 — el tope por enlace tampoco se supera con reenvíos en paralelo', async () => {
+      const a = await admin('paralelo-enlace');
+      await oldAgency(a.user.tenantId);
+      const inv = await invite(a.accessToken, 'n@paralelo-enlace.test').expect(201);
+      for (let i = 0; i < 2; i++) await http().post(`/api/users/invitations/${inv.body.id}/resend`).set(auth(a.accessToken)).expect(200);
+      const base = await listeningUrl(app);
+      const results = await Promise.all(
+        [1, 2, 3, 4].map(() => request(base).post(`/api/users/invitations/${inv.body.id}/resend`).set(auth(a.accessToken))),
+      );
+      expect(results.filter((r) => r.status === 200)).toHaveLength(2);
+      expect((await prisma.baseClient.accessLink.findUniqueOrThrow({ where: { id: inv.body.id } })).sendCount).toBe(MAX_SENDS_PER_LINK);
     });
 
     it('CP-4137 — un correo de invitación retenido de antes (relacionado con la invitación vieja) no sale aunque el enlace siga abierto', async () => {

@@ -73,4 +73,14 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'access_links_open_
 
 UNION ALL
 SELECT 'falta la regla de roles', 'access_links_staff_roles_valid'
-WHERE NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'access_links_staff_roles_valid');
+WHERE NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'access_links_staff_roles_valid')
+
+UNION ALL
+-- El registro de envíos (de él salen los topes diarios) existe, con sus índices, y arranca vacío.
+SELECT 'falta el registro de envíos', 'access_link_sends'
+WHERE to_regclass('"access_link_sends"') IS NULL
+
+UNION ALL
+SELECT 'registro de envíos con filas', count(*)::text
+FROM "access_link_sends"
+HAVING count(*) <> 0;

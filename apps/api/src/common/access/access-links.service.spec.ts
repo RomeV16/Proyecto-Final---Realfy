@@ -6,8 +6,15 @@ import { hashToken } from '../auth/one-time-token';
 
 const GOOD = { password: 'ClaveSegura123', firstName: 'Nuria', lastName: 'Prueba' };
 
-function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: Record<string, string> } = {}) {
+function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: Record<string, string>; tenantAgeDays?: number } = {}) {
   const rows: any[] = [];
+  const sends: any[] = [];
+  const accessLinkSend = {
+    count: jest.fn(async ({ where }: any) => sends.filter((x) => (!where.tenantId || x.tenantId === where.tenantId) && x.createdAt >= where.createdAt.gte).length),
+    create: jest.fn(async ({ data }: any) => {
+      sends.push({ ...data, createdAt: new Date() });
+    }),
+  };
   const accessLink = {
     findFirst: jest.fn(async ({ where }: any) => rows.find((r) => (!where.id || r.id === where.id) && (!where.email || r.email === where.email) && r.usedAt === null && r.revokedAt === null) ?? null),
     findMany: jest.fn().mockResolvedValue([]),
@@ -17,7 +24,13 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
       rows.push(row);
       return row;
     }),
-    update: jest.fn(async ({ where, data }: any) => Object.assign(rows.find((r) => r.id === where.id), data)),
+    update: jest.fn(async ({ where, data }: any) => {
+      const row = rows.find((r) => r.id === where.id);
+      const { sendCount, ...rest } = data;
+      Object.assign(row, rest);
+      if (sendCount?.increment) row.sendCount += sendCount.increment;
+      return row;
+    }),
     updateMany: jest.fn(async ({ where, data }: any) => {
       const ids: string[] = where.id?.in ?? [where.id];
       const hit = rows.filter(
@@ -31,6 +44,8 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
   const client = { accessLink, messageOutbox };
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([]),
+    accessLinkSend,
+    tenant: { findUnique: jest.fn().mockResolvedValue({ createdAt: new Date(Date.now() - (opts.tenantAgeDays ?? 365) * 86400000) }) },
     accessLink: {
       updateMany: jest.fn(async (args: any) => (args.where.id && args.where.id.not === undefined ? accessLink.updateMany(args) : { count: 0 })),
       findUnique: jest.fn(async (args: any) => accessLink.findUnique(args)),
@@ -55,7 +70,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
       : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
   };
   const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox);
-  return { service, rows, accessLink, client, baseClient, tx, outbox, email, messageOutbox };
+  return { service, rows, sends, accessLinkSend, accessLink, client, baseClient, tx, outbox, email, messageOutbox };
 }
 
 const staff = { tenantId: 't1', actorId: 'me', email: 'Nueva@Ejemplo.com', roles: ['Ventas'] as any };
@@ -127,7 +142,7 @@ describe('AccessLinksService', () => {
 
   describe('send (transaccional)', () => {
     it('CP-4014 — encola por la puerta transaccional con una clave por token y cuenta el envío', async () => {
-      const { service, outbox, accessLink } = build();
+      const { service, outbox } = build();
       const issued = await service.issueStaff(staff);
       await expect(service.send(issued, 'me')).resolves.toBe(true);
       const [, input] = outbox.enqueueTransactional.mock.calls[0];
@@ -140,7 +155,6 @@ describe('AccessLinksService', () => {
         vars: { link: issued.url },
       });
       expect(input.idempotencyKey).toBe(`AccessLink:al-1:${hashToken(issued.token).slice(0, 16)}`);
-      expect(accessLink.update).toHaveBeenCalledWith({ where: { id: 'al-1' }, data: { sendCount: { increment: 1 }, lastSentAt: expect.any(Date) } });
     });
 
     it('CP-4014 — sin servicio de correo no encola, y un fallo al encolar no hace fallar la operación', async () => {
@@ -194,31 +208,73 @@ describe('AccessLinksService', () => {
       const issued = await service.issueStaff(staff);
       rows[0].sendCount = MAX_SENDS_PER_LINK - 1;
       await service.rotate(issued.link.id, { forSend: true });
-      rows[0].sendCount = MAX_SENDS_PER_LINK;
+      expect(rows[0].sendCount).toBe(MAX_SENDS_PER_LINK);
       await expect(service.rotate(issued.link.id, { forSend: true })).rejects.toMatchObject({ status: 429, response: { error: 'ACCESS_LINK_SEND_LIMIT' } });
       // «Copiar enlace» no manda correo: no cuenta contra el tope.
       await service.rotate(issued.link.id);
     });
 
     it('CP-4126 — la inmobiliaria con su tope diario de correos no invita ni reenvía (429 ACCESS_DAILY_SEND_LIMIT); el tope se configura', async () => {
-      const { service, messageOutbox, accessLink } = build();
-      messageOutbox.count.mockResolvedValue(DEFAULT_DAILY_SENDS_PER_TENANT - 1);
+      const { service, accessLink, accessLinkSend, sends } = build();
+      for (let i = 0; i < DEFAULT_DAILY_SENDS_PER_TENANT - 1; i++) sends.push({ tenantId: 't1', createdAt: new Date() });
       await service.issueStaff(staff, { forSend: true });
-      messageOutbox.count.mockResolvedValue(DEFAULT_DAILY_SENDS_PER_TENANT);
       await expect(service.issueStaff({ ...staff, email: 'otra@ejemplo.com' }, { forSend: true })).rejects.toMatchObject({
         status: 429,
         response: { error: 'ACCESS_DAILY_SEND_LIMIT' },
       });
       expect(accessLink.create).toHaveBeenCalledTimes(1);
-      const where = messageOutbox.count.mock.calls[0][0].where;
-      expect(where).toMatchObject({ templateKey: 'user_invitation', relatedType: 'AccessLink' });
+      const where = accessLinkSend.count.mock.calls[0][0].where;
       expect(where.createdAt.gte.getTime()).toBeGreaterThan(Date.now() - 25 * 3600_000);
-
+      // Los envíos de otra inmobiliaria o de hace más de 24 horas no cuentan para esta.
       const small = build({ env: { ACCESS_LINK_DAILY_SEND_LIMIT: '3' } });
-      small.messageOutbox.count.mockResolvedValue(3);
-      await expect(small.service.assertCanSend()).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
-      small.messageOutbox.count.mockResolvedValue(2);
-      await expect(small.service.assertCanSend()).resolves.toBeUndefined();
+      small.sends.push({ tenantId: 't1', createdAt: new Date() }, { tenantId: 't1', createdAt: new Date() }, { tenantId: 't2', createdAt: new Date() }, { tenantId: 't1', createdAt: new Date(Date.now() - 25 * 3600_000) });
+      await expect(small.service.assertCanSend('t1')).resolves.toBeUndefined();
+      await expect(small.service.assertCanSend('t1')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
+    });
+
+    it('CP-4141 — tope global: todas las inmobiliarias juntas no pasan ACCESS_LINK_GLOBAL_DAILY_CAP (300 por defecto) en 24 horas (429 ACCESS_GLOBAL_SEND_LIMIT)', async () => {
+      const { service, sends } = build();
+      for (let i = 0; i < 299; i++) sends.push({ tenantId: `t${i}`, createdAt: new Date() });
+      await expect(service.assertCanSend('t-vieja')).resolves.toBeUndefined();
+      await expect(service.assertCanSend('t-otra')).rejects.toMatchObject({ status: 429, response: { error: 'ACCESS_GLOBAL_SEND_LIMIT' } });
+      const small = build({ env: { ACCESS_LINK_GLOBAL_DAILY_CAP: '2' } });
+      await small.service.assertCanSend('a');
+      await small.service.assertCanSend('b');
+      await expect(small.service.assertCanSend('c')).rejects.toMatchObject({ response: { error: 'ACCESS_GLOBAL_SEND_LIMIT' } });
+      expect(small.sends).toHaveLength(2);
+    });
+
+    it('CP-4142 — una inmobiliaria creada hace menos de 7 días tiene 10 por día (ACCESS_LINK_NEW_AGENCY_DAILY_CAP) y una más vieja 50', async () => {
+      const nueva = build({ tenantAgeDays: 1 });
+      for (let i = 0; i < 10; i++) await nueva.service.assertCanSend('t1');
+      await expect(nueva.service.assertCanSend('t1')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
+      const custom = build({ tenantAgeDays: 1, env: { ACCESS_LINK_NEW_AGENCY_DAILY_CAP: '2' } });
+      await custom.service.assertCanSend('t1');
+      await custom.service.assertCanSend('t1');
+      await expect(custom.service.assertCanSend('t1')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
+      const vieja = build({ tenantAgeDays: 8 });
+      for (let i = 0; i < 11; i++) await vieja.service.assertCanSend('t1');
+    });
+
+    it('CP-4143 — el conteo sale de los envíos anotados, no de la bandeja: con y sin servicio de correo cuenta igual', async () => {
+      const off = build({ mailConfigured: false });
+      const issued = await off.service.issueStaff(staff, { forSend: true });
+      await expect(off.service.send(issued, 'me')).resolves.toBe(false);
+      expect(off.sends).toHaveLength(1);
+      expect(off.rows[0].sendCount).toBe(1);
+      await off.service.rotate(issued.link.id, { forSend: true });
+      expect(off.sends).toHaveLength(2);
+      expect(off.rows[0].sendCount).toBe(2);
+      expect(off.messageOutbox.count).not.toHaveBeenCalled();
+    });
+
+    it('CP-4144 — comprobar y anotar va en una transacción con el cerrojo global primero y el de la inmobiliaria después', async () => {
+      const { service, tx, baseClient } = build();
+      await service.assertCanSend('t1');
+      expect(baseClient.$transaction).toHaveBeenCalledTimes(1);
+      const keys = tx.$queryRaw.mock.calls.map((c: any[]) => c[0].values[0]);
+      expect(keys).toEqual(['realfy:access-link-send:global', 'realfy:access-link-send:t1']);
+      expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(tx.accessLinkSend.create.mock.invocationCallOrder[0]);
     });
 
     it('CP-4131 — revocar lo que invitó un usuario dado de baja: revoca los abiertos que creó y cancela sus correos', async () => {

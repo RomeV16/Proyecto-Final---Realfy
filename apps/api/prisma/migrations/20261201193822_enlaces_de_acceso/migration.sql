@@ -53,6 +53,26 @@ ALTER TABLE "access_links" ADD CONSTRAINT "access_links_createdById_fkey" FOREIG
 -- AddForeignKey
 ALTER TABLE "access_links" ADD CONSTRAINT "access_links_revokedById_fkey" FOREIGN KEY ("revokedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- CreateTable
+-- Un envío por correo, anotado al reservarlo: de aquí salen los topes diarios (por inmobiliaria y global).
+CREATE TABLE "access_link_sends" (
+    "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
+    "accessLinkId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "access_link_sends_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX "access_link_sends_createdAt_idx" ON "access_link_sends"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "access_link_sends_tenantId_createdAt_idx" ON "access_link_sends"("tenantId", "createdAt");
+
+-- AddForeignKey
+ALTER TABLE "access_link_sends" ADD CONSTRAINT "access_link_sends_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
 -- Una sola invitación abierta (sin usar ni revocar) por correo e inmobiliaria. Una vencida sigue abierta: el reenvío la
 -- reutiliza rotando el token. Prisma no describe los índices parciales.
 CREATE UNIQUE INDEX "access_links_open_staff_email" ON "access_links" ("tenantId", "email")
