@@ -72,7 +72,7 @@ export class TenantsService {
       } else {
         if (isReservedSlug(validated.slug)) {
           throw new BadRequestException({
-            error: 'SLUG_RESERVED',
+            error: 'SLUG_RESERVED', params: { slug: validated.slug },
             message: `Slug "${validated.slug}" is reserved and cannot be used`,
           });
         }
@@ -104,7 +104,7 @@ export class TenantsService {
               const rows = await tx.tenantSlug.count({ where: { tenantId: id } });
               if (rows > MAX_SLUG_HISTORY) {
                 throw new ConflictException({
-                  error: 'SLUG_HISTORY_LIMIT',
+                  error: 'SLUG_HISTORY_LIMIT', params: { max: MAX_SLUG_HISTORY },
                   message: `A tenant can keep at most ${MAX_SLUG_HISTORY} previous slugs`,
                 });
               }

@@ -116,6 +116,7 @@ export class PortalAuthService {
           firstName: credential.person.firstName,
           lastName: credential.person.lastName,
           tenantId: credential.tenantId,
+          locale: credential.locale ?? 'es',
         },
         tokens,
       };
@@ -361,6 +362,15 @@ export class PortalAuthService {
   /**
    * Logout — revokes all refresh tokens for the person.
    */
+  /** Guarda el idioma de la interfaz del acceso del inquilino. */
+  async setLocale(personId: string, locale: string): Promise<{ locale: string }> {
+    await this.prisma.baseClient.inquilinoCredential.update({
+      where: { personId },
+      data: { locale },
+    });
+    return { locale };
+  }
+
   async logout(personId: string): Promise<void> {
     await revokePortalSessions(this.prisma.baseClient, { personId });
 

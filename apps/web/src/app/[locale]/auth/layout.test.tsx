@@ -15,6 +15,9 @@ vi.mock('next-intl/server', async () => {
   };
 });
 
+// El selector de idioma tiene su propia prueba y necesita el proveedor de next-intl.
+vi.mock('@/components/layout/language-switcher', () => ({ LanguageSwitcher: () => <span data-testid="selector-idioma" /> }));
+
 import AuthLayout, { generateMetadata } from './layout';
 
 const params = (locale: string) => Promise.resolve({ locale });
@@ -29,6 +32,7 @@ describe('CP-1560: el marco del acceso y su título siguen el idioma', () => {
     const es = await AuthLayout({ children: <p>formulario</p>, params: params('es') });
     const { unmount } = render(es);
     expect(screen.getByText('formulario')).toBeInTheDocument();
+    expect(screen.getByTestId('selector-idioma')).toBeInTheDocument();
     expect(screen.getByText(/Administración inmobiliaria/)).toBeInTheDocument();
     expect(screen.getByText('La administración de alquileres de tu inmobiliaria.')).toBeInTheDocument();
     unmount();

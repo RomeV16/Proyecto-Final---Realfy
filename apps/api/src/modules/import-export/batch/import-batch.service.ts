@@ -236,6 +236,7 @@ export class ImportBatchService {
         'DUPLICATE_IN_BATCH',
         `${item.importer.keyOf ? 'Row' : 'externalRef'} "${rowKey}" appears more than once in the batch`,
         item.importer.keyOf ? undefined : 'externalRef',
+        { kind: item.importer.keyOf ? 'row' : 'externalRef', key: rowKey },
       );
     }
     const outcome = await item.importer.upsert(db, ctx, parsed.data);

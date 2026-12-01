@@ -1,3 +1,4 @@
+import { withDetail, withParams } from '../../common/errors/error-params';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -297,6 +298,19 @@ describe('ChargesService.bulk', () => {
     const { service } = build({ contract: null });
     const result = await service.bulk({ rows: [input()] });
     expect(result.results[0]).toMatchObject({ status: 'error', error: { code: 'CONTRACT_NOT_FOUND' } });
+  });
+
+  it('CP-3501 — el error de una fila conserva los datos (`params`) y el texto de un tercero (`detail`) del error original', async () => {
+    const { service } = build();
+    jest.spyOn(service, 'create').mockRejectedValue(
+      withDetail(withParams(new ConflictException({ error: 'X_ERROR', message: 'm' }), { period: '2026-11' }), 'motivo'),
+    );
+    const result = await service.bulk({ rows: [input()] });
+    expect(result.results[0]).toEqual({
+      index: 0,
+      status: 'error',
+      error: { code: 'X_ERROR', message: 'm', params: { period: '2026-11' }, detail: 'motivo' },
+    });
   });
 
   it('rechaza una planilla vacía', async () => {

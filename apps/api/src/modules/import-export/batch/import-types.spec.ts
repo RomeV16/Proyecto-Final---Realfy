@@ -56,3 +56,25 @@ describe('resolveRef', () => {
     expect(err!.details[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'tenants[0]' });
   });
 });
+
+describe('datos del error de una fila (CP-3499)', () => {
+  it('el error lleva la situación y sus datos, y se conservan al armarlo desde sus detalles', () => {
+    const err = new ImportRowError('REFERENCE_NOT_FOUND', 'Person with externalRef "P-9" not found', 'owners[0]', { kind: 'externalRef', ref: 'P-9' });
+    expect(err.details).toEqual([
+      { code: 'REFERENCE_NOT_FOUND', message: 'Person with externalRef "P-9" not found', field: 'owners[0]', params: { kind: 'externalRef', ref: 'P-9' } },
+    ]);
+    expect(ImportRowError.fromDetails(err.details).details[0].params).toEqual({ kind: 'externalRef', ref: 'P-9' });
+  });
+
+  it('sin datos el detalle queda como antes', () => {
+    expect(new ImportRowError('MISSING_INQUILINO', 'x', 'tenants').details).toEqual([{ code: 'MISSING_INQUILINO', message: 'x', field: 'tenants' }]);
+  });
+
+  it('una referencia que no existe manda la referencia aparte', async () => {
+    const db: any = { person: { findFirst: jest.fn().mockResolvedValue(null) } };
+    await expect(resolveRef(db, 'person', { tenantId: 't-1' } as any, 'P-9', 'owners[0]')).rejects.toMatchObject({
+      details: [{ code: 'REFERENCE_NOT_FOUND', params: { kind: 'externalRef', ref: 'P-9' } }],
+    });
+  });
+});
+

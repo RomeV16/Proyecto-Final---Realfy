@@ -7,6 +7,8 @@ import { useState, useRef, useEffect } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { SEGMENT_KEYS } from './segment-labels';
+import { LanguageSwitcher } from './language-switcher';
+import { apiClient } from '@/lib/api-client';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 
 interface HeaderProps {
@@ -30,7 +32,7 @@ function parseSegments(pathname: string): string[] {
 
 export function Header({ onMenuToggle }: HeaderProps) {
   const t = useTranslations();
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const unread = useUnreadNotifications(Boolean(user));
   const pathname = usePathname();
   const router = useRouter();
@@ -233,6 +235,15 @@ export function Header({ onMenuToggle }: HeaderProps) {
                 <p className="text-xs text-[var(--color-muted)] truncate">
                   {user?.email || ''}
                 </p>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border)]">
+                <span className="text-xs text-[var(--color-muted)]">{t('language.label')}</span>
+                <LanguageSwitcher
+                  onSave={async (locale) => {
+                    await apiClient('/auth/locale', { method: 'PATCH', body: JSON.stringify({ locale }) });
+                    updateUser({ locale });
+                  }}
+                />
               </div>
               <Link
                 href="/perfil"

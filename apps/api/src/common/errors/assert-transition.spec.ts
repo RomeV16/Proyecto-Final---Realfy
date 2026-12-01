@@ -21,6 +21,7 @@ describe('assertTransition', () => {
       expect((err as BadRequestException).getResponse()).toEqual({
         error: 'INVALID_TRANSITION',
         message: 'No se puede pasar de B a A.',
+        params: { from: 'B', to: 'A' },
         currentState: 'B',
         attemptedState: 'A',
         validTransitions: [],

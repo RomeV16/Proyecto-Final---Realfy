@@ -31,6 +31,8 @@ import { inputStyles } from '@/components/ui/input';
 import { BillReviewNotice } from '@/components/bill-documents/bill-review-notice';
 import { ServiceBoard } from './service-board';
 import { UnitConsumptionsPanel } from './unit-consumptions-panel';
+import { useErrorText } from '@/lib/use-error-text';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 type Translate = ReturnType<typeof useTranslations>;
 
@@ -111,8 +113,9 @@ function BillsGrid({
   onSaved: () => void;
 }) {
   const t = useTranslations('serviceBills');
+  const errorText = useErrorText();
   const tTypes = useTranslations('services.serviceTypes');
-  const tErrors = useTranslations('errors');
+  const translateCode = useApiErrorTranslator();
   const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState<RowFailure[]>([]);
@@ -240,13 +243,13 @@ function BillsGrid({
             rowId: row.id,
             title: `${row.values.property} · ${row.values.service}`,
             code,
-            message: tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : (r.error?.message ?? code),
+            message: translateCode(code, r.error as Record<string, unknown> | undefined) ?? (r.error?.message ?? code),
           };
         }),
       );
       toast.error(t('save.partial', { failed: failed.length, saved: res.created + res.updated + res.unchanged }));
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('save.error'));
+      toast.error(errorText(err, t('save.error')));
     } finally {
       setSaving(false);
     }

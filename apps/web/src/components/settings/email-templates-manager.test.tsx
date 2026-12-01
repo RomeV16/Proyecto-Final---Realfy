@@ -101,13 +101,13 @@ describe('EmailTemplatesManager', () => {
 
   it('un nombre repetido o cualquier rechazo de la API se muestra en el formulario', async () => {
     mockApi([tpl('a')], () => {
-      throw new ApiRequestError(400, 'TEMPLATE_NAME_EXISTS', 'dup');
+      throw new ApiRequestError(400, 'TEMPLATE_NAME_EXISTS', 'dup', { params: { name: 'Plantilla a' } });
     });
     const user = userEvent.setup();
     renderEs(<EmailTemplatesManager />);
     await user.click(await screen.findByRole('button', { name: 'Editar la plantilla Plantilla a' }));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    expect(await screen.findByText('Ya existe una plantilla con ese nombre.')).toBeInTheDocument();
+    expect(await screen.findByText('Ya existe una plantilla llamada «Plantilla a».')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument();
   });
 

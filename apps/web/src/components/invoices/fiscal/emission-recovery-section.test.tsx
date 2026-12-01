@@ -152,8 +152,8 @@ describe('CP-2360: EmissionRecoverySection', () => {
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByLabelText('Emisor'), 'iss-1');
     await user.click(screen.getByRole('button', { name: 'Sincronizar' }));
-    apiClient.mockRejectedValueOnce(new ApiRequestError(409, 'UNRESOLVED_ATTEMPTS', 'x'));
+    apiClient.mockRejectedValueOnce(new ApiRequestError(409, 'UNRESOLVED_ATTEMPTS', 'x', { params: { count: 3 } }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sí, sincronizar' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Hay emisiones sin resolver');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hay 3 emisiones sin resolver');
   });
 });

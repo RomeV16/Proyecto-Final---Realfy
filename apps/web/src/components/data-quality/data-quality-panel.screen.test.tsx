@@ -313,7 +313,7 @@ describe('Unir personas repetidas', () => {
     routes({ 'POST /data-quality/persons/merge/preview': new ApiRequestError(500, 'INTERNAL_ERROR', 'Se cayó') });
     const user = await openMerge();
     await user.click(await screen.findByRole('button', { name: 'Revisar qué se mueve' }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Se cayó'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('El servidor tuvo un problema. Intentá de nuevo en unos minutos.'));
 
     routes({ 'POST /data-quality/persons/merge/preview': new Error('boom') });
     await user.click(await screen.findByRole('button', { name: 'Revisar qué se mueve' }));

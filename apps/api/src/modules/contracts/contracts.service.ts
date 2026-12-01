@@ -424,7 +424,7 @@ export class ContractsService {
       );
       if (!hasRole) {
         throw new BadRequestException({
-          error: 'INVALID_PERSON_ROLE',
+          error: 'INVALID_PERSON_ROLE', params: { role: cp.role },
           message: `Person ${cp.personId} does not have ${cp.role} role assignment`,
         });
       }
@@ -984,7 +984,7 @@ export class ContractsService {
     const floor = new Date(Math.max(...candidates.map((d) => d.getTime())));
     if (newEnd.getTime() < floor.getTime()) {
       throw new ConflictException({
-        error: 'END_DATE_TOO_EARLY',
+        error: 'END_DATE_TOO_EARLY', params: { minimumDate: floor.toISOString().slice(0, 10) },
         message: `The agreed end cannot be earlier than ${floor.toISOString().slice(0, 10)} (today, the last settled period or the last adjustment); to end the contract earlier, terminate it`,
         minimum: floor.toISOString().slice(0, 10),
       });
@@ -1860,7 +1860,7 @@ export class ContractsService {
           }
           if (schedule.status !== ScheduleStatus.Pending) {
             throw new BadRequestException({
-              error: 'SCHEDULE_NOT_PENDING',
+              error: 'SCHEDULE_NOT_PENDING', params: { status: schedule.status },
               message: `Schedule is already ${schedule.status}`,
             });
           }

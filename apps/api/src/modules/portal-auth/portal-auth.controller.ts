@@ -1,6 +1,7 @@
 import {
   Controller,
   Post,
+  Patch,
   Body,
   HttpCode,
   HttpStatus,
@@ -10,6 +11,8 @@ import {
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { IsEmail, IsString, MinLength } from 'class-validator';
+import { SetLocaleSchema } from '@realfy/shared';
+import { parseOrThrow } from '../../common/validation/zod';
 import { Transform } from 'class-transformer';
 import { trimmed } from '../../common/auth/trim-transform';
 import { CREDENTIALS_THROTTLE, REFRESH_THROTTLE } from '../../common/auth/credentials-throttle';
@@ -76,6 +79,16 @@ export class PortalAuthController {
   @HttpCode(HttpStatus.OK)
   async setPassword(@Body() dto: PortalSetPasswordDto) {
     return this.portalAuthService.setPassword(dto.token, dto.password);
+  }
+
+  @Public()
+  @UseGuards(PortalAuthGuard)
+  @Patch('locale')
+  @HttpCode(HttpStatus.OK)
+  async setLocale(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const user = req.user as { personId: string };
+    const { locale } = parseOrThrow(SetLocaleSchema, body, 'Invalid locale');
+    return this.portalAuthService.setLocale(user.personId, locale);
   }
 
   @Public()

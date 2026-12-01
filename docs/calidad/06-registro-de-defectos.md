@@ -6827,6 +6827,75 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3829, CP-3830, CP-3835.
 - **Evidencia rojo/verde:** CP-3829 y CP-3830 fallan sobre la rama anterior. Ejecutado en local (1 dic).
 
+
+### DEF-631 - En inglés las fechas salían como `11/30/2026`
+
+- **Síntoma:** en la interfaz en inglés las fechas numéricas salían con el mes antes del día (`11/30/2026`), que un lector argentino lee al revés, y los formatos del índice usaban un idioma fijo.
+- **Causa raíz:** el estilo numérico dependía del locale `en-US`, y los formatos del índice se armaban a mano con `toLocaleDateString`.
+- **Corrección:** `lib/format.ts` escribe en inglés el día antes del mes y el mes con letras (`30 Nov 2026`); los formatos del índice pasan por los mismos ayudantes; una prueba estática impide volver a formatear con un idioma fijo.
+- **Prueba de regresión:** CP-3488 y CP-3491.
+- **Evidencia rojo/verde:** CP-3488 devolvía `11/30/2026` contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-632 - En inglés el peso argentino se escribía `ARS 1,234.50`
+
+- **Síntoma:** al cambiar a inglés, los importes en pesos cambiaban de símbolo (`ARS`) y los dólares quedaban como `$`, igual que los pesos en español.
+- **Causa raíz:** el formateo de importes delegaba el símbolo en el locale `en-US`.
+- **Corrección:** en inglés cambian los separadores y no la moneda (`$1,234.50`, `US$1,234.50`); el lector de importes toma el símbolo del mismo lugar que el formateador, así que lo copiado de la pantalla sigue pegándose bien.
+- **Prueba de regresión:** CP-3489 y la tabla de símbolos de CP-3035.
+- **Evidencia rojo/verde:** CP-3489 devolvía `ARS 1,234,567.50` contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-633 - Los formatos que no recibían el idioma salían siempre en argentino
+
+- **Síntoma:** unas 180 llamadas a los ayudantes de formato no pasaban el idioma y mostraban fechas e importes con el formato argentino aun con la pantalla en inglés.
+- **Causa raíz:** sin locale, `intlLocale` devolvía `es-AR` fijo.
+- **Corrección:** sin locale rige el idioma de la pantalla (`<html lang>`), que ya fija el idioma de cada ruta.
+- **Prueba de regresión:** CP-3488.
+- **Evidencia rojo/verde:** contra el código anterior `formatDate` sin locale con la pantalla en inglés devolvía `30/11/2026`; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-634 - 183 códigos de error de la API sin traducir
+
+- **Síntoma:** al fallar una operación, la pantalla mostraba el mensaje crudo del servidor para 183 de los 551 códigos que la API puede devolver, en el idioma que tuviera cada mensaje.
+- **Causa raíz:** la lista de `errors.codes` se armó a mano y una sola prueba cubría tres módulos.
+- **Corrección:** los 183 códigos tienen su texto en los dos idiomas, con el glosario; una prueba genera la lista desde el código fuente de la API y falla si aparece un código sin traducción.
+- **Prueba de regresión:** CP-3490.
+- **Evidencia rojo/verde:** CP-3490 listaba 183 códigos faltantes contra las traducciones anteriores; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-635 - Treinta pantallas mostraban el mensaje crudo de la API en vez del texto de su código
+
+- **Síntoma:** liquidaciones, cargos, comisiones, diferencias de alquiler, índices, tickets, puntaje y otras pantallas mostraban el mensaje de la API sin pasar por la traducción del código.
+- **Causa raíz:** cada pantalla resolvía el mensaje por su cuenta con `err instanceof ApiRequestError ? err.message : ...`.
+- **Corrección:** esas pantallas usan `useErrorText`, que muestra el texto del código en el idioma de la pantalla y, solo si no hay, el mensaje de la API; una prueba estática impide el patrón anterior.
+- **Datos que no se pierden:** 90 códigos cuyo mensaje se arma con datos (un mes, un importe, una lista, un estado) los mandan ahora en `params` y su traducción los interpola con el formato del idioma; el texto libre de un tercero (el motivo de ARCA, la fuente de un índice, el error de una plantilla) viaja en `detail` y se muestra tal cual debajo del texto traducido. Donde un mismo código se lanza en otro lugar sin datos, el código tiene su texto sin datos (`errors.codesFallback`).
+- **Prueba de regresión:** CP-3492, CP-3496 y CP-3497.
+- **Evidencia rojo/verde:** CP-3492 marcaba 30 pantallas contra el código anterior; CP-3496 fallaba en 6 casos (el motivo de ARCA, la lista de documentos, un importe, un mes, una fecha y una variante) y CP-3497 marcaba 17 lugares sin datos; pasan con la corrección. Ejecutado en local (30 nov).
+- **Pendiente (sin número libre: la banda DEF-631 a DEF-636 está usada, se anota acá):**
+  - Los errores de la importación de CSV (`step-validation`, filas sin código) se muestran con el mensaje del servidor; los de la importación por lote están en DEF-675.
+  - Los estados (Pendiente, Activo) que viajan en `params` se muestran como los guarda la API (en español).
+  - Quedan sin datos, por ser identificadores internos o errores que la web no puede provocar: los «no se encontró» (un id), `INVALID_MAPPING`, `INVALID_PARAM_TYPE`, `UNKNOWN_CHECK`, `INTEGER_REQUIRED`, `MUST_BE_POSITIVE`, `INVALID_STAGE_ID`; y los bloqueos de baja con lista de entidades (`PERSON_HAS_OPEN_CONTRACTS`, `PROPERTY_HAS_ACTIVE_CONTRACTS`), cuya lista ya viaja estructurada en `entities`.
+
+### DEF-636 - Marcadores de posición escritos en español dentro de componentes
+
+- **Síntoma:** los campos de correo del ingreso, del registro y del portal, y el de la dirección del sitio público mostraban un ejemplo en español (`nombre@inmobiliaria.com`, `mi-inmobiliaria`) también con la pantalla en inglés.
+- **Causa raíz:** textos escritos directamente en el componente.
+- **Corrección:** pasan por `placeholders.*` en los dos idiomas; una prueba estática de heurística impide textos visibles en español fuera de las traducciones.
+- **Prueba de regresión:** CP-3492.
+- **Evidencia rojo/verde:** CP-3492 marcaba los cuatro marcadores contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-675 - Los errores por fila de la importación por lote se mostraban con el mensaje del servidor
+
+- **Síntoma:** el detalle de un lote mostraba, por cada fila rechazada, el código y el mensaje del servidor (en inglés, o en español con la referencia escrita adentro), sin traducción: la importación quedaba a medias en inglés.
+- **Causa raíz:** el error de una fila (`ImportRowError`) solo llevaba `code`, `message` y `field`: la referencia, el período o los importes estaban escritos dentro del mensaje, y el mismo código se usa para varias situaciones.
+- **Corrección:** el error de fila lleva `params` con la situación (`kind`) y sus datos; los 21 códigos tienen su traducción en `errors.rowCodes` (es y en) con una opción por situación, y el detalle del lote los interpola. Una fila sin situación (un error de esquema o una guardada antes del cambio) muestra el texto general y debajo el mensaje original.
+- **Prueba de regresión:** CP-3499.
+- **Evidencia rojo/verde:** el detalle de un lote mostraba el mensaje crudo de la API en las 25 situaciones que manda el importador; con la corrección cada una sale traducida y con sus datos. Las pruebas de fila se escribieron junto con el código (no se corrieron en rojo por separado). Ejecutado en local (30 nov).
+
+### DEF-680 - Las operaciones en lote perdían `params` y `detail` y en inglés el error volvía en español
+
+- **Síntoma:** al aprobar o enviar liquidaciones en lote con la pantalla en inglés, el motivo de `BULK_DISCOUNT_EXCESS` y `SETTLEMENT_AFTER_CONTRACT_END` salía en español (el mensaje del servidor); lo mismo podía pasar con las filas rechazadas de la carga masiva de cargos y de boletas.
+- **Causa raíz:** los tres lugares que reenvían el error de cada fila (`processBulk`, `ChargesService.bulk`, `toRowError`) copiaban solo el código y el mensaje; la traducción pedía datos (`{excessMoney}`, `{endDate}`) que la falla no traía, y la pantalla caía al mensaje del servidor.
+- **Corrección:** cada falla copia `params` y `detail` del error original. Además, la prueba de códigos incluye los de `packages/shared` (se tradujeron los seis `SETTLEMENT_*`), la prueba de huecos ya no da por enviado un dato que solo aparece en el texto del mensaje, y una prueba estática detecta los reenvíos que descartan `params`.
+- **Prueba de regresión:** CP-3500 a CP-3505.
+- **Evidencia rojo/verde:** 4 pruebas de API y 3 de web en rojo antes de la corrección; verde después. Ejecutado en local (1 dic).
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

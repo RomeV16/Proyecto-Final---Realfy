@@ -13,7 +13,7 @@ export function assertTransition<S extends string>(
 ): void {
   if (machine?.canTransition(from, to)) return;
   throw new BadRequestException({
-    error: 'INVALID_TRANSITION',
+    error: 'INVALID_TRANSITION', params: { from, to },
     message: `No se puede pasar de ${from} a ${to}.`,
     currentState: from,
     attemptedState: to,

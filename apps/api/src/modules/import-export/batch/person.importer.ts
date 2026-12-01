@@ -107,6 +107,10 @@ async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefin
           ? `Ya hay una persona eliminada con ese CUIT/CUIL (${response.personId}): restaurala en lugar de importarla otra vez`
           : 'Otra persona ya tiene ese CUIT/CUIL',
         'cuit',
+        {
+          kind: response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED' ? 'cuitDeleted' : 'cuitTaken',
+          personId: response?.personId ?? '',
+        },
       );
     }
     throw err;
@@ -124,6 +128,7 @@ async function assertDniFree(db: Db, ctx: ImportContext, dni: string | null | un
         'DUPLICATE_KEY',
         `Ya hay una persona eliminada con ese DNI (${response.personId}): restaurala en lugar de importarla otra vez`,
         'dni',
+        { kind: 'dniDeleted', personId: response.personId ?? '' },
       );
     }
     throw err;

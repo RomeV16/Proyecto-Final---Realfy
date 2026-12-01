@@ -71,7 +71,7 @@ export class OutboxAdminService {
     const row = await this.require(id);
     if (!RETRYABLE.includes(row.status)) {
       throw new BadRequestException({
-        error: 'MESSAGE_NOT_RETRYABLE',
+        error: 'MESSAGE_NOT_RETRYABLE', params: { status: row.status },
         message: `A ${row.status} message cannot be retried`,
         status: row.status,
       });
@@ -106,7 +106,7 @@ export class OutboxAdminService {
     const row = await this.require(id);
     if (!CANCELLABLE.includes(row.status)) {
       throw new BadRequestException({
-        error: 'MESSAGE_NOT_CANCELLABLE',
+        error: 'MESSAGE_NOT_CANCELLABLE', params: { status: row.status },
         message: `A ${row.status} message cannot be cancelled`,
         status: row.status,
       });

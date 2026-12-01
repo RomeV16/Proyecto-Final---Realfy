@@ -113,6 +113,7 @@ export function endProblem(assessment: EndAssessment, tooEarlyCode: string, what
     const { minimum, settlement } = assessment.tooEarly;
     return {
       error: tooEarlyCode,
+      params: { minimumDate: minimum },
       message: `The ${what} cannot be before ${minimum}, the start of the last issued period (settlement ${settlement.id}): void it or pick a later date`,
       minimum,
       // La liquidación que fija el mínimo: es la que hay que anular si el contrato terminó antes.

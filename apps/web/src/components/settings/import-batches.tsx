@@ -16,6 +16,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { Icon } from '@/components/ui/icon';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { useRowErrorTranslator } from '@/lib/use-error-text';
 
 interface ImportBatch {
   id: string;
@@ -31,6 +32,7 @@ interface RowError {
   code: string;
   message: string;
   field?: string;
+  params?: Record<string, unknown>;
 }
 
 interface ImportRow {
@@ -110,6 +112,7 @@ export function ImportBatchList() {
 /** Un lote: totales por entidad y el registro de sus filas, filtrable por acción. */
 export function ImportBatchDetail({ id }: { id: string }) {
   const t = useTranslations('importBatches');
+  const translateRow = useRowErrorTranslator();
   const canView = useCan('imports.manage');
   const [action, setAction] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -161,7 +164,7 @@ export function ImportBatchDetail({ id }: { id: string }) {
               <li key={i}>
                 <span className="font-mono text-xs text-red-700">{e.code}</span>
                 {e.field ? <span className="text-slate-500"> · {e.field}</span> : null}
-                <span className="block text-slate-600">{e.message}</span>
+                <span className="block whitespace-pre-line text-slate-600">{translateRow(e) ?? e.message}</span>
               </li>
             ))}
           </ul>

@@ -54,7 +54,7 @@ const rowsFor = (action?: string) => {
       externalRef: 'C-1',
       rowNumber: 2,
       action: 'Error',
-      errors: [{ code: 'REFERENCE_NOT_FOUND', field: 'tenants[0]', message: 'Person not found' }],
+      errors: [{ code: 'REFERENCE_NOT_FOUND', field: 'tenants[0]', message: 'Person not found', params: { kind: 'externalRef', ref: 'P-9' } }],
     },
   ];
   const data = action ? all.filter((r) => r.action === action) : all;
@@ -125,7 +125,9 @@ describe('ImportBatchDetail', () => {
     renderEsWithQuery(<ImportBatchDetail id="b1" />);
 
     expect((await screen.findAllByText('REFERENCE_NOT_FOUND')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Person not found').length).toBeGreaterThan(0);
+    // CP-3499: el error de la fila sale traducido, con la referencia, y no con el mensaje del servidor.
+    expect(screen.getAllByText('No se encontró la referencia «P-9».').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Person not found')).not.toBeInTheDocument();
     expect(screen.getAllByText('P-1').length).toBeGreaterThan(0);
     const summary = screen.getByRole('region', { name: 'Resumen por entidad' });
     expect(within(summary).getByText('Persona')).toBeInTheDocument();

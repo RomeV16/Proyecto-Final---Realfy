@@ -27,6 +27,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { CashService } from '../cash/cash.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { Db, PERSON_SELECT, assertOpen, findOperation, lockOperation, presentDeposit } from './sales.helpers';
+import { withParams } from '../../common/errors/error-params';
 
 const { Pendiente, Recibida, Devuelta, Retenida, Vencida } = SalesDepositStatus;
 
@@ -111,7 +112,7 @@ export class SalesDepositsService {
       const op = await findOperation(tx, opId, {});
       assertOpen(op);
       if (!STAGES[input.kind as SalesDepositKind].includes(op.status)) {
-        throw conflict('INVALID_STAGE_FOR_DEPOSIT', `A ${input.kind} cannot be recorded when the operation is ${op.status}`);
+        throw withParams(conflict('INVALID_STAGE_FOR_DEPOSIT', `A ${input.kind} cannot be recorded when the operation is ${op.status}`), { kind: input.kind, status: op.status });
       }
       await this.assertPeople(tx, [input.holderPersonId, input.payerPersonId]);
       const expiresAt =

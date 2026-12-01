@@ -38,7 +38,7 @@ export type BillWarning =
 
 export type BulkBillRowResult =
   | { index: number; status: 'created' | 'updated' | 'unchanged'; billId: string; warnings: BillWarning[] }
-  | { index: number; status: 'error'; error: { code: string; message: string } };
+  | { index: number; status: 'error'; error: { code: string; message: string; params?: unknown; detail?: unknown } };
 
 type Db = any;
 
@@ -822,12 +822,17 @@ function sameValues(existing: any, values: Record<string, any>): boolean {
   );
 }
 
-function toRowError(error: unknown): { code: string; message: string } {
+function toRowError(error: unknown): { code: string; message: string; params?: unknown; detail?: unknown } {
   const response = (error as { getResponse?: () => unknown }).getResponse?.() as
-    | { error?: string; message?: string }
+    | { error?: string; message?: string; params?: unknown; detail?: unknown }
     | undefined;
   if (response && typeof response === 'object') {
-    return { code: response.error ?? 'ERROR', message: String(response.message ?? 'Error') };
+    return {
+      code: response.error ?? 'ERROR',
+      message: String(response.message ?? 'Error'),
+      ...(response.params === undefined ? {} : { params: response.params }),
+      ...(response.detail === undefined ? {} : { detail: response.detail }),
+    };
   }
   return { code: 'ERROR', message: (error as Error).message };
 }

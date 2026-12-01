@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { formatLocalDate, formatMoneyFixed } from '@/lib/format';
 import { isPositiveAmount } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
+import { useErrorText } from '@/lib/use-error-text';
 
 /** Un mes cubierto por la corrección de un ajuste provisorio que no está al día. */
 export interface RentDifferenceMonth {
@@ -130,6 +131,7 @@ export function RentDifferences({
   readOnly?: boolean;
 }>) {
   const t = useTranslations('contracts.rentDifferences');
+  const errorText = useErrorText();
   const locale = useLocale() as NumberLocale;
   const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
   const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
@@ -203,7 +205,7 @@ export function RentDifferences({
       setFeedback(t(`${action.kind}Done`, { month: monthLabel(action.period) }));
       setAction(null);
     } catch (err) {
-      setDialogError(err instanceof ApiRequestError ? err.message : t(`${action.kind}Error`));
+      setDialogError(errorText(err, t(`${action.kind}Error`)));
     } finally {
       setBusy(false);
     }

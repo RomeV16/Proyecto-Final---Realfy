@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { useRouter } from '@/i18n/navigation';
 import { safeRedirectTarget } from '@/lib/api-client';
 import { assignLocation } from '@/lib/hard-navigation';
+import { localeToApplyAfterLogin, pathInLocale } from '@/lib/locale-preference';
+import { LanguageSwitcher } from '@/components/layout/language-switcher';
 import { PortalLoginRequestSchema } from '@realfy/shared';
 import { usePortalAuth } from '@/lib/portal-auth-context';
 import { PortalApiRequestError } from '@/lib/portal-api-client';
@@ -36,14 +38,16 @@ export default function PortalLoginPage() {
 
     setLoading(true);
     try {
-      await login(email, password);
+      const person = await login(email, password);
+      const savedLocale = localeToApplyAfterLogin(person);
       // Si llegó desde una pantalla del portal, vuelve a ella.
       const back = safeRedirectTarget(window.location.search);
       if (back) {
-        assignLocation(back);
+        assignLocation(savedLocale ? pathInLocale(back, savedLocale) : back);
         return;
       }
-      router.push('/portal');
+      if (savedLocale) router.push('/portal', { locale: savedLocale });
+      else router.push('/portal');
     } catch (err) {
       if (err instanceof PortalApiRequestError) {
         setError(t('portal.auth.login.error'));
@@ -58,6 +62,9 @@ export default function PortalLoginPage() {
   return (
     <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] p-4">
       <div className="w-full max-w-sm">
+        <div className="mb-4 flex justify-end">
+          <LanguageSwitcher />
+        </div>
         <div className="text-center mb-8">
           <div aria-hidden="true" className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand-500 text-white font-display italic text-2xl mb-5">
             R
@@ -85,7 +92,7 @@ export default function PortalLoginPage() {
             label={t('portal.auth.login.email')}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nombre@email.com"
+            placeholder={t('placeholders.email')}
             autoComplete="email"
             autoFocus
           />

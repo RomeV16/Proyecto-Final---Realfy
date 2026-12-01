@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useState, useEffect, useCallback } from 'react';
 import { CommissionType } from '@realfy/shared';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -36,6 +37,7 @@ interface CommissionConfigProps {
 
 export function CommissionConfig({ contractId }: CommissionConfigProps) {
   const t = useTranslations('commissions');
+  const errorText = useErrorText();
   const tAll = useTranslations();
   const locale = useLocale() as NumberLocale;
   const confirm = useConfirm();
@@ -124,7 +126,7 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
       setExisting(data);
       setFeedback({ type: 'success', message: t('saveSuccess') });
     } catch (err) {
-      setFeedback({ type: 'error', message: err instanceof ApiRequestError ? err.message : t('saveError') });
+      setFeedback({ type: 'error', message: errorText(err, t('saveError')) });
     } finally {
       setSaving(false);
     }
@@ -145,7 +147,7 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
       setNotes('');
       setFeedback({ type: 'success', message: t('deleteSuccess') });
     } catch (err) {
-      setFeedback({ type: 'error', message: err instanceof ApiRequestError ? err.message : t('deleteError') });
+      setFeedback({ type: 'error', message: errorText(err, t('deleteError')) });
     } finally {
       setDeleting(false);
     }

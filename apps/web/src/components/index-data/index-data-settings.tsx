@@ -30,6 +30,7 @@ import {
 import { IndexValueDialog, type IndexValueDraft } from './index-value-dialog';
 import { BulkPasteDialog } from './bulk-paste-dialog';
 import { useCan } from '@/lib/permissions';
+import { useErrorText } from '@/lib/use-error-text';
 
 const PAGE_SIZE = 24;
 const DAY_MS = 86_400_000;
@@ -59,6 +60,7 @@ function isStale(row: IndexDataRow, now = new Date()): boolean {
 /** Pantalla de índices: últimos valores, historial y carga manual. */
 export function IndexDataSettings() {
   const t = useTranslations('indexData');
+  const errorText = useErrorText();
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const reduceMotion = useReducedMotion();
@@ -84,10 +86,10 @@ export function IndexDataSettings() {
       setLatest(data);
       setLatestError('');
     } catch (err) {
-      setLatestError(err instanceof ApiRequestError ? err.message : t('loadError'));
+      setLatestError(errorText(err, t('loadError')));
       setLatest((prev) => prev ?? []);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -99,12 +101,12 @@ export function IndexDataSettings() {
       });
       setHistory(await apiClient<IndexDataPage>(`/index-data?${params.toString()}`));
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('loadError'));
+      toast.error(errorText(err, t('loadError')));
       setHistory({ items: [], total: 0, page, limit: PAGE_SIZE, totalPages: 0 });
     } finally {
       setHistoryLoading(false);
     }
-  }, [selected, page, t]);
+  }, [selected, page, t, errorText]);
 
   useEffect(() => {
     if (canView) loadLatest();
@@ -136,7 +138,7 @@ export function IndexDataSettings() {
       toast.success(t('refreshCount', { count: res.total }));
       await Promise.all([loadLatest(), loadHistory()]);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('refreshError'));
+      toast.error(errorText(err, t('refreshError')));
     } finally {
       setRefreshing(false);
     }
@@ -151,7 +153,7 @@ export function IndexDataSettings() {
       setToDelete(null);
       await Promise.all([loadLatest(), loadHistory()]);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('delete.error'));
+      toast.error(errorText(err, t('delete.error')));
     } finally {
       setDeleting(false);
     }

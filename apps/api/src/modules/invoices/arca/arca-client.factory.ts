@@ -91,7 +91,7 @@ export class ArcaClientFactory {
     // El pedido se armó para un ambiente: si el cliente que corresponde ahora es de otro, no se manda a ningún lado.
     if (expectedEnvironment && expectedEnvironment !== environment) {
       throw new ConflictException({
-        error: 'ENVIRONMENT_CHANGED',
+        error: 'ENVIRONMENT_CHANGED', params: { expected: expectedEnvironment, current: environment },
         message: `The request is for the ${expectedEnvironment} environment but the billing environment is now ${environment}`,
       });
     }

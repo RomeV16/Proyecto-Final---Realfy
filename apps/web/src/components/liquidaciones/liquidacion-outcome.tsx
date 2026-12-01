@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { LegacyReviewNotice } from '@/components/contracts/legacy-review-notice';
 import type { BulkAction, BulkResult, GenerationSummary } from './liquidacion-bulk';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 type Tone = 'success' | 'danger' | 'warning';
 
@@ -82,9 +83,9 @@ export function BulkOutcome({
   onDismiss: () => void;
 }) {
   const t = useTranslations('liquidaciones.outcome');
-  const tCodes = useTranslations('errors.codes');
+  const translateCode = useApiErrorTranslator();
   // El motivo en el idioma de la pantalla si el código tiene traducción; si no, el de la API.
-  const reasonOf = (f: { error: string; message: string }) => (tCodes.has(f.error) ? tCodes(f.error) : f.message);
+  const reasonOf = (f: { error: string; message: string }) => (translateCode(f.error, f as unknown as Record<string, unknown>) ?? f.message);
   const failures = result.failures ?? [];
   return (
     <Panel tone={failures.length === 0 ? 'success' : result.processed > 0 ? 'warning' : 'danger'} onDismiss={onDismiss}>

@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   HttpCode,
   HttpStatus,
@@ -15,6 +16,8 @@ import { Public } from '../../common/auth/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
 import { IsEmail, IsString, MinLength } from 'class-validator';
+import { SetLocaleSchema } from '@realfy/shared';
+import { parseOrThrow } from '../../common/validation/zod';
 import { Transform } from 'class-transformer';
 import { trimmed } from '../../common/auth/trim-transform';
 
@@ -167,6 +170,15 @@ export class AuthController {
   async me(@Req() req: Request) {
     const user = req.user as { userId: string };
     return this.authService.me(user.userId);
+  }
+
+  /** Guarda el idioma de la interfaz de la cuenta; la web lo aplica en cualquier dispositivo al ingresar. */
+  @Patch('locale')
+  @HttpCode(HttpStatus.OK)
+  async setLocale(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const user = req.user as { userId: string };
+    const { locale } = parseOrThrow(SetLocaleSchema, body, 'Invalid locale');
+    return this.authService.setLocale(user.userId, locale);
   }
 
   @Post('logout')

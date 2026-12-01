@@ -31,6 +31,7 @@ import type { LessorChargePosting } from './lessor-charges';
 import { enqueueCreditNotes } from '../invoices/lessor-invoice-queue';
 import { PROPERTY_LABEL } from './owner-ledger.service';
 import { OwnerStatementPdfService } from './owner-statement-pdf.service';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -295,7 +296,7 @@ export class OwnerStatementsService {
         await this.lock(tx, tenantId, id);
         const statement = await this.requireStatement(tx, id);
         if (statement.status !== OwnerStatementStatus.Borrador) {
-          throw conflict('STATEMENT_NOT_DRAFT', `The statement is ${statement.status}`);
+          throw withParams(conflict('STATEMENT_NOT_DRAFT', `The statement is ${statement.status}`), { status: statement.status });
         }
         const last = (await this.lastIssuedByKey(tx, { personId: statement.personId })).get(
           keyOf(statement.personId, statement.currency),

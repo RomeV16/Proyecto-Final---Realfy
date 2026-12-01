@@ -89,14 +89,14 @@ describe('RentDifferences', () => {
 
   it('CP-2411 — si la API lo rechaza, el motivo queda en el diálogo', async () => {
     serve([report([WAITING])], () => {
-      throw new ApiRequestError(409, 'NOTHING_TO_SETTLE', 'El mes 2026-11 no tiene una diferencia de alquiler pendiente.');
+      throw new ApiRequestError(409, 'NOTHING_TO_SETTLE', 'El mes 2026-11 no tiene una diferencia de alquiler pendiente.', { params: { period: '2026-11', reason: 'none' } });
     });
     const user = userEvent.setup();
     renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
     await user.click(await screen.findByRole('button', { name: 'Dar por saldada' }));
     await user.type(screen.getByLabelText('Motivo'), 'Motivo de prueba');
     await user.click(screen.getAllByRole('button', { name: 'Dar por saldada' }).at(-1)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('El mes 2026-11 no tiene una diferencia de alquiler pendiente.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('El mes de noviembre de 2026 no tiene una diferencia de alquiler pendiente.');
     expect(screen.getByLabelText('Motivo')).toHaveValue('Motivo de prueba');
   });
 

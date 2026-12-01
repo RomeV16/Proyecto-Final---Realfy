@@ -209,6 +209,27 @@ describe('AuthProvider', () => {
       expect(apiClient).toHaveBeenCalledTimes(2);
     });
 
+    it('CP-3506 — si el idioma guardado cambió desde otro dispositivo pasa a él una sola vez, con ruta y consulta', async () => {
+      setStoredUser({ ...ana, locale: 'es' });
+      apiClient.mockResolvedValue({ ...ana, locale: 'en' });
+      mount();
+      await waitFor(() => expect(replaceLocation).toHaveBeenCalledWith('/en/pagos?estado=pendiente'));
+      expect(replaceLocation).toHaveBeenCalledTimes(1);
+      expect(getStoredUser()).toMatchObject({ locale: 'en', roles: ['Admin'] });
+      // El siguiente refresco ya trae el mismo idioma: no navega otra vez.
+      act(() => void window.dispatchEvent(new CustomEvent(STAFF_FORBIDDEN_EVENT)));
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(2));
+      expect(replaceLocation).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-3506 — con el mismo idioma guardado no navega', async () => {
+      setStoredUser({ ...ana, locale: 'es' });
+      apiClient.mockResolvedValue({ ...ana, locale: 'es' });
+      mount();
+      await waitFor(() => expect(apiClient).toHaveBeenCalledTimes(1));
+      expect(replaceLocation).not.toHaveBeenCalled();
+    });
+
     it('CP-3535 — una respuesta fallida o con otra forma no cambia el usuario', async () => {
       setStoredUser(ana);
       apiClient.mockRejectedValueOnce(new Error('sin red'));

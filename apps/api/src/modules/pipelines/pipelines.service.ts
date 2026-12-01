@@ -52,7 +52,7 @@ async function withDeletedLeadCounts(client: any, pipelines: any[]) {
 
 function stageHasLeads(count: number) {
   return new ConflictException({
-    error: 'STAGE_HAS_LEADS',
+    error: 'STAGE_HAS_LEADS', params: { count },
     message: `La etapa tiene ${interesados(count)}: indicá a qué etapa moverlos.`,
     count,
   });
@@ -67,7 +67,7 @@ function targetStageNotFound() {
 
 function pipelineHasLeads(count: number) {
   return new ConflictException({
-    error: 'PIPELINE_HAS_LEADS',
+    error: 'PIPELINE_HAS_LEADS', params: { count },
     message: `El embudo tiene ${interesados(count)} sin eliminar y no se puede eliminar mientras los tenga. Podés desactivarlo.`,
     count,
   });
@@ -204,7 +204,7 @@ export class PipelinesService {
     } catch (err: any) {
       if (err?.code === 'P2002') {
         throw new ConflictException({
-          error: 'PIPELINE_TYPE_EXISTS',
+          error: 'PIPELINE_TYPE_EXISTS', params: { type: validated.type },
           message: `A pipeline of type ${validated.type} already exists for this tenant`,
         });
       }

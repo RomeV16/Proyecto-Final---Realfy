@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { formatDate } from '@/lib/format';
 import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
 import { roleLabels } from '@/lib/user-roles';
+import { useErrorText } from '@/lib/use-error-text';
 
 interface CategoryOption {
   id: string;
@@ -54,6 +55,7 @@ function previewOf(file: File): string | null {
 
 export default function NewTicketPage() {
   const t = useTranslations('tickets');
+  const errorText = useErrorText();
   const tRoles = useTranslations('users.roles');
   const tContract = useTranslations('contracts.statuses');
   const locale = useLocale();
@@ -220,8 +222,7 @@ export default function NewTicketPage() {
         body: JSON.stringify(payload),
       });
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('form.error'));
+      setError(errorText(err, t('form.error')));
       setSubmitting(false);
       return;
     }

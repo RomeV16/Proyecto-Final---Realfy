@@ -145,7 +145,7 @@ export class DocumentMessagesService {
 
 function noRecipient(kind: string): BadRequestException {
   return new BadRequestException({
-    error: 'NO_RECIPIENT',
+    error: 'NO_RECIPIENT', params: { kind },
     message: `The ${kind} has no person to send it to`,
   });
 }

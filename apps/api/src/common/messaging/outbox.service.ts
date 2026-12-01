@@ -58,7 +58,7 @@ export class OutboxService {
     const template = MESSAGE_TEMPLATES[input.templateKey];
     if (!template?.channels.includes(input.channel)) {
       throw new BadRequestException({
-        error: 'MESSAGE_CHANNEL_NOT_SUPPORTED',
+        error: 'MESSAGE_CHANNEL_NOT_SUPPORTED', params: { template: input.templateKey, channel: input.channel },
         message: `Template ${input.templateKey} cannot be sent by ${input.channel}`,
         templateKey: input.templateKey,
         channel: input.channel,
@@ -147,7 +147,7 @@ export class OutboxService {
     const address = normalizeAddress(input.channel, raw);
     if (!address) {
       throw new BadRequestException({
-        error: 'NO_CONTACT_ADDRESS',
+        error: 'NO_CONTACT_ADDRESS', params: { channel: input.channel === MessageChannel.Email ? 'address' : 'phone' },
         message:
           input.channel === MessageChannel.Email
             ? 'The recipient has no valid email address'

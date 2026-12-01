@@ -371,6 +371,8 @@ describe('Contract Templates (e2e)', () => {
         .expect(400);
 
       expect(res.body.error).toBe('TEMPLATE_NAME_EXISTS');
+      // CP-3498: el nombre viaja aparte en `params`.
+      expect(res.body.params).toEqual({ name: 'Duplicate' });
     });
 
     it('Same name in different tenants is allowed', async () => {

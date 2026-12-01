@@ -61,7 +61,7 @@ export async function claimSlugOrConflict(db: SlugDb, tenantId: string, slug: st
 
 export function slugTaken(slug: string): ConflictException {
   return new ConflictException({
-    error: 'SLUG_ALREADY_TAKEN',
+    error: 'SLUG_ALREADY_TAKEN', params: { slug },
     message: `Slug "${slug}" is already in use`,
   });
 }

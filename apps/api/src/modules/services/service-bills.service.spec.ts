@@ -1,3 +1,5 @@
+import { ConflictException } from '@nestjs/common';
+import { withDetail, withParams } from '../../common/errors/error-params';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -220,6 +222,19 @@ describe('ServiceBillsService.bulk', () => {
       'VALIDATION_ERROR',
       'SERVICE_NOT_FOUND',
     ]);
+  });
+
+  it('CP-3502 — el error de una fila conserva los datos (`params`) y el texto de un tercero (`detail`) del error original', async () => {
+    const { service } = build();
+    jest.spyOn(service as any, 'upsertRow').mockRejectedValue(
+      withDetail(withParams(new ConflictException({ error: 'X_ERROR', message: 'm' }), { period: '2026-11' }), 'motivo'),
+    );
+    const res = await service.bulk([row()]);
+    expect(res.results[0]).toEqual({
+      index: 0,
+      status: 'error',
+      error: { code: 'X_ERROR', message: 'm', params: { period: '2026-11' }, detail: 'motivo' },
+    });
   });
 
   it('rechaza lo que no es un arreglo y las planillas vacías o demasiado grandes', async () => {

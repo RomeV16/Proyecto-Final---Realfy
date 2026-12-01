@@ -23,6 +23,7 @@ import { getLessorsAt, lessorsDateFor } from '../contracts/contract-parties';
 import { CashService } from './cash.service';
 import { postCompensation } from '../owner-accounts/ledger-posting';
 import { auditJson, badRequest, conflict, dayStart, notFound, rethrowSettlement } from './cash.errors';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -185,7 +186,7 @@ export class CompensationsService {
     const balance = (await this.cash.balances(tx, [custody.id])).get(custody.id) ?? new Decimal(0);
     const amount = new Decimal(compensation.amount.toString());
     if (amount.gt(balance)) {
-      throw conflict('CUSTODY_INSUFFICIENT', `Only ${balance.toFixed(2)} ${payment.currency} are in custody`);
+      throw withParams(conflict('CUSTODY_INSUFFICIENT', `Only ${balance.toFixed(2)} ${payment.currency} are in custody`), { balanceMoney: balance.toFixed(2), currency: payment.currency });
     }
     const target = await this.cash.resolveAgencyAccount(tx, tenantId, {
       accountId: ctx.toAccountId,

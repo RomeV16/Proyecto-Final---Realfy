@@ -76,6 +76,7 @@ function SettingsCard({ entry }: { entry: SettingsEntry }) {
 
 export default function ConfiguracionPage() {
   const t = useTranslations('configuracion');
+  const tRoot = useTranslations();
   const tPipeline = useTranslations('pipeline');
   const tFiscal = useTranslations('invoices.fiscal');
   const tScoring = useTranslations('scoring');
@@ -481,7 +482,7 @@ export default function ConfiguracionPage() {
               label={t('microsite.slug')}
               value={slug}
               maxLength={60}
-              placeholder="mi-inmobiliaria"
+              placeholder={tRoot('placeholders.agencySlug')}
               hint={t('microsite.slugHint')}
               onChange={(e) => {
                 setSlug(e.target.value.toLowerCase());

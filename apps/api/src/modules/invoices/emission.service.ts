@@ -703,7 +703,7 @@ export class EmissionService {
     const unresolved = await this.attempts.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } });
     if (unresolved > 0) {
       throw new ConflictException({
-        error: 'EMISSION_IN_PROGRESS',
+        error: 'EMISSION_IN_PROGRESS', params: { reason: 'series' },
         message:
           'Another voucher of this series is being emitted or is waiting for ARCA: retry in a moment. ' +
           'If it does not clear, an administrator can see the unresolved attempts in the fiscal settings',
@@ -719,7 +719,7 @@ export class EmissionService {
     );
     if (remote !== local) {
       throw new ConflictException({
-        error: 'ARCA_DESYNC',
+        error: 'ARCA_DESYNC', params: { remote, local },
         message:
           remote > local
             ? `ARCA already authorized up to number ${remote} on this point of sale but the system only has up to ${local}: ` +
@@ -859,7 +859,7 @@ export class EmissionService {
     }
     if (lastDay && cbteFch < lastDay) {
       throw new BadRequestException({
-        error: 'CBTE_DATE_BEFORE_LAST',
+        error: 'CBTE_DATE_BEFORE_LAST', params: { voucherDate: cbteFch, lastDate: lastDay },
         message: `The voucher date ${cbteFch} is earlier than the date of the last voucher of this series (${lastDay}): ARCA does not accept it. Use a date on or after ${lastDay}`,
         lastDate: lastDay,
       });
@@ -1416,7 +1416,7 @@ export class EmissionService {
     const local = await this.localLast(series);
     const remote = await this.arca.getLastVoucher(series.tenantId, series.issuerId, series.puntoDeVenta, series.cbteTipo, series.environment);
     if (remote < local) {
-      throw new ConflictException({ error: 'ARCA_DESYNC', message: `ARCA reports number ${remote} but the system has up to ${local}`, arcaLast: remote, systemLast: local });
+      throw new ConflictException({ error: 'ARCA_DESYNC', params: { remote, local }, message: `ARCA reports number ${remote} but the system has up to ${local}`, arcaLast: remote, systemLast: local });
     }
     let recovered = 0;
     let external = 0;
@@ -1427,7 +1427,7 @@ export class EmissionService {
       // Por tandas: un pedido no se alarga más de un tiempo razonable; lo que queda se hace en la pasada siguiente.
       if (Date.now() - startedAt > SYNC_BUDGET_MS) break;
       const found = await this.arca.getVoucher(series.tenantId, series.issuerId, series.puntoDeVenta, series.cbteTipo, numero, series.environment);
-      if (!found) throw new ConflictException({ error: 'ARCA_NUMBER_MISSING', message: `ARCA has no voucher number ${numero} below its last one: it cannot be synced automatically` });
+      if (!found) throw new ConflictException({ error: 'ARCA_NUMBER_MISSING', params: { number: numero }, message: `ARCA has no voucher number ${numero} below its last one: it cannot be synced automatically` });
       let legacyOwn = await this.findLegacyAttemptFor(series, found);
       if (legacyOwn && (await this.legacyDoubt(legacyOwn, found))) legacyOwn = null;
       if (legacyOwn) {

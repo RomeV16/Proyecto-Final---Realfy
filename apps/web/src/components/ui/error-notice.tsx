@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ApiRequestError } from '@/lib/api-client';
+import { translateApiError, type ErrorsTranslator } from '@/lib/error-text';
 import { cn } from '@/lib/cn';
 import { Icon } from './icon';
 import { Link } from '@/i18n/navigation';
@@ -30,19 +31,14 @@ interface ErrorNoticeProps {
  */
 export function ErrorNotice({ error, fallback, onRetry, className }: ErrorNoticeProps) {
   const t = useTranslations('errors');
+  const locale = useLocale();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const api = error instanceof ApiRequestError ? error : null;
-  // Los valores que el error trae en `params` completan el texto traducido (por ejemplo, cuántos locadores).
-  const rawParams = api?.details?.params;
-  const params =
-    rawParams && typeof rawParams === 'object'
-      ? (rawParams as Record<string, string | number>)
-      : undefined;
-  const localized = api?.errorCode && t.has(`codes.${api.errorCode}`) ? t(`codes.${api.errorCode}`, params) : null;
+  const localized = api ? translateApiError(t as unknown as ErrorsTranslator, locale, api.errorCode, api.body) : null;
   const base = localized ?? (error instanceof Error ? error.message : typeof error === 'string' ? error : '');
   const text = (api ? base : fallback || base) || t('generic');
   const correlationId = api?.correlationId;
@@ -72,7 +68,7 @@ export function ErrorNotice({ error, fallback, onRetry, className }: ErrorNotice
     >
       <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
-        <p>{text}</p>
+        <p className="whitespace-pre-line">{text}</p>
         {api?.errorCode && UNRESOLVED_EMISSION_CODES.has(api.errorCode) && (
           <Link href="/configuracion/fiscal" className="inline-block text-xs font-medium underline underline-offset-2">
             {t('unresolvedEmissions')}

@@ -99,6 +99,23 @@ describe('ingreso', () => {
     expect(await screen.findByRole('alert')).not.toHaveTextContent('Credenciales inválidas');
   });
 
+  it('CP-3482 — con un idioma guardado distinto del de la pantalla, lleva al panel en ese idioma', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ user: { ...ana, locale: 'en' } }), { status: 200 }));
+    renderEs(<LoginPage />);
+    await signIn();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard', { locale: 'en' }));
+    expect(document.cookie).toContain('NEXT_LOCALE=en');
+    expect(JSON.parse(localStorage.getItem('user')!).locale).toBe('en');
+  });
+
+  it('CP-3482 — con un idioma guardado y una pantalla de origen, vuelve a ella en el idioma guardado', async () => {
+    window.history.replaceState(null, '', '/es/auth/login?redirect=%2Fes%2Fpagos');
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ user: { ...ana, locale: 'en' } }), { status: 200 }));
+    renderEs(<LoginPage />);
+    await signIn();
+    await waitFor(() => expect(assignLocation).toHaveBeenCalledWith('/en/pagos'));
+  });
+
   it('valida el correo antes de llamar a la API', async () => {
     renderEs(<LoginPage />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Ingresar' }));

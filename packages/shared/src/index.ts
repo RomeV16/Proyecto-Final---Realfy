@@ -936,6 +936,10 @@ export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
 }
+export { UI_LOCALES, DEFAULT_UI_LOCALE, isUiLocale, SetLocaleSchema } from './schemas/locale';
+export type { UiLocale, SetLocaleInput } from './schemas/locale';
+import type { UiLocale } from './schemas/locale';
+
 /** El usuario del personal como lo devuelven el ingreso, el registro y `GET /auth/me`. */
 export interface SessionUser {
   id: string;
@@ -947,6 +951,8 @@ export interface SessionUser {
   /** Todos los roles: los permisos son la unión. */
   roles: string[];
   tenantId: string;
+  /** Idioma guardado de la cuenta. */
+  locale?: UiLocale;
 }
 
 export interface AuthResponse {
@@ -1136,7 +1142,7 @@ export type PortalLoginRequestInput = z.infer<typeof _PortalLoginRequestSchema>;
 export type PortalSetPasswordInput = z.infer<typeof _PortalSetPasswordRequestSchema>;
 export type PortalRefreshTokenRequestInput = z.infer<typeof _PortalRefreshTokenRequestSchema>;
 export interface PortalAuthResponse {
-  person: { id: string; email: string; firstName: string; lastName: string; tenantId: string };
+  person: { id: string; email: string; firstName: string; lastName: string; tenantId: string; locale?: UiLocale };
   tokens: AuthTokens;
 }
 

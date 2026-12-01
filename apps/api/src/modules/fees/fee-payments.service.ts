@@ -26,6 +26,7 @@ import { writeEntries } from '../owner-accounts/ledger-posting';
 import { FeesService } from './fees.service';
 import { PERSON_SELECT } from './fees.helpers';
 import { installmentLabel } from './fee-labels';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -229,7 +230,7 @@ export class FeePaymentsService {
       const account = await this.cash.findAccount(tx, input.accountId);
       this.cash.assertOperational(account);
       if (account.currency !== commission.currency) {
-        throw badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the commission in ${commission.currency}`);
+        throw withParams(badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the commission in ${commission.currency}`), { accountCurrency: account.currency, movementCurrency: commission.currency });
       }
       const label = `Comisión por ${installmentLabel({ kind: commission.fee.kind, installments: 1 }, 1).toLowerCase()}`;
       const movement = await this.cash.recordMovement(tx, {

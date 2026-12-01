@@ -607,7 +607,7 @@ export class ContractAdjustmentService {
       case AdjustmentType.Custom:
         if (!customPct) {
           throw new BadRequestException({
-            error: 'MISSING_ADJUSTMENT_PCT',
+            error: 'MISSING_ADJUSTMENT_PCT', params: { type: adjustmentType },
             message: `Contract has no customAdjustmentPct set for ${adjustmentType} type`,
           });
         }
@@ -786,7 +786,7 @@ export class ContractAdjustmentService {
       const freshSchedule = await tx.adjustmentSchedule.findUnique({ where: { id: schedule.id }, select: { status: true } });
       if (!freshSchedule || freshSchedule.status !== ScheduleStatus.Pending) {
         throw new ConflictException({
-          error: 'SCHEDULE_NOT_PENDING',
+          error: 'SCHEDULE_NOT_PENDING', params: { status: freshSchedule?.status ?? 'gone' },
           message: `The schedule entry is ${freshSchedule?.status ?? 'gone'}: it is not applied`,
         });
       }

@@ -140,7 +140,7 @@ describe('SendDocument', () => {
   it('el error de la API se explica con el texto del código', async () => {
     mockApi({
       send: () => {
-        throw new ApiRequestError(422, 'NO_CONTACT_ADDRESS', 'sin dirección');
+        throw new ApiRequestError(422, 'NO_CONTACT_ADDRESS', 'sin dirección', { params: { channel: 'address' } });
       },
     });
     const user = userEvent.setup();
@@ -148,7 +148,7 @@ describe('SendDocument', () => {
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     await user.click(dialog().getByRole('button', { name: 'Enviar por correo' }));
     expect(await dialog().findByRole('alert')).toHaveTextContent(
-      'La persona no tiene cargado un correo o un celular para ese canal: completalo en su ficha.',
+      'La persona no tiene un correo válido cargado: completalo en su ficha.',
     );
     expect(toastSuccess).not.toHaveBeenCalled();
   });

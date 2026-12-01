@@ -86,6 +86,19 @@ Una excepción HTTP de otro estado que no trae código de dominio (un 429 del
 límite de peticiones, por ejemplo) sale con `statusCode`, `message` y
 `timestamp`, sin `error` ni `errorCode`.
 
+**Datos variables y texto de terceros.** El `message` es texto para los registros: la pantalla muestra la traducción
+del código (`errors.codes.<código>` en `es.json` y `en.json`). Cuando el mensaje se arma con datos (un mes, un
+importe, una lista de documentos, un estado), la respuesta los trae también en `params`, un objeto de valores simples
+o listas de textos, y la traducción los interpola (`{period}`, `{count}`). El formato lo decide el sufijo del nombre
+(sin distinguir mayúsculas): `…money` (con `currency` al lado), `…date` (`AAAA-MM-DD`), `…period` (`AAAA-MM`),
+`…pct` y `…number`; `count` y los demás van tal cual. Cuando el motivo es texto libre de un tercero (lo que informa ARCA
+al rechazar un comprobante, el error de la fuente de un índice, el de una plantilla), viaja en `detail` y la pantalla lo
+muestra tal cual, debajo del texto traducido. Se agregan con `withParams` y `withDetail`
+(`apps/api/src/common/errors/error-params.ts`). Si una respuesta no trae los datos que pide la traducción, la
+pantalla usa el texto de `errors.codesFallback.<código>` (cuando el mismo código se lanza en otro lugar sin datos) o
+el `message` del servidor. Los errores por fila de una importación por lote (`GET /import/batches/:id/rows`, campo `errors`) llevan además `params` con la situación (`kind`) y sus datos; la pantalla los traduce por código (`errors.rowCodes`). Una prueba (`apps/web/src/i18n/error-params.test.ts`) recorre el código de la API y falla si
+un lugar que lanza un código con huecos no manda sus datos.
+
 Cuando un servicio lanza su propio código de dominio (`EMAIL_EXISTS`,
 `INVITATION_EXPIRED`, `S3_UPLOAD_FAILED` y otros, siempre en mayúsculas con guion
 bajo), el filtro lo respeta en lugar de reemplazarlo por el genérico del estado
@@ -197,6 +210,7 @@ las condiciones previas del ADR-0024.
 | POST | `/auth/login` | Inicia sesión y emite el par de tokens. El correo no distingue mayúsculas ni espacios al inicio o al final. `user` trae `roles` (en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte, Marketing, Lectura) y el rol principal en `role` (el primero de esa lista). | Público, 5/min |
 | GET | `/auth/me` | El usuario de la sesión con sus roles vigentes: `{ id, email, firstName, lastName, roles, role, tenantId }`. Un cambio de roles se ve acá desde el pedido siguiente, sin volver a iniciar sesión. | Autenticado |
 | POST | `/auth/refresh` | Rota el token de refresco y emite uno nuevo de acceso. | Público |
+| PATCH | `/auth/locale` | Guarda el idioma de la interfaz de la cuenta: `{ "locale": "es" o "en" }`; otro valor responde 400 `VALIDATION_ERROR`. El ingreso devuelve `user.locale` y la web lleva a la persona a ese idioma desde cualquier dispositivo. El inglés es solo de la interfaz y de los mensajes de error: los PDF, las planillas y las notificaciones se emiten en español. | Autenticado |
 | POST | `/auth/logout` | Invalida el token de refresco de la sesión. | Autenticado |
 | POST | `/auth/change-password` | Cambia la contraseña propia. Pide `currentPassword` y `newPassword` (8 a 128 caracteres) y cierra las demás sesiones: la actual, identificada por su cookie de refresco, sigue abierta. Responde 204; con la actual equivocada, 400 `INVALID_CURRENT_PASSWORD`. | Autenticado, 5/min |
 | POST | `/auth/password-reset/request` | Pide instrucciones por correo (`email`). Responde siempre 202 con el mismo cuerpo, exista o no la cuenta; si el servicio de correo no está configurado no envía nada. | Público, 5/min |
@@ -1355,6 +1369,7 @@ delimitado por la persona a la que pertenece el token.
 | POST | `/portal/auth/login` | Ingreso del inquilino. El correo no distingue mayúsculas ni espacios al inicio o al final. Responde `{ person, tokens: { accessToken, refreshToken } }`. | Público, 5/min |
 | POST | `/portal/auth/refresh` | Rota el token de refresco del portal. Responde `{ accessToken, refreshToken }`, sin el envoltorio `tokens` del ingreso. Un token recién rotado (dos pestañas que refrescan a la vez) tiene unos segundos de gracia y recibe el mismo par nuevo; uno revocado en bloque (contraseña nueva o definida con una invitación, baja de la persona, acceso desactivado, salida o reutilización) quedó vencido en ese momento y responde 401 `TOKEN_REVOKED` sin recibir ni cortar la sesión nueva. 401 si el token ya se usó fuera de la gracia (y revoca todos los de la persona), venció, o si la credencial se dio de baja o la persona está eliminada. El refresco del equipo no tiene gracia: un token ya rotado revoca todos los de la persona. Tiene su propio límite: 20 por minuto. | Público, 20/min |
 | POST | `/portal/auth/set-password` | Define la contraseña a partir del token de invitación. Bloquea primero a la persona (dos aceptaciones a la vez se turnan). En la misma transacción vencen las demás invitaciones pendientes de la persona y se revocan y vencen sus sesiones anteriores del portal. Una invitación usada responde 400 `INVITATION_ALREADY_ACCEPTED` y una vencida (también por haberse emitido o aceptado otra) 400 `INVITATION_EXPIRED`. El portal no tiene enlace de restablecer contraseña: se vuelve a invitar. | Público, 5/min |
+| PATCH | `/portal/auth/locale` | Guarda el idioma de la interfaz del acceso del inquilino (`{ "locale": "es" o "en" }`); el ingreso del portal devuelve `person.locale`. | Sesión del portal |
 | POST | `/portal/auth/logout` | Cierra la sesión. | Sesión del portal |
 | GET | `/portal/contract` | Contratos del inquilino, sin los que están en borrador. Un contrato cerrado (por ejemplo, con la entrega registrada) se sigue viendo mientras tenga liquidaciones sin pagar (`Enviada`, `Vencida`) o emitidas en los últimos 60 días, para ver y pagar el último mes; después deja de verse. Lista cerrada de campos: no devuelve notas, depósito ni comisión. | Sesión del portal |
 | GET | `/portal/liquidaciones` | Las liquidaciones emitidas de esos contratos (los mismos que ve `/portal/contract`) (`Enviada`, `Vencida`, `Pagada`, y las `Anulada` que ya se habían enviado, para que vea que no valen); nunca `Borrador`, `Revision` ni `Aprobada`. Cada ítem trae solo `id`, `period`, `status`, `dueDate`, `total`, `currency`, `sentAt`, `paidAt` y `contract { id, property { id, title, street, number, city } }`: sin notas internas, enlace al PDF, número de recibo ni renglones. | Sesión del portal |

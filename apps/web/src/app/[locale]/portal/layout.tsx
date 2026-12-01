@@ -7,6 +7,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PortalAuthProvider, usePortalAuth } from '@/lib/portal-auth-context';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { cn } from '@/lib/cn';
+import { LanguageSwitcher } from '@/components/layout/language-switcher';
+import { portalApiClient } from '@/lib/portal-api-client';
 
 function makeQueryClient() {
   return new QueryClient({
@@ -34,6 +36,14 @@ function PortalHeader() {
         )}
       </div>
 
+      <div className="flex shrink-0 items-center gap-2">
+      <LanguageSwitcher
+        onSave={
+          person
+            ? (locale) => portalApiClient('/portal/auth/locale', { method: 'PATCH', body: JSON.stringify({ locale }) })
+            : undefined
+        }
+      />
       {person && (
         <button
           type="button"
@@ -45,6 +55,7 @@ function PortalHeader() {
           <span className="sr-only sm:hidden">{t('portal.nav.logout')}</span>
         </button>
       )}
+      </div>
     </div>
   );
 }

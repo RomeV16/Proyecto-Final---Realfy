@@ -565,7 +565,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
         'startDate',
         'status',
       ]);
-      expect(Object.keys(login.body.person).sort()).toEqual(['email', 'firstName', 'id', 'lastName', 'tenantId']);
+      expect(Object.keys(login.body.person).sort()).toEqual(['email', 'firstName', 'id', 'lastName', 'locale', 'tenantId']);
     });
 
     it('CP-1663: un contrato en borrador no se muestra al inquilino', async () => {

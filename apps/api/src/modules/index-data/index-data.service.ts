@@ -168,7 +168,7 @@ export class IndexDataService {
   private assertReasonableValue(validated: { indexType: string; period: string; value: string }): void {
     if (!indexValueOutOfRange(validated.indexType, validated.value)) return;
     throw new BadRequestException({
-      error: 'INDEX_VALUE_OUT_OF_RANGE',
+      error: 'INDEX_VALUE_OUT_OF_RANGE', params: { value: validated.value, indexType: validated.indexType, min: INDEX_VARIATION_MIN, max: INDEX_VARIATION_MAX },
       message:
         `El valor ${validated.value} no es razonable para ${validated.indexType}: se espera la variación mensual en %, ` +
         `por ejemplo 2,7 (entre ${INDEX_VARIATION_MIN} y ${INDEX_VARIATION_MAX}); no el nivel del índice.`,
@@ -276,7 +276,7 @@ export class IndexDataService {
     // Una carga de cientos de filas dentro de una transacción larga la corta el tiempo de espera.
     if (data.length > MAX_BULK_ROWS) {
       throw new BadRequestException({
-        error: 'BULK_TOO_LARGE',
+        error: 'BULK_TOO_LARGE', params: { max: MAX_BULK_ROWS },
         message: `A bulk load takes at most ${MAX_BULK_ROWS} rows; split it in several`,
         max: MAX_BULK_ROWS,
       });

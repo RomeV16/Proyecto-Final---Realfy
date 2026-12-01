@@ -314,7 +314,7 @@ export class FileAccessService {
     return {
       reason: 'POLICY',
       error: new ForbiddenException({
-        error: 'READ_FORBIDDEN',
+        error: 'READ_FORBIDDEN', params: { resource: rule.readResource },
         message: `Tu rol no tiene acceso de lectura a ${rule.readResource}`,
         resource: rule.readResource,
       }),

@@ -195,7 +195,7 @@ export class PersonBankAccountsService {
 
   private defaultRequired(currency: string) {
     return new ConflictException({
-      error: 'BANK_ACCOUNT_DEFAULT_REQUIRED',
+      error: 'BANK_ACCOUNT_DEFAULT_REQUIRED', params: { currency },
       message: `Mark another ${currency} account as default first`,
     });
   }

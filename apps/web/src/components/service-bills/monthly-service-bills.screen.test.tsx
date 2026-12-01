@@ -230,7 +230,7 @@ describe('Boletas del mes', () => {
     await screen.findByLabelText('Importe 1');
     await user.type(screen.getByLabelText('Importe 1'), '100');
     await user.click(screen.getByRole('button', { name: /Guardar 1 boleta/ }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('falló'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('El servidor tuvo un problema. Intentá de nuevo en unos minutos.'));
     expect(screen.getByLabelText('Importe 1')).toHaveValue('100');
   });
 

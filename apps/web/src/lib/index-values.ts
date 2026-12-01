@@ -1,5 +1,6 @@
 import { IndexType, INDEX_VARIATION_MAX, INDEX_VARIATION_MIN, indexValueOutOfRange } from '@realfy/shared';
 import { INDEX_VALUE, readAmount, type NumberLocale } from './amount-input';
+import { formatDate, formatNumber } from './format';
 
 /**
  * Reglas de carga de índices que comparten el formulario y el pegado masivo.
@@ -202,17 +203,18 @@ export function formatPeriod(iso: string, type: IndexType, locale: string): stri
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return granularityOf(type) === 'month'
-    ? date.toLocaleDateString(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' })
-    : date.toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    ? formatDate(date, { month: 'short', year: 'numeric' }, locale)
+    : formatDate(date, 'mediumPadded', locale);
 }
 
 /** Valor guardado → texto con los decimales que tienen sentido para el índice. */
 export function formatValue(value: string | number, type: IndexType, locale: string): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return String(value);
-  return n.toLocaleString(locale, {
-    minimumFractionDigits: isPercent(type) ? 1 : 2,
-    maximumFractionDigits: isPercent(type) ? 4 : 6,
+  return formatNumber(n, {
+    minDecimals: isPercent(type) ? 1 : 2,
+    maxDecimals: isPercent(type) ? 4 : 6,
+    locale,
   });
 }
 

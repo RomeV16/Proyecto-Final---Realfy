@@ -221,7 +221,7 @@ export class ContractTerminationService {
       const now = await tx.liquidacion.findFirst({ where: { id: s.id }, select: { id: true, period: true, status: true } });
       if (now && !EDITABLE_SETTLEMENT.includes(now.status)) {
         throw new ConflictException({
-          error: 'TERMINATION_SETTLEMENT_CHANGED',
+          error: 'TERMINATION_SETTLEMENT_CHANGED', params: { period: s.period.slice(0, 7), status: now.status },
           message: `The settlement of ${s.period.slice(0, 7)} stopped being editable while terminating (${now.status}): review the preview again`,
           settlement: { id: now.id, period: now.period, status: now.status },
         });
@@ -283,7 +283,7 @@ export class ContractTerminationService {
       const other = await rentalOccupyingBetween(tx, contract, end, new Date(contract.deliveredAt));
       if (other) {
         throw new ConflictException({
-          error: 'POST_TERMINATION_OVERLAPS_CONTRACT',
+          error: 'POST_TERMINATION_OVERLAPS_CONTRACT', params: { startDate: dayIso(new Date(other.startDate)) },
           message: `Another rental occupies the property since ${dayIso(new Date(other.startDate))}: those days cannot be charged to the previous tenant`,
           contract: { id: other.id, startDate: dayIso(new Date(other.startDate)) },
         });

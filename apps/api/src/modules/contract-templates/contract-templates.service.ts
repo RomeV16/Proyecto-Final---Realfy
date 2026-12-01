@@ -47,7 +47,7 @@ function isUniqueConstraintError(err: unknown): boolean {
 function templateSyntaxToHttp(err: unknown): never {
   if (err instanceof TemplateSyntaxError) {
     throw new BadRequestException({
-      error: 'TEMPLATE_SYNTAX_ERROR',
+      error: 'TEMPLATE_SYNTAX_ERROR', detail: err.message,
       message: err.message,
       details: { code: err.code, line: err.line, column: err.column },
     });
@@ -122,7 +122,7 @@ export class ContractTemplatesService {
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         throw new BadRequestException({
-          error: 'TEMPLATE_NAME_EXISTS',
+          error: 'TEMPLATE_NAME_EXISTS', params: { name: validated.name },
           message: `A contract template named '${validated.name}' already exists`,
         });
       }
@@ -231,7 +231,7 @@ export class ContractTemplatesService {
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         throw new BadRequestException({
-          error: 'TEMPLATE_NAME_EXISTS',
+          error: 'TEMPLATE_NAME_EXISTS', params: { name: validated.name },
           message: `A contract template named '${validated.name}' already exists`,
         });
       }

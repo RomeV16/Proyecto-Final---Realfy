@@ -51,7 +51,10 @@ async function syncOwners(
   for (const [i, o] of owners.entries()) {
     const personId = await resolveRef(db, 'person', ctx, o.personExternalRef, `owners[${i}].personExternalRef`, { refs: deleted, role: 'Titular' });
     if (desired.has(personId)) {
-      throw new ImportRowError('VALIDATION_ERROR', `Owner "${o.personExternalRef}" is repeated`, `owners[${i}]`);
+      throw new ImportRowError('VALIDATION_ERROR', `Owner "${o.personExternalRef}" is repeated`, `owners[${i}]`, {
+        kind: 'ownerRepeated',
+        ref: o.personExternalRef,
+      });
     }
     desired.set(personId, dec(o.sharePct, 4));
   }

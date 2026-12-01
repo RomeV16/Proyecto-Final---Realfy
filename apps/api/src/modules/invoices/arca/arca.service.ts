@@ -174,7 +174,7 @@ export class ArcaService {
 
     if (issuer.delegationStatus === 'Revoked') {
       throw new BadRequestException({
-        error: 'DELEGATION_REVOKED',
+        error: 'DELEGATION_REVOKED', params: { cuit: issuer.cuit },
         message: `Delegation for issuer ${issuerId} (CUIT ${issuer.cuit}) has been revoked`,
       });
     }

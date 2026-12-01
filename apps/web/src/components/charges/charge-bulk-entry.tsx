@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { EditableDataTable } from '@/components/ui/data-table';
 import type { ChargeContractOption } from './use-charge-targets';
 import { today } from '@/lib/today';
+import { useErrorText } from '@/lib/use-error-text';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 interface RowFailure {
   rowId: string;
@@ -27,7 +29,8 @@ interface RowFailure {
  */
 export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContractOption[]; onSaved: () => void }) {
   const t = useTranslations('charges');
-  const tErrors = useTranslations('errors');
+  const errorText = useErrorText();
+  const translateCode = useApiErrorTranslator();
   const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState<RowFailure[]>([]);
@@ -119,13 +122,13 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
           return {
             rowId: row.id,
             title: row.values.description,
-            message: tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : (r.error?.message ?? code),
+            message: translateCode(code, r.error as Record<string, unknown> | undefined) ?? (r.error?.message ?? code),
           };
         }),
       );
       toast.error(t('bulk.save.partial', { failed: failed.length, saved: res.created }));
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('bulk.save.error'));
+      toast.error(errorText(err, t('bulk.save.error')));
     } finally {
       setSaving(false);
     }

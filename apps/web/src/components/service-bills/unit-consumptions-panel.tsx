@@ -15,6 +15,7 @@ import {
 } from '@/lib/service-bills';
 import { Button } from '@/components/ui/button';
 import { inputStyles } from '@/components/ui/input';
+import { useErrorText } from '@/lib/use-error-text';
 
 interface Props {
   row: SheetRow;
@@ -38,6 +39,7 @@ interface Props {
  */
 export function UnitConsumptionsPanel({ row, period, title, values, check, amount, consumption, showMissing, onChange }: Props) {
   const t = useTranslations('serviceBills.units');
+  const apiErrorText = useErrorText();
   const locale = useLocale() as NumberLocale;
   const tSkipped = useTranslations('serviceBills.units.skipped');
   const headingId = useId();
@@ -76,7 +78,7 @@ export function UnitConsumptionsPanel({ row, period, title, values, check, amoun
       );
       setState('idle');
     } catch (err) {
-      setErrorText(err instanceof ApiRequestError ? err.message : '');
+      setErrorText(apiErrorText(err, ''));
       setState('error');
     }
   }

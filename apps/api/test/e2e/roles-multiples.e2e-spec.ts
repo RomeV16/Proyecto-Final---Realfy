@@ -277,6 +277,7 @@ describe('Roles múltiples del equipo (e2e)', () => {
         roles: [Liquidaciones, Ventas],
         role: Liquidaciones,
         tenantId,
+        locale: 'es',
       });
 
       await prisma.baseClient.user.update({ where: { id: users.ambos.id }, data: { roles: [Lectura, Gerente] } });

@@ -23,6 +23,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { getTermsAt, resolveRepairPreauthLimit } from '../contracts/contract-terms';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -97,7 +98,7 @@ export class TicketQuotesService {
     const tenantId = this.tenantContext.getTenantId()!;
     const ticket = await this.findTicket(this.prisma.client, ticketId);
     if (!ESTIMABLE.includes(ticket.status)) {
-      throw conflict('TICKET_NOT_ESTIMABLE', `A ticket in ${ticket.status} can no longer be estimated`);
+      throw withParams(conflict('TICKET_NOT_ESTIMABLE', `A ticket in ${ticket.status} can no longer be estimated`), { status: ticket.status });
     }
     const defaults = await this.operationalDefaults.get(tenantId);
     // El contrato pacta su propio límite (con su moneda); sin él rige el de la inmobiliaria.
@@ -206,7 +207,7 @@ export class TicketQuotesService {
       throw conflict('TICKET_NEEDS_AUTHORIZATION', 'The ticket needs the lessor authorization before quoting');
     }
     if (!QUOTING_STATUSES.includes(ticket.status)) {
-      throw conflict('TICKET_NOT_QUOTABLE', `A ticket in ${ticket.status} does not take quotes`);
+      throw withParams(conflict('TICKET_NOT_QUOTABLE', `A ticket in ${ticket.status} does not take quotes`), { status: ticket.status });
     }
     const moveTo = ticket.status === TicketStatus.Presupuestado ? null : TicketStatus.Presupuestado;
     if (moveTo) assertTransition(ticketMachine, ticket.status, moveTo);

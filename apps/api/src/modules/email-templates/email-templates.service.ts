@@ -85,7 +85,7 @@ export class EmailTemplatesService {
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         throw new BadRequestException({
-          error: 'TEMPLATE_NAME_EXISTS',
+          error: 'TEMPLATE_NAME_EXISTS', params: { name: validated.name },
           message: `A template named '${validated.name}' already exists`,
         });
       }
@@ -197,7 +197,7 @@ export class EmailTemplatesService {
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         throw new BadRequestException({
-          error: 'TEMPLATE_NAME_EXISTS',
+          error: 'TEMPLATE_NAME_EXISTS', params: { name: validated.name },
           message: `A template named '${validated.name}' already exists`,
         });
       }
