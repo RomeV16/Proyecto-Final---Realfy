@@ -13,12 +13,12 @@ FROM (
 WHERE t."deletedAt" IS NOT NULL OR t."deletedById" IS NOT NULL
 
 UNION ALL
--- Conteos de la semilla: 7 cuentas en la inmobiliaria A y 1 en la B (verificación 01), 7 roles, ningún poder.
+-- Conteos de la semilla: 4 cuentas (3 en la inmobiliaria A y 1 en la B), 7 roles y 1 poder.
 SELECT 'conteo inesperado', c.tabla || ': esperado ' || c.esperado || ', hay ' || c.hay
 FROM (
-  SELECT 'person_bank_accounts' AS tabla, 8 AS esperado, (SELECT count(*) FROM "person_bank_accounts") AS hay
+  SELECT 'person_bank_accounts' AS tabla, 4 AS esperado, (SELECT count(*) FROM "person_bank_accounts") AS hay
   UNION ALL SELECT 'person_role_assignments', 7, (SELECT count(*) FROM "person_role_assignments")
-  UNION ALL SELECT 'powers_of_attorney', 0, (SELECT count(*) FROM "powers_of_attorney")
+  UNION ALL SELECT 'powers_of_attorney', 1, (SELECT count(*) FROM "powers_of_attorney")
 ) c
 WHERE c.esperado <> c.hay
 

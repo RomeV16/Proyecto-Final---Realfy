@@ -314,3 +314,13 @@ INSERT INTO "ticket_categories" ("id", "tenantId", "name", "isActive", "sortOrde
   ('tc-b1', 'tenant-b', 'Electricidad', true, 1, '2026-07-03 10:00:00');
 INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
   ('aud-svc-2', 'tenant-a', 'user-a', 'DELETE', 'Service', 'svc-2', NULL, '2026-07-05 10:00:00');
+
+-- Cuentas bancarias y un poder, para su eliminación lógica (verificación 68): dos cuentas en pesos de p01 (una
+-- predeterminada), una en dólares de p05 y una de pb1 en la otra inmobiliaria; un poder de cobro de p01 a p09.
+INSERT INTO "person_bank_accounts" ("id", "tenantId", "personId", "currency", "bankName", "cbu", "alias", "isDefault", "updatedAt") VALUES
+  ('ba-1', 'tenant-a', 'p01', 'ARS', 'Banco Ficticio', '0000000000000000000001', 'alias.uno', true, '2026-07-15 10:00:00'),
+  ('ba-2', 'tenant-a', 'p01', 'ARS', 'Banco Ejemplo', '0000000000000000000011', NULL, false, '2026-07-15 10:00:00'),
+  ('ba-3', 'tenant-a', 'p05', 'USD', NULL, NULL, 'alias.cinco.usd', true, '2026-07-15 10:00:00'),
+  ('ba-b1', 'tenant-b', 'pb1', 'ARS', 'Banco Ficticio', '0000000000000000000101', 'alias.b.uno', true, '2026-07-15 10:00:00');
+INSERT INTO "powers_of_attorney" ("id", "tenantId", "principalId", "agentId", "scopes", "validFrom", "updatedAt") VALUES
+  ('poa-1', 'tenant-a', 'p01', 'p09', ARRAY['Cobrar'], '2026-07-01 00:00:00', '2026-07-15 10:00:00');
