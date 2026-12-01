@@ -496,6 +496,8 @@
    "INTERNAL_ERROR": "El servidor tuvo un problema. Intentá de nuevo en unos minutos.",
    "UNAUTHORIZED": "Tu sesión venció. Iniciá sesión de nuevo.",
    "FORBIDDEN": "No tenés permiso para hacer esto.",
+   "ROLE_REQUIRES_OWN_FLOW": "El rol {role} se asigna desde su propia pantalla (ficha de proveedor o interesado), no al crear la persona.",
+   "TEAM_CHANGE_BUSY": "Hay otro cambio en el equipo en curso: probá de nuevo en un momento.",
    "LAST_ADMIN": "La inmobiliaria necesita al menos un administrador activo.",
    "CANNOT_DEACTIVATE_SELF": "No podés desactivar tu propia cuenta.",
    "USER_NOT_FOUND": "El usuario ya no existe en tu inmobiliaria.",

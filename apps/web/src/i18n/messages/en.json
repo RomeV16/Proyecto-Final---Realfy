@@ -496,6 +496,8 @@
    "INTERNAL_ERROR": "The server ran into a problem. Try again in a few minutes.",
    "UNAUTHORIZED": "Your session has expired. Sign in again.",
    "FORBIDDEN": "You do not have permission to do this.",
+   "ROLE_REQUIRES_OWN_FLOW": "The {role} role is assigned from its own screen (provider profile or lead), not when creating a person.",
+   "TEAM_CHANGE_BUSY": "Another change to the team is in progress; try again in a moment.",
    "LAST_ADMIN": "The agency needs at least one active administrator.",
    "CANNOT_DEACTIVATE_SELF": "You cannot deactivate your own account.",
    "USER_NOT_FOUND": "The user no longer exists in your agency.",
