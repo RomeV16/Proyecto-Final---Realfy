@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { AuthController } from '../../src/modules/auth/auth.controller';
 import { UsersController } from '../../src/modules/users/users.controller';
 import { PortalAuthController } from '../../src/modules/portal-auth/portal-auth.controller';
-import { CREDENTIALS_THROTTLE } from '../../src/common/auth/credentials-throttle';
+import { CREDENTIALS_THROTTLE, REFRESH_THROTTLE } from '../../src/common/auth/credentials-throttle';
 
 /**
  * El límite de intentos en los endpoints con credenciales no se puede afirmar
@@ -39,6 +39,11 @@ describe('Límite de intentos en los endpoints con credenciales', () => {
   it('el refresh de token no lleva el límite estricto', () => {
     // Renovar la sesión no prueba contraseñas: cae en el límite general.
     expect(throttleOf(AuthController, 'refresh').limit).toBeUndefined();
+  });
+
+  it('CP-3653 — la renovación de la sesión del portal tiene su propio límite (20 por minuto), más holgado que el de las credenciales', () => {
+    expect(REFRESH_THROTTLE).toEqual({ default: { ttl: 60000, limit: 20 } });
+    expect(throttleOf(PortalAuthController, 'refresh')).toEqual({ limit: 20, ttl: 60000 });
   });
 
   it('CP-1670: el ingreso y la definición de contraseña del portal usan el mismo límite que el personal', () => {
