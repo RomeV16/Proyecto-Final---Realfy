@@ -8,6 +8,7 @@ import {
   registerUser,
   listeningUrl,
   makePortalEligible,
+  portalSessionTokens,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
@@ -122,7 +123,9 @@ describe('Acceso al portal por correo (e2e)', () => {
     // Con el correo en cola la respuesta no trae el enlace: se copia a mano (rota el token).
     const link = inv.body.token ?? (await http().post(`/api/persons/${personId}/portal-access/link`).set(auth(token)).expect(201)).body.token;
     const done = await activate(link).expect(200);
-    return { session: done.body as { person: any; tokens: { accessToken: string; refreshToken: string } }, invitationId: inv.body.id as string };
+    // La sesión del portal va en cookies `HttpOnly`: los tokens se leen de ellas.
+    const session = { person: done.body.person as any, tokens: portalSessionTokens(done) };
+    return { session, invitationId: inv.body.id as string };
   }
 
   // ─── Aislamiento entre inmobiliarias ──────────────────
@@ -352,14 +355,16 @@ describe('Acceso al portal por correo (e2e)', () => {
       });
       const done = await activate(inv.body.token).expect(200);
       expect(done.body.person).toMatchObject({ id: p, tenantId: a.tenantId });
-      expect(done.body.tokens.accessToken).toEqual(expect.any(String));
+      // CP-4563 — la sesión del portal va en cookies HttpOnly: el cuerpo no trae tokens.
+      expect(done.body.tokens).toBeUndefined();
+      expect(portalSessionTokens(done).accessToken).toEqual(expect.any(String));
       const cred = await db().portalCredential.findUniqueOrThrow({ where: { personId: p } });
       expect(cred).toMatchObject({ loginEmail: 'vera@activa.test', isActive: true, tenantId: a.tenantId });
       expect(cred.passwordHash).not.toBe(PASSWORD);
       expect((await inspect(inv.body.token).expect(400)).body.error).toBe('ACCESS_LINK_USED');
       expect((await activate(inv.body.token).expect(400)).body.error).toBe('ACCESS_LINK_USED');
       await portalLoginRes('VERA@activa.test', PASSWORD).expect(200);
-      await http().get('/api/portal/me').set(auth(done.body.tokens.accessToken)).expect(200);
+      await http().get('/api/portal/me').set(auth(portalSessionTokens(done).accessToken)).expect(200);
     });
 
     it('CP-4465 — el ingreso busca por el correo de acceso: corregir el correo de la ficha no cambia con qué entra la persona', async () => {
@@ -519,7 +524,8 @@ describe('Acceso al portal por correo (e2e)', () => {
       expect((await http().post('/api/users/accept-invitation').send({ token: inv.body.token, password: PASSWORD, firstName: 'A', lastName: 'B' }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
       const done = await http().post('/api/portal/auth/set-password').send({ token: inv.body.token, password: PASSWORD }).expect(200);
       expect(done.body.person.id).toBe(p);
-      expect(done.body.tokens.refreshToken).toEqual(expect.any(String));
+      expect(done.body.tokens).toBeUndefined();
+      expect(portalSessionTokens(done).refreshToken).toEqual(expect.any(String));
       // Y el alias del portal no gasta una del personal.
       const staffInv = await http().post('/api/users/invite').set(auth(a.token)).send({ email: 'nuevo@alias.test', roles: [UserRole.Ventas] }).expect(201);
       expect((await http().post('/api/portal/auth/set-password').send({ token: staffInv.body.token, password: PASSWORD }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');

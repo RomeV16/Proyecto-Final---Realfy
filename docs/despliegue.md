@@ -194,7 +194,7 @@ Las opcionales, con su valor por defecto:
 | `TRUST_PROXY_HOPS` | `1` | Saltos de proxy de confianza para leer la IP del visitante (0 a 5; otro valor no arranca la API). Cómo comprobarlo, arriba. |
 | `JWT_ACCESS_EXPIRY` | `15m` | Vida del token de acceso. |
 | `JWT_REFRESH_DAYS` | `7` | Vida del token de refresco. |
-| `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión. Se usa cuando la API y la web comparten dominio padre. |
+| `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión (personal y portal). Dejarlo vacío: la cookie queda atada al host. **Nunca** el dominio padre (`.realfy.app`): llegaría a los micrositios `<slug>.sitios.realfy.app`, que son contenido de terceros. La API no arranca si vale el dominio de los micrositios o uno de sus padres (`MICROSITE_BASE_DOMAIN`, por defecto `sitios.realfy.app`). |
 | `RATE_LIMIT_DISABLED` | vacío | En `1` apaga el límite de peticiones. Se ignora cuando `NODE_ENV=production`, a propósito, para que un entorno mal cargado no deje la API sin límite. |
 | `MAX_CONCURRENT_REQUESTS` | `40` | Pedidos que la réplica atiende a la vez. Con `0` no hay límite ni cola. Ver «Protección contra la saturación». |
 | `MAX_QUEUED_REQUESTS` | `80` | Pedidos que esperan lugar; con la cola llena el siguiente recibe 503 `SERVER_BUSY` al instante. |
@@ -1846,6 +1846,37 @@ SELECT id, "readPolicy"->'invoices' FROM tenants WHERE "readPolicy" IS NOT NULL;
 - Una política con una forma imposible (un recurso que no es una lista de roles, solo editándola a mano) deja al Admin
   con acceso a todo y a los demás roles con 403 en lo que depende de la política, también en las escrituras; se corrige
   guardándola de nuevo desde la pantalla del Admin.
+
+### Sesiones en cookies y tokens de renovación hasheados
+
+La migración `tokens_de_sesion_hasheados` reemplaza `refresh_tokens.token` y `portal_refresh_tokens.token` por su SHA-256 en
+hexadecimal (64 caracteres), en el lugar y de forma idempotente (no toca lo que ya tiene esa forma). Es un `UPDATE` por tabla
+sin cambio de esquema.
+
+- **Las sesiones abiertas sobreviven.** El código nuevo hashea el valor que recibe antes de buscarlo, así que quien conserva
+  su token en claro renueva sin volver a ingresar, en el personal y en el portal.
+- **El portal pasa a cookies `HttpOnly`.** La web nueva ya no guarda tokens: una sesión abierta con la versión anterior
+  canjea su token guardado por las cookies en el primer pedido que renueva, y lo borra del navegador. Una pestaña abierta con
+  el código anterior de la web, en cambio, pierde la sesión al desplegar la API (su renovación espera los tokens en el
+  cuerpo): vuelve a ingresar. Conviene desplegar la API y la web una detrás de la otra.
+- **Cookies.** Las del portal usan `COOKIE_DOMAIN`, `SameSite=Lax` y `Secure` (producción) igual que las del personal: el
+  dominio tiene que ser el mismo, o el portal queda inaccesible. Los micrositios no leen ninguna: por eso `COOKIE_DOMAIN` queda vacío
+  y la API se niega a arrancar con el dominio padre de los micrositios.
+- **Vuelta atrás.** No es reversible en los datos: con el código anterior las sesiones abiertas dejan de servir (comparan el
+  valor en claro) y se vuelve a ingresar; falla cerrado. Antes de desplegar se toma la copia lógica que exige la sección
+  «Despliegue controlado» y se ensaya sobre ella; la verificación 83 del ensayo comprueba que ningún token queda en claro y
+  que cada hash es el del valor original.
+  Si hubiera que volver al código anterior, las sesiones se invalidan y también vencen, porque con ese código el hash
+  guardado sería la credencial y una fila solo revocada podría usarse en su camino de gracia:
+  `UPDATE refresh_tokens SET "isRevoked" = true, "expiresAt" = now() WHERE "isRevoked" = false;` y lo mismo en
+  `portal_refresh_tokens`.
+- **Gracia de la renovación.** Una segunda pestaña que presenta un token recién rotado recibe un par propio una sola vez y
+  dentro de los 10 s de la rotación de ese token (`rotatedAt`, `graceUsedAt`); una segunda presentación revoca la familia.
+- **Retiro de la transición (1 de marzo de 2027).** El canje del token del cuerpo en `POST /portal/auth/refresh` y la marca
+  `portalSession` (que el middleware y el cliente todavía aceptan o borran) se retiran el 2027-03-01: pasados 7 días del
+  despliegue ningún token guardado en `localStorage` sigue vivo.
+- **Orden.** Las instancias viejas que sigan atendiendo mientras corre la migración pueden escribir un token en claro: queda
+  sin efecto (falla cerrado). Se resuelve reiniciando el servicio `api`; no hace falta repetir la migración.
 
 ### Desplegar el alquiler conforme al contrato y la corrección de provisorios
 

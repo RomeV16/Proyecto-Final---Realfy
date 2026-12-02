@@ -1,5 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { PortalJwtStrategy } from './portal-jwt.strategy';
+import { PortalJwtStrategy, extractPortalJwt } from './portal-jwt.strategy';
 
 function build(credential: unknown) {
   const findFirst = jest.fn().mockResolvedValue(credential);
@@ -33,5 +33,17 @@ describe('PortalJwtStrategy.validate (CP-1664)', () => {
     const { strategy, findFirst } = build({ id: 'x' });
     await expect(strategy.validate({ ...payload, type: 'staff' as any })).rejects.toBeInstanceOf(UnauthorizedException);
     expect(findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe('extractPortalJwt (CP-4560)', () => {
+  it('lee primero la cookie HttpOnly y, sin ella, el encabezado Bearer', () => {
+    expect(extractPortalJwt({ cookies: { portal_access_token: 'de-cookie' }, headers: { authorization: 'Bearer de-header' } } as any)).toBe('de-cookie');
+    expect(extractPortalJwt({ cookies: {}, headers: { authorization: 'Bearer de-header' } } as any)).toBe('de-header');
+    expect(extractPortalJwt({ cookies: {}, headers: {} } as any)).toBeNull();
+  });
+
+  it('no toma la cookie del personal: son sesiones distintas', () => {
+    expect(extractPortalJwt({ cookies: { access_token: 'del-personal' }, headers: {} } as any)).toBeNull();
   });
 });

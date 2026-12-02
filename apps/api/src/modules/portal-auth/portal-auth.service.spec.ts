@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PortalAuthService, PORTAL_REFRESH_GRACE_MS } from './portal-auth.service';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 jest.mock('bcrypt');
 
@@ -144,14 +145,7 @@ describe('PortalAuthService', () => {
       person: { id: 'person-1', isActive: true },
       ...over,
     });
-    const successor = (ageMs: number) => ({
-      id: 'rt-2',
-      token: 'sucesor',
-      personId: 'person-1',
-      isRevoked: false,
-      createdAt: new Date(Date.now() - ageMs),
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
+    const rotatedAgo = (ageMs: number) => ({ isRevoked: true, rotatedAt: new Date(Date.now() - ageMs) });
 
     it('rota el par, en una transacción, cuando la credencial sigue activa', async () => {
       prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
@@ -161,7 +155,7 @@ describe('PortalAuthService', () => {
       expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
         where: { id: 'rt-1', isRevoked: false },
-        data: { isRevoked: true },
+        data: { isRevoked: true, rotatedAt: expect.any(Date) },
       });
       expect(prisma.baseClient.portalRefreshToken.create).toHaveBeenCalledTimes(1);
     });
@@ -176,56 +170,89 @@ describe('PortalAuthService', () => {
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
     });
 
-    it('un token que otro pedido acaba de rotar (carrera) devuelve el par nuevo en vez de revocar todo', async () => {
+    it('CP-4554 — busca el token por su hash y guarda solo el hash del que emite (el valor en claro no se persiste)', async () => {
       prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
       prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
-      // El reclamo pierde la carrera: otro pedido ya lo había revocado.
-      prisma.baseClient.portalRefreshToken.updateMany.mockResolvedValueOnce({ count: 0 });
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(2_000));
       const tokens = await service.refreshToken('tok');
-      expect(tokens.refreshToken).toBe('sucesor');
-      expect(tokens.accessToken).toBe('signed.jwt.token');
-      expect(prisma.baseClient.portalRefreshToken.create).not.toHaveBeenCalled();
-      // Solo se intentó el reclamo: no se revocó nada más.
-      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.baseClient.portalRefreshToken.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { token: hashRefreshToken('tok') } }),
+      );
+      const saved = prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token;
+      expect(saved).toMatch(/^[0-9a-f]{64}$/);
+      expect(saved).toBe(hashRefreshToken(tokens.refreshToken));
+      expect(saved).not.toBe(tokens.refreshToken);
     });
 
-    it('un token ya revocado, dentro de la ventana de gracia, devuelve el par vigente', async () => {
-      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
+    it('un token que otro pedido acaba de rotar (carrera) devuelve un par propio en vez de revocar todo', async () => {
+      // La copia del perdedor es anterior a la rotación; al releer la fila ya trae `rotatedAt`.
+      prisma.baseClient.portalRefreshToken.findUnique
+        .mockResolvedValueOnce(stored())
+        .mockResolvedValueOnce({ rotatedAt: new Date(Date.now() - 500) });
       prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS - 1_000));
-      await expect(service.refreshToken('tok')).resolves.toMatchObject({ refreshToken: 'sucesor' });
-      expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalled();
+      prisma.baseClient.portalRefreshToken.updateMany
+        .mockResolvedValueOnce({ count: 0 }) // pierde el reclamo de la rotación
+        .mockResolvedValueOnce({ count: 1 }); // gana el reclamo de la gracia
+      const tokens = await service.refreshToken('tok');
+      expect(tokens.refreshToken).toMatch(/^[0-9a-f-]{36}$/);
+      expect(tokens.accessToken).toBe('signed.jwt.token');
+      expect(prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token).toBe(hashRefreshToken(tokens.refreshToken));
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenLastCalledWith({
+        where: { id: 'rt-1', graceUsedAt: null },
+        data: { graceUsedAt: expect.any(Date) },
+      });
     });
 
-    it('fuera de la ventana, o sin sucesor, la reutilización revoca todos los tokens de la persona', async () => {
-      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS + 5_000));
+    it('CP-4556 — un token rotado hace menos de la ventana recibe un par nuevo una sola vez, sin revocar nada', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored(rotatedAgo(PORTAL_REFRESH_GRACE_MS - 1_000)));
+      prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      const tokens = await service.refreshToken('tok');
+      expect(prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token).toBe(hashRefreshToken(tokens.refreshToken));
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rt-1', graceUsedAt: null },
+        data: { graceUsedAt: expect.any(Date) },
+      });
+    });
+
+    it('CP-4557 — la gracia ya usada de ese token no se repite: la segunda presentación revoca la familia', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored(rotatedAgo(1_000)));
+      prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      prisma.baseClient.portalRefreshToken.updateMany.mockResolvedValueOnce({ count: 0 }); // graceUsedAt ya no es null
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
+      expect(prisma.baseClient.portalRefreshToken.create).not.toHaveBeenCalled();
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+        where: { personId: 'person-1', isRevoked: false },
+        data: { isRevoked: true, expiresAt: expect.any(Date) },
+      });
+    });
+
+    it('CP-4557 — fuera de la ventana de ese token, o sin `rotatedAt`, la reutilización revoca todos los tokens de la persona', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored(rotatedAgo(PORTAL_REFRESH_GRACE_MS + 5_000)));
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
       expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
         where: { personId: 'person-1', isRevoked: false },
         data: { isRevoked: true, expiresAt: expect.any(Date) },
       });
+      expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'rt-1', graceUsedAt: null } }),
+      );
 
       prisma.baseClient.portalRefreshToken.updateMany.mockClear();
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(null);
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true, rotatedAt: null }));
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
       // Las vivas se revocan y todas vencen: dos escrituras.
       expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(2);
     });
 
-    it('CP-3005 — un token revocado en bloque (vencido) no tiene gracia: 401 sin buscar sucesor ni cortar la sesión nueva', async () => {
-      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true, expiresAt: new Date(Date.now() - 1_000) }));
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(1_000));
+    it('CP-3005 — un token revocado en bloque (vencido) no tiene gracia: 401 sin cortar la sesión nueva', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true, rotatedAt: new Date(), expiresAt: new Date(Date.now() - 1_000) }));
       prisma.baseClient.portalRefreshToken.updateMany.mockClear();
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
-      expect(prisma.baseClient.portalRefreshToken.findFirst).not.toHaveBeenCalled();
       expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalled();
     });
 
     it('dentro de la ventana, una credencial dada de baja tampoco recibe el par', async () => {
-      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
-      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(1_000));
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored(rotatedAgo(1_000)));
       prisma.baseClient.portalCredential.findFirst.mockResolvedValue(null);
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
     });

@@ -515,6 +515,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-726 | Registrar un cobro serializaba por inmobiliaria y respondía 500 bajo carga | Alta | — | CP-4092 a CP-4102 | — | Corregido (1 dic) |
 | DEF-727 | No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae | Alta | RNF de desempeño | CP-4110 a CP-4122 | — | Corregido (1 dic) |
 | DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
+| DEF-802 | Los tokens de renovación del personal y del portal se guardaban en claro: una copia de la base abría sesiones | Alta | seguridad | CP-4554, CP-4555, CP-4565, CP-4567 | — | Corregido (2 dic) |
+| DEF-803 | La sesión del portal vivía en `localStorage` y en una cookie sin `HttpOnly`: un XSS en el portal se llevaba la sesión | Alta | seguridad | CP-4550, CP-4561, CP-4563, CP-4564 | — | Corregido (2 dic) |
+| DEF-804 | La gracia de la renovación del portal se medía desde otro token, no tenía tope y una escritura con cookie sin `Origin` ni `Sec-Fetch-Site` pasaba | Baja | seguridad | CP-4557, CP-4569 | — | Corregido (2 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -7917,3 +7920,40 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** traducciones nuevas con sus datos (`params`) en los dos idiomas; los valores de enum se traducen con `errors.enumValues`; los errores de celda del CSV llevan código `CSV_*` y datos; `failureOf` conserva `params` y `detail`; los textos sueltos pasan por `t()`; la prueba de cobertura detecta todo código que lanza la API y otra prueba falla ante texto literal en el JSX.
 - **Prueba de regresión:** CP-4161 a CP-4168.
 - **Evidencia rojo/verde:** con la prueba ampliada y sin las traducciones, la cobertura de códigos fallaba con 31 faltantes; con la corrección pasa. Ejecutado en local (1 dic).
+## DEF-802 — Los tokens de renovación se guardaban en claro
+
+- **Requisito afectado:** seguridad de las sesiones (ADR-0028, adenda).
+- **Origen:** revisión de seguridad del plan de personas y usuarios (§8.5).
+- **Casos que lo detectan:** CP-4554, CP-4555, CP-4565, CP-4567.
+- **Severidad:** alta.
+- **Resultado obtenido:** `refresh_tokens.token` y `portal_refresh_tokens.token` guardaban el valor que el cliente usa para renovar: una copia de la base, un respaldo o un volcado alcanzaba para abrir sesiones.
+- **Causa raíz:** el token se persistía tal cual lo recibía el cliente y se buscaba por igualdad.
+- **Corrección:** se guarda el SHA-256 y cada búsqueda hashea el valor recibido; la migración `tokens_de_sesion_hasheados` hashea los existentes en el lugar, así nadie pierde la sesión. La gracia de la renovación del portal entrega un par nuevo, porque el token del sucesor ya no se puede devolver.
+- **Prueba de regresión:** CP-4554, CP-4555, CP-4565, CP-4567 y la verificación 83 del ensayo de migraciones.
+- **Evidencia rojo/verde:** rojo: la base devolvía el valor entregado; verde: solo hay hashes de 64 caracteres y el valor en claro se renueva igual (2 dic, local).
+- **Estado:** corregido (2 dic).
+
+## DEF-803 — La sesión del portal era legible por JavaScript
+
+- **Requisito afectado:** seguridad del portal de clientes y de titulares (ADR-0028, adenda).
+- **Origen:** revisión de seguridad del plan de personas y usuarios (§8.5).
+- **Casos que lo detectan:** CP-4550, CP-4561, CP-4563, CP-4564.
+- **Severidad:** alta.
+- **Resultado obtenido:** el token de acceso y el de renovación del portal estaban en `localStorage`, y una versión anterior dejaba una copia en una cookie sin `HttpOnly` ni `Secure`.
+- **Causa raíz:** el portal se hizo con tokens manejados por la web, distinto de la sesión del personal.
+- **Corrección:** cookies `HttpOnly` con los mismos dominio y marcas que las del personal; la web no maneja tokens; control de origen para los pedidos que cambian datos con la cookie.
+- **Prueba de regresión:** CP-4550, CP-4561, CP-4563, CP-4564.
+- **Evidencia rojo/verde:** rojo: el ingreso devolvía los tokens en el cuerpo y no ponía cookies; verde: las cookies llevan `HttpOnly` y el cuerpo solo la persona (2 dic, local).
+- **Estado:** corregido (2 dic).
+
+## DEF-804 — Gracia de la renovación sin tope y escrituras con cookie sin origen
+
+- **Requisito afectado:** seguridad de las sesiones del portal (ADR-0028, adenda).
+- **Origen:** revisión de seguridad del PR de sesiones en cookies (observaciones 1, 2, 3 y 5).
+- **Casos que lo detectan:** CP-4557, CP-4569.
+- **Severidad:** baja.
+- **Resultado obtenido:** un mismo token rotado podía generar varios pares dentro de la gracia, medida desde el primer token vivo de la persona y no desde su propia rotación; una escritura con la cookie y sin `Origin` ni `Sec-Fetch-Site` pasaba; un `COOKIE_DOMAIN=.realfy.app` habría compartido las cookies con los micrositios.
+- **Causa raíz:** la fila rotada no guardaba cuándo se rotó ni si ya había usado la gracia; el control de origen aceptaba la ausencia de ambos encabezados.
+- **Corrección:** `rotatedAt` y `graceUsedAt` en el token del portal, con un reclamo atómico: la gracia dura 10 s desde la rotación de ese token y se concede una vez, la segunda presentación revoca la familia; la guarda del portal exige `Origin` o `Sec-Fetch-Site` en las escrituras con cookie; el arranque rechaza un `COOKIE_DOMAIN` que comparta cookies con los micrositios.
+- **Prueba de regresión:** CP-4557, CP-4569 y la verificación 83.
+- **Estado:** corregido (2 dic).

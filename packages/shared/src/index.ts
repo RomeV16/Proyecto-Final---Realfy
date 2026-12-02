@@ -1159,9 +1159,9 @@ export type PortalLoginRequestInput = z.infer<typeof _PortalLoginRequestSchema>;
 export type PortalSetPasswordInput = z.infer<typeof _PortalSetPasswordRequestSchema>;
 export type PortalRefreshTokenRequestInput = z.infer<typeof _PortalRefreshTokenRequestSchema>;
 export * from './schemas/portal-access.schema';
+/** La sesión del portal viaja en cookies `HttpOnly`: el cuerpo trae solo a la persona, nunca los tokens. */
 export interface PortalAuthResponse {
   person: { id: string; email: string; firstName: string; lastName: string; tenantId: string; locale?: UiLocale };
-  tokens: AuthTokens;
 }
 
 // Schemas — portal publico por inmobiliaria

@@ -13,6 +13,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
 import { normalizeLoginEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 /** Tiempo en que un token recién rotado sigue valiendo para una segunda pestaña que todavía tenía el anterior. */
 export const PORTAL_REFRESH_GRACE_MS = 10_000;
@@ -126,7 +127,7 @@ export class PortalAuthService {
 
     try {
       const storedToken = await this.prisma.baseClient.portalRefreshToken.findUnique({
-        where: { token },
+        where: { token: hashRefreshToken(token) },
         include: { person: true },
       });
 
@@ -153,7 +154,7 @@ export class PortalAuthService {
       const tokens = await this.prisma.baseClient.$transaction(async (tx: any) => {
         const claimed = await tx.portalRefreshToken.updateMany({
           where: { id: storedToken.id, isRevoked: false },
-          data: { isRevoked: true },
+          data: { isRevoked: true, rotatedAt: new Date() },
         });
         if (claimed.count !== 1) return null;
         return this.generateTokens(storedToken.personId, storedToken.tenantId, tx);
@@ -188,15 +189,15 @@ export class PortalAuthService {
   }
 
   /**
-   * Llega un token que ya se rotó. Si el token que lo reemplazó es de hace unos segundos es la misma
-   * sesión renovada desde otra pestaña (o dos pedidos a la vez): se devuelve ese par, sin rotar de nuevo.
-   * Fuera de esa ventana es una reutilización, posible robo: se revocan todos los de la persona.
+   * Llega un token que ya se rotó. Si se rotó hace unos segundos (la ventana se mide desde la rotación de ESE token) es
+   * la misma sesión renovada desde otra pestaña, o dos pedidos a la vez: recibe un par propio, una sola vez por token
+   * rotado (el reclamo de `graceUsedAt` es atómico). Una segunda presentación, o una fuera de la ventana, es una
+   * reutilización, posible robo: se revocan todos los tokens de la persona.
    */
   private async reuseOrRevoke(stored: {
     id: string;
     personId: string;
     tenantId: string;
-    createdAt: Date;
     expiresAt: Date;
     person: { deletedAt: Date | null };
   }): Promise<PortalAuthTokens> {
@@ -207,17 +208,22 @@ export class PortalAuthService {
     if (stored.expiresAt.getTime() <= now) {
       throw new UnauthorizedException({ error: 'TOKEN_REVOKED', message: 'Refresh token has been revoked' });
     }
-    const successor = await this.prisma.baseClient.portalRefreshToken.findFirst({
-      where: { personId: stored.personId, isRevoked: false, createdAt: { gt: stored.createdAt } },
-      orderBy: { createdAt: 'asc' },
+    // Se vuelve a leer la fila: quien perdió la carrera de la rotación trae una copia anterior a `rotatedAt`.
+    const current = await this.prisma.baseClient.portalRefreshToken.findUnique({
+      where: { id: stored.id },
+      select: { rotatedAt: true },
     });
-    if (successor && successor.expiresAt.getTime() > now && now - successor.createdAt.getTime() <= PORTAL_REFRESH_GRACE_MS) {
+    const rotatedAt = current?.rotatedAt;
+    if (rotatedAt && now - rotatedAt.getTime() <= PORTAL_REFRESH_GRACE_MS) {
       await this.assertAccessActive(stored);
-      const accessToken = this.jwtService.sign(
-        { sub: stored.personId, tenantId: stored.tenantId, type: 'portal' } satisfies Omit<PortalJwtPayload, 'iat' | 'exp'>,
-        { expiresIn: this.accessTokenExpiry as any },
-      );
-      return { accessToken, refreshToken: successor.token };
+      const claimed = await this.prisma.baseClient.portalRefreshToken.updateMany({
+        where: { id: stored.id, graceUsedAt: null },
+        data: { graceUsedAt: new Date() },
+      });
+      if (claimed.count === 1) {
+        // El token del sucesor solo se guarda hasheado y no se puede devolver: la segunda pestaña recibe un par propio.
+        return this.generateTokens(stored.personId, stored.tenantId);
+      }
     }
 
     this.logger.warn(
@@ -300,7 +306,7 @@ export class PortalAuthService {
 
     await db.portalRefreshToken.create({
       data: {
-        token: refreshTokenValue,
+        token: hashRefreshToken(refreshTokenValue),
         personId,
         tenantId,
         expiresAt,

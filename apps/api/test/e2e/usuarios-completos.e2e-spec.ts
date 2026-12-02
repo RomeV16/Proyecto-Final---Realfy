@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { UserRole } from '@realfy/shared';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
@@ -133,7 +134,7 @@ describe('Usuarios completos (e2e)', () => {
     expect(fresh.body.user.roles).toEqual(['Gerente', 'Ventas']);
     // Las sesiones anteriores quedaron cerradas.
     const tokens = await prisma.baseClient.refreshToken.findMany({ where: { userId: m.id } });
-    const closed = tokens.filter((t) => [m.refreshToken, second.body.tokens.refreshToken].includes(t.token));
+    const closed = tokens.filter((t) => [m.refreshToken, second.body.tokens.refreshToken].map(hashRefreshToken).includes(t.token));
     expect(closed).toHaveLength(2);
     expect(closed.every((t) => t.isRevoked)).toBe(true);
 
@@ -252,7 +253,7 @@ describe('Usuarios completos (e2e)', () => {
     const res = await http().post('/api/auth/sessions/revoke-others').set(auth(a.accessToken)).send({ refreshToken: a.refreshToken }).expect(200);
     expect(res.body).toEqual({ revoked: 2 });
     const rows = await prisma.baseClient.refreshToken.findMany({ where: { userId: a.user.id } });
-    const state = (t: string) => rows.find((r) => r.token === t)!.isRevoked;
+    const state = (t: string) => rows.find((r) => r.token === hashRefreshToken(t))!.isRevoked;
     expect([state(a.refreshToken), state(s2.body.tokens.refreshToken), state(s3.body.tokens.refreshToken)]).toEqual([false, true, true]);
     await http().post('/api/auth/refresh').send({ refreshToken: a.refreshToken }).expect(200);
     const audited = await prisma.baseClient.auditLog.findMany({ where: { entityId: a.user.id } });

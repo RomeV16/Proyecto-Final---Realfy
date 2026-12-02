@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
+import { assertSameSite } from './same-site-json';
+import { PORTAL_ACCESS_COOKIE, portalCookie } from './portal-cookies';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 @Injectable()
 export class PortalAuthGuard extends AuthGuard('portal-jwt') {
@@ -18,6 +22,12 @@ export class PortalAuthGuard extends AuthGuard('portal-jwt') {
    * must still run to authenticate portal users.
    */
   canActivate(context: ExecutionContext) {
+    // Con la sesión en una cookie, un pedido que cambia datos y viene de otro sitio no pasa (CSRF). Con un token Bearer
+    // en el encabezado no hace falta: el navegador no lo manda solo.
+    const req = context.switchToHttp().getRequest();
+    if (portalCookie(req, PORTAL_ACCESS_COOKIE) && !SAFE_METHODS.has(String(req.method).toUpperCase())) {
+      assertSameSite(req, process.env.CORS_ORIGINS, true);
+    }
     return super.canActivate(context);
   }
 

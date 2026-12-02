@@ -112,7 +112,35 @@ migración conviene correr el ensayo sobre la copia (`scripts/migration-rehearsa
 - El pedido público contesta 202 sin esperar el trabajo (buscar la credencial, emitir, encolar), que corre aparte: el tiempo de
   respuesta no distingue un correo con acceso de uno sin él. Residual: bajo mucha carga ese trabajo compite por la misma base,
   pero no se mide en la respuesta. El pedido y la activación de un enlace quedan en la bitácora, sin el token.
-- La sesión del portal sigue en `localStorage` hasta el pedido de cookies `HttpOnly`; el enlace de activación abre la sesión con
-  el mismo par de tokens que el ingreso.
+- La sesión del portal se movió a cookies `HttpOnly` (ver «Adenda: sesión del portal en cookies y tokens hasheados»); el enlace
+  de activación abre la sesión con las mismas cookies que el ingreso.
 - Prisma no describe los índices parciales ni el `CHECK` de los enlaces del portal: los controla la verificación 79 del
   ensayo de migraciones.
+
+## Adenda: sesión del portal en cookies y tokens hasheados
+
+**Contexto.** El portal guardaba el token de acceso y el de renovación en `localStorage` y una copia del de acceso en una
+cookie que escribía JavaScript: un XSS en el portal, que además muestra datos financieros de los titulares, se llevaba la
+sesión. Los tokens de renovación de las dos tablas (`refresh_tokens`, `portal_refresh_tokens`) estaban en claro: una copia de
+la base alcanzaba para abrir sesiones.
+
+**Decisión.**
+
+- La sesión del portal viaja en dos cookies `HttpOnly` con nombres propios (`portal_access_token`, `portal_refresh_token`),
+  con el dominio, la duración, `SameSite=Lax` y `Secure` de las del personal. La API las lee antes que el encabezado
+  `Authorization` (que sigue valiendo para clientes que no son un navegador). Ingreso, definir la contraseña y el enlace de
+  activación dejan las cookies y responden solo `{ person }`; la renovación las rota y responde `{ refreshed: true }`; salir las
+  borra. La web no lee ni guarda tokens: solo la persona, para pintar la interfaz.
+- CSRF: el ingreso, la renovación y definir la contraseña exigen JSON y rechazan un pedido de otro sitio (`assertSameSiteJson`).
+  Todo pedido que cambia datos y llega con la cookie de acceso se somete, en la guarda del portal, al control de origen
+  (`Sec-Fetch-Site`, `Origin`), también el multipart; las lecturas y los pedidos con Bearer sin cookie no.
+- Los tokens de renovación del personal y del portal se guardan como su SHA-256; cada búsqueda hashea el valor recibido. La
+  migración los hashea en el lugar para que nadie pierda la sesión. Rotación, detección de reutilización y revocación en
+  bloque siguen igual; se descartó invalidar los tokens existentes.
+- Consecuencia de hashear: el token del sucesor ya no se puede devolver, así que la gracia de unos segundos de la renovación
+  entrega a la segunda pestaña un par nuevo propio en vez del mismo.
+- Transición: la web nueva canjea una vez el token que la versión anterior dejó en el navegador por las cookies y lo borra.
+  El middleware acepta además la marca `portalSession` de la versión anterior hasta ese canje.
+
+**Residual.** Con la cookie de acceso a 15 minutos y la renovación a 7 días, un XSS todavía puede *usar* la sesión (hacer
+pedidos desde la página), pero ya no puede llevársela. La renovación mantiene su límite de 20 por minuto.

@@ -11,7 +11,7 @@ import {
 } from '@realfy/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, setStoredUser } from '@/lib/api-client';
-import { setPortalTokens } from '@/lib/portal-api-client';
+import { setPortalPerson } from '@/lib/portal-api-client';
 import { assignLocation } from '@/lib/hard-navigation';
 import { localizedPath } from '@/i18n/locale-path';
 import { Button } from '@/components/ui/button';
@@ -229,18 +229,15 @@ function PortalActivation({ token, inspection }: { token: string; inspection: Ac
       method: 'POST',
       body: JSON.stringify({ token, password: data.password }),
     });
-    setPortalTokens(session.tokens.accessToken, session.tokens.refreshToken);
-    localStorage.setItem(
-      'portalPerson',
-      JSON.stringify({
-        id: session.person.id,
-        email: session.person.email,
-        firstName: session.person.firstName,
-        lastName: session.person.lastName,
-        tenantId: session.person.tenantId,
-        locale: session.person.locale,
-      }),
-    );
+    // La API dejó la sesión en cookies; acá solo se guarda la persona para pintar la interfaz.
+    setPortalPerson({
+      id: session.person.id,
+      email: session.person.email,
+      firstName: session.person.firstName,
+      lastName: session.person.lastName,
+      tenantId: session.person.tenantId,
+      locale: session.person.locale,
+    });
     assignLocation(localizedPath('/portal'));
   });
 

@@ -114,13 +114,17 @@ function handle(request: NextRequest): NextResponse {
   );
   const locale = pathname.match(LOCALE_CAPTURE_RE)?.[1] || routing.defaultLocale;
 
-  // Portal route: check the portalSession mark (an indicator without a value, never the token)
+  // Portal: la sesión son cookies `HttpOnly`. La de acceso vive 15 minutos y la de renovación 7 días: con cualquiera de las
+  // dos se deja pasar y el cliente renueva en su primer pedido (un 401 dispara `/portal/auth/refresh`). `portalSession` es
+  // la marca de la versión anterior: se acepta hasta que el cliente la canjee por las cookies y la borre; se retira el 2027-03-01.
   if (isPortalPath(pathname)) {
-    const portalToken =
-      request.cookies.get('portalSession')?.value ||
-      request.headers.get('authorization')?.replace('Bearer ', '');
+    const hasPortalSession = Boolean(
+      request.cookies.get('portal_access_token')?.value ||
+        request.cookies.get('portal_refresh_token')?.value ||
+        request.cookies.get('portalSession')?.value,
+    );
 
-    if (!portalToken) {
+    if (!hasPortalSession) {
       const loginUrl = new URL(`/${locale}/portal/auth/login`, request.url);
       loginUrl.searchParams.set('redirect', pathname);
       return NextResponse.redirect(loginUrl);

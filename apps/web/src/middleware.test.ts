@@ -32,8 +32,9 @@ describe('middleware: sesión del panel y del portal', () => {
     expect(middleware(withCookies('/es/dashboard', 'refresh_token=')).status).toBe(307);
   });
 
-  it('el portal sigue pidiendo su propia marca de sesión', () => {
-    expect(middleware(withCookies('/es/portal', 'portalSession=1')).status).toBe(200);
+  it('el portal sigue pidiendo su propia sesión', () => {
+    expect(middleware(withCookies('/es/portal', 'portal_access_token=abc')).status).toBe(200);
+    expect(middleware(withCookies('/es/portal', 'portal_refresh_token=abc')).status).toBe(200);
     const res = middleware(withCookies('/es/portal/liquidaciones', 'refresh_token=abc'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toContain('/es/portal/auth/login');

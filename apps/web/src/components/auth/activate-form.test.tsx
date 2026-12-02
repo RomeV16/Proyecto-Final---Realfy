@@ -4,15 +4,15 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient, push, setStoredUser, setPortalTokens, assignLocation } = vi.hoisted(() => ({
+const { apiClient, push, setStoredUser, setPortalPerson, assignLocation } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   push: vi.fn(),
   setStoredUser: vi.fn(),
-  setPortalTokens: vi.fn(),
+  setPortalPerson: vi.fn(),
   assignLocation: vi.fn(),
 }));
 
-vi.mock('@/lib/portal-api-client', () => ({ setPortalTokens: (...args: unknown[]) => setPortalTokens(...args) }));
+vi.mock('@/lib/portal-api-client', () => ({ setPortalPerson: (...args: unknown[]) => setPortalPerson(...args) }));
 vi.mock('@/lib/hard-navigation', () => ({ assignLocation: (...args: unknown[]) => assignLocation(...args), replaceLocation: vi.fn() }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -172,11 +172,10 @@ describe('ActivateForm (/activar)', () => {
     };
     const SESSION = {
       person: { id: 'per-1', email: 'vera@example.test', firstName: 'Vera', lastName: 'Invitada', tenantId: 't1', locale: 'es' },
-      tokens: { accessToken: 'acc', refreshToken: 'ref' },
     };
 
     beforeEach(() => {
-      setPortalTokens.mockReset();
+      setPortalPerson.mockReset();
       assignLocation.mockReset();
       localStorage.clear();
     });
@@ -205,8 +204,9 @@ describe('ActivateForm (/activar)', () => {
       await waitFor(() => expect(assignLocation).toHaveBeenCalled());
       const complete = apiClient.mock.calls.find(([p]) => p === '/access/complete')!;
       expect(JSON.parse(complete[1].body)).toEqual({ token: 'tok', password: GOOD });
-      expect(setPortalTokens).toHaveBeenCalledWith('acc', 'ref');
-      expect(JSON.parse(localStorage.getItem('portalPerson')!)).toMatchObject({ id: 'per-1', firstName: 'Vera', tenantId: 't1' });
+      expect(setPortalPerson).toHaveBeenCalledWith(expect.objectContaining({ id: 'per-1', firstName: 'Vera', tenantId: 't1' }));
+      // La API dejó la sesión en cookies: la respuesta no trae tokens y la web no guarda ninguno.
+      expect(localStorage.getItem('portalRefreshToken')).toBeNull();
       expect(assignLocation.mock.calls[0][0]).toMatch(/\/portal$/);
       expect(setStoredUser).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe('ActivateForm (/activar)', () => {
       await user.click(screen.getByRole('button', { name: 'Activar mi acceso' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Este correo ya tiene una cuenta');
       expect(assignLocation).not.toHaveBeenCalled();
-      expect(setPortalTokens).not.toHaveBeenCalled();
+      expect(setPortalPerson).not.toHaveBeenCalled();
     });
   });
 });

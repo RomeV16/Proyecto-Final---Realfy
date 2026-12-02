@@ -9,12 +9,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import {
-  portalApiClient,
-  setPortalTokens,
-  clearPortalTokens,
-  getPortalAccessToken,
-} from './portal-api-client';
+import { portalApiClient, setPortalPerson, getPortalPerson, clearPortalSession } from './portal-api-client';
 import { localizedPath } from '@/i18n/locale-path';
 import { assignLocation, replaceLocation } from './hard-navigation';
 import { SessionExitCover } from '@/components/transition/session-exit-cover';
@@ -47,38 +42,16 @@ export function usePortalAuth(): PortalAuthContextValue {
   return ctx;
 }
 
-function persistPortalPerson(person: PortalPerson) {
-  localStorage.setItem('portalPerson', JSON.stringify(person));
-}
-
-function loadPersistedPortalPerson(): PortalPerson | null {
-  if (typeof window === 'undefined') return null;
-  const stored = localStorage.getItem('portalPerson');
-  if (!stored) return null;
-  try {
-    return JSON.parse(stored) as PortalPerson;
-  } catch {
-    return null;
-  }
-}
-
 export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const [person, setPerson] = useState<PortalPerson | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const loggingOut = useRef(false);
 
-  // Hydrate from localStorage on mount
+  // La sesión son cookies que la web no puede leer: al montar se recupera la persona guardada y, si la sesión ya no vale,
+  // el primer pedido recibe un 401, no renueva y vuelve al ingreso.
   useEffect(() => {
-    const token = getPortalAccessToken();
-    const persisted = loadPersistedPortalPerson();
-
-    if (token && persisted) {
-      setPerson(persisted);
-    } else if (token) {
-      // Token exists but no person — clear stale state
-      clearPortalTokens();
-    }
+    setPerson(getPortalPerson<PortalPerson>());
     setIsLoading(false);
   }, []);
 
@@ -91,7 +64,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       },
     );
 
-    setPortalTokens(res.tokens.accessToken, res.tokens.refreshToken);
     const personData: PortalPerson = {
       id: res.person.id,
       email: res.person.email,
@@ -100,7 +72,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       tenantId: res.person.tenantId,
       locale: res.person.locale,
     };
-    persistPortalPerson(personData);
+    setPortalPerson(personData);
     setPerson(personData);
     return personData;
   }, []);
@@ -115,7 +87,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore errors — we're logging out anyway
     }
-    clearPortalTokens();
+    clearPortalSession();
     assignLocation(localizedPath('/portal/auth/login'));
   }, []);
 

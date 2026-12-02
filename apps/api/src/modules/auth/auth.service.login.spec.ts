@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 jest.mock('bcrypt');
 
@@ -13,7 +14,7 @@ function build(users: unknown[]) {
   const jwt: any = { sign: jest.fn().mockReturnValue('jwt') };
   const config: any = { get: jest.fn((_k: string, d?: string) => d) };
   const tenantContext: any = { setBypassTenantFilter: jest.fn() };
-  return { service: new AuthService(prisma, jwt, config, tenantContext, {} as any, {} as any), findMany };
+  return { service: new AuthService(prisma, jwt, config, tenantContext, {} as any, {} as any), findMany, prisma };
 }
 
 const user = (id: string, createdAt: string) => ({
@@ -52,5 +53,15 @@ describe('AuthService.login (CP-1671, CP-1673, CP-1679)', () => {
     expect(bcrypt.compare).toHaveBeenCalledTimes(1);
     expect((bcrypt.compare as jest.Mock).mock.calls[0][0]).toBe('secreto');
     expect((bcrypt.compare as jest.Mock).mock.calls[0][1]).toMatch(/^\$2b\$12\$/);
+  });
+
+  it('CP-4555 — el token de renovación se guarda hasheado: la base nunca ve el valor que recibe el cliente', async () => {
+    const { service, prisma } = build([user('vieja', '2025-01-01')]);
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    const res = await service.login('dup@x.test', 'x');
+    const saved = prisma.baseClient.refreshToken.create.mock.calls[0][0].data.token;
+    expect(saved).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved).toBe(hashRefreshToken(res.tokens.refreshToken));
+    expect(saved).not.toBe(res.tokens.refreshToken);
   });
 });

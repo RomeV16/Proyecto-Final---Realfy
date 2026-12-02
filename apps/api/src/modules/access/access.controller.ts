@@ -3,6 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
+import { setPortalSessionCookies } from '../../common/auth/portal-cookies';
 import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { AccessLinksService } from '../../common/access/access-links.service';
 import { AuthService } from '../auth/auth.service';
@@ -53,7 +54,11 @@ export class AccessController {
     }
     const done = await this.access.complete(body);
     // Un enlace del portal abre la sesión del portal (otro token, otra respuesta); uno del equipo, la del personal con cookies.
-    if (done.kind === 'portal') return this.portalAuth.startSession(done.personId, done.tenantId);
+    if (done.kind === 'portal') {
+      const { person, tokens } = await this.portalAuth.startSession(done.personId, done.tenantId);
+      setPortalSessionCookies(res, tokens);
+      return { person };
+    }
     const session = await this.auth.startSession(done.user.id);
     res.cookie('access_token', session.tokens.accessToken, COOKIE_OPTS_ACCESS);
     res.cookie('refresh_token', session.tokens.refreshToken, COOKIE_OPTS_REFRESH);
