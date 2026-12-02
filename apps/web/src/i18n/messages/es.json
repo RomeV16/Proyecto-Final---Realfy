@@ -908,6 +908,7 @@
    "ACCESS_LOG_UNAVAILABLE": "No se pudo registrar el acceso: el archivo no se entrega.",
    "FILE_VOLUME_LIMIT": "Abriste demasiados documentos hoy. Probá de nuevo mañana.",
    "PDF_UPLOADS_DISABLED": "Esta inmobiliaria no admite PDF por ahora: subí una foto del documento.",
+   "PDF_REVIEW_UNAVAILABLE": "La revisión de PDF no está disponible por un momento: probá de nuevo en unos segundos.",
    "DOCUMENT_NOT_SHAREABLE": "Este documento todavía no está en el almacén cifrado: no se puede compartir.",
    "FILE_CHANGED_CONCURRENTLY": "El archivo cambió mientras se unía: volvé a intentarlo.",
    "FILE_PURPOSE_NOT_ENABLED": "Este tipo de archivo todavía no se puede guardar.",

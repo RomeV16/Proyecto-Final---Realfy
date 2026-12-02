@@ -908,6 +908,7 @@
    "ACCESS_LOG_UNAVAILABLE": "The access could not be logged: the file is not delivered.",
    "FILE_VOLUME_LIMIT": "You opened too many documents today. Try again tomorrow.",
    "PDF_UPLOADS_DISABLED": "PDFs are not accepted at the moment: upload a photo of the document.",
+   "PDF_REVIEW_UNAVAILABLE": "PDF review is unavailable for a moment: try again in a few seconds.",
    "DOCUMENT_NOT_SHAREABLE": "This document is not in the encrypted store yet: it cannot be shared.",
    "FILE_CHANGED_CONCURRENTLY": "The file changed while it was being merged: try again.",
    "FILE_PURPOSE_NOT_ENABLED": "This type of file cannot be saved yet.",

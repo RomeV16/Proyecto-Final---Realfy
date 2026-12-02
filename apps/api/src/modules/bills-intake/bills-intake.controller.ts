@@ -64,8 +64,16 @@ export class BillsIntakeController {
         this.files.validate('BillPdf', file.buffer);
       } catch (err) {
         if (err instanceof FileTooLargeError || err instanceof BadRequestException) {
-          const body = err.getResponse() as { error?: string; message?: string };
-          results.push({ fileName: file.originalname, error: { code: body.error ?? 'FILE_REJECTED', message: body.message ?? 'The file was rejected' } });
+          const body = err.getResponse() as { error?: string; message?: string; params?: unknown; detail?: unknown };
+          results.push({
+            fileName: file.originalname,
+            error: {
+              code: body.error ?? 'FILE_REJECTED',
+              message: body.message ?? 'The file was rejected',
+              ...(body.params === undefined ? {} : { params: body.params }),
+              ...(body.detail === undefined ? {} : { detail: body.detail }),
+            },
+          });
           continue;
         }
         throw err;
