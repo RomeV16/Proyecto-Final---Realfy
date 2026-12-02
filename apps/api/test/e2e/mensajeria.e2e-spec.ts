@@ -345,7 +345,7 @@ describe('Mensajería saliente (e2e)', () => {
       providers: { email: { configured: true }, whatsapp: { configured: true } },
       sendingWindow: { fromHour: 0, untilHour: 24 },
     });
-    expect(settings.templates).toHaveLength(13);
+    expect(settings.templates).toHaveLength(15);
     await get(tokens[UserRole.Liquidaciones], '/messaging/settings').expect(403);
   });
   it('CP-2244 — al encender el envío sale el mensaje reciente y el de hace 3 días queda «Expired», visible y reenviable a mano', async () => {
