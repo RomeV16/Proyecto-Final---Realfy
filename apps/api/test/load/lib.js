@@ -30,6 +30,11 @@ export function setupTenant(label) {
   if (register.status !== 201) {
     fail(`registro falló: HTTP ${register.status} ${String(register.body).slice(0, 200)}`);
   }
+  // El despliegue de carga corre con NODE_ENV=staging y sin servicio de correo: ahí la cuenta nace verificada y abre sesión.
+  // En producción (o con correo) nace sin verificar y no trae tokens.
+  if (register.json('emailVerificationPending')) {
+    fail('el registro dejó la cuenta sin verificar: la carga necesita NODE_ENV=staging (o development) y sin servicio de correo');
+  }
   const token = register.json('tokens.accessToken');
   const auth = { headers: { ...JSON_HEADERS, Authorization: `Bearer ${token}` } };
 
