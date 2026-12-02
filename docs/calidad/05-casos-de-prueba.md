@@ -3778,3 +3778,26 @@ Banda CP-4070 a CP-4089 (usados CP-4070 a CP-4089). Origen: la prueba de estrés
 | CP-4087 | Índice de cobros por inmobiliaria y fecha | el ensayo de la migración encuentra `payments_tenantId_paidAt_idx` válido, no único y sin predicado, sobre (`tenantId`, `paidAt`); el esquema y la base migrada no difieren (`prisma migrate diff`) | `test/migration-data/checks/76_cobros_por_inmobiliaria_y_fecha.sql` | verde (1 dic, local) |
 | CP-4088 | Morosidad con dos consultas | la tasa actual y los 12 meses salen de dos agregaciones (por período y estado, y por vencimiento) y dan lo mismo que las 26 cuentas; la segunda lectura sale del caché | `modules/dashboard/dashboard-delinquency.spec.ts::CP-4088` | verde (1 dic, local) |
 | CP-4089 | Sumas de los reportes en la base | cada suma lleva la inmobiliaria explícita y solo los filtros pedidos; los importes salen exactos y una unidad sin título se nombra por su dirección | `modules/reports/report-aggregates.spec.ts::CP-4089` | verde (1 dic, local) |
+
+## Protección contra la saturación (DEF-727 y DEF-728)
+
+Banda CP-4110 a CP-4124 (usados quince). Origen: la prueba de estrés ([`../prueba-de-estres.md`](../prueba-de-estres.md)). Ajustes y razones en `../despliegue.md`, «Protección contra la saturación».
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4110 | Configuración de la protección | sin variables rige el valor por defecto; cada variable se lee, `0` apaga esa parte y un valor que no es entero no arranca la API | `common/load-shield/load-shield.spec.ts::CP-4110` | verde (1 dic, local) |
+| CP-4111 | Cola acotada | hasta el máximo se da lugar, luego se encola hasta el tope y el resto se rechaza; al liberarse un lugar entra el primero de la cola | `common/load-shield/load-shield.spec.ts::CP-4111` | verde (1 dic, local) |
+| CP-4112 | Espera vencida | un pedido que espera más de `QUEUE_WAIT_MS` se rechaza y no ocupa lugar | `common/load-shield/load-shield.spec.ts::CP-4112` | verde (1 dic, local) |
+| CP-4113 | Lugar devuelto dos veces | no se cuenta dos veces | `common/load-shield/load-shield.spec.ts::CP-4113` | verde (1 dic, local) |
+| CP-4114 | Cola llena por HTTP | 503 `SERVER_BUSY` con `Retry-After` y el envoltorio de error con `correlationId` | `common/load-shield/load-shield.spec.ts::CP-4114` | verde (1 dic, local) |
+| CP-4115 | Pedido en cola | entra y responde 200 cuando se libera un lugar | `common/load-shield/load-shield.spec.ts::CP-4115` | verde (1 dic, local) |
+| CP-4116 | La salud pasa siempre | con todo ocupado y la cola llena, `/api/health` responde 200 | `common/load-shield/load-shield.spec.ts::CP-4116` | verde (1 dic, local) |
+| CP-4117 | Cliente que corta en la cola | devuelve su lugar y no deja cola colgada | `common/load-shield/load-shield.spec.ts::CP-4117` | verde (1 dic, local) |
+| CP-4118 | Lectura lenta | 503 `REQUEST_TIMEOUT` con `Retry-After` al vencer el tiempo máximo | `common/load-shield/load-shield.spec.ts::CP-4118` | verde (1 dic, local) |
+| CP-4119 | Escritura de la respuesta después del corte | se ignora y no rompe el proceso; el lugar queda libre | `common/load-shield/load-shield.spec.ts::CP-4119` | verde (1 dic, local) |
+| CP-4120 | Una escritura no se corta | un POST más lento que el tiempo máximo termina y responde lo que confirmó | `common/load-shield/load-shield.spec.ts::CP-4120` | verde (1 dic, local) |
+| CP-4121 | Lectura rápida | no recibe corte y no deja lugares ocupados | `common/load-shield/load-shield.spec.ts::CP-4121` | verde (1 dic, local) |
+| CP-4122 | Protección montada en la API real | con los lugares ocupados y la cola llena, un listado y el inicio de sesión dan 503 `SERVER_BUSY` con `Retry-After`; la salud no recibe `SERVER_BUSY`; al liberar, vuelve a responder | `test/e2e/proteccion-saturacion.e2e-spec.ts::CP-4122` | verde (1 dic, local) |
+| CP-4123 | Mensaje de reintentar en la web | `SERVER_BUSY` y `REQUEST_TIMEOUT` tienen texto en español e inglés que pide reintentar | `apps/web/src/i18n/saturacion-codes.test.ts::CP-4123` | verde (1 dic, local) |
+| CP-4124 | Grupo de hilos del inicio de sesión | `Dockerfile.api` fija `UV_THREADPOOL_SIZE=8` y `despliegue.md` documenta el valor, el pool de Prisma y la decisión sobre el costo de bcrypt | `test/unit/proteccion-saturacion-docs.spec.ts::CP-4124` | verde (1 dic, local) |
+

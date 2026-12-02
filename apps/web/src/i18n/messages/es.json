@@ -281,6 +281,8 @@
    "READ_FORBIDDEN": "Tu rol no puede leer los datos de esta exportación, o no se pudo verificar el acceso de lectura."
   },
   "codes": {
+   "REQUEST_TIMEOUT": "El pedido tardó demasiado en responder. Esperá unos segundos y volvé a intentar.",
+   "SERVER_BUSY": "El servidor está atendiendo muchos pedidos. Esperá unos segundos y volvé a intentar.",
    "ACTIVATION_REQUIRED": "Para activar un contrato usá la acción Activar: el estado no se cambia desde la edición.",
    "ADJUSTMENT_ALREADY_APPLIED": "Ese ajuste ya está aplicado.",
    "ADJUSTMENT_NOT_FOUND": "No se encontró el ajuste.",

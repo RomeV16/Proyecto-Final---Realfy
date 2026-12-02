@@ -8,6 +8,7 @@ import { HealthController } from './health/health.controller';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { SoftDeleteCoherenceModule } from './common/prisma/soft-delete-coherence.module';
 import { TenantContextModule } from './common/tenant/tenant-context.module';
+import { LoadShieldModule } from './common/load-shield/load-shield.module';
 import { MediaModule } from './common/media/media.module';
 import { CryptoModule } from './common/crypto/crypto.module';
 import { FileCryptoModule } from './common/file-crypto/file-crypto.module';
@@ -98,6 +99,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
         process.env.RATE_LIMIT_DISABLED === '1',
     }),
     TenantContextModule,
+    LoadShieldModule,
     PrismaModule,
     SoftDeleteCoherenceModule,
     MediaModule,
