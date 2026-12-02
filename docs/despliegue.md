@@ -1672,7 +1672,7 @@ ORDER BY 3, 4, 5;
 
 ### Eliminación lógica de borradores de liquidación
 
-La migración `20261202012837_eliminacion_logica_borradores_de_liquidacion` agrega `deletedAt` y `deletedById` a `liquidaciones` y cambia `liquidaciones_contractId_period_key`
+La migración `20261202065818_eliminacion_logica_borradores_de_liquidacion` agrega `deletedAt` y `deletedById` a `liquidaciones` y cambia `liquidaciones_contractId_period_key`
 por un único parcial (`WHERE "deletedAt" IS NULL`) con el mismo nombre. **No rellena nada:** lo borrado antes ya no existe
 (verificación 70). Desde el despliegue, eliminar un borrador lo marca en lugar de borrarlo; los renglones quedan con la fila.
 

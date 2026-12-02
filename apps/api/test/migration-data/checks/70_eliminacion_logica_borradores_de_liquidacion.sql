@@ -1,4 +1,4 @@
--- migracion: 20261202012837_eliminacion_logica_borradores_de_liquidacion
+-- migracion: 20261202065818_eliminacion_logica_borradores_de_liquidacion
 -- Eliminación lógica de los borradores de liquidación, sin relleno: ninguna fila nace eliminada, no se pierde ni se
 -- toca ninguna liquidación ni renglón, y el único por contrato y período queda parcial (solo entre las vivas) con el
 -- nombre de siempre y ningún único completo. Devuelve filas SOLO si algo salió mal.
