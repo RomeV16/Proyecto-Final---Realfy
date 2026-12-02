@@ -1651,6 +1651,23 @@ UNION ALL SELECT 'arca_certificates', id, "tenantId", "commonName", "deletedAt" 
 ORDER BY 1, 3;
 ```
 
+### Eliminación lógica de titularidades y tasaciones
+
+La migración `20261202012257_eliminacion_logica_titularidades_y_tasaciones` agrega `deletedAt` y `deletedById` a
+`property_ownerships` y `property_valuations`. No transforma datos ni rellena nada: hasta acá quitar un titular o una
+tasación borraba la fila, así que no hay nada eliminado que marcar (verificación 69). No hace falta revisar nada antes.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: lo eliminado después del despliegue vuelve a
+verse como titular o como tasación. Antes de volver atrás, listarlo (solo lectura) y borrarlo a mano con la copia previa:
+
+```sql
+-- E5. Titularidades y tasaciones eliminadas desde el despliegue.
+SELECT 'titularidad' AS tipo, id, "tenantId", "propertyId", "deletedAt" FROM property_ownerships WHERE "deletedAt" IS NOT NULL
+UNION ALL
+SELECT 'tasación', id, "tenantId", "propertyId", "deletedAt" FROM property_valuations WHERE "deletedAt" IS NOT NULL
+ORDER BY 3, 4, 5;
+```
+
 ### Eliminación lógica de servicios y categorías de reclamo
 
 La migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo` agrega `deletedAt` y `deletedById` a

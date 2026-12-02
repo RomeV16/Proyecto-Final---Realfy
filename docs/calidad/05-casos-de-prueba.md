@@ -3191,6 +3191,25 @@ Banda CP-3480 a CP-3519 (usados CP-3480 a CP-3499). Origen: la revisión del pro
 | CP-3944 | Formulario de persona | al editar solo el DNI de quien tiene CUIL, se manda `ownCuit` (no `cuit`) para que la pantalla advierta como la API | `components/persons/person-form.test.tsx::CP-3944` | verde (1 dic, local); rojo antes |
 | CP-3945 | Formulario de persona | al editar, el mismo DNI con otros separadores o prefijo no se reconsulta; un documento con letras distinto, sí | `components/persons/person-form.test.tsx::CP-3945` | verde (1 dic, local); rojo antes |
 
+## Eliminación lógica de titularidades y tasaciones (DEF-700 a DEF-702)
+
+Banda CP-3845 a CP-3864 (usados aquí CP-3845 a CP-3856). Origen: plan de eliminación lógica, PR 6, titularidades y tasaciones. Hasta acá quitar un titular o una tasación borraba la fila, y el importador de propiedades reemplazaba el conjunto de titulares borrando; ahora la fila queda marcada, sin restauración y sin relleno. Datos sintéticos. Todo lo marcado verde se ejecutó en local.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3845 | Eliminar una tasación (unidad) | `remove` escribe `deletedAt` y `deletedById` con `update` y no llama a `delete` | `modules/valuations/valuations.service.spec.ts::CP-3845` | verde (1 dic, local) |
+| CP-3846 | Quitar un titular (unidad) | `remove` escribe `deletedAt` y `deletedById` con `update` y no llama a `delete` | `modules/properties/property-ownerships.service.spec.ts::CP-3846` | verde (1 dic, local) |
+| CP-3847 | Importador de propiedades (unidad) | si el conjunto de titulares cambia, `updateMany` marca las filas anteriores y la auditoría guarda la operación `import.property.ownerships.replace` con el lote; si no cambia, no escribe | `modules/import-export/batch/person-property.importer.spec.ts::CP-3847` | verde (1 dic, local) |
+| CP-3848 | Quitar un titular | la fila queda con `deletedAt` y quién la quitó, sale de la ficha y del control de suma de porcentajes (pasa a contar solo las vivas), una segunda quita da 404, la auditoría tiene la baja y la persona se vuelve a cargar como titular en otra fila | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3848` | verde (1 dic, local) |
+| CP-3849 | Quitar al último titular | la propiedad figura en «sin titular» del control de calidad | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3849` | verde (1 dic, local) |
+| CP-3850 | Sin borrado físico contra el motor real | `delete` y `deleteMany` de titularidad y tasación desde `baseClient` lanzan `PhysicalDeleteForbiddenError`; eliminadas por la API, ocultas y visibles con `includeDeleted()` | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3850` | verde (1 dic, local) |
+| CP-3851 | Eliminar una tasación | queda marcada, sale del historial y del detalle (404), la última tasación de los comparables pasa a ser la anterior, no se edita ni se vuelve a eliminar, un honorario nuevo con ella da 404 `VALUATION_NOT_FOUND` y la auditoría la registra sobre la tasación | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3851` | verde (1 dic, local) |
+| CP-3852 | Honorario de una tasación eliminada | el honorario ya cobrado conserva su `valuationId` | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3852` | verde (1 dic, local) |
+| CP-3853 | Importación de propiedades | reimportar el mismo conjunto no escribe; cambiarlo marca las titularidades anteriores, crea las nuevas, y deja un `UPDATE` con `batchId`, `before` y `after` | `e2e/eliminacion-logica-titularidades.e2e-spec.ts::CP-3853` | verde (1 dic, local) |
+| CP-3854 | Auditoría de la quita | `DELETE` de una tasación se registra con la entidad `PropertyValuation`, el id de la tasación y la propiedad como padre; el alta sigue sobre la propiedad | `common/audit/audit-entity.spec.ts::CP-3854` | verde (1 dic, local) |
+| CP-3855 | Pantallas | *Quitar* titular y *Eliminar* tasación siguen llamando a `DELETE` con su confirmación | `components/parties/property-ownerships.test.tsx`; `components/properties/property-valuations.screen.test.tsx` | verde (1 dic, local) |
+| CP-3856 | Ensayo de la migración | con la semilla ampliada (tres titularidades y tres tasaciones): ninguna fila nace eliminada, los conteos no cambian y no hay único en las dos tablas | `test/migration-data/checks/69_eliminacion_logica_titularidades_y_tasaciones.sql` | verde (1 dic, local: el ensayo contra `main` pasó con 58 verificaciones) |
+
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)
 

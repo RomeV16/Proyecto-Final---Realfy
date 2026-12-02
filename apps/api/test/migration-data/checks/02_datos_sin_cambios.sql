@@ -16,6 +16,8 @@ FROM (
   UNION ALL SELECT 'payments', 2, (SELECT count(*) FROM "payments")
   UNION ALL SELECT 'comprobantes', 11, (SELECT count(*) FROM "comprobantes")
   UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")
+  UNION ALL SELECT 'property_ownerships', 3, (SELECT count(*) FROM "property_ownerships")
+  UNION ALL SELECT 'property_valuations', 3, (SELECT count(*) FROM "property_valuations")
   UNION ALL SELECT 'audit_logs', 32, (SELECT count(*) FROM "audit_logs" WHERE "changes" ->> 'operation' NOT LIKE 'payment.invoicing-claim.%' OR "changes" ->> 'operation' IS NULL)
 ) c
 WHERE c.esperado <> c.hay

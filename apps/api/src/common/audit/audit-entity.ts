@@ -95,6 +95,7 @@ export const NESTED_ENTITY: Readonly<Record<string, string>> = {
   operations: 'PropertyOperation',
   ownerships: 'PropertyOwnership',
   powers: 'PowerOfAttorney',
+  valuations: 'PropertyValuation',
   quotes: 'TicketQuote',
   roles: 'PersonRoleAssignment',
   shares: 'FeeShare',

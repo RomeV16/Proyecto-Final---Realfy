@@ -1286,12 +1286,17 @@ model PropertyOwnership {
   until      DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020): quitar un titular escribe estas columnas. `deletedById` es el usuario, sin clave
+  /// foránea. Sin único: una persona puede volver a figurar como titular.
+  deletedAt   DateTime?
+  deletedById String?
 
   property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   person   Person   @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, propertyId])
   @@index([tenantId, personId])
+  @@index([tenantId, deletedAt])
   @@map("property_ownerships")
 }
 
@@ -3583,6 +3588,10 @@ model PropertyValuation {
   notes         String?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea. Los honorarios que la citan
+  /// conservan la referencia.
+  deletedAt     DateTime?
+  deletedById   String?
 
   property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
@@ -3590,6 +3599,7 @@ model PropertyValuation {
 
   @@index([tenantId])
   @@index([tenantId, propertyId])
+  @@index([tenantId, deletedAt])
   @@map("property_valuations")
 }
 

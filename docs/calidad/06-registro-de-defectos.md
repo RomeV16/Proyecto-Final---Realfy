@@ -501,6 +501,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-651 | Eliminar un punto de venta o el certificado ARCA los borra en duro (el certificado, con su registro de accesos), y la baja de un emisor no guarda quién ni cuándo | Media | facturación | CP-3605, CP-3607, CP-3608, CP-3609 | — | Corregido (30 nov) |
 | DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
 | DEF-653 | «Dar de baja» un servicio o una categoría y eliminarlos son lo mismo: no hay forma de eliminar, ni de saber quién y cuándo | Media | — | CP-3617, CP-3618, CP-3619 | — | Corregido (1 dic) |
+| DEF-700 | Quitar un titular de una propiedad borra la fila: no queda quién lo quitó ni cuándo | Media | — | CP-3846, CP-3848, CP-3850 | — | Corregido (1 dic) |
+| DEF-701 | Eliminar una tasación borra la fila, y su baja se audita sobre la propiedad y no sobre la tasación | Media | — | CP-3845, CP-3850, CP-3851, CP-3854 | — | Corregido (1 dic) |
+| DEF-702 | El importador de propiedades reemplaza el conjunto de titulares borrándolo, sin dejar rastro del lote | Media | — | CP-3847, CP-3853 | — | Corregido (1 dic) |
 | DEF-654 | Eliminar un punto de venta impide anular o acreditar lo emitido con él, y su reintento | Alta | facturación | CP-3623, CP-3624, CP-3625 | — | Corregido (1 dic) |
 | DEF-665 | Quitar una cuenta bancaria, revocar un poder o quitar un rol los borra en duro (también los repetidos de una unión de personas): no queda la fila ni quién y cuándo | Media | — | CP-3700, CP-3703, CP-3704, CP-3707, CP-3708 | — | Corregido (1 dic) |
 | DEF-666 | Quitar la cuenta de cobro de un locador de un contrato abierto la dejaba al locador sin cuenta, sin aviso (la clave foránea la ponía en nulo) | Alta | — | CP-3701 | — | Corregido (1 dic) |
@@ -6961,6 +6964,42 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se normaliza igual que la calidad de datos (prefijo, separadores, NFKC), el guion final de un carácter queda como verificador extranjero, `match` acepta `ownCuit` y la web lo manda cuando solo cambia el DNI y compara el documento completo.
 - **Prueba de regresión:** CP-3940 a CP-3945.
 - **Evidencia rojo/verde:** las pruebas se escribieron antes del arreglo y fallaron; pasan con la corrección. Ejecutado en local (1 dic).
+
+## DEF-700 — Quitar un titular borra la fila
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 6 (titularidades).
+- **Casos que lo detectan:** CP-3846, CP-3848, CP-3850.
+- **Severidad:** media.
+- **Resultado obtenido:** `DELETE /properties/:id/ownerships/:ownershipId` borraba la fila en duro; solo quedaba la fila genérica de auditoría.
+- **Causa raíz:** el modelo no estaba en la lista de eliminación lógica.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261202012257_eliminacion_logica_titularidades_y_tasaciones`, sin relleno); la fila marcada sale de la ficha, de los controles de calidad y del cálculo de a quién se le carga lo que no tiene contrato.
+- **Prueba de regresión:** CP-3846, CP-3848 a CP-3850.
+- **Evidencia rojo/verde:** verde en local (1 dic); el código anterior no tiene las columnas ni la protección contra el borrado físico, que son lo que los casos comprueban.
+
+## DEF-701 — Eliminar una tasación borra la fila y se audita sobre la propiedad
+
+- **Requisito afectado:** eliminación lógica y recuperable; ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 6 (tasaciones).
+- **Casos que lo detectan:** CP-3845, CP-3850, CP-3851, CP-3854.
+- **Severidad:** media.
+- **Resultado obtenido:** la tasación se borraba en duro y la fila de auditoría decía `Property` con el id de la propiedad.
+- **Causa raíz:** el modelo no estaba en la lista de eliminación lógica y la ruta de tasaciones no figuraba entre las colecciones anidadas de la auditoría.
+- **Corrección:** `deletedAt` y `deletedById`; `valuations` pasa al mapa de colecciones anidadas, así la baja queda sobre `PropertyValuation` con la propiedad como padre; la última tasación y el historial ignoran la eliminada.
+- **Prueba de regresión:** CP-3845, CP-3850, CP-3851, CP-3854.
+- **Evidencia rojo/verde:** verde en local (1 dic); antes la fila de auditoría de la baja nombraba a la propiedad, no a la tasación.
+
+## DEF-702 — El importador reemplaza los titulares borrándolos
+
+- **Requisito afectado:** eliminación lógica y recuperable; importación de propiedades.
+- **Origen:** plan técnico de la eliminación lógica, PR 6 (importadores).
+- **Casos que lo detectan:** CP-3847, CP-3853.
+- **Severidad:** media.
+- **Resultado obtenido:** un lote que cambiaba el conjunto de titulares los borraba y los volvía a crear, sin dejar qué había antes.
+- **Causa raíz:** `deleteMany` sobre `PropertyOwnership` en el importador.
+- **Corrección:** las titularidades reemplazadas se marcan con `updateMany` y el lote deja un `UPDATE` con `before`, `after` y `batchId`.
+- **Prueba de regresión:** CP-3847, CP-3853.
+- **Evidencia rojo/verde:** verde en local (1 dic); antes las filas anteriores se borraban sin marca ni rastro del lote.
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 

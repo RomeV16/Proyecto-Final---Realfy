@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { CreatePropertyOwnershipSchema, PersonRole } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -71,6 +71,10 @@ export class PropertyOwnershipsService {
     return created;
   }
 
+  /**
+   * Quitar un titular es una eliminación lógica (ADR-0020): la fila se marca con `deletedAt` y `deletedById`, sale de la
+   * ficha, de los porcentajes y de lo que se liquida, y no se restaura. La persona puede cargarse otra vez como titular.
+   */
   async remove(propertyId: string, ownershipId: string) {
     const ownership = await this.prisma.client.propertyOwnership.findFirst({
       where: { id: ownershipId, propertyId },
@@ -78,7 +82,10 @@ export class PropertyOwnershipsService {
     if (!ownership) {
       throw new NotFoundException({ error: 'OWNERSHIP_NOT_FOUND', message: 'Ownership not found' });
     }
-    await this.prisma.client.propertyOwnership.delete({ where: { id: ownershipId } });
+    await this.prisma.client.propertyOwnership.update({
+      where: { id: ownershipId },
+      data: softDeleteData(this.tenantContext.getUserId()),
+    });
     this.logger.log(`Ownership removed: propertyId=${propertyId} ownershipId=${ownershipId}`);
     return { deleted: true };
   }
