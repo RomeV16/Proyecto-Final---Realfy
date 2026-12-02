@@ -1,6 +1,6 @@
 -- Octava semilla: nombres y direcciones con acentos, eñes, mayúsculas y espacios repetidos, para ensayar el relleno de
 -- la búsqueda sin acentos. Se carga con el último esquema anterior a la migración, que todavía no tiene `searchText`.
--- esquema: 20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo
+-- esquema: 20261202005006_datos_personales_cifrados
 
 BEGIN;
 INSERT INTO "persons" ("id", "firstName", "lastName", "tenantId", "updatedAt") VALUES
