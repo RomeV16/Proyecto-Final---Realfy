@@ -911,7 +911,7 @@ describe('Reports (e2e)', () => {
         .send({
           reportType: 'morosidad',
           frequency: 'monthly',
-          recipients: ['admin@test.com'],
+          recipients: [chain.user.email],
           format: 'excel',
         })
         .expect(201);
@@ -919,7 +919,7 @@ describe('Reports (e2e)', () => {
       expect(res.body.id).toBeDefined();
       expect(res.body.reportType).toBe('morosidad');
       expect(res.body.frequency).toBe('monthly');
-      expect(res.body.recipients).toEqual(['admin@test.com']);
+      expect(res.body.recipients).toEqual([chain.user.email]);
       expect(res.body.format).toBe('excel');
       expect(res.body.isActive).toBe(true);
       expect(res.body.nextRunAt).toBeDefined();
@@ -939,7 +939,7 @@ describe('Reports (e2e)', () => {
         .send({
           reportType: 'cashFlow',
           frequency: 'weekly',
-          recipients: ['weekly@test.com'],
+          recipients: [chain.user.email],
         })
         .expect(201);
 
@@ -962,7 +962,7 @@ describe('Reports (e2e)', () => {
         .send({
           reportType: 'morosidad',
           frequency: 'weekly',
-          recipients: ['update@test.com'],
+          recipients: [chain.user.email],
         })
         .expect(201);
 
@@ -987,7 +987,7 @@ describe('Reports (e2e)', () => {
         .send({
           reportType: 'cashFlow',
           frequency: 'daily',
-          recipients: ['delete@test.com'],
+          recipients: [chain.user.email],
         })
         .expect(201);
 
@@ -1015,7 +1015,7 @@ describe('Reports (e2e)', () => {
         .send({
           reportType: 'morosidad',
           frequency: 'monthly',
-          recipients: ['tenantA@test.com'],
+          recipients: [chainA.user.email],
         })
         .expect(201);
 

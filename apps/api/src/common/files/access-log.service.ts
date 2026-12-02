@@ -37,7 +37,8 @@ export interface AccessActor {
 
 export interface AccessEntry {
   tenantId: string;
-  resource: 'file';
+  /** `file` (archivos), `persons.export` (exportación de personas) o `persons.bankAccounts` (lectura de cuentas). */
+  resource: 'file' | 'persons.export' | 'persons.bankAccounts';
   subjectId: string | null;
   actor: AccessActor;
   action: AccessAction;

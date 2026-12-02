@@ -163,6 +163,16 @@ describe('ReportSchedulingSection — filtros ocultos y envíos retenidos (CP-20
   });
 });
 
+describe('ReportSchedulingSection — destinatarios fuera del equipo (CP-4420)', () => {
+  it('un envío desactivado porque un destinatario ya no es usuario activo muestra su motivo', async () => {
+    schedules = [
+      schedule({ id: 'r', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'RECIPIENT_NOT_ALLOWED' }),
+    ];
+    await open();
+    expect(await screen.findByText(/Un destinatario ya no es un usuario activo/)).toBeInTheDocument();
+  });
+});
+
 describe('ReportSchedulingSection — resultado de cada envío (CP-2025, CP-2026)', () => {
   it('CP-2025 — un envío que falló muestra cuándo y por qué, y uno nunca enviado lo dice', async () => {
     schedules = [

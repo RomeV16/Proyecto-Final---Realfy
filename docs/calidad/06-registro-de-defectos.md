@@ -7349,3 +7349,47 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la salud trae solo `pii` (`ok` o `pending`); el número lo da `cifrar-datos-personales --verificar`. Un error al contar también se recuerda 30 segundos.
 - **Prueba de regresión:** CP-4148.
 - **Evidencia rojo/verde:** el PR 2 todavía no está en `main`; verde en local (1 dic).
+
+## DEF-780 — Las exportaciones de personas no dejaban registro
+
+- **Requisito afectado:** protección de datos personales (plan de protección de documentos, etapa H2).
+- **Casos que lo detectan:** CP-4410, CP-4415, CP-4417.
+- **Severidad:** media (el archivo ya salía sin las columnas protegidas, pero nadie sabía quién se llevó la lista de personas).
+- **Resultado obtenido:** `GET /persons/export/csv` y `/excel` entregaban el archivo sin dejar ninguna fila en el registro de accesos.
+- **Causa raíz:** el registro de accesos cubría solo archivos.
+- **Corrección:** cada exportación escribe una fila `persons.export` (acción `Export`, cantidad de filas, usuario y roles) antes de entregar; un rechazo por la política también queda.
+- **Prueba de regresión:** CP-4410, CP-4415.
+- **Evidencia rojo/verde:** antes del cambio, el registro quedaba vacío tras exportar. Ejecutado en local (1 dic).
+
+## DEF-781 — Los PDF y las exportaciones generados no declaraban `no-store`
+
+- **Requisito afectado:** protección de datos personales.
+- **Casos que lo detectan:** CP-4411, CP-4416.
+- **Severidad:** baja (respuestas autenticadas, pero un proxy o el navegador podían guardarlas).
+- **Resultado obtenido:** las descargas generadas al vuelo salían sin `Cache-Control`.
+- **Causa raíz:** cada controlador armaba sus cabeceras; ninguno lo pedía.
+- **Corrección:** un middleware agrega `Cache-Control: no-store` a PDF, CSV y Excel que no declaran su propia política.
+- **Prueba de regresión:** CP-4411, CP-4416.
+- **Evidencia rojo/verde:** antes del cambio, las respuestas no traían la cabecera. Ejecutado en local (1 dic).
+
+## DEF-782 — Un reporte programado se podía enviar a cualquier dirección
+
+- **Requisito afectado:** protección de datos de la inmobiliaria.
+- **Casos que lo detectan:** CP-4412, CP-4413, CP-4419, CP-4420.
+- **Severidad:** media (un reporte con datos de la inmobiliaria podía salir a un correo externo, o a alguien ya dado de baja).
+- **Resultado obtenido:** `recipients` aceptaba cualquier correo válido y el envío diario no volvía a comprobarlo.
+- **Causa raíz:** el esquema valida el formato, no la pertenencia.
+- **Corrección:** el alta y el cambio exigen usuarios activos de la inmobiliaria (400 `REPORT_RECIPIENT_NOT_ALLOWED`) y el envío diario desactiva el cronograma con `RECIPIENT_NOT_ALLOWED` si alguno dejó de serlo.
+- **Prueba de regresión:** CP-4412, CP-4413, CP-4419.
+- **Evidencia rojo/verde:** antes del cambio, CP-4419 recibía 201 con una dirección externa. Ejecutado en local (1 dic).
+
+## DEF-783 — La lectura de las cuentas bancarias de una persona no quedaba registrada
+
+- **Requisito afectado:** protección de datos personales.
+- **Casos que lo detectan:** CP-4414, CP-4418.
+- **Severidad:** baja.
+- **Resultado obtenido:** `GET /persons/:id/bank-accounts` entregaba CBU y alias sin dejar rastro.
+- **Causa raíz:** el registro de accesos no cubría esa lectura.
+- **Corrección:** la lectura sin máscara deja una fila `View` (`persons.bankAccounts`, la persona como sujeto). No se registra cada `GET /persons/:id`: la máscara por rol ya decide qué se ve.
+- **Prueba de regresión:** CP-4414, CP-4418.
+- **Evidencia rojo/verde:** antes del cambio, el registro quedaba vacío. Ejecutado en local (1 dic).

@@ -7,7 +7,10 @@ import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../
 const definition = REPORT_REGISTRY[REPORT_KEYS[0]];
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 
-function build(schedulesByTenant: Record<string, any[]>) {
+/** Correos de los usuarios activos de la inmobiliaria (los destinatarios válidos). */
+const DEFAULT_TEAM = ['dueno@inmo.test', 'a@inmo.test', 'b@inmo.test'];
+
+function build(schedulesByTenant: Record<string, any[]>, team: string[] = DEFAULT_TEAM) {
   const tenants = Object.keys(schedulesByTenant).map((id) => ({ id, name: `Inmo ${id}` }));
   const { tenantCron, tenantContext } = makeTenantCron(tenants);
   const seenTenants: Array<string | undefined> = [];
@@ -22,6 +25,7 @@ function build(schedulesByTenant: Record<string, any[]>) {
         update: jest.fn().mockResolvedValue({}),
       },
       person: { findFirst: jest.fn().mockResolvedValue({ id: OWNER_ID }) },
+      user: { findMany: jest.fn(async () => team.map((email) => ({ email }))) },
     },
   } as any;
   const reportsService = {
@@ -113,6 +117,19 @@ describe('ReportSchedulerService', () => {
     expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'FILTERS_INVALID: ownerId' });
     expect(call[0].data).not.toHaveProperty('nextRunAt');
     expect(call[0].data).not.toHaveProperty('lastRunAt');
+  });
+
+  it('CP-4413 — un envío con un destinatario que no es usuario activo no sale a nadie: se desactiva con el motivo', async () => {
+    const { scheduler, prisma, email, excel } = build({
+      t1: [schedule('s1', { recipients: ['dueno@inmo.test', 'baja@inmo.test'] })],
+    });
+
+    await scheduler.handleScheduledReports();
+
+    expect(email.send).not.toHaveBeenCalled();
+    expect(excel.generateExcel).not.toHaveBeenCalled();
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ isActive: false, lastStatus: 'failed', lastError: 'RECIPIENT_NOT_ALLOWED' });
   });
 
   it('CP-1983 — si el correo no sale a nadie no se da por enviado: queda el motivo y el cronograma no avanza', async () => {

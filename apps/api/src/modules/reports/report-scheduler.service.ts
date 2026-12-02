@@ -1,3 +1,4 @@
+import { recipientsOutsideTeam } from './report-recipients';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AR_TIME_ZONE, PersonRole, parseReportScheduleFilters, todayIsoInAR, type ReportScheduleType } from '@realfy/shared';
@@ -95,6 +96,14 @@ export class ReportSchedulerService extends CronBaseService {
           if (parsed.filters.ownerId && !(await this.ownerAvailable(parsed.filters.ownerId))) {
             // El locador ya no está: el envío no puede llegar a salir nunca, así que se desactiva con el motivo a la vista.
             await this.recordFailure(schedule.id, 'OWNER_NOT_AVAILABLE', undefined, true);
+            failed++;
+            continue;
+          }
+
+          // Un destinatario que dejó de ser usuario activo (o que se cargó antes de esta regla) no recibe el reporte:
+          // el envío no sale a nadie y queda el motivo a la vista.
+          if ((await recipientsOutsideTeam(this.prisma, schedule.recipients)).length > 0) {
+            await this.recordFailure(schedule.id, 'RECIPIENT_NOT_ALLOWED', undefined, true);
             failed++;
             continue;
           }
