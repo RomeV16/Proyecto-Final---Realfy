@@ -10,6 +10,7 @@ import { rentMaintenanceCli } from './operations/rent-maintenance.cli';
 import { PII_BACKFILL_COMMAND, piiBackfillCli } from './operations/pii-backfill.cli';
 import { ERASE_PERSON_COMMAND } from './operations/erase-person';
 import { erasePersonCli } from './operations/erase-person.cli';
+import { FILES_OPS_COMMANDS, filesOpsCli } from './operations/files-ops.cli';
 
 async function bootstrap() {
   assertSafeCookieDomain();
@@ -90,6 +91,14 @@ if (command === RENT_MAINTENANCE_COMMAND) {
   );
 } else if (command === ERASE_PERSON_COMMAND) {
   void erasePersonCli(args).then(
+    (code) => process.stdout.write('', () => process.exit(code)),
+    (err: Error) => {
+      process.stderr.write(`${err.stack ?? err.message}\n`);
+      process.exit(1);
+    },
+  );
+} else if (FILES_OPS_COMMANDS.includes(command)) {
+  void filesOpsCli(command, args).then(
     (code) => process.stdout.write('', () => process.exit(code)),
     (err: Error) => {
       process.stderr.write(`${err.stack ?? err.message}\n`);

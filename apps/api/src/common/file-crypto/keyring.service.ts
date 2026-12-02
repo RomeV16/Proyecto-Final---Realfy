@@ -106,6 +106,16 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     return this.readyKeyring().activeVersion;
   }
 
+  /** Versiones configuradas, de menor a mayor (solo con la clave lista). */
+  configuredVersions(): number[] {
+    return this.readyKeyring().versions;
+  }
+
+  /** Huella pública de una versión configurada, para compararla con la de la custodia (ver `keyFingerprint`). */
+  fingerprint(version: number): string | undefined {
+    return this.readyKeyring().fingerprint(version);
+  }
+
   fileKey(version: number): Buffer {
     const key = this.readyKeyring().subkey(version, 'files');
     if (!key) throw new FileKeyUnavailableError('version-not-configured');

@@ -125,6 +125,34 @@ export class S3Service implements OnModuleInit {
   }
 
   /**
+   * Lee un objeto del bucket anterior: `null` si no existe y error ante cualquier otro fallo. Lo usa la migración
+   * de los archivos anteriores al almacén cifrado (`ops:migrate-files`); se retira junto con este servicio (S9).
+   */
+  async readLegacy(key: string): Promise<Buffer | null> {
+    try {
+      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      const bytes = await res.Body?.transformToByteArray();
+      if (!bytes) throw new Error('empty body');
+      return Buffer.from(bytes);
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e.name === 'NoSuchKey' || e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) return null;
+      this.logger.error(`S3 legacy read failed: bucket=${this.bucket} key=${key} error=${e.name ?? 'unknown'}`);
+      throw new HttpException({ error: 'S3_DOWNLOAD_FAILED', message: 'Failed to read file from storage' }, HttpStatus.BAD_GATEWAY);
+    }
+  }
+
+  /** Borra un objeto del bucket anterior y avisa si falla (a diferencia de `delete`, que ignora el error). */
+  async deleteStrict(key: string): Promise<void> {
+    try {
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    } catch (err) {
+      this.logger.error(`S3 strict delete failed: bucket=${this.bucket} key=${key} error=${(err as Error).name}`);
+      throw new HttpException({ error: 'S3_DELETE_FAILED', message: 'Failed to delete file from storage' }, HttpStatus.BAD_GATEWAY);
+    }
+  }
+
+  /**
    * Delete an object from S3.
    */
   async delete(key: string): Promise<void> {
