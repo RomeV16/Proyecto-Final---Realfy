@@ -60,6 +60,8 @@ export async function setupTestApp(): Promise<{
   // rawBody como en main.ts: los webhooks verifican la firma sobre el cuerpo crudo.
   app = moduleFixture.createNestApplication({ rawBody: true });
   app.setGlobalPrefix('api');
+  // Como main.ts: la sesión (del personal y del portal) viaja en cookies HttpOnly.
+  app.use(require('cookie-parser')());
   app.use((req: any, res: any, next: () => void) => {
     const send = res.send.bind(res);
     res.send = (body: unknown) => {
@@ -477,8 +479,22 @@ export async function createPortalInvitation(
 }
 
 /**
+ * Los tokens de una sesión del portal: ya no van en el cuerpo sino en las cookies `HttpOnly` de la respuesta.
+ * Devuelve los valores de `portal_access_token` y `portal_refresh_token` que dejó esa respuesta.
+ */
+export function portalSessionTokens(res: { headers: Record<string, any> }): { accessToken: string; refreshToken: string } {
+  const read = (name: string): string => {
+    const header: string[] = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    const line = header.find((c) => c.startsWith(`${name}=`));
+    if (!line) throw new Error(`La respuesta no dejó la cookie ${name}`);
+    return line.slice(name.length + 1).split(';')[0];
+  };
+  return { accessToken: read('portal_access_token'), refreshToken: read('portal_refresh_token') };
+}
+
+/**
  * Set a portal password using an invitation token.
- * Returns person data + tokens.
+ * Returns person data + the tokens that the API left in the session cookies.
  */
 export async function portalSetPassword(
   app: INestApplication,
@@ -490,12 +506,12 @@ export async function portalSetPassword(
     .send({ token: invitationToken, password })
     .expect(200);
 
-  return res.body;
+  return { person: res.body.person, tokens: portalSessionTokens(res) };
 }
 
 /**
  * Login as a portal user (inquilino).
- * Returns person data + tokens.
+ * Returns person data + the tokens that the API left in the session cookies.
  */
 export async function portalLogin(
   app: INestApplication,
@@ -507,7 +523,7 @@ export async function portalLogin(
     .send({ email, password })
     .expect(200);
 
-  return res.body;
+  return { person: res.body.person, tokens: portalSessionTokens(res) };
 }
 
 export { request };

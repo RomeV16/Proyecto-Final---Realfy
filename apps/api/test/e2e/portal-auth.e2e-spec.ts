@@ -8,6 +8,7 @@ import {
   createPortalInvitation,
   portalSetPassword,
   portalLogin,
+  portalSessionTokens,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
@@ -273,10 +274,12 @@ describe('Portal Auth (e2e)', () => {
         .send({ refreshToken: setup.portalTokens.refreshToken })
         .expect(200);
 
-      expect(res.body.accessToken).toBeDefined();
-      expect(res.body.refreshToken).toBeDefined();
+      // CP-4562 — la renovación deja el par nuevo en cookies HttpOnly y no lo repite en el cuerpo.
+      expect(res.body).toEqual({ refreshed: true });
+      const rotated = portalSessionTokens(res);
+      expect(rotated.accessToken).toBeDefined();
       // New refresh token should differ (rotation)
-      expect(res.body.refreshToken).not.toBe(setup.portalTokens.refreshToken);
+      expect(rotated.refreshToken).not.toBe(setup.portalTokens.refreshToken);
     });
 
     it('refresh with already-used (rotated) token revokes all tokens (theft detection)', async () => {
@@ -305,7 +308,7 @@ describe('Portal Auth (e2e)', () => {
       // The new token from first refresh should ALSO be revoked now
       const res2 = await request(app.getHttpServer())
         .post('/api/portal/auth/refresh')
-        .send({ refreshToken: firstRefresh.body.refreshToken })
+        .send({ refreshToken: portalSessionTokens(firstRefresh).refreshToken })
         .expect(401);
 
       // All tokens revoked — so it could be TOKEN_REVOKED or TOKEN_INVALID

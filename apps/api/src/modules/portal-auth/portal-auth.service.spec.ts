@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PortalAuthService, PORTAL_REFRESH_GRACE_MS } from './portal-auth.service';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 jest.mock('bcrypt');
 
@@ -176,25 +177,42 @@ describe('PortalAuthService', () => {
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
     });
 
-    it('un token que otro pedido acaba de rotar (carrera) devuelve el par nuevo en vez de revocar todo', async () => {
+    it('CP-4554 — busca el token por su hash y guarda solo el hash del que emite (el valor en claro no se persiste)', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      const tokens = await service.refreshToken('tok');
+      expect(prisma.baseClient.portalRefreshToken.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { token: hashRefreshToken('tok') } }),
+      );
+      const saved = prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token;
+      expect(saved).toMatch(/^[0-9a-f]{64}$/);
+      expect(saved).toBe(hashRefreshToken(tokens.refreshToken));
+      expect(saved).not.toBe(tokens.refreshToken);
+    });
+
+    it('un token que otro pedido acaba de rotar (carrera) devuelve un par propio en vez de revocar todo', async () => {
       prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
       prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
       // El reclamo pierde la carrera: otro pedido ya lo había revocado.
       prisma.baseClient.portalRefreshToken.updateMany.mockResolvedValueOnce({ count: 0 });
       prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(2_000));
       const tokens = await service.refreshToken('tok');
-      expect(tokens.refreshToken).toBe('sucesor');
+      // El token del sucesor está hasheado y no se puede devolver: la otra pestaña recibe uno nuevo, guardado hasheado.
+      expect(tokens.refreshToken).toMatch(/^[0-9a-f-]{36}$/);
       expect(tokens.accessToken).toBe('signed.jwt.token');
-      expect(prisma.baseClient.portalRefreshToken.create).not.toHaveBeenCalled();
+      expect(prisma.baseClient.portalRefreshToken.create).toHaveBeenCalledTimes(1);
+      expect(prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token).toBe(hashRefreshToken(tokens.refreshToken));
       // Solo se intentó el reclamo: no se revocó nada más.
       expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
     });
 
-    it('un token ya revocado, dentro de la ventana de gracia, devuelve el par vigente', async () => {
+    it('CP-4556 — un token ya revocado, dentro de la ventana de gracia, recibe un par nuevo sin revocar nada', async () => {
       prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
       prisma.baseClient.portalCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
       prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS - 1_000));
-      await expect(service.refreshToken('tok')).resolves.toMatchObject({ refreshToken: 'sucesor' });
+      const tokens = await service.refreshToken('tok');
+      expect(tokens.refreshToken).not.toBe('sucesor');
+      expect(prisma.baseClient.portalRefreshToken.create.mock.calls[0][0].data.token).toBe(hashRefreshToken(tokens.refreshToken));
       expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalled();
     });
 

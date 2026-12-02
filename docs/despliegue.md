@@ -1847,6 +1847,27 @@ SELECT id, "readPolicy"->'invoices' FROM tenants WHERE "readPolicy" IS NOT NULL;
   con acceso a todo y a los demás roles con 403 en lo que depende de la política, también en las escrituras; se corrige
   guardándola de nuevo desde la pantalla del Admin.
 
+### Sesiones en cookies y tokens de renovación hasheados
+
+La migración `tokens_de_sesion_hasheados` reemplaza `refresh_tokens.token` y `portal_refresh_tokens.token` por su SHA-256 en
+hexadecimal (64 caracteres), en el lugar y de forma idempotente (no toca lo que ya tiene esa forma). Es un `UPDATE` por tabla
+sin cambio de esquema.
+
+- **Las sesiones abiertas sobreviven.** El código nuevo hashea el valor que recibe antes de buscarlo, así que quien conserva
+  su token en claro renueva sin volver a ingresar, en el personal y en el portal.
+- **El portal pasa a cookies `HttpOnly`.** La web nueva ya no guarda tokens: una sesión abierta con la versión anterior
+  canjea su token guardado por las cookies en el primer pedido que renueva, y lo borra del navegador. Una pestaña abierta con
+  el código anterior de la web, en cambio, pierde la sesión al desplegar la API (su renovación espera los tokens en el
+  cuerpo): vuelve a ingresar. Conviene desplegar la API y la web una detrás de la otra.
+- **Cookies.** Las del portal usan `COOKIE_DOMAIN`, `SameSite=Lax` y `Secure` (producción) igual que las del personal: el
+  dominio tiene que ser el mismo, o el portal queda inaccesible. Los micrositios no leen ninguna.
+- **Vuelta atrás.** No es reversible en los datos: con el código anterior las sesiones abiertas dejan de servir (comparan el
+  valor en claro) y se vuelve a ingresar; falla cerrado. Antes de desplegar se toma la copia lógica que exige la sección
+  «Despliegue controlado» y se ensaya sobre ella; la verificación 83 del ensayo comprueba que ningún token queda en claro y
+  que cada hash es el del valor original.
+- **Orden.** Las instancias viejas que sigan atendiendo mientras corre la migración pueden escribir un token en claro: queda
+  sin efecto (falla cerrado). Se resuelve reiniciando el servicio `api`; no hace falta repetir la migración.
+
 ### Desplegar el alquiler conforme al contrato y la corrección de provisorios
 
 Este cambio hace que el alquiler de cada liquidación sea el que corresponde por contrato y que la diferencia de un ajuste

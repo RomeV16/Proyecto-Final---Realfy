@@ -10,7 +10,9 @@ import {
   createPortalInvitation,
   portalSetPassword,
   portalLogin,
+  portalSessionTokens,
 } from '../helpers/test-utils';
+import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
@@ -425,15 +427,17 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const s = await conContrato('ren');
       const res = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
 
-      expect(Object.keys(res.body).sort()).toEqual(['accessToken', 'refreshToken']);
-      expect(res.body.refreshToken).not.toBe(s.tokens.refreshToken);
+      // El par nuevo va en cookies HttpOnly, no en el cuerpo.
+      expect(res.body).toEqual({ refreshed: true });
+      const nuevo = portalSessionTokens(res);
+      expect(nuevo.refreshToken).not.toBe(s.tokens.refreshToken);
 
       // El token nuevo sirve de punta a punta.
-      await http().get('/api/portal/contract').set(as(res.body.accessToken)).expect(200);
+      await http().get('/api/portal/contract').set(as(nuevo.accessToken)).expect(200);
       // Pasada la ventana de gracia, la reutilización del anterior corta toda la sesión.
       await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.inquilino.id, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
       await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);
-      await http().post('/api/portal/auth/refresh').send({ refreshToken: res.body.refreshToken }).expect(401);
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: nuevo.refreshToken }).expect(401);
     });
 
     it('CP-1660: renovar con la credencial dada de baja o la persona eliminada falla', async () => {
@@ -540,7 +544,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       ];
       const login = await http().post('/api/portal/auth/login').send({ email: s.email, password: 'PortalPass123!' }).expect(200);
       respuestas.push(login.body);
-      const nueva = await http().post('/api/portal/auth/refresh').send({ refreshToken: login.body.tokens.refreshToken }).expect(200);
+      const nueva = await http().post('/api/portal/auth/refresh').send({ refreshToken: portalSessionTokens(login).refreshToken }).expect(200);
       respuestas.push(nueva.body);
 
       for (const body of respuestas) {
@@ -793,18 +797,23 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
         http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }),
       ]);
       expect([r1.status, r2.status]).toEqual([200, 200]);
-      expect(r1.body.refreshToken).toBe(r2.body.refreshToken);
-      const original = await prisma.baseClient.portalRefreshToken.findFirstOrThrow({ where: { token: s.tokens.refreshToken } });
-      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: s.personId, createdAt: { gt: original.createdAt } } })).toBe(1);
-      await http().get('/api/portal/contract').set(as(r2.body.accessToken)).expect(200);
-      await http().post('/api/portal/auth/refresh').send({ refreshToken: r1.body.refreshToken }).expect(200);
+      const t1 = portalSessionTokens(r1);
+      const t2 = portalSessionTokens(r2);
+      // La que pierde la carrera recibe un par propio: el del sucesor solo se guarda hasheado.
+      expect(t1.refreshToken).not.toBe(t2.refreshToken);
+      const original = await prisma.baseClient.portalRefreshToken.findFirstOrThrow({ where: { token: hashRefreshToken(s.tokens.refreshToken) } });
+      expect(original.isRevoked).toBe(true);
+      // Una sola rotación (la que ganó) y la sesión de la que perdió: dos sesiones nuevas vivas.
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: s.personId, isRevoked: false, createdAt: { gt: original.createdAt } } })).toBe(2);
+      await http().get('/api/portal/contract').set(as(t2.accessToken)).expect(200);
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: t1.refreshToken }).expect(200);
     });
 
     it('CP-1676: la segunda pestaña con el token ya rotado, dentro de la ventana, recibe el par nuevo; fuera de ella la reutilización revoca todo', async () => {
       const s = await ingreso('ventana');
       const primera = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
       const segunda = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
-      expect(segunda.body.refreshToken).toBe(primera.body.refreshToken);
+      expect(portalSessionTokens(segunda).refreshToken).not.toBe(portalSessionTokens(primera).refreshToken);
 
       await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.personId, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
       const reuso = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);

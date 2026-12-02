@@ -15,18 +15,19 @@ vi.mock('./portal-api-client', async (importOriginal) => ({
   portalApiClient,
 }));
 
-import { clearPortalTokens, setPortalTokens } from './portal-api-client';
+import { clearPortalSession } from './portal-api-client';
 import { PortalAuthProvider, usePortalAuth } from './portal-auth-context';
 
 const vale = { id: 'p1', email: 'vale@example.test', firstName: 'Vale', lastName: 'Prueba', tenantId: 't1' };
 
 function Probe() {
-  const { person, isLoading, logout } = usePortalAuth();
+  const { person, isLoading, logout, login } = usePortalAuth();
   return (
     <div>
       <p>{isLoading ? 'cargando' : 'listo'}</p>
       <p>{person ? `${person.firstName} ${person.lastName}` : 'sin persona'}</p>
       <button onClick={() => void logout()}>salir</button>
+      <button onClick={() => void login('vale@example.test', 'clave')}>entrar</button>
     </div>
   );
 }
@@ -41,7 +42,7 @@ const ui = (
 
 describe('PortalAuthProvider', () => {
   beforeEach(() => {
-    clearPortalTokens();
+    clearPortalSession();
     localStorage.clear();
     replaceLocation.mockReset();
     assignLocation.mockReset();
@@ -56,7 +57,6 @@ describe('PortalAuthProvider', () => {
   });
 
   it('al salir tapa la pantalla sin vaciar la persona y recién después abre el ingreso', async () => {
-    setPortalTokens('acceso', 'refresco');
     localStorage.setItem('portalPerson', JSON.stringify(vale));
     let finish: () => void = () => undefined;
     portalApiClient.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
@@ -78,5 +78,22 @@ describe('PortalAuthProvider', () => {
     Object.defineProperty(restored, 'persisted', { value: true });
     act(() => void window.dispatchEvent(restored));
     expect(replaceLocation).toHaveBeenCalledWith('/es/portal/auth/login');
+  });
+
+  it('CP-4550 — al ingresar guarda solo la persona: la respuesta no trae tokens y la web no guarda ninguno', async () => {
+    portalApiClient.mockResolvedValue({ person: vale });
+    render(ui);
+    await screen.findByText('listo');
+    await act(async () => screen.getByText('entrar').click());
+    expect(portalApiClient).toHaveBeenCalledWith('/portal/auth/login', expect.objectContaining({ method: 'POST' }));
+    expect(await screen.findByText('Vale Prueba')).toBeInTheDocument();
+    expect(Object.keys(localStorage)).toEqual(['portalPerson']);
+    expect(JSON.parse(localStorage.getItem('portalPerson')!)).toMatchObject({ id: 'p1', tenantId: 't1' });
+  });
+
+  it('CP-4550 — al volver a abrir la web recupera la persona guardada', async () => {
+    localStorage.setItem('portalPerson', JSON.stringify(vale));
+    render(ui);
+    expect(await screen.findByText('Vale Prueba')).toBeInTheDocument();
   });
 });

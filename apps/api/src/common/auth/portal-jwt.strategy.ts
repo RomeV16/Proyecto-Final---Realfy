@@ -2,9 +2,11 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import type { Request } from 'express';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { resolveJwtSecret } from './jwt-secret';
 import { PrismaService } from '../prisma/prisma.service';
+import { PORTAL_ACCESS_COOKIE, portalCookie } from './portal-cookies';
 
 export interface PortalJwtPayload {
   sub: string;       // personId
@@ -12,6 +14,11 @@ export interface PortalJwtPayload {
   type: 'portal';
   iat?: number;
   exp?: number;
+}
+
+/** La cookie `HttpOnly` primero y, si no hay, el encabezado `Authorization: Bearer` (clientes que no son el navegador). */
+export function extractPortalJwt(req: Request): string | null {
+  return portalCookie(req, PORTAL_ACCESS_COOKIE) ?? ExtractJwt.fromAuthHeaderAsBearerToken()(req);
 }
 
 @Injectable()
@@ -22,7 +29,7 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
     private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: extractPortalJwt,
       ignoreExpiration: false,
       secretOrKey: resolveJwtSecret(configService),
     });

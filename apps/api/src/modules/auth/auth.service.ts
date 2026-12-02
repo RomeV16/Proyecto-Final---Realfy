@@ -20,6 +20,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { PipelinesService } from '../pipelines/pipelines.service';
 import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 import { claimSlugOrConflict, isSlugUniqueViolation, registrationSlug } from '../tenants/tenant-slug';
 import { seedDefaultContractTemplates } from '../contract-templates/seed-default-templates';
 
@@ -268,7 +269,7 @@ export class AuthService {
 
     try {
       const storedToken = await this.prisma.baseClient.refreshToken.findUnique({
-        where: { token },
+        where: { token: hashRefreshToken(token) },
         include: { user: true },
       });
 
@@ -371,7 +372,7 @@ export class AuthService {
   async revokeOtherSessions(userId: string, keepRefreshToken?: string): Promise<{ revoked: number }> {
     const current = keepRefreshToken
       ? await this.prisma.baseClient.refreshToken.findFirst({
-          where: { token: keepRefreshToken, userId, isRevoked: false, expiresAt: { gt: new Date() } },
+          where: { token: hashRefreshToken(keepRefreshToken), userId, isRevoked: false, expiresAt: { gt: new Date() } },
           select: { id: true },
         })
       : null;
@@ -436,7 +437,7 @@ export class AuthService {
       await tx.refreshToken.updateMany({
         where: {
           userId,
-          ...(keepRefreshToken ? { token: { not: keepRefreshToken } } : {}),
+          ...(keepRefreshToken ? { token: { not: hashRefreshToken(keepRefreshToken) } } : {}),
         },
         data: { isRevoked: true },
       });
@@ -473,7 +474,7 @@ export class AuthService {
 
     await this.prisma.baseClient.refreshToken.create({
       data: {
-        token: refreshTokenValue,
+        token: hashRefreshToken(refreshTokenValue),
         userId,
         expiresAt,
       },

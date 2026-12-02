@@ -19,7 +19,7 @@ import {
   RendicionStatus,
   UserRole,
 } from '@realfy/shared';
-import { cleanDatabase, createUserDirect, loginUser, registerUser } from '../helpers/test-utils';
+import { cleanDatabase, createUserDirect, loginUser, registerUser, portalSessionTokens } from '../helpers/test-utils';
 import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleReaches, SweptRoute } from '../helpers/route-sweep';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
@@ -689,7 +689,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       .post('/api/portal/auth/set-password')
       .send({ token: invite.body.token, password: 'PortalPass123!' })
       .expect(200);
-    portalToken = set.body.tokens.accessToken;
+    portalToken = portalSessionTokens(set).accessToken;
   }, 120000);
 
   afterAll(async () => {

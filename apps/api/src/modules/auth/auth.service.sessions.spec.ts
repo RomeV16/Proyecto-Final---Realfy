@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 function build(current: { id: string } | null) {
   const refreshToken = {
@@ -22,6 +23,8 @@ describe('AuthService.revokeOtherSessions', () => {
     const { service, refreshToken, audit, accessLink } = build({ id: 'rt-actual' });
     accessLink.findMany.mockResolvedValue([{ id: 'al1' }]);
     expect(await service.revokeOtherSessions('u1', 'tok-actual')).toEqual({ revoked: 2 });
+    // La sesión actual se identifica por el hash de su token: el valor en claro no está en la base.
+    expect(refreshToken.findFirst.mock.calls[0][0].where.token).toBe(hashRefreshToken('tok-actual'));
     expect(refreshToken.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u1', isRevoked: false, id: { not: 'rt-actual' } },
       data: { isRevoked: true },

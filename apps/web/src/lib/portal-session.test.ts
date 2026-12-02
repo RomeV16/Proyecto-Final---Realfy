@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 vi.mock('next-intl/middleware', () => ({ default: () => () => NextResponse.next() }));
 
 import middleware from '../middleware';
-import { clearPortalTokens, setPortalTokens } from './portal-api-client';
+import { clearPortalSession, setPortalPerson } from './portal-api-client';
 
 /** Almacén de cookies mínimo: aplica `max-age` y la expiración como lo hace el navegador. */
 function installCookieJar() {
@@ -43,44 +43,58 @@ function browserRequest(path: string) {
   );
 }
 
-describe('sesión del portal: el estado final de las cookies decide a dónde se entra', () => {
+describe('sesión del portal: las cookies HttpOnly de la API deciden a dónde se entra', () => {
   beforeEach(() => {
     installCookieJar();
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('CP-2204, CP-2250 — ingresar deja la marca y navegar a /portal entra; cerrar la sesión vuelve al ingreso', () => {
-    // Sin sesión: el portal manda al ingreso.
+  it('CP-4552 — sin cookies de sesión el portal manda al ingreso; con la de acceso o la de renovación entra', () => {
     const before = browserRequest('/es/portal');
     expect(before.status).toBe(307);
     expect(before.headers.get('location')).toContain('/es/portal/auth/login');
 
-    // Ingreso (o definir la contraseña): el cliente guarda los tokens y navega a /portal.
-    setPortalTokens('acc', 'ref');
-    expect(document.cookie).toContain('portalSession=1');
-    expect(document.cookie).not.toContain('acc');
-    const after = browserRequest('/es/portal');
-    expect(after.status).toBe(200);
-    expect(after.headers.get('location')).toBeNull();
+    // La API puso las cookies al ingresar (el navegador las manda, la web no las ve).
+    document.cookie = 'portal_access_token=acc; path=/';
+    expect(browserRequest('/es/portal').status).toBe(200);
     expect(browserRequest('/es/portal/liquidaciones').status).toBe(200);
 
-    // Renovar la sesión (otro par de tokens) no la pierde.
-    setPortalTokens('acc2', 'ref2');
+    // Vencida la de acceso (15 minutos), la de renovación (7 días) alcanza: el cliente renueva en su primer pedido.
+    document.cookie = 'portal_access_token=; path=/; max-age=0';
+    expect(browserRequest('/es/portal').status).toBe(307);
+    document.cookie = 'portal_refresh_token=ref; path=/';
     expect(browserRequest('/es/portal').status).toBe(200);
-
-    // Cierre de sesión: no queda ninguna cookie de sesión y el portal vuelve al ingreso.
-    clearPortalTokens();
-    expect(document.cookie).toBe('');
-    const closed = browserRequest('/es/portal');
-    expect(closed.status).toBe(307);
-    expect(closed.headers.get('location')).toContain('/es/portal/auth/login');
   });
 
-  it('una cookie vieja con el token (versión anterior) se borra al ingresar y no abre el portal por sí sola', () => {
-    document.cookie = 'portalAccessToken=viejo; path=/';
+  it('CP-4552 — las cookies del personal no abren el portal', () => {
+    document.cookie = 'access_token=a; path=/';
+    document.cookie = 'refresh_token=r; path=/';
     expect(browserRequest('/es/portal').status).toBe(307);
-    setPortalTokens('acc', 'ref');
-    expect(document.cookie).not.toContain('portalAccessToken');
-    expect(document.cookie).toContain('portalSession=1');
+  });
+
+  it('CP-4552 — la marca de la versión anterior abre el portal hasta que el cliente la canjea; ingresar la borra', () => {
+    document.cookie = 'portalSession=1; path=/';
+    expect(browserRequest('/es/portal').status).toBe(200);
+    setPortalPerson({ id: 'p1' });
+    expect(document.cookie).not.toContain('portalSession');
+    expect(browserRequest('/es/portal').status).toBe(307);
+  });
+
+  it('CP-4552 — cerrar la sesión en la web no deja marca vieja ni persona guardada', () => {
+    document.cookie = 'portalSession=1; path=/';
+    localStorage.setItem('portalPerson', '{}');
+    clearPortalSession();
+    expect(document.cookie).toBe('');
+    expect(localStorage.getItem('portalPerson')).toBeNull();
+  });
+
+  it('CP-4553 — un dominio de micrositio no usa la sesión del portal: reescribe al sitio público aunque lleve las cookies', () => {
+    const res = middleware(
+      new NextRequest('http://sur.sitios.realfy.app/es/portal', {
+        headers: { host: 'sur.sitios.realfy.app', cookie: 'portal_access_token=acc' },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
   });
 });

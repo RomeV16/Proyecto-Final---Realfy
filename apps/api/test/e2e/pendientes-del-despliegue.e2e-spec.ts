@@ -1,7 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
-import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createPortalInvitation, portalSetPassword } from '../helpers/test-utils';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createPortalInvitation, portalSetPassword, portalSessionTokens } from '../helpers/test-utils';
+import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { hashToken } from '../../src/common/auth/one-time-token';
 import { AdjustmentPeriod, AdjustmentType, ContractStatus, ContractType, PersonRole, PropertyType } from '@realfy/shared';
@@ -92,7 +93,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       const session = await portalSetPassword(app, first.token, 'PrimeraClave1!');
       const again = await resetLink(a.tenantId, tenant.id, tenant.email);
       await portalSetPassword(app, again, 'SegundaClave1!');
-      const old = await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: session.tokens.refreshToken } });
+      const old = await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: hashRefreshToken(session.tokens.refreshToken) } });
       expect(old.isRevoked).toBe(true);
       // Solo queda viva la sesión que abrió la contraseña nueva.
       expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: tenant.id, isRevoked: false } })).toBe(1);
@@ -106,7 +107,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       const first = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       const stolen = (await portalSetPassword(app, first.token, 'PrimeraClave1!')).tokens.refreshToken;
       // La persona rota su sesión una vez (el token robado queda rotado, no vencido) y después define otra contraseña.
-      const rotated = (await http().post('/api/portal/auth/refresh').send({ refreshToken: stolen }).expect(200)).body.refreshToken;
+      const rotated = portalSessionTokens(await http().post('/api/portal/auth/refresh').send({ refreshToken: stolen }).expect(200)).refreshToken;
       const again = await resetLink(a.tenantId, tenant.id, tenant.email);
       const victim = await portalSetPassword(app, again, 'SegundaClave1!');
 
@@ -125,9 +126,11 @@ describe('Pendientes del despliegue (e2e)', () => {
       const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
       const inv = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       const token = (await portalSetPassword(app, inv.token, 'PrimeraClave1!')).tokens.refreshToken;
-      const one = (await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200)).body;
-      const two = (await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200)).body;
-      expect(two.refreshToken).toBe(one.refreshToken);
+      const one = portalSessionTokens(await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200));
+      // La segunda pestaña recibe un par propio (el del sucesor solo existe hasheado) y las dos sesiones sirven.
+      const two = portalSessionTokens(await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200));
+      expect(two.refreshToken).not.toBe(one.refreshToken);
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: two.refreshToken }).expect(200);
     });
   });
 

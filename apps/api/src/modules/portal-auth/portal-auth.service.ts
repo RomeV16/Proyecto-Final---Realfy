@@ -13,6 +13,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
 import { normalizeLoginEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { hashRefreshToken } from '../../common/auth/refresh-token-hash';
 
 /** Tiempo en que un token recién rotado sigue valiendo para una segunda pestaña que todavía tenía el anterior. */
 export const PORTAL_REFRESH_GRACE_MS = 10_000;
@@ -126,7 +127,7 @@ export class PortalAuthService {
 
     try {
       const storedToken = await this.prisma.baseClient.portalRefreshToken.findUnique({
-        where: { token },
+        where: { token: hashRefreshToken(token) },
         include: { person: true },
       });
 
@@ -210,14 +211,12 @@ export class PortalAuthService {
     const successor = await this.prisma.baseClient.portalRefreshToken.findFirst({
       where: { personId: stored.personId, isRevoked: false, createdAt: { gt: stored.createdAt } },
       orderBy: { createdAt: 'asc' },
+      select: { expiresAt: true, createdAt: true },
     });
     if (successor && successor.expiresAt.getTime() > now && now - successor.createdAt.getTime() <= PORTAL_REFRESH_GRACE_MS) {
       await this.assertAccessActive(stored);
-      const accessToken = this.jwtService.sign(
-        { sub: stored.personId, tenantId: stored.tenantId, type: 'portal' } satisfies Omit<PortalJwtPayload, 'iat' | 'exp'>,
-        { expiresIn: this.accessTokenExpiry as any },
-      );
-      return { accessToken, refreshToken: successor.token };
+      // El token del sucesor solo se guarda hasheado y no se puede devolver: la segunda pestaña recibe un par propio.
+      return this.generateTokens(stored.personId, stored.tenantId);
     }
 
     this.logger.warn(
@@ -300,7 +299,7 @@ export class PortalAuthService {
 
     await db.portalRefreshToken.create({
       data: {
-        token: refreshTokenValue,
+        token: hashRefreshToken(refreshTokenValue),
         personId,
         tenantId,
         expiresAt,
