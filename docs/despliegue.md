@@ -279,6 +279,12 @@ postgresql://…/realfy?connection_limit=15&pool_timeout=10
   sea explícito). Tiene que ser menor que `REQUEST_TIMEOUT_MS`.
 - La transacción interactiva de Prisma (5 s) no se cambia aquí: subirla solo con medición (DEF-726).
 
+**Generación de liquidaciones en segundo plano.** `POST /liquidaciones/generate` encola la tarea y responde 202; la corre un
+proceso del propio servicio de la API y la retoma, tras un reinicio, el que la encuentre sin latido. `GENERATION_JOB_STALE_MS`
+(por defecto 60 000) fija cuánto sin latido (se renueva cada 10 s) para darla por caída; `GENERATION_JOBS_INLINE=1` vuelve a
+generar dentro del pedido (salida de emergencia: el pedido espera y el tiempo máximo de 25 s de la protección de saturación rige
+de nuevo; no se usa en producción). La migración `20261202152000_generacion_de_liquidaciones_en_segundo_plano` solo crea una tabla.
+
 **Grupo de hilos de libuv (`UV_THREADPOOL_SIZE`).** El hash de contraseñas (bcrypt) y otras tareas de Node corren en un
 grupo de 4 hilos: 12 inicios de sesión a la vez se resolvían en tres tandas (DEF-728). `Dockerfile.api` fija
 `UV_THREADPOOL_SIZE=8`. Es una variable de entorno que Node lee al arrancar, así que se puede cambiar en el servicio sin

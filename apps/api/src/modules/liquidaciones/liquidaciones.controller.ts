@@ -15,6 +15,7 @@ import {
 import type { Response } from 'express';
 import { LiquidacionesService } from './liquidaciones.service';
 import { LiquidacionesScheduler } from './liquidaciones.scheduler';
+import { GenerationJobsService, generationInline } from './generation-jobs.service';
 import { PenaltiesService } from '../penalties/penalties.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { PayoffQuerySchema } from '@realfy/shared';
@@ -27,6 +28,7 @@ export class LiquidacionesController {
     private readonly liquidacionesService: LiquidacionesService,
     private readonly scheduler: LiquidacionesScheduler,
     private readonly penalties: PenaltiesService,
+    private readonly generationJobs: GenerationJobsService,
   ) {}
 
   /**
@@ -46,13 +48,26 @@ export class LiquidacionesController {
   }
 
   /**
-   * POST /liquidaciones/generate — Auto-generate liquidaciones for a month/year.
-   * Admin, Gerente, Liquidaciones roles.
+   * POST /liquidaciones/generate — Encola la generación de las liquidaciones de un mes/año y responde 202 con
+   * la tarea (la misma si ya hay una en marcha para ese mes). Admin, Gerente, Liquidaciones.
    */
   @Roles(...BILLING_ROLES)
   @Post('generate')
-  async generate(@Body() body: Record<string, any>) {
-    return this.liquidacionesService.generate(body);
+  async generate(@Body() body: Record<string, any>, @Res({ passthrough: true }) res: Response) {
+    if (generationInline()) {
+      res.status(201);
+      return this.liquidacionesService.generate(body);
+    }
+    const { job, created } = await this.generationJobs.enqueue(body);
+    res.status(202);
+    return { ...job, alreadyRunning: !created };
+  }
+
+  /** GET /liquidaciones/generate/:jobId — Estado, avance, resultado y error de una generación. */
+  @Roles(...BILLING_ROLES)
+  @Get('generate/:jobId')
+  async generationStatus(@Param('jobId') jobId: string) {
+    return this.generationJobs.get(jobId);
   }
 
   /**

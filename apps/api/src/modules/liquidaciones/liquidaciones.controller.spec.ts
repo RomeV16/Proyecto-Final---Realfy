@@ -4,6 +4,7 @@ import { LiquidacionesController } from './liquidaciones.controller';
 import { LiquidacionesService } from './liquidaciones.service';
 import { LiquidacionesScheduler } from './liquidaciones.scheduler';
 import { PenaltiesService } from '../penalties/penalties.service';
+import { GenerationJobsService } from './generation-jobs.service';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -39,7 +40,11 @@ function buildMocks() {
   const penalties = {
     payoff: jest.fn().mockResolvedValue({ liquidacionId: LIQ_ID, balance: '1000.00', total: '1100.00' }),
   };
-  return { liquidacionesService, scheduler, penalties };
+  const generationJobs = {
+    enqueue: jest.fn().mockResolvedValue({ job: { jobId: 'job-1', status: 'Pendiente' }, created: true }),
+    get: jest.fn().mockResolvedValue({ jobId: 'job-1', status: 'EnCurso', progress: 40 }),
+  };
+  return { liquidacionesService, scheduler, penalties, generationJobs };
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -57,6 +62,7 @@ describe('LiquidacionesController', () => {
         { provide: LiquidacionesService, useValue: mocks.liquidacionesService },
         { provide: LiquidacionesScheduler, useValue: mocks.scheduler },
         { provide: PenaltiesService, useValue: mocks.penalties },
+        { provide: GenerationJobsService, useValue: mocks.generationJobs },
       ],
     })
       .overrideGuard(require('../../common/auth/jwt-auth.guard').JwtAuthGuard)
@@ -87,10 +93,42 @@ describe('LiquidacionesController', () => {
   // ─── POST /liquidaciones/generate ────────────────────────────────────────
 
   describe('POST /liquidaciones/generate', () => {
-    it('generates liquidaciones for month/year', async () => {
-      const result = await controller.generate({ month: 4, year: 2026 });
+    const res = () => ({ status: jest.fn() }) as any;
+
+    afterEach(() => {
+      delete process.env.GENERATION_JOBS_INLINE;
+    });
+
+    it('encola la generación y responde 202 con la tarea', async () => {
+      const response = res();
+      const result = await controller.generate({ month: 4, year: 2026 }, response);
+      expect(result).toMatchObject({ jobId: 'job-1', status: 'Pendiente', alreadyRunning: false });
+      expect(response.status).toHaveBeenCalledWith(202);
+      expect(mocks.generationJobs.enqueue).toHaveBeenCalledWith({ month: 4, year: 2026 });
+      expect(mocks.liquidacionesService.generate).not.toHaveBeenCalled();
+    });
+
+    it('marca que ya había una generación en marcha', async () => {
+      mocks.generationJobs.enqueue.mockResolvedValueOnce({ job: { jobId: 'job-1', status: 'EnCurso' }, created: false });
+      const result = await controller.generate({ month: 4, year: 2026 }, res());
+      expect(result).toMatchObject({ jobId: 'job-1', alreadyRunning: true });
+    });
+
+    it('con GENERATION_JOBS_INLINE=1 genera dentro del pedido y responde 201', async () => {
+      process.env.GENERATION_JOBS_INLINE = '1';
+      const response = res();
+      const result = await controller.generate({ month: 4, year: 2026 }, response);
       expect(result).toMatchObject({ created: 3, skipped: 0 });
+      expect(response.status).toHaveBeenCalledWith(201);
       expect(mocks.liquidacionesService.generate).toHaveBeenCalledWith({ month: 4, year: 2026 });
+    });
+  });
+
+  describe('GET /liquidaciones/generate/:jobId', () => {
+    it('devuelve el estado de la generación', async () => {
+      const result = await controller.generationStatus('job-1');
+      expect(result).toMatchObject({ status: 'EnCurso', progress: 40 });
+      expect(mocks.generationJobs.get).toHaveBeenCalledWith('job-1');
     });
   });
 

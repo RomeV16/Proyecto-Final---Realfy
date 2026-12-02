@@ -569,6 +569,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-747 | Los errores por celda de la importación por CSV salían con el mensaje en inglés de la validación o en español fijo, sin código, y con el nombre interno del campo | Media | — | CP-4165, CP-4166 | — | Corregido (1 dic) |
 | DEF-748 | Los fallos por elemento de los procesos de liquidaciones (`failureOf`) perdían `params` y `detail` | Baja | — | CP-4167 | — | Corregido (1 dic) |
 | DEF-749 | Textos sueltos en la interfaz: `amb.` y `dorm.` en las tarjetas de propiedades, `PdV` en los emisores, `carousel` en el visor de fotos y los tipos de propiedad del panel con el nombre interno | Baja | — | CP-4161, CP-4162 | — | Corregido (1 dic) |
+| DEF-812 | Generar el mes seguía dentro del pedido HTTP: 18,6 s para la inmobiliaria mayor y, con 25 usuarios, llegaba al tiempo máximo de 30 s | Alta | RNF de desempeño | CP-4640 a CP-4649 | — | Corregido (2 dic) |
 
 ---
 
@@ -7010,6 +7011,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-4090, CP-4091, CP-4098 (caracterización escrita antes del cambio y verde antes y después).
 - **Evidencia:** 60 contratos con la base a 8 ms de ida y vuelta (proxy local con latencia): generar tardaba 8,7 s y ahora 2,9 s; sin latencia, 0,80 s y 0,75 s. Ejecutado en local (1 dic).
 - **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** el mes ya generado responde con mediana de 240 a 380 ms (antes 0,8 a 1,4 s), pero crear el mes de la inmobiliaria mayor tardó 18,6 s (antes 27,4 s) y con 25 usuarios un `generate` de 21 agotó los 30 s: mejora parcial, el pedido sigue siendo sincrónico y no se implementó la respuesta 202 con proceso en segundo plano (CP-4526). **Estado: corregido con residuo.**
+- **Pendiente que quedó y se resolvió (DEF-812):** la segunda corrida de la prueba de estrés midió 18,6 s para la inmobiliaria mayor, y con 25 usuarios una generación llegó al tiempo máximo de 30 s, porque seguía dentro del pedido HTTP. Ahora el pedido solo encola y responde 202; ver DEF-812.
 
 ## DEF-726 — Registrar un cobro serializa por inmobiliaria y responde 500 bajo carga
 
@@ -8011,3 +8013,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** Los tres filtros exigen `since` nulo o pasado; las descargas se registran con la persona y el id y tienen límite de 30 por minuto.
 - **Prueba de regresión:** CP-4625, CP-4626, CP-4627.
 - **Estado:** corregido (2 dic).
+
+## DEF-812 — La generación del mes corría dentro del pedido HTTP
+
+- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño); residual de DEF-725.
+- **Origen:** segunda corrida de la prueba de estrés (2 de diciembre).
+- **Casos que lo detectan:** CP-4640 a CP-4649; CP-4090, CP-4091 y CP-4098 siguen verdes.
+- **Severidad:** alta.
+- **Resultado obtenido:** 18,6 s para generar el mes de la inmobiliaria mayor y, con 25 usuarios, una generación llegó al tiempo máximo de 30 s: el pedido quedaba abierto, con su conexión, durante todo el cálculo.
+- **Causa raíz:** `POST /liquidaciones/generate` ejecutaba `generateForPeriod` dentro del pedido; el tiempo de respuesta crecía con la cantidad de contratos y con la carga.
+- **Corrección:** el pedido valida y encola una tarea (`liquidacion_generation_jobs`, una activa por inmobiliaria y mes con un bloqueo de asesoría en la misma transacción) y responde 202; un proceso del servidor la toma con un reclamo atómico y corre el mismo cálculo sin cambios, informando el avance y renovando un latido; `GET /liquidaciones/generate/:jobId` devuelve estado, avance, resultado y error. Si el servidor se reinicia, otro proceso retoma la tarea sin latido (a los 3 intentos se da por fallida). La web muestra el avance y el resultado y recarga el listado. Se audita el pedido y el resultado.
+- **Prueba de regresión:** CP-4640 a CP-4649.
+- **Evidencia:** el pedido responde 202 sin esperar el cálculo (los resultados son idénticos a los de la generación dentro del pedido, CP-4641). Ejecutado en local (2 dic).

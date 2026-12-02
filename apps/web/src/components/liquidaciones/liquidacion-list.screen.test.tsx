@@ -56,8 +56,20 @@ function page(items: unknown[], extra: Record<string, unknown> = {}) {
   return { items, total: items.length, page: 1, limit: 12, totalPages: 1, ...extra };
 }
 
-function mockList(getPage: (path: string) => unknown, onWrite: () => Promise<unknown> = () => Promise.resolve({})) {
+const QUEUED = { jobId: 'j1', status: 'Pendiente', total: null, processed: 0, progress: null, result: null, error: null };
+
+/** `onWrite` es el resultado de la generación (o de otra escritura); `enqueue`, la respuesta de pedirla. */
+function mockList(
+  getPage: (path: string) => unknown,
+  onWrite: () => Promise<unknown> = () => Promise.resolve({}),
+  enqueue: () => Promise<unknown> = () => Promise.resolve(QUEUED),
+) {
   apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+    // Generar el mes encola una tarea y la pantalla consulta su resultado.
+    if (init?.method && path === '/liquidaciones/generate') return enqueue();
+    if (path === '/liquidaciones/generate/j1') {
+      return onWrite().then((result) => ({ jobId: 'j1', status: 'Terminada', total: 1, processed: 1, progress: 100, result, error: null }));
+    }
     if (init?.method) return onWrite();
     return Promise.resolve(getPage(path));
   });
@@ -410,7 +422,7 @@ describe('LiquidacionList', () => {
   });
 
   it('muestra el error al fallar la generación y permite cerrar el modal', async () => {
-    mockList(() => page([item('l-1')]), () => Promise.reject(new ApiRequestError(400, 'BAD', 'Sin contratos de prueba')));
+    mockList(() => page([item('l-1')]), undefined, () => Promise.reject(new ApiRequestError(400, 'BAD', 'Sin contratos de prueba')));
     const user = await mount();
     await user.click(screen.getByRole('button', { name: 'Generar mes' }));
     await user.click(screen.getByRole('button', { name: 'Generar' }));
@@ -420,7 +432,7 @@ describe('LiquidacionList', () => {
   });
 
   it('error genérico al generar sin ApiRequestError', async () => {
-    mockList(() => page([item('l-1')]), () => Promise.reject(new Error('x')));
+    mockList(() => page([item('l-1')]), undefined, () => Promise.reject(new Error('x')));
     const user = await mount();
     await user.click(screen.getByRole('button', { name: 'Generar mes' }));
     await user.click(screen.getByRole('button', { name: 'Generar' }));

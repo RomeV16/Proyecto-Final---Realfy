@@ -89,6 +89,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'ArcaCertificateAccessLog',
   'ArcaIssuer',
   'LessorInvoiceJob',
+  'LiquidacionGenerationJob',
   'ArcaPuntoDeVenta',
   'ArcaRequestLog',
   'OwnerRendicion',

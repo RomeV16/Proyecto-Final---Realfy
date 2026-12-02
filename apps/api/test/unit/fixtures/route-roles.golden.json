@@ -1010,6 +1010,11 @@
     "Gerente",
     "Liquidaciones"
   ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.generationStatus": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.runNow": [
     "Admin"
   ],

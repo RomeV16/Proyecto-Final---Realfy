@@ -1347,6 +1347,15 @@ lista cada uno (la propiedad, con el enlace al contrato) con el motivo: ese cont
 quedó sin liquidación del mes y hay que revisarlo.
 Está disponible para Admin, Gerente y Liquidaciones.
 
+La generación corre en segundo plano: al confirmar el período, la ventana se cierra y
+arriba del listado aparece el avance («Generando liquidaciones: 12 de 110 contratos»,
+con una barra). Se puede seguir usando el sistema mientras tanto. Al terminar, el aviso
+de siempre con el resultado reemplaza al avance y el listado se actualiza solo. Si se
+pide el mismo mes otra vez mientras corre, se sigue la misma generación en lugar de
+empezar otra. Si el servidor se reinicia a mitad, la generación se retoma sola y lo ya
+liquidado no se repite. Si no se pudo completar, el aviso en rojo lo dice: se vuelve a
+generar y lo ya creado no se duplica.
+
 Un borrador (o una liquidación en revisión) que no sirve se elimina con *Eliminar*, con su
 confirmación (Admin y Gerente): no se borra, pero deja de verse y de contar en cualquier
 listado o total, y las boletas, cargos y punitorios que traía vuelven a quedar pendientes

@@ -121,6 +121,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   // S06 tables (Notification → ServicePayment → Service, before other FK targets)
   await db.notification.deleteMany();
   await db.lessorInvoiceJob.deleteMany();
+  await db.liquidacionGenerationJob.deleteMany();
   await db.ownerLedgerEntry.deleteMany();
   await db.staffCommission.deleteMany();
   // Ventas y llaves (antes que los honorarios, las personas y las propiedades)

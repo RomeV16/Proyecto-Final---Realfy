@@ -3899,6 +3899,44 @@ model LessorInvoiceJob {
   @@map("lessor_invoice_jobs")
 }
 
+enum LiquidacionGenerationStatus {
+  /// Encolada: todavía no la tomó el proceso que genera.
+  Pendiente
+  /// La está generando un proceso (renueva `heartbeatAt` mientras avanza).
+  EnCurso
+  Terminada
+  /// El proceso no pudo completar la generación (no es lo mismo que contratos que fallaron: esos van en el resultado).
+  Fallida
+}
+
+/// Generación de las liquidaciones de un mes pedida por una persona: corre en segundo plano y deja acá su
+/// progreso y su resultado. Una sola activa (Pendiente o EnCurso) por inmobiliaria y mes: un segundo pedido
+/// devuelve la misma. Una EnCurso con el latido vencido (el servidor se reinició) la retoma otro proceso.
+model LiquidacionGenerationJob {
+  id          String                       @id @default(uuid())
+  tenantId    String
+  year        Int
+  month       Int
+  status      LiquidacionGenerationStatus  @default(Pendiente)
+  /// Contratos a liquidar y contratos ya tratados (el avance que ve la pantalla).
+  total       Int?
+  processed   Int                          @default(0)
+  attempts    Int                          @default(0)
+  requestedBy String?
+  /// El resumen de la generación (el mismo que devolvía el pedido síncrono), al terminar.
+  result      Json?
+  error       String?
+  heartbeatAt DateTime?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime                     @default(now())
+  updatedAt   DateTime                     @updatedAt
+
+  @@index([tenantId, year, month, status])
+  @@index([status, heartbeatAt])
+  @@map("liquidacion_generation_jobs")
+}
+
 // ─── Mensajería saliente (D13, ADR-0013) ────────────────
 //
 // Todo mensaje a una persona (mail o WhatsApp) se encola en `MessageOutbox`

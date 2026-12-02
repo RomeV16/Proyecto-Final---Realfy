@@ -11,6 +11,7 @@ import { ChargesModule } from '../charges/charges.module';
 import { CashModule } from '../cash/cash.module';
 import { PaymentVoidController } from './payment-void.controller';
 import { PaymentVoidService } from './payment-void.service';
+import { GenerationJobsService } from './generation-jobs.service';
 
 @Module({
   imports: [TenantsModule, IndexDataModule, ServicesModule, PenaltiesModule, ChargesModule, CashModule],
@@ -20,6 +21,7 @@ import { PaymentVoidService } from './payment-void.service';
     PdfService,
     LiquidacionesScheduler,
     PaymentVoidService,
+    GenerationJobsService,
   ],
   exports: [LiquidacionesService],
 })

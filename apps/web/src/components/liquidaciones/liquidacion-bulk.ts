@@ -20,7 +20,7 @@ export interface BulkResult {
   failures?: { id: string; error: string; message: string }[];
 }
 
-/** Lo que devuelve `POST /liquidaciones/generate` (lo que lee la pantalla). */
+/** El resumen de una generación (lo que lee la pantalla). */
 export interface GenerationSummary {
   created: number;
   skipped: number;
@@ -39,4 +39,18 @@ export interface GenerationSummary {
 export function ledgerYears(now: Date = new Date()): number[] {
   const year = now.getFullYear();
   return Array.from({ length: 4 }, (_, i) => year - 2 + i);
+}
+
+/** La tarea de generación en segundo plano: lo que devuelven `POST /liquidaciones/generate` (202) y `GET /liquidaciones/generate/:jobId`. */
+export interface GenerationJob {
+  jobId: string;
+  status: 'Pendiente' | 'EnCurso' | 'Terminada' | 'Fallida';
+  total: number | null;
+  processed: number;
+  /** 0 a 100; `null` mientras no se sabe cuántos contratos son. */
+  progress: number | null;
+  result: GenerationSummary | null;
+  error: string | null;
+  /** Solo en la respuesta del pedido: ya había una generación de ese mes en marcha. */
+  alreadyRunning?: boolean;
 }
