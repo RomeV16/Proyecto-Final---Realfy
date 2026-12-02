@@ -535,6 +535,12 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-777 | Una foto de propiedad seguía abierta al despublicar el aviso, alquilar la propiedad, vencer el aviso o eliminarla | Alta | — | CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400 | — | Corregido (1 dic) |
 | DEF-778 | Una pausa concurrente, un fallo al reclamar la clave o una inmobiliaria dada de baja dejaban copias públicas de fotos no publicadas | Media | — | CP-4381, CP-4397 | — | Corregido (2 dic) |
 | DEF-779 | La baja de una foto no era atómica con su archivo y el archivo seguía abierto sin una foto viva que lo referenciara | Baja | — | CP-4398 | — | Corregido (2 dic) |
+| DEF-787 | Cualquier persona invitada al portal entraba a las rutas del inquilino aunque no lo fuera (devolvían vacío, pero respondían) | Media | — | CP-4464, CP-4461 | — | Corregido (2 dic) |
+| DEF-788 | El ingreso al portal buscaba por el correo de la ficha, que no es único y que el personal corrige: un correo repetido hacía entrar siempre a la credencial más antigua y corregir una ficha cambiaba, sin avisar, con qué entraba la persona | Media | — | CP-4451, CP-4465, CP-4463 | — | Corregido (2 dic) |
+| DEF-789 | La invitación al portal guardaba el token en claro en la base y solo se podía compartir a mano, sin señal de si había llegado | Media | — | CP-4465, CP-4469, CP-4470 | — | Corregido (2 dic) |
+| DEF-790 | Un mensaje con un enlace de un solo uso que el despacho bloqueaba (por ejemplo, por una baja del correo) conservaba el enlace en la bandeja | Baja | — | CP-4470 | — | Corregido (2 dic) |
+| DEF-791 | El pedido público de contraseña nueva del portal gastaba los topes de las invitaciones y el tope por enlace bloqueaba para siempre a la persona: con 5 pedidos anónimos se la dejaba sin restablecer y un cliente agotaba el cupo de invitaciones de la inmobiliaria | Media | — | CP-4472, CP-4473, CP-4474 | — | Corregido (2 dic) |
+| DEF-792 | El correo de acceso al portal no se liberaba al eliminar a una persona con el acceso ya desactivado, y la unión no lo pasaba junto con la contraseña: el correo quedaba tomado y la persona unida no podía entrar con el suyo | Media | — | CP-4477, CP-4478 | — | Corregido (2 dic) |
 
 ---
 
@@ -7531,3 +7537,77 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** cambiarle el correo a quien tiene rol Admin pide la contraseña actual de quien lo hace (403 `ADMIN_PASSWORD_REQUIRED`); `assertSameSiteJson` en los pedidos nuevos; tope de 3 pedidos por usuario cada 24 horas (429 `EMAIL_CHANGE_USER_LIMIT`). La auditoría guarda si el enlace se entregó al Admin y la IP y el agente de quien confirma.
 - **Prueba de regresión:** CP-4437, CP-4439, CP-4443.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).
+
+
+## DEF-787 — Cualquier persona invitada al portal entraba a las rutas del inquilino
+
+- **Requisito afectado:** acceso al portal solo a lo que corresponde a cada persona (plan de personas y usuarios, A2).
+- **Origen:** revisión del plan del portal de titulares.
+- **Casos que lo detectan:** CP-4464, CP-4461.
+- **Severidad:** media.
+- **Resultado obtenido:** una persona con acceso al portal que no era inquilina (por ejemplo, una titular) recibía 200 con una lista vacía en `/portal/contract`, `/portal/liquidaciones` y `/portal/tickets`, y podía abrir un reclamo.
+- **Causa raíz:** las rutas solo exigían una sesión del portal; ninguna comprobaba a qué portal accede la persona.
+- **Corrección:** `@PortalAccess('inquilino')` en cada ruta del inquilino responde 403 `PORTAL_ACCESS_DENIED` a quien no lo es, y `GET /portal/me` dice a qué secciones accede; la web arma el menú con eso.
+- **Prueba de regresión:** CP-4464, CP-4461.
+- **Evidencia rojo/verde:** antes del cambio, la titular recibía 200 en `/portal/contract`. Ejecutado en local (2 dic).
+
+## DEF-788 — El ingreso al portal buscaba por el correo de la ficha
+
+- **Requisito afectado:** una cuenta, un correo; el acceso no cambia por un dato que el personal corrige.
+- **Origen:** revisión del plan de personas y usuarios.
+- **Casos que lo detectan:** CP-4451, CP-4465, CP-4463.
+- **Severidad:** media.
+- **Resultado obtenido:** con dos credenciales y el mismo correo en las fichas entraba siempre la más antigua; corregir el correo de una ficha cambiaba con qué entraba la persona.
+- **Causa raíz:** la credencial no tenía correo propio y el ingreso comparaba con `persons.email`, que no es único.
+- **Corrección:** `PortalCredential.loginEmail` (único en toda la base, en minúsculas), fijado al activar la invitación; el ingreso busca por ahí. La migración lo rellena y deja en `NULL` a las credenciales que chocan, que tienen que ser invitadas de nuevo.
+- **Prueba de regresión:** CP-4451, CP-4465 y la verificación 79 del ensayo de migraciones.
+- **Evidencia rojo/verde:** antes del cambio, corregir la ficha dejaba entrar con el correo nuevo y no con el original. Ejecutado en local (2 dic).
+
+## DEF-789 — La invitación al portal guardaba el token en claro y no salía por correo
+
+- **Requisito afectado:** secretos fuera de la base; invitación al portal por correo.
+- **Origen:** revisión del plan de personas y usuarios.
+- **Casos que lo detectan:** CP-4465, CP-4469, CP-4470.
+- **Severidad:** media.
+- **Resultado obtenido:** `portal_invitations.token` quedaba en claro y la inmobiliaria tenía que copiar el token de la respuesta y mandarlo a mano, sin saber si llegó.
+- **Causa raíz:** el modelo anterior guardaba el valor y no tenía envío ni estado de entrega.
+- **Corrección:** la invitación es un enlace de acceso (solo el hash), sale por correo transaccional aunque el envío esté apagado, y el panel muestra el estado. La migración copia las pendientes con su hash y reemplaza todos los tokens viejos por `migrado:<id>`.
+- **Prueba de regresión:** CP-4465, CP-4469, CP-4470 y la verificación 79.
+- **Evidencia rojo/verde:** antes del cambio, la fila guardaba el token tal cual. Ejecutado en local (2 dic).
+
+## DEF-790 — Un mensaje con enlace bloqueado conservaba el enlace en la bandeja
+
+- **Requisito afectado:** el enlace de un solo uso se borra al enviarse, fallar, cancelarse o bloquearse.
+- **Origen:** revisión del despacho para las invitaciones del portal.
+- **Casos que lo detectan:** CP-4470.
+- **Severidad:** baja.
+- **Resultado obtenido:** un mensaje bloqueado (por ejemplo, `OPTED_OUT`) quedaba con `vars.link` visible en la bandeja.
+- **Causa raíz:** el despacho solo ocultaba las variables secretas al enviar, fallar o cancelar.
+- **Corrección:** al bloquear también se ocultan.
+- **Prueba de regresión:** CP-4470.
+- **Evidencia rojo/verde:** antes del cambio, el mensaje bloqueado conservaba el enlace. Ejecutado en local (2 dic).
+
+## DEF-791 — El pedido público de contraseña nueva gastaba los topes de las invitaciones y bloqueaba a la persona
+
+- **Requisito afectado:** un pedido anónimo no debe dejar sin cupo a la inmobiliaria ni sin salida a la persona.
+- **Origen:** revisión de seguridad de la invitación al portal por correo.
+- **Casos que lo detectan:** CP-4472, CP-4473, CP-4474.
+- **Severidad:** media.
+- **Resultado obtenido:** cinco pedidos anónimos con el correo de acceso agotaban el tope por enlace para siempre y cada pedido rotaba el enlace de la víctima; los pedidos contaban en el tope diario de la inmobiliaria y en el global junto con las invitaciones.
+- **Causa raíz:** el restablecimiento público reutilizaba el enlace abierto (aunque venciera) y compartía el presupuesto de envíos.
+- **Corrección:** presupuesto propio (`access_link_sends.kind`), reemplazo del enlace vencido, enfriamiento de 5 minutos por persona y, para el personal, enviar o copiar el enlace desde el panel.
+- **Prueba de regresión:** CP-4472, CP-4473, CP-4474, CP-4476.
+- **Evidencia rojo/verde:** antes del cambio, el sexto pedido no salía nunca más y el tope diario de invitaciones se agotaba con pedidos anónimos. Ejecutado en local (2 dic).
+
+## DEF-792 — El correo de acceso al portal no se liberaba con la credencial desactivada ni se pasaba al unir
+
+- **Requisito afectado:** el correo de acceso es único y pertenece a quien lo usa; una persona eliminada no lo ocupa.
+- **Origen:** revisión de seguridad de la invitación al portal por correo.
+- **Casos que lo detectan:** CP-4477, CP-4478.
+- **Severidad:** media.
+- **Resultado obtenido:** al eliminar a una persona con el acceso desactivado, el correo seguía tomado hasta el próximo arranque; al unir, la conservada recibía la contraseña de la unida sin su correo y la persona no podía entrar con el suyo.
+- **Causa raíz:** la baja solo buscaba credenciales activas y la transferencia de la unión copiaba el hash sin el correo.
+- **Corrección:** la baja libera siempre el correo; la unión lo libera en la unida y se lo pasa a la conservada en la misma transacción.
+- **Prueba de regresión:** CP-4477, CP-4478.
+- **Evidencia rojo/verde:** antes del cambio, reinvitar con ese correo daba `PORTAL_EMAIL_IN_USE` y el ingreso con el correo de la unida daba 401. Ejecutado en local (2 dic).
+

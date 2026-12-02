@@ -32,6 +32,14 @@ describe('Pendientes del despliegue (e2e)', () => {
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
   const setPassword = (token: string, password: string) => http().post('/api/portal/auth/set-password').send({ token, password });
   const portalLogin = (email: string, password: string) => http().post('/api/portal/auth/login').send({ email, password });
+  /** Un enlace abierto de contraseña nueva del portal de la persona (lo que emite el pedido público): devuelve su token. */
+  async function resetLink(tenantId: string, personId: string, email: string) {
+    const token = randomUUID();
+    await prisma.baseClient.accessLink.create({
+      data: { tenantId, personId, purpose: 'PortalPasswordReset', email, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+    return token;
+  }
 
   async function agency(prefix: string) {
     const admin = await registerUser(app, { email: `admin@${prefix}.test`, password: 'Password123!', firstName: 'Admin', lastName: prefix });
@@ -49,34 +57,32 @@ describe('Pendientes del despliegue (e2e)', () => {
   // ─── Invitaciones y enlaces de un solo uso ───
 
   describe('invitaciones al portal', () => {
-    it('CP-2985 — emitir una invitación nueva vence las pendientes anteriores de esa persona: la anterior ya no define la contraseña', async () => {
+    it('CP-2985 — invitar de nuevo reutiliza la invitación abierta de esa persona rotando el token: el anterior ya no define la contraseña', async () => {
       const a = await agency('inv-nueva');
       const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
       const first = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       const second = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
 
+      expect(second.id).toBe(first.id);
       const old = await setPassword(first.token, 'PrimeraClave1!').expect(400);
-      expect(old.body.error).toBe('INVITATION_EXPIRED');
+      expect(old.body.error).toBe('ACCESS_LINK_INVALID');
       await portalSetPassword(app, second.token, 'SegundaClave1!');
     });
 
-    it('CP-2986 — el caso del despliegue: aceptar una invitación vence todas las demás pendientes en la misma transacción, y la anterior no cambia la contraseña', async () => {
+    it('CP-2986 — el caso del despliegue: aceptar una invitación deja sin efecto los demás enlaces abiertos de la persona en la misma transacción, y el anterior no cambia la contraseña', async () => {
       const a = await agency('inv-acepta');
       const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
       const second = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
-      // Otra pendiente de la misma persona (de antes de este arreglo, o emitida a la par).
-      const legacyToken = randomUUID();
-      await prisma.baseClient.portalInvitation.create({
-        data: { personId: tenant.id, tenantId: a.tenantId, invitedByUserId: a.admin.user.id, token: legacyToken, expiresAt: new Date(Date.now() + 86_400_000) },
-      });
+      // Otro enlace abierto de la misma persona (un restablecimiento pedido a la par).
+      const other = await resetLink(a.tenantId, tenant.id, tenant.email);
 
       await portalSetPassword(app, second.token, 'SegundaClave1!');
-      const old = await setPassword(legacyToken, 'OtraClave1!').expect(400);
-      expect(old.body.error).toBe('INVITATION_EXPIRED');
+      const old = await setPassword(other, 'OtraClave1!').expect(400);
+      expect(old.body.error).toBe('ACCESS_LINK_INVALID');
       await portalLogin(tenant.email, 'SegundaClave1!').expect(200);
       await portalLogin(tenant.email, 'OtraClave1!').expect(401);
       // Una invitación usada no se vuelve a usar.
-      expect((await setPassword(second.token, 'TerceraClave1!').expect(400)).body.error).toBe('INVITATION_ALREADY_ACCEPTED');
+      expect((await setPassword(second.token, 'TerceraClave1!').expect(400)).body.error).toBe('ACCESS_LINK_USED');
     });
 
     it('CP-2987 — definir la contraseña con una invitación nueva cierra las sesiones abiertas con la anterior', async () => {
@@ -84,8 +90,8 @@ describe('Pendientes del despliegue (e2e)', () => {
       const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
       const first = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       const session = await portalSetPassword(app, first.token, 'PrimeraClave1!');
-      const again = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
-      await portalSetPassword(app, again.token, 'SegundaClave1!');
+      const again = await resetLink(a.tenantId, tenant.id, tenant.email);
+      await portalSetPassword(app, again, 'SegundaClave1!');
       const old = await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: session.tokens.refreshToken } });
       expect(old.isRevoked).toBe(true);
       // Solo queda viva la sesión que abrió la contraseña nueva.
@@ -101,8 +107,8 @@ describe('Pendientes del despliegue (e2e)', () => {
       const stolen = (await portalSetPassword(app, first.token, 'PrimeraClave1!')).tokens.refreshToken;
       // La persona rota su sesión una vez (el token robado queda rotado, no vencido) y después define otra contraseña.
       const rotated = (await http().post('/api/portal/auth/refresh').send({ refreshToken: stolen }).expect(200)).body.refreshToken;
-      const again = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
-      const victim = await portalSetPassword(app, again.token, 'SegundaClave1!');
+      const again = await resetLink(a.tenantId, tenant.id, tenant.email);
+      const victim = await portalSetPassword(app, again, 'SegundaClave1!');
 
       for (const token of [stolen, rotated]) {
         const res = await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(401);
@@ -126,17 +132,17 @@ describe('Pendientes del despliegue (e2e)', () => {
   });
 
   describe('aceptaciones simultáneas', () => {
-    it('CP-3006 — dos invitaciones al portal de la misma persona aceptadas a la vez se turnan: la segunda espera el bloqueo de la persona antes de tocar ninguna invitación y responde INVITATION_EXPIRED, sin interbloqueo', async () => {
-      // Qué prueba: otra transacción hace lo que haría la aceptación de B (toma la persona, reclama B) y la retiene. La
-      // aceptación de A tiene que esperar en la persona SIN haber tocado su invitación: mientras espera, la fila de A
-      // se puede bloquear sin esperar (NOWAIT). Con el orden anterior (cada una reclamaba la suya primero) A ya la tenía
-      // tomada y las dos terminaban en interbloqueo.
+    it('CP-3006 — dos enlaces del portal de la misma persona aceptados a la vez se turnan: el segundo espera el bloqueo de la persona antes de tocar ningún enlace y responde ACCESS_LINK_INVALID, sin interbloqueo', async () => {
+      // Qué prueba: otra transacción hace lo que haría la aceptación de B (toma la persona, reclama B y deja sin efecto
+      // los demás enlaces) y la retiene. La aceptación de A tiene que esperar en la persona SIN haber tocado su enlace:
+      // mientras espera, la fila de A se puede bloquear sin esperar (NOWAIT). Si cada una reclamara su enlace primero, A ya
+      // lo tendría tomado y las dos terminarían en interbloqueo.
       const a = await agency('simultaneas');
       const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
       const invA = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       const tokenB = randomUUID();
-      const invB = await prisma.baseClient.portalInvitation.create({
-        data: { personId: tenant.id, tenantId: a.tenantId, invitedByUserId: a.admin.user.id, token: tokenB, expiresAt: new Date(Date.now() + 86_400_000) },
+      const invB = await prisma.baseClient.accessLink.create({
+        data: { tenantId: a.tenantId, personId: tenant.id, purpose: 'PortalPasswordReset', email: tenant.email, tokenHash: hashToken(tokenB), expiresAt: new Date(Date.now() + 3_600_000) },
       });
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
@@ -146,16 +152,16 @@ describe('Pendientes del despliegue (e2e)', () => {
       const holder = prisma.baseClient.$transaction(
         async (tx: any) => {
           await tx.$queryRaw`SELECT id FROM persons WHERE id = ${tenant.id} FOR SHARE`;
-          await tx.portalInvitation.update({ where: { id: invB.id }, data: { acceptedAt: new Date() } });
+          await tx.accessLink.update({ where: { id: invB.id }, data: { usedAt: new Date() } });
           locked();
           await released;
           try {
-            await tx.$queryRaw`SELECT id FROM portal_invitations WHERE id = ${invA.id} FOR UPDATE NOWAIT`;
+            await tx.$queryRaw`SELECT id FROM access_links WHERE id = ${invA.id} FOR UPDATE NOWAIT`;
             rowAFree = true;
           } catch {
             rowAFree = false;
           }
-          if (rowAFree) await tx.portalInvitation.update({ where: { id: invA.id }, data: { expiresAt: new Date() } });
+          if (rowAFree) await tx.accessLink.update({ where: { id: invA.id }, data: { revokedAt: new Date() } });
         },
         { timeout: 60_000, maxWait: 30_000 },
       );
@@ -167,7 +173,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       const resA = await pending;
       expect(rowAFree).toBe(true);
       expect(resA.status).toBe(400);
-      expect(resA.body.error).toBe('INVITATION_EXPIRED');
+      expect(resA.body.error).toBe('ACCESS_LINK_INVALID');
     });
 
     it('CP-3007 — dos invitaciones del equipo al mismo correo aceptadas a la vez: una crea la cuenta y la otra responde ACCESS_LINK_EXPIRED o EMAIL_IN_USE, nunca un error de bloqueo', async () => {

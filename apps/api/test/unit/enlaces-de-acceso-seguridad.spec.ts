@@ -45,7 +45,7 @@ describe('Enlaces de acceso: límites y defensas', () => {
       const src = readFileSync(join(__dirname, '../../src/modules/access/access.controller.ts'), 'utf8');
       const complete = src.slice(src.indexOf('async complete('));
       expect(complete.indexOf('assertSameSiteJson(req)')).toBeGreaterThan(-1);
-      expect(complete.indexOf('assertSameSiteJson(req)')).toBeLessThan(complete.indexOf('completeStaff'));
+      expect(complete.indexOf('assertSameSiteJson(req)')).toBeLessThan(complete.indexOf('access.complete('));
       expect(AccessController).toBeDefined();
     });
   });

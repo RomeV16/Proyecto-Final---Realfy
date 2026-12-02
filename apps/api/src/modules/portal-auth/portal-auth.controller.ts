@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Req,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
@@ -17,6 +18,8 @@ import { Transform } from 'class-transformer';
 import { trimmed } from '../../common/auth/trim-transform';
 import { CREDENTIALS_THROTTLE, REFRESH_THROTTLE } from '../../common/auth/credentials-throttle';
 import { PortalAuthService } from './portal-auth.service';
+import { PortalPasswordResetService } from './portal-password-reset.service';
+import { AccessLinksService } from '../../common/access/access-links.service';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
 
@@ -51,7 +54,11 @@ class PortalSetPasswordDto {
 
 @Controller('portal/auth')
 export class PortalAuthController {
-  constructor(private readonly portalAuthService: PortalAuthService) {}
+  constructor(
+    private readonly portalAuthService: PortalAuthService,
+    private readonly access: AccessLinksService,
+    private readonly passwordReset: PortalPasswordResetService,
+  ) {}
 
   /* El ingreso del inquilino también valida credenciales, así que va con el mismo
      límite estricto que el del staff. */
@@ -72,13 +79,26 @@ export class PortalAuthController {
   }
 
   /* Definir la contraseña con un token de invitación es otro camino de credenciales:
-     mismo límite que el ingreso. */
+     mismo límite que el ingreso. Alias, por un ciclo, de `POST /access/complete` para los enlaces del portal. */
   @Public()
   @Throttle(CREDENTIALS_THROTTLE)
   @Post('set-password')
   @HttpCode(HttpStatus.OK)
   async setPassword(@Body() dto: PortalSetPasswordDto) {
-    return this.portalAuthService.setPassword(dto.token, dto.password);
+    const done = await this.access.complete({ token: dto.token, password: dto.password }, 'portal');
+    if (done.kind !== 'portal') throw new BadRequestException({ error: 'ACCESS_LINK_INVALID', message: 'This link is not valid' });
+    return this.portalAuthService.startSession(done.personId, done.tenantId);
+  }
+
+  /* El pedido público de una contraseña nueva responde siempre 202, exista o no el acceso, y lleva el límite de las
+     credenciales: es otro camino que dispara un correo. */
+  @Public()
+  @Throttle(CREDENTIALS_THROTTLE)
+  @Post('password-reset/request')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async requestPasswordReset(@Body() body: Record<string, unknown>) {
+    await this.passwordReset.request(body);
+    return { message: 'If the account exists, you will receive an email with instructions' };
   }
 
   @Public()

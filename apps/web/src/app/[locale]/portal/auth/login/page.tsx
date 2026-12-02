@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { useRouter } from '@/i18n/navigation';
+import { Link, useRouter } from '@/i18n/navigation';
 import { safeRedirectTarget } from '@/lib/api-client';
 import { assignLocation } from '@/lib/hard-navigation';
 import { localeToApplyAfterLogin, pathInLocale } from '@/lib/locale-preference';
@@ -115,6 +115,11 @@ export default function PortalLoginPage() {
             {loading ? t('common.loading') : t('portal.auth.login.submit')}
           </Button>
         </form>
+        <p className="mt-6 text-center text-sm text-[var(--color-muted)]">
+          <Link href="/portal/auth/forgot-password" className="link-underline font-medium text-[var(--color-text)]">
+            {t('portal.auth.login.forgot')}
+          </Link>
+        </p>
       </div>
     </main>
   );

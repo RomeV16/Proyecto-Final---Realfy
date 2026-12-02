@@ -156,6 +156,27 @@ describe('PersonList', () => {
     expect(window.location.search).toBe('');
   });
 
+  it.each(['Admin', 'Gerente'])('CP-4462 — %s filtra «Con acceso al portal» y el filtro se limpia', async (role) => {
+    auth.role = role;
+    apiClient.mockResolvedValue(page());
+    renderEs(<PersonList />);
+    await screen.findByText('Luis Inventado');
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Con acceso al portal'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('portalAccess=true')));
+    expect(window.location.search).toContain('portalAccess=true');
+    await user.click(screen.getByTitle('Limpiar filtros'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.not.stringContaining('portalAccess')));
+  });
+
+  it.each(['Ventas', 'Lectura', 'Soporte'])('CP-4462 — %s no ve el filtro «Con acceso al portal»', async (role) => {
+    auth.role = role;
+    apiClient.mockResolvedValue(page());
+    renderEs(<PersonList />);
+    await screen.findByText('Luis Inventado');
+    expect(screen.queryByLabelText('Con acceso al portal')).toBeNull();
+  });
+
   it('sin resultados con filtros muestra el vacío filtrado y permite limpiar', async () => {
     apiClient.mockResolvedValue(page({ items: [], total: 0, totalPages: 0 }));
     renderEs(<PersonList />);

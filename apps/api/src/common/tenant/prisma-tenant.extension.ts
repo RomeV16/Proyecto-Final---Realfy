@@ -99,7 +99,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'TicketQuote',
   'TicketAttachment',
   'ProviderProfile',
-  'InquilinoCredential',
+  'PortalCredential',
   'PortalInvitation',
   'PortalRefreshToken',
   'PropertyValuation',

@@ -107,6 +107,18 @@ export class PersonMergeService {
       await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes, discardedRows);
       // Las cuentas repetidas quedan marcadas con la unida: no pasan a la conservada con las demás.
       const accountsKept = accountDupes.map((d) => d.id);
+      // Un enlace de acceso al portal que sigue abierto en una persona unida deja de servir antes de pasar las filas: la
+      // conservada puede tener el suyo y solo hay uno abierto por persona y propósito.
+      const openLinkWhere = { personId: { in: mergeIds }, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null };
+      const openLinks: { id: string }[] = await tx.accessLink.findMany({ where: openLinkWhere, select: { id: true } });
+      await tx.accessLink.updateMany({ where: openLinkWhere, data: { revokedAt: new Date() } });
+      // Lo que seguía en cola de esos enlaces se cancela también, y con él desaparece el enlace de la bandeja.
+      if (openLinks.length) {
+        await tx.messageOutbox.updateMany({
+          where: { relatedType: 'AccessLink', relatedId: { in: openLinks.map((l) => l.id) }, status: { in: ['Pending', 'Blocked'] } },
+          data: { status: 'Cancelled', statusReason: 'INVITATION_REVOKED', nextAttemptAt: null, vars: {} },
+        });
+      }
       for (const o of outcomes) {
         await this.apply(tx, o, keepId, mergeIds, discardedRows, o.rule.delegate === 'personBankAccount' ? accountsKept : []);
       }
@@ -254,7 +266,7 @@ export class PersonMergeService {
     if (selfPowers > 0) conflicts.push({ entity: 'powerOfAttorney', field: 'principalId', count: selfPowers });
 
     // Las dos personas tienen acceso al portal de inquilinos: su propio código y qué hacer (una persona tiene un solo acceso).
-    if (conflicts.length && conflicts.every((c) => c.entity === 'inquilinoCredential')) {
+    if (conflicts.length && conflicts.every((c) => c.entity === 'portalCredential')) {
       throw new ConflictException({
         error: 'MERGE_PORTAL_CREDENTIALS',
         message:
@@ -295,7 +307,7 @@ export class PersonMergeService {
 
   private async planRule(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     if (rule.delegate === 'providerProfile') return this.planProviderProfile(client, rule, keepId, mergeIds);
-    if (rule.delegate === 'inquilinoCredential') return this.planPortalCredential(client, rule, keepId, mergeIds);
+    if (rule.delegate === 'portalCredential') return this.planPortalCredential(client, rule, keepId, mergeIds);
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
       const soft = isSoftDeleteRule(rule);
@@ -404,7 +416,7 @@ export class PersonMergeService {
    * desactiva uno antes de unir.
    */
   private async planPortalCredential(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
-    const rows: { id: string; personId: string; isActive: boolean }[] = await client.inquilinoCredential.findMany({
+    const rows: { id: string; personId: string; isActive: boolean }[] = await client.portalCredential.findMany({
       where: { personId: { in: [keepId, ...mergeIds] } },
       select: { id: true, personId: true, isActive: true },
       orderBy: { id: 'asc' },
@@ -478,15 +490,17 @@ export class PersonMergeService {
       return;
     }
     if (o.credentialTransfer) {
-      const from = await tx.inquilinoCredential.findFirst({ where: { id: o.credentialTransfer.fromId } });
-      const kept = await tx.inquilinoCredential.findFirst({ where: { id: o.credentialTransfer.keepCredentialId } });
+      const from = await tx.portalCredential.findFirst({ where: { id: o.credentialTransfer.fromId } });
+      const kept = await tx.portalCredential.findFirst({ where: { id: o.credentialTransfer.keepCredentialId } });
       // El estado anterior del acceso de la conservada queda en la auditoría (sin la contraseña).
-      discardedRows.push({ entity: 'inquilinoCredential', rows: [{ ...kept, passwordHash: undefined }] });
-      await tx.inquilinoCredential.update({
+      discardedRows.push({ entity: 'portalCredential', rows: [{ ...kept, passwordHash: undefined }] });
+      // El correo de acceso viaja con la contraseña: primero se libera en la unida (es único en toda la base) y después lo
+      // toma la conservada, que deja el suyo. Así la persona entra con el correo de siempre.
+      await tx.portalCredential.update({ where: { id: from.id }, data: { isActive: false, loginEmail: null } });
+      await tx.portalCredential.update({
         where: { id: o.credentialTransfer.keepCredentialId },
-        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null },
+        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null, loginEmail: from.loginEmail },
       });
-      await tx.inquilinoCredential.update({ where: { id: from.id }, data: { isActive: false } });
     }
     if (o.revive) {
       const from = await tx.providerProfile.findFirst({ where: { id: o.revive.fromId } });

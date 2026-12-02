@@ -19,7 +19,7 @@ export interface MergeMember {
 const KNOWN_ENTITIES = new Set([
   'personBankAccount', 'personDocument', 'lead', 'contractLessor', 'powerOfAttorney', 'propertyOwnership',
   'pendingCharge', 'ticket', 'ticketComment', 'portalRefreshToken', 'portalInvitation', 'personRoleAssignment',
-  'contractPerson', 'ownerRendicion', 'tenantScore', 'providerProfile', 'inquilinoCredential',
+  'contractPerson', 'ownerRendicion', 'tenantScore', 'providerProfile', 'portalCredential',
   'cashMovement', 'compensation', 'financialAccount', 'ownerLedgerEntry', 'ownerStatement',
 ]);
 

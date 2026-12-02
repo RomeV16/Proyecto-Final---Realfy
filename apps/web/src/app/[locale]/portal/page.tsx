@@ -10,6 +10,7 @@ import { ListTransition } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { usePortalAuth } from '@/lib/portal-auth-context';
+import { usePortalMe } from '@/components/portal/portal-me';
 import { AccountStatus } from '@/components/portal/account-status';
 import { ContractCard } from '@/components/portal/contract-card';
 import { InvoiceRow } from '@/components/portal/invoice-row';
@@ -25,7 +26,7 @@ import { formatDayMonth } from '@/lib/format';
  * Order follows urgency: what you owe, what happens next, what your claim is
  * doing, then the contract you signed. Each block has at most one action.
  */
-export default function PortalHomePage() {
+function TenantHome() {
   const t = useTranslations();
   const { person } = usePortalAuth();
   const paths = usePortalPaths();
@@ -162,4 +163,20 @@ export default function PortalHomePage() {
       />
     </div>
   );
+}
+
+/**
+ * Inicio del portal. Quien no es inquilino (solo titular) no tiene las secciones del inquilino: se le dice, en vez de
+ * pedirlas al servidor, que se las niega.
+ */
+export default function PortalHomePage() {
+  const t = useTranslations();
+  const me = usePortalMe();
+  if (me.isLoading) return null;
+  if (me.data?.access && !me.data.access.inquilino) {
+    return (
+      <EmptyState iconName="dashboard" title={t('portal.noSections.title')} subtitle={t('portal.noSections.subtitle')} />
+    );
+  }
+  return <TenantHome />;
 }

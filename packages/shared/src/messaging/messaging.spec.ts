@@ -142,15 +142,32 @@ describe('plantillas', () => {
 });
 
 describe('plantillas transaccionales (CP-3654)', () => {
-  it('CP-3654 — la lista es cerrada: la invitación al equipo y el cambio de correo, por correo, sin adjunto y con el enlace como secreto (el aviso, sin enlace)', () => {
-    expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual(['user_invitation', 'email_change_confirm', 'email_change_notice']);
+  it('CP-3654 — la lista es cerrada: la invitación al equipo, el cambio de correo y las dos del portal, por correo, sin adjunto y con el enlace como secreto (el aviso, sin enlace)', () => {
+    expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual([
+      'user_invitation',
+      'email_change_confirm',
+      'email_change_notice',
+      'portal_invitation',
+      'portal_password_reset',
+    ]);
     for (const key of TRANSACTIONAL_TEMPLATE_KEYS) {
       const info = MESSAGE_TEMPLATES[key];
       expect(info.channels).toEqual(['Email']);
       expect(info.attachment).toBeUndefined();
       expect(info.secretVars).toEqual(key === 'email_change_notice' ? undefined : ['link']);
-      expect(info.audience).toBe('staff');
+      expect(info.delivery).toBe('transactional');
+      expect(info.audience).toBe(key.startsWith('portal_') ? 'client' : 'staff');
     }
+  });
+
+  it('CP-4450 — ninguna otra plantilla se declara transaccional y las del portal declaran el enlace como secreto', () => {
+    const declared = Object.values(MESSAGE_TEMPLATES)
+      .filter((info) => info.delivery === 'transactional')
+      .map((info) => info.key)
+      .sort((a, b) => a.localeCompare(b));
+    expect(declared).toEqual([...TRANSACTIONAL_TEMPLATE_KEYS].sort((a, b) => a.localeCompare(b)));
+    expect(MESSAGE_TEMPLATES.portal_invitation.vars).toEqual(['link', 'portalName', 'agency']);
+    expect(MESSAGE_TEMPLATES.portal_password_reset.vars).toEqual(['link', 'agency']);
   });
 });
 

@@ -83,6 +83,18 @@
     "done": "Listo: desde ahora ingresás con tu correo nuevo.",
     "loginLink": "Iniciar sesión",
     "error": "No se pudo confirmar el correo. Pedile a la inmobiliaria un enlace nuevo."
+   },
+   "portalTitle": "Elegí tu contraseña",
+   "portalIntro": "{agency} te invitó al {portal} de Realfy. Entrás con tu correo: {email}.",
+   "portalResetTitle": "Elegí una contraseña nueva",
+   "portalResetIntro": "Elegí una contraseña nueva para tu acceso al portal de {agency}. Entrás con tu correo: {email}.",
+   "portalSubmit": "Activar mi acceso",
+   "portalResetSubmit": "Guardar la contraseña",
+   "portalLoginLink": "¿Ya tenés acceso? Iniciar sesión",
+   "portalNames": {
+    "tenant": "portal de inquilinos",
+    "owner": "portal de titulares",
+    "both": "portal de clientes"
    }
   },
   "passwordReset": {
@@ -833,7 +845,7 @@
    "INVALID_STAGE_ID": "La etapa no pertenece a ese embudo.",
    "PORTAL_NO_PERSON": "No se encontró la persona de este acceso al portal.",
    "TICKET_NOT_FOUND": "No se encontró el ticket.",
-   "PORTAL_ACCESS_DENIED": "No tenés acceso a esta propiedad.",
+   "PORTAL_ACCESS_DENIED": "No tenés acceso a esta sección o a este dato.",
    "CATEGORY_NOT_FOUND": "No se encontró la categoría.",
    "INVITATION_INVALID": "La invitación no es válida.",
    "PROPERTY_SELF_PARENT": "Una propiedad no puede ser su propia propiedad madre.",
@@ -911,7 +923,13 @@
    "EMAIL_CHANGE_UNAVAILABLE": "Por ahora no se puede cambiar el correo: el envío de correos no está disponible. Probá más tarde.",
    "ADMIN_PASSWORD_REQUIRED": "Para cambiarle el correo a otro Admin tenés que escribir tu contraseña actual, y tiene que ser correcta.",
    "EMAIL_CHANGE_USER_LIMIT": "Ya pediste cambiar tu correo 3 veces en las últimas 24 horas. Probá de nuevo mañana.",
-   "CURRENT_SESSION_REQUIRED": "No se pudo identificar tu sesión actual: volvé a iniciar sesión e intentá de nuevo."
+   "CURRENT_SESSION_REQUIRED": "No se pudo identificar tu sesión actual: volvé a iniciar sesión e intentá de nuevo.",
+   "PORTAL_NOT_ACTIVE": "La persona no tiene un acceso activo al portal: invitala en lugar de restablecer la contraseña.",
+   "PORTAL_ALREADY_ACTIVE": "La persona ya tiene acceso al portal: si no recuerda la contraseña, que pida una nueva desde el ingreso.",
+   "PORTAL_EMAIL_IN_USE": "Este correo ya da acceso al portal a {name}. Cada acceso necesita un correo propio.",
+   "PORTAL_NOT_APPLICABLE": "La persona no es inquilina ni titular de nada vigente: todavía no tiene nada para ver en un portal.",
+   "PORTAL_NEEDS_INVITATION": "Este acceso no tiene correo de ingreso: invitá de nuevo a la persona.",
+   "PORTAL_INVITATION_NOT_FOUND": "La persona no tiene una invitación pendiente al portal."
   },
   "segment": {
    "loading": "Cargando…",
@@ -1771,7 +1789,7 @@
  },
  "persons": {
   "portalAccess": {
-   "title": "Acceso al portal de inquilinos",
+   "title": "Acceso al portal",
    "none": "No tiene acceso al portal.",
    "active": "Tiene acceso al portal activo.",
    "inactive": "Su acceso al portal está desactivado.",
@@ -1779,7 +1797,45 @@
    "deactivate": "Desactivar acceso",
    "confirmTitle": "Desactivar el acceso al portal",
    "confirmBody": "La persona ya no va a poder ingresar al portal y sus sesiones abiertas se cierran. No se borra nada. Es lo que hace falta antes de unirla con otra persona que también tiene acceso.",
-   "confirmAction": "Desactivar acceso"
+   "confirmAction": "Desactivar acceso",
+   "noPortal": "Todavía no tiene nada para ver en un portal.",
+   "loginEmail": "Entra con: {email}",
+   "portals": "Portales a los que accede: {list}.",
+   "portalNames": {
+    "inquilino": "portal de inquilinos",
+    "titular": "portal de titulares"
+   },
+   "resetPending": "Hay una contraseña nueva pedida, sin usar todavía.",
+   "invitationTo": "Invitación pendiente para {email}.",
+   "invitationExpires": "Vence el {date}.",
+   "delivery": {
+    "sending": "Enviando…",
+    "sent": "Enviada por correo.",
+    "delivered": "Entregada por correo.",
+    "bounced": "El correo rebotó: corregí el correo de la ficha y reenviá, o copiá el enlace.",
+    "failed": "El correo no salió: copiá el enlace y mandáselo.",
+    "noMailService": "La plataforma no manda correos: copiá el enlace y mandáselo.",
+    "optedOut": "Pidió no recibir correos: copiá el enlace y mandáselo.",
+    "expired": "La invitación venció: reenviala.",
+    "notSent": "Todavía no se mandó por correo."
+   },
+   "blocker": {
+    "NO_EMAIL": "Cargá su correo en la ficha para poder invitarla.",
+    "NO_PORTAL": "No es inquilina ni titular de nada vigente: todavía no tiene nada para ver en un portal.",
+    "DELETED": "La persona está eliminada: no se la puede invitar."
+   },
+   "invite": "Invitar al portal",
+   "resend": "Reenviar invitación",
+   "copyLink": "Copiar enlace",
+   "revoke": "Revocar invitación",
+   "revokeTitle": "Revocar la invitación",
+   "revokeBody": "El enlace deja de servir y el correo que todavía no salió se cancela. Se puede volver a invitar.",
+   "enable": "Reactivar acceso",
+   "sendReset": "Enviar enlace para cambiar la contraseña",
+   "copyResetLink": "Copiar enlace de contraseña nueva",
+   "resetSentTo": "Enlace para cambiar la contraseña enviado a {email}.",
+   "sentTo": "Invitación enviada a {email}.",
+   "noLoginEmail": "Tiene acceso, pero sin correo con el que ingresar (el correo estaba repetido): invitala de nuevo."
   },
   "title": "Personas",
   "subtitle": "Titulares, inquilinos, garantes y demás personas de la inmobiliaria.",
@@ -1793,7 +1849,8 @@
    "searchPlaceholder": "Buscar por nombre completo, DNI, CUIT, correo o teléfono",
    "role": "Roles",
    "rolePlaceholder": "Todos los roles",
-   "clear": "Limpiar filtros"
+   "clear": "Limpiar filtros",
+   "portalAccess": "Con acceso al portal"
   },
   "form": {
    "personalInfo": "Nombre y contacto",
@@ -5666,21 +5723,19 @@
     "error": "Credenciales inválidas. Verificá tu correo electrónico y tu contraseña.",
     "emailRequired": "El correo electrónico es obligatorio",
     "emailInvalid": "Ingresá un correo electrónico válido",
-    "passwordRequired": "La contraseña es obligatoria"
+    "passwordRequired": "La contraseña es obligatoria",
+    "forgot": "¿Olvidaste tu contraseña?"
    },
-   "setPassword": {
-    "title": "Creá tu contraseña",
-    "subtitle": "Elegí una contraseña segura para acceder al portal",
-    "password": "Contraseña",
-    "confirmPassword": "Confirmar contraseña",
-    "submit": "Crear contraseña",
-    "error": "No se pudo crear la contraseña. Intentá nuevamente.",
-    "passwordMin": "La contraseña debe tener al menos 8 caracteres",
-    "passwordMismatch": "Las contraseñas no coinciden",
-    "invalidToken": "El enlace de invitación no es válido",
-    "tokenExpired": "El enlace de invitación ha expirado. Contactá a tu inmobiliaria.",
-    "tokenUsed": "Este enlace de invitación ya fue utilizado. Si ya creaste tu contraseña, podés iniciar sesión.",
-    "loginLink": "¿Ya tenés cuenta? Iniciar sesión"
+   "forgot": {
+    "title": "Contraseña nueva",
+    "subtitle": "Ingresá tu correo y te mandamos un enlace para elegir una contraseña nueva.",
+    "email": "Correo electrónico",
+    "submit": "Enviar el enlace",
+    "submitting": "Enviando…",
+    "sent": "Si ese correo tiene acceso al portal, te mandamos un enlace para elegir una contraseña nueva. Sirve una hora.",
+    "emailInvalid": "Ingresá un correo electrónico válido",
+    "error": "No se pudo enviar el pedido. Intentá nuevamente.",
+    "back": "Volver a ingresar"
    }
   },
   "home": {
@@ -5798,6 +5853,10 @@
     "submitting": "Enviando…",
     "error": "No se pudo crear el reclamo. Intentá nuevamente."
    }
+  },
+  "noSections": {
+   "title": "Todavía no hay nada para ver acá",
+   "subtitle": "Tu acceso al portal de titulares se va a habilitar pronto. Mientras tanto, consultá con tu inmobiliaria."
   }
  },
  "import": {
@@ -6231,7 +6290,7 @@
     "ownerRendicion": "Rendiciones",
     "tenantScore": "Puntaje de inquilino",
     "providerProfile": "Perfil de proveedor",
-    "inquilinoCredential": "Acceso al portal",
+    "portalCredential": "Acceso al portal",
     "other": "Otros datos",
     "cashMovement": "Movimientos de caja",
     "compensation": "Compensaciones",
@@ -9581,7 +9640,9 @@
    "payment_reminder_3": "Aviso de pago pendiente (último recordatorio)",
    "inbox_message": "Respuesta a una consulta",
    "email_change_confirm": "Confirmación de correo nuevo",
-   "email_change_notice": "Aviso de cambio de correo"
+   "email_change_notice": "Aviso de cambio de correo",
+   "portal_invitation": "Invitación al portal",
+   "portal_password_reset": "Contraseña nueva del portal"
   },
   "related": {
    "Receipt": "Recibo",
@@ -9601,8 +9662,7 @@
    "QUIET_HOURS": "Fuera del horario de envío: sale cuando abra.",
    "NOT_IN_ALLOWLIST": "Modo de prueba: la dirección no está en la lista permitida.",
    "OPTED_OUT": "La persona pidió la baja de este canal.",
-   "NO_OPT_IN": "WhatsApp necesita el alta explícita de la persona y no está registrada.",
-   "PERSON_DELETED": "La persona está eliminada: no se le escribe y el mensaje se canceló."
+   "NO_OPT_IN": "WhatsApp necesita el alta explícita de la persona y no está registrada."
   },
   "providerError": "El proveedor respondió: {error}",
   "filters": {

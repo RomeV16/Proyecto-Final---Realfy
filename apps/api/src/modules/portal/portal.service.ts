@@ -8,7 +8,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { Prisma } from '@prisma/client';
-import { LiquidacionStatus } from '@realfy/shared';
+import { LiquidacionStatus, type PortalMe } from '@realfy/shared';
+import { PortalAccessService } from '../../common/access/portal-access.service';
 
 /**
  * Lo que el portal muestra de una liquidación. Lista cerrada: la fila tiene notas internas, el
@@ -86,7 +87,22 @@ export class PortalService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly liquidacionesService: LiquidacionesService,
+    private readonly portalAccess: PortalAccessService,
   ) {}
+
+  /** Quién es la persona de la sesión y a qué secciones del portal accede hoy. Sin datos de contacto. */
+  async me(): Promise<PortalMe> {
+    const personId = this.tenantContext.getPersonId();
+    const tenantId = this.tenantContext.getTenantId();
+    if (!personId || !tenantId) {
+      throw new ForbiddenException({ error: 'PORTAL_NO_PERSON', message: 'No person context found for portal request' });
+    }
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId }, select: { firstName: true, lastName: true } });
+    if (!person) {
+      throw new ForbiddenException({ error: 'PORTAL_NO_PERSON', message: 'No person context found for portal request' });
+    }
+    return { person: { firstName: person.firstName, lastName: person.lastName }, access: await this.portalAccess.accessFor(personId, tenantId) };
+  }
 
   /**
    * Get active contracts for the authenticated inquilino.

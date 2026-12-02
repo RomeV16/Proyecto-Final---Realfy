@@ -153,6 +153,11 @@ export interface MessageTemplateInfo {
   /** Variables con secretos (un enlace de un solo uso): no se muestran y se borran al terminar. */
   secretVars?: string[];
   attachment?: MessageAttachmentKind;
+  /**
+   * `transactional`: sale aunque el envío esté apagado o en lista permitida y sin importar el horario, porque sin ella la
+   * persona no puede entrar al sistema. Solo se encola con `enqueueTransactional` (ver `TRANSACTIONAL_TEMPLATE_KEYS`).
+   */
+  delivery?: 'transactional';
   /** Plantilla de utilidad aprobada en WhatsApp Business (nombre e idioma). */
   whatsapp?: { name: string; language: string };
   /** Texto propuesto para la plantilla de WhatsApp, con {{n}} en el orden de `vars`. */
@@ -177,6 +182,8 @@ export const MESSAGE_TEMPLATE_KEYS = [
   'user_invitation',
   'email_change_confirm',
   'email_change_notice',
+  'portal_invitation',
+  'portal_password_reset',
   'staff_alert',
   'inbox_message',
 ] as const;
@@ -264,6 +271,7 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     audience: 'staff',
     vars: ['link'],
     secretVars: ['link'],
+    delivery: 'transactional',
   },
   // Cambio de correo de una cuenta del equipo: el enlace va a la dirección NUEVA; el aviso, a la vieja y sin enlace.
   email_change_confirm: {
@@ -272,12 +280,32 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     audience: 'staff',
     vars: ['link'],
     secretVars: ['link'],
+    delivery: 'transactional',
   },
   email_change_notice: {
     key: 'email_change_notice',
     channels: [MessageChannel.Email],
     audience: 'staff',
     vars: ['newEmail'],
+    delivery: 'transactional',
+  },
+  // A una persona de la cartera (inquilino o titular): el consentimiento SÍ se respeta (una baja explícita del correo la
+  // frena y el administrador copia el enlace a mano), pero no el modo del ambiente, la lista permitida ni el horario.
+  portal_invitation: {
+    key: 'portal_invitation',
+    channels: [MessageChannel.Email],
+    audience: 'client',
+    vars: ['link', 'portalName', 'agency'],
+    secretVars: ['link'],
+    delivery: 'transactional',
+  },
+  portal_password_reset: {
+    key: 'portal_password_reset',
+    channels: [MessageChannel.Email],
+    audience: 'client',
+    vars: ['link', 'agency'],
+    secretVars: ['link'],
+    delivery: 'transactional',
   },
   staff_alert: {
     key: 'staff_alert',
@@ -313,7 +341,13 @@ export function redactMessageVars(
  * una lista cerrada: solo se encolan con `enqueueTransactional`, que exige el documento al que pertenecen, y nada más
  * puede saltarse el modo del ambiente.
  */
-export const TRANSACTIONAL_TEMPLATE_KEYS = ['user_invitation', 'email_change_confirm', 'email_change_notice'] as const satisfies readonly MessageTemplateKey[];
+export const TRANSACTIONAL_TEMPLATE_KEYS = [
+  'user_invitation',
+  'email_change_confirm',
+  'email_change_notice',
+  'portal_invitation',
+  'portal_password_reset',
+] as const satisfies readonly MessageTemplateKey[];
 
 export function isTransactionalTemplate(key: string): boolean {
   return (TRANSACTIONAL_TEMPLATE_KEYS as readonly string[]).includes(key);

@@ -4,11 +4,14 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PortalAuthService } from './portal-auth.service';
 import { PortalAuthController } from './portal-auth.controller';
+import { PortalPasswordResetService } from './portal-password-reset.service';
+import { AccessLinksModule } from '../../common/access/access-links.module';
 import { PortalJwtStrategy } from '../../common/auth/portal-jwt.strategy';
 import { resolveJwtSecret } from '../../common/auth/jwt-secret';
 
 @Module({
   imports: [
+    AccessLinksModule,
     PassportModule.register({ defaultStrategy: 'portal-jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -22,7 +25,7 @@ import { resolveJwtSecret } from '../../common/auth/jwt-secret';
     }),
   ],
   controllers: [PortalAuthController],
-  providers: [PortalAuthService, PortalJwtStrategy],
+  providers: [PortalAuthService, PortalPasswordResetService, PortalJwtStrategy],
   exports: [PortalAuthService, JwtModule],
 })
 export class PortalAuthModule {}

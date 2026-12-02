@@ -499,8 +499,8 @@ model UserInvitation {
   @@map("user_invitations")
 }
 
-/// A quién va dirigido un enlace de acceso. `StaffInvitation` es el único que se emite hoy; los demás dejan el tipo
-/// preparado para el portal del inquilino y del titular (A2/T1).
+/// A quién va dirigido un enlace de acceso. `StaffInvitation` es del equipo; `PortalInvitation` y `PortalPasswordReset`, de
+/// una persona (inquilino o titular) con su `personId`. `StaffEmailChange` queda preparado.
 enum AccessLinkPurpose {
   StaffInvitation
   PortalInvitation
@@ -522,7 +522,7 @@ model AccessLink {
   roles       UserRole[]        @default([])
   /// El usuario creado al aceptar (`StaffInvitation`) o el afectado (`StaffEmailChange`).
   userId      String?
-  /// Persona destinataria de un enlace del portal (sin FK hasta A2).
+  /// Persona destinataria de un enlace del portal.
   personId    String?
   /// Correo nuevo de un `StaffEmailChange`.
   newEmail    String?
@@ -538,9 +538,10 @@ model AccessLink {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdBy User?  @relation("AccessLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  revokedBy User?  @relation("AccessLinkRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  person    Person? @relation("AccessLinkPerson", fields: [personId], references: [id], onDelete: Restrict)
+  createdBy User?   @relation("AccessLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  revokedBy User?   @relation("AccessLinkRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
 
   @@index([tenantId, purpose])
   @@index([personId])
@@ -554,12 +555,15 @@ model AccessLinkSend {
   id           String   @id @default(uuid())
   tenantId     String
   accessLinkId String?
+  /// 'invite' (invitaciones y restablecimientos pedidos por el personal) o 'reset' (pedido público de contraseña nueva del portal): cada uno tiene sus topes.
+  kind         String   @default("invite")
   createdAt    DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
   @@index([tenantId, createdAt])
+  @@index([tenantId, kind, createdAt])
   @@map("access_link_sends")
 }
 
@@ -824,7 +828,8 @@ model Person {
   ticketQuotesApproved   TicketQuote[]        @relation("TicketQuoteApprover")
   ticketsCreatedByPerson Ticket[]             @relation("TicketPortalCreator")
   ticketCommentsByPerson TicketComment[]      @relation("TicketCommentPerson")
-  portalCredential       InquilinoCredential?
+  portalCredential       PortalCredential?
+  accessLinks            AccessLink[]         @relation("AccessLinkPerson")
   portalRefreshTokens    PortalRefreshToken[]
   portalInvitations      PortalInvitation[]
   tenantScores           TenantScore[]
@@ -3078,10 +3083,16 @@ model TicketAttachment {
 
 // ─── Portal Auth Models ─────────────────────────────────
 
-model InquilinoCredential {
+/// Acceso de una persona al portal (inquilino y/o titular: a cuáles entra se deduce en cada pedido, no se guarda). La tabla
+/// conserva su nombre original (`inquilino_credentials`) para poder volver al código anterior.
+model PortalCredential {
   id           String    @id @default(uuid())
   personId     String    @unique
   tenantId     String
+  /// Correo con el que entra, en minúsculas y único en toda la base (hoy hay una inmobiliaria por base). Aparte de
+  /// `person.email`, que no es único y que el personal corrige: un cambio en la ficha no cambia con qué entra la persona.
+  /// NULL: la credencial quedó sin correo de acceso (choque al migrar) y esa persona tiene que ser invitada de nuevo.
+  loginEmail   String?   @unique
   passwordHash String
   isActive     Boolean   @default(true)
   /// Idioma de la interfaz que eligió el inquilino en su portal (`es` o `en`).

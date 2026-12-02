@@ -2,35 +2,33 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import type { PersonPortalAccessView, PortalInvitationLink, PortalKind } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { formatLocalDate } from '@/lib/format';
+import { toast } from '@/lib/toast';
 import { useCan } from '@/lib/permissions';
+import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
-
-interface PortalAccess {
-  personId: string;
-  hasAccess: boolean;
-  isActive: boolean;
-  lastLoginAt: string | null;
-}
+import { ShareLinkDialog, type SharedLink } from '@/components/users/share-link-dialog';
 
 /**
- * Acceso de la persona al portal de inquilinos (Admin y Gerente): si tiene, si está activo y cuándo ingresó por última vez.
- * «Desactivar acceso» no borra nada: la persona ya no puede ingresar y sus sesiones se cierran. Es lo que pide la unión de
- * dos personas que tienen las dos su acceso.
+ * Acceso de la persona al portal (Admin y Gerente): a qué portales entraría, el correo con el que entra, el estado de la
+ * invitación (enviada, rebotada, vencida...) y las acciones: invitar, reenviar, revocar, copiar el enlace y desactivar o
+ * reactivar el acceso. El enlace solo se ve en «Copiar enlace» o cuando el correo no puede salir, una sola vez.
  */
 export function PersonPortalAccess({ personId, readOnly = false }: { personId: string; readOnly?: boolean }) {
   const t = useTranslations('persons.portalAccess');
   const canManage = useCan('persons.portalAccess');
   const confirm = useConfirm();
-  const [access, setAccess] = useState<PortalAccess | null>(null);
+  const [access, setAccess] = useState<PersonPortalAccessView | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [shared, setShared] = useState<SharedLink | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setAccess(await apiClient<PortalAccess>(`/persons/${personId}/portal-access`));
+      setAccess(await apiClient<PersonPortalAccessView>(`/persons/${personId}/portal-access`));
       setError(null);
     } catch (err) {
       setError(err);
@@ -43,18 +41,22 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
 
   if (!canManage) return null;
 
-  async function deactivate() {
+  /** Una acción del personal: corre, recarga el estado y, si hace falta, muestra el enlace una sola vez. */
+  async function run(
+    action: () => Promise<PortalInvitationLink | void>,
+    kind: SharedLink['kind'] = 'invitation',
+    sentKey: 'sentTo' | 'resetSentTo' = 'sentTo',
+  ) {
     if (busy) return;
-    const accepted = await confirm({
-      title: t('confirmTitle'),
-      body: <p>{t('confirmBody')}</p>,
-      confirmLabel: t('confirmAction'),
-      tone: 'danger',
-    });
-    if (!accepted) return;
     setBusy(true);
+    setError(null);
     try {
-      await apiClient(`/persons/${personId}/portal-access/deactivate`, { method: 'POST' });
+      const result = await action();
+      if (result && result.link) {
+        setShared({ kind, data: { email: result.email, link: result.link, expiresAt: result.expiresAt, emailQueued: result.emailQueued } });
+      } else if (result) {
+        toast.success(t(sentKey, { email: result.email }));
+      }
       await load();
     } catch (err) {
       setError(err);
@@ -63,30 +65,119 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
     }
   }
 
-  const status = !access ? null : !access.hasAccess ? t('none') : access.isActive ? t('active') : t('inactive');
+  const post = (path: string) => apiClient<PortalInvitationLink>(`/persons/${personId}/portal-access/${path}`, { method: 'POST' });
+
+  async function disable() {
+    const accepted = await confirm({
+      title: t('confirmTitle'),
+      body: <p>{t('confirmBody')}</p>,
+      confirmLabel: t('confirmAction'),
+      tone: 'danger',
+    });
+    if (accepted) await run(async () => void (await post('disable')));
+  }
+
+  async function revoke() {
+    const accepted = await confirm({
+      title: t('revokeTitle'),
+      body: <p>{t('revokeBody')}</p>,
+      confirmLabel: t('revoke'),
+      tone: 'danger',
+    });
+    if (accepted) await run(async () => void (await post('revoke')));
+  }
+
+  const portalList = access
+    ? (['inquilino', 'titular'] as PortalKind[]).filter((k) => access.portals?.[k]).map((k) => t(`portalNames.${k}`))
+    : [];
+  const status = !access
+    ? null
+    : !access.hasAccess
+      ? t('none')
+      : access.isActive
+        ? access.loginEmail
+          ? t('active')
+          : t('noLoginEmail')
+        : t('inactive');
+  const invitation = access?.invitation ?? null;
+  const canInvite = !!access && access.blocker === null && !readOnly;
+  const buttonClass = 'px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50';
+  const dangerClass = 'px-4 py-2 rounded-lg border border-red-200 text-sm font-medium text-red-700 hover:bg-red-50 transition-colors disabled:opacity-50';
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
       <h3 className="text-base font-semibold text-slate-900 pb-2 border-b border-slate-100">{t('title')}</h3>
       {error != null && <ErrorNotice error={error} />}
-      {status && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm text-slate-700">
+      {access && (
+        <div className="space-y-3">
+          <div className="text-sm text-slate-700 space-y-1">
             <p>{status}</p>
-            {access?.lastLoginAt && <p className="text-xs text-slate-500">{t('lastLogin', { date: formatLocalDate(access.lastLoginAt, 'long') })}</p>}
+            {access.loginEmail && <p className="text-xs text-slate-500">{t('loginEmail', { email: access.loginEmail })}</p>}
+            {access.lastLoginAt && <p className="text-xs text-slate-500">{t('lastLogin', { date: formatLocalDate(access.lastLoginAt, 'long') })}</p>}
+            {portalList.length > 0 && <p className="text-xs text-slate-500">{t('portals', { list: portalList.join(', ') })}</p>}
+            {access.resetPending && <p className="text-xs text-slate-500">{t('resetPending')}</p>}
           </div>
-          {access?.hasAccess && access.isActive && !readOnly && (
-            <button
-              type="button"
-              onClick={() => void deactivate()}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg border border-red-200 text-sm font-medium text-red-700 hover:bg-red-50 transition-colors disabled:opacity-50"
-            >
-              {t('deactivate')}
-            </button>
+
+          {invitation && (
+            <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 space-y-1" role="status">
+              <p>
+                {t('invitationTo', { email: invitation.email })} {t('invitationExpires', { date: formatLocalDate(invitation.expiresAt, 'long') })}
+              </p>
+              <p className="font-medium">{t(`delivery.${invitation.delivery}`)}</p>
+            </div>
+          )}
+
+          {!readOnly && !access.isActive && access.blocker && access.blocker !== 'ALREADY_ACTIVE' && (
+            <p className="text-xs text-slate-500">{t(`blocker.${access.blocker}`)}</p>
+          )}
+
+          {!readOnly && (
+            <div className="flex flex-wrap gap-2">
+              {canInvite && !invitation && (
+                <Button type="button" onClick={() => void run(() => post('invite'))} disabled={busy}>
+                  {t('invite')}
+                </Button>
+              )}
+              {canInvite && invitation && (
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('resend'))}>
+                  {t('resend')}
+                </button>
+              )}
+              {canInvite && (
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('link'), 'copy')}>
+                  {t('copyLink')}
+                </button>
+              )}
+              {access.isActive && !!access.loginEmail && access.blocker !== 'DELETED' && (
+                <>
+                  <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('password-reset'), 'reset', 'resetSentTo')}>
+                    {t('sendReset')}
+                  </button>
+                  <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('password-reset/link'), 'resetCopy')}>
+                    {t('copyResetLink')}
+                  </button>
+                </>
+              )}
+              {invitation && (
+                <button type="button" className={dangerClass} disabled={busy} onClick={() => void revoke()}>
+                  {t('revoke')}
+                </button>
+              )}
+              {access.hasAccess && access.isActive && (
+                <button type="button" className={dangerClass} disabled={busy} onClick={() => void disable()}>
+                  {t('deactivate')}
+                </button>
+              )}
+              {access.hasAccess && !access.isActive && access.loginEmail && access.blocker !== 'DELETED' && (
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(async () => void (await post('enable')))}>
+                  {t('enable')}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
+      <ShareLinkDialog shared={shared} onClose={() => setShared(null)} />
     </div>
   );
 }

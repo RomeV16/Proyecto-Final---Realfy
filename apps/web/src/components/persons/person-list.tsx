@@ -47,7 +47,7 @@ interface PersonItem {
 /* ──────────── Filters ──────────── */
 
 /** Orden alfabético por apellido hasta que se elija otro; `role` guarda los elegidos separados por comas. */
-const INITIAL_FILTERS = { search: '', role: '', sortBy: 'lastName', sortOrder: 'asc', deleted: '' };
+const INITIAL_FILTERS = { search: '', role: '', sortBy: 'lastName', sortOrder: 'asc', deleted: '', portalAccess: '' };
 const SEARCH_FILTERS = ['search'] as const;
 
 const LIMIT = 20;
@@ -176,6 +176,7 @@ export function PersonList() {
 
   const canCreate = useCan('persons.manage');
   const canSeeDeleted = useCan('persons.restore');
+  const canFilterPortal = useCan('persons.portalAccess');
   const queryClient = useQueryClient();
   const view: DeletedView = filters.deleted === 'only' ? 'deleted' : 'active';
   const onRestored = () => void queryClient.invalidateQueries({ queryKey: ['persons'] });
@@ -233,6 +234,17 @@ export function PersonList() {
             onChange={(next) => list.setFilter('role', joinMulti(next))}
             className="min-w-0 flex-1"
           />
+          {canFilterPortal && (
+            <label className="inline-flex shrink-0 items-center gap-2 text-sm text-[var(--color-text)]">
+              <input
+                type="checkbox"
+                checked={filters.portalAccess === 'true'}
+                onChange={(e) => list.setFilter('portalAccess', e.target.checked ? 'true' : '')}
+                className="h-4 w-4 rounded border-[var(--color-border)]"
+              />
+              {tFilters('portalAccess')}
+            </label>
+          )}
           {hasFilters && (
             <button
               type="button"

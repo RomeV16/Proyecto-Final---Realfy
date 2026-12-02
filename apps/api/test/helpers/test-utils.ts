@@ -216,9 +216,10 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   await db.tenantScoreConfig.deleteMany();
 
   // Portal tables (delete before persons because of FK references)
+  await db.accessLink.deleteMany();
   await db.portalRefreshToken.deleteMany();
   await db.portalInvitation.deleteMany();
-  await db.inquilinoCredential.deleteMany();
+  await db.portalCredential.deleteMany();
 
   // Person tables
   await db.personBankAccount.deleteMany();
@@ -425,19 +426,52 @@ export async function createTestUser(
 }
 
 /**
- * Create a portal invitation for a person via the staff API.
- * Returns the invitation data including the token.
+ * Deja a la persona en condiciones de entrar al portal de inquilinos: inquilina de un contrato que no está en borrador (la
+ * invitación exige que tenga algo para ver en un portal). Por defecto el contrato es histórico (`Renovado`): no se
+ * muestra en el portal y no impide eliminar a la persona. Con `active` es un contrato vigente, que sí se muestra. Se
+ * escribe directo en la base: no es lo que se prueba.
+ */
+export async function makePortalEligible(app: INestApplication, personId: string, opts: { active?: boolean } = {}): Promise<void> {
+  const db = app.get(PrismaService).baseClient as any;
+  const person = await db.person.findFirstOrThrow({ where: { id: personId }, select: { tenantId: true } });
+  const property = await db.property.create({
+    data: { title: `Depto del portal ${personId.slice(0, 8)}`, type: 'Departamento', street: 'Calle Inventada', number: '1', city: 'Ciudad', tenantId: person.tenantId },
+  });
+  const contract = await db.contract.create({
+    data: {
+      tenantId: person.tenantId,
+      propertyId: property.id,
+      contractType: 'Alquiler',
+      status: opts.active ? 'Activo' : 'Renovado',
+      isActive: !!opts.active,
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2028-01-01'),
+      rentAmount: 100000,
+      adjustmentType: 'IPC',
+      adjustmentPeriod: 'Trimestral',
+    },
+  });
+  await db.contractPerson.create({ data: { tenantId: person.tenantId, contractId: contract.id, personId, role: 'Inquilino' } });
+}
+
+/**
+ * Create a portal invitation for a person via the staff API (a person with nothing to see in a portal is first made an
+ * inquilino of a current contract). Returns the invitation data including the token, which the API only returns when
+ * the email cannot go out, as in the test environment.
  */
 export async function createPortalInvitation(
   app: INestApplication,
   staffToken: string,
   personId: string,
 ): Promise<{ id: string; personId: string; token: string; expiresAt: string }> {
-  const res = await request(app.getHttpServer())
-    .post(`/api/persons/${personId}/portal-invite`)
-    .set('Authorization', `Bearer ${staffToken}`)
-    .expect(201);
-
+  const invite = () =>
+    request(app.getHttpServer()).post(`/api/persons/${personId}/portal-invite`).set('Authorization', `Bearer ${staffToken}`);
+  let res = await invite();
+  if (res.status === 409 && res.body?.error === 'PORTAL_NOT_APPLICABLE') {
+    await makePortalEligible(app, personId);
+    res = await invite();
+  }
+  expect(res.status).toBe(201);
   return res.body;
 }
 

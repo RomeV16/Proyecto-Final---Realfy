@@ -83,6 +83,18 @@
     "done": "Done: from now on you sign in with your new email.",
     "loginLink": "Sign in",
     "error": "The email could not be confirmed. Ask the agency for a new link."
+   },
+   "portalTitle": "Choose your password",
+   "portalIntro": "{agency} invited you to the {portal} on Realfy. You sign in with your email: {email}.",
+   "portalResetTitle": "Choose a new password",
+   "portalResetIntro": "Choose a new password for your access to the {agency} portal. You sign in with your email: {email}.",
+   "portalSubmit": "Activate my access",
+   "portalResetSubmit": "Save the password",
+   "portalLoginLink": "Already have access? Sign in",
+   "portalNames": {
+    "tenant": "tenant portal",
+    "owner": "owner portal",
+    "both": "client portal"
    }
   },
   "passwordReset": {
@@ -833,7 +845,7 @@
    "INVALID_STAGE_ID": "The stage does not belong to that pipeline.",
    "PORTAL_NO_PERSON": "The person for this portal access was not found.",
    "TICKET_NOT_FOUND": "The ticket was not found.",
-   "PORTAL_ACCESS_DENIED": "You do not have access to this property.",
+   "PORTAL_ACCESS_DENIED": "You do not have access to this section or item.",
    "CATEGORY_NOT_FOUND": "The category was not found.",
    "INVITATION_INVALID": "The invitation is not valid.",
    "PROPERTY_SELF_PARENT": "A property cannot be its own parent.",
@@ -911,7 +923,13 @@
    "EMAIL_CHANGE_UNAVAILABLE": "The email cannot be changed right now: email sending is unavailable. Try again later.",
    "ADMIN_PASSWORD_REQUIRED": "To change another Admin's email you must enter your own current password, and it must be correct.",
    "EMAIL_CHANGE_USER_LIMIT": "You already asked to change your email 3 times in the last 24 hours. Try again tomorrow.",
-   "CURRENT_SESSION_REQUIRED": "Your current session could not be identified: sign in again and retry."
+   "CURRENT_SESSION_REQUIRED": "Your current session could not be identified: sign in again and retry.",
+   "PORTAL_NOT_ACTIVE": "The person has no active portal access: invite them instead of resetting the password.",
+   "PORTAL_ALREADY_ACTIVE": "The person already has portal access: if they do not remember the password, they can ask for a new one from the sign-in page.",
+   "PORTAL_EMAIL_IN_USE": "This email already gives portal access to {name}. Each access needs its own email.",
+   "PORTAL_NOT_APPLICABLE": "The person is neither a tenant nor an owner of anything current: they have nothing to see in a portal yet.",
+   "PORTAL_NEEDS_INVITATION": "This access has no sign-in email: invite the person again.",
+   "PORTAL_INVITATION_NOT_FOUND": "The person has no pending portal invitation."
   },
   "segment": {
    "loading": "Loading…",
@@ -1771,7 +1789,7 @@
  },
  "persons": {
   "portalAccess": {
-   "title": "Tenant portal access",
+   "title": "Portal access",
    "none": "Has no portal access.",
    "active": "Has active portal access.",
    "inactive": "Their portal access is deactivated.",
@@ -1779,7 +1797,45 @@
    "deactivate": "Deactivate access",
    "confirmTitle": "Deactivate portal access",
    "confirmBody": "The person will no longer be able to sign in to the portal and their open sessions are closed. Nothing is deleted. This is what is needed before merging them with another person who also has access.",
-   "confirmAction": "Deactivate access"
+   "confirmAction": "Deactivate access",
+   "noPortal": "They have nothing to see in a portal yet.",
+   "loginEmail": "Signs in with: {email}",
+   "portals": "Portals they can enter: {list}.",
+   "portalNames": {
+    "inquilino": "tenant portal",
+    "titular": "owner portal"
+   },
+   "resetPending": "A new password was requested and has not been used yet.",
+   "invitationTo": "Invitation pending for {email}.",
+   "invitationExpires": "Expires on {date}.",
+   "delivery": {
+    "sending": "Sending…",
+    "sent": "Sent by email.",
+    "delivered": "Delivered by email.",
+    "bounced": "The email bounced: fix the email on the profile and resend, or copy the link.",
+    "failed": "The email did not go out: copy the link and send it to them.",
+    "noMailService": "The platform does not send emails: copy the link and send it to them.",
+    "optedOut": "They asked not to receive emails: copy the link and send it to them.",
+    "expired": "The invitation expired: resend it.",
+    "notSent": "It has not been emailed yet."
+   },
+   "blocker": {
+    "NO_EMAIL": "Add their email on the profile to be able to invite them.",
+    "NO_PORTAL": "They are neither a tenant nor an owner of anything current: they have nothing to see in a portal yet.",
+    "DELETED": "The person is deleted: they cannot be invited."
+   },
+   "invite": "Invite to the portal",
+   "resend": "Resend invitation",
+   "copyLink": "Copy link",
+   "revoke": "Revoke invitation",
+   "revokeTitle": "Revoke the invitation",
+   "revokeBody": "The link stops working and the email that has not gone out yet is cancelled. They can be invited again.",
+   "enable": "Reactivate access",
+   "sendReset": "Send link to change the password",
+   "copyResetLink": "Copy new-password link",
+   "resetSentTo": "Link to change the password sent to {email}.",
+   "sentTo": "Invitation sent to {email}.",
+   "noLoginEmail": "Has access, but no email to sign in with (the email was repeated): invite them again."
   },
   "title": "People",
   "subtitle": "Owners, tenants, guarantors and everyone else the agency works with.",
@@ -1793,7 +1849,8 @@
    "searchPlaceholder": "Search by full name, DNI, CUIT, email or phone",
    "role": "Roles",
    "rolePlaceholder": "All roles",
-   "clear": "Clear filters"
+   "clear": "Clear filters",
+   "portalAccess": "With portal access"
   },
   "form": {
    "personalInfo": "Name and contact",
@@ -5666,21 +5723,19 @@
     "error": "Invalid credentials. Check your email and password.",
     "emailRequired": "Email is required",
     "emailInvalid": "Enter a valid email",
-    "passwordRequired": "Password is required"
+    "passwordRequired": "Password is required",
+    "forgot": "Forgot your password?"
    },
-   "setPassword": {
-    "title": "Create your password",
-    "subtitle": "Choose a secure password to access the portal",
-    "password": "Password",
-    "confirmPassword": "Confirm password",
-    "submit": "Create password",
-    "error": "The password could not be created. Try again.",
-    "passwordMin": "The password must be at least 8 characters",
-    "passwordMismatch": "The passwords do not match",
-    "invalidToken": "The invitation link is not valid",
-    "tokenExpired": "The invitation link expired. Contact your agency.",
-    "tokenUsed": "This invitation link was already used. If you created your password, you can sign in.",
-    "loginLink": "Already have an account? Sign in"
+   "forgot": {
+    "title": "New password",
+    "subtitle": "Enter your email and we send you a link to choose a new password.",
+    "email": "Email",
+    "submit": "Send the link",
+    "submitting": "Sending…",
+    "sent": "If that email has portal access, we sent you a link to choose a new password. It works for one hour.",
+    "emailInvalid": "Enter a valid email",
+    "error": "The request could not be sent. Try again.",
+    "back": "Back to sign in"
    }
   },
   "home": {
@@ -5798,6 +5853,10 @@
     "submitting": "Sending…",
     "error": "The request could not be created. Try again."
    }
+  },
+  "noSections": {
+   "title": "Nothing to see here yet",
+   "subtitle": "Your owner portal access will be enabled soon. Meanwhile, check with your agency."
   }
  },
  "import": {
@@ -6231,7 +6290,7 @@
     "ownerRendicion": "Remittances",
     "tenantScore": "Tenant score",
     "providerProfile": "Provider profile",
-    "inquilinoCredential": "Portal access",
+    "portalCredential": "Portal access",
     "other": "Other data",
     "cashMovement": "Cash movements",
     "compensation": "Offsets",
@@ -9581,7 +9640,9 @@
    "payment_reminder_3": "Pending payment notice (last reminder)",
    "inbox_message": "Reply to an inquiry",
    "email_change_confirm": "New email confirmation",
-   "email_change_notice": "Email change notice"
+   "email_change_notice": "Email change notice",
+   "portal_invitation": "Portal invitation",
+   "portal_password_reset": "New portal password"
   },
   "related": {
    "Receipt": "Receipt",
@@ -9601,8 +9662,7 @@
    "QUIET_HOURS": "Outside sending hours: it goes out when they open.",
    "NOT_IN_ALLOWLIST": "Test mode: the address is not on the allowed list.",
    "OPTED_OUT": "The person opted out of this channel.",
-   "NO_OPT_IN": "WhatsApp needs the explicit opt-in of the person and none is recorded.",
-   "PERSON_DELETED": "The person has been deleted: nothing is sent to them and the message was cancelled."
+   "NO_OPT_IN": "WhatsApp needs the explicit opt-in of the person and none is recorded."
   },
   "providerError": "The provider answered: {error}",
   "filters": {

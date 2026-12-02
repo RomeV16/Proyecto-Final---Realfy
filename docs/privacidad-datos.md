@@ -19,7 +19,7 @@ Separa lo que el sistema hace hoy, verificado contra el código, de lo que está
 |---|---|---|
 | Persona (inquilino, locador, garante, proveedor, interesado) | Nombre y apellido, correo, dos teléfonos, CUIT o CUIL, condición fiscal, tipo de persona, documento, domicilio, estado civil, nacionalidad, forma de cobro, cuentas bancarias (banco, CBU, alias y titular), referencia del sistema anterior, notas, roles asignados y archivos adjuntos (por ejemplo documentación de una persona) | Modelo `Person`, `PersonBankAccount`, `PersonRoleAssignment`, `PersonDocument` |
 | Usuario interno | Correo, nombre y apellido, rol, fecha del último ingreso y contraseña, que se guarda solo como valor derivado (hash) | Modelo `User` |
-| Credencial del portal del inquilino | Contraseña como hash, sesiones y tokens de renovación | `InquilinoCredential`, `PortalRefreshToken` |
+| Credencial del portal (inquilino y titular) | Correo de acceso (`loginEmail`, en minúsculas), contraseña como hash, sesiones y tokens de renovación. Los enlaces de invitación y de contraseña nueva guardan solo el hash del token y el correo de destino | `PortalCredential`, `PortalRefreshToken`, `AccessLink` |
 | Interesado | La persona asociada, la propiedad de interés, presupuesto, origen, notas e interacciones. Una consulta enviada desde el portal público de la inmobiliaria crea el interesado sin intervención | `Lead`, `LeadInteraction`, `LeadVisit` |
 | Contrato y garantía | Partes del contrato, montos, fechas y la garantía (tipo, emisor, número de póliza, monto) | `Contract`, `ContractPerson`, `ContractGuarantee` |
 | Cobros | Liquidaciones, pagos y comprobantes fiscales, con el documento fiscal del receptor | `Liquidacion`, `Payment`, `Comprobante` |

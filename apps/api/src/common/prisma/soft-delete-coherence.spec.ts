@@ -47,9 +47,12 @@ describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
     expect(all[5]).toContain(`UPDATE "inquilino_credentials" c`);
     expect(all[5]).toContain(`"isActive" = false`);
     expect(all[5]).toContain(`c."isActive" = true`);
-    expect(all[6]).toContain(`UPDATE "portal_invitations" i`);
-    expect(all[6]).toContain(`"expiresAt" = now()`);
-    expect(all[6]).toContain(`i."acceptedAt" IS NULL AND i."expiresAt" > now()`);
+    // Y su correo de acceso queda libre.
+    expect(all[5]).toContain(`"loginEmail" = NULL`);
+    expect(all[6]).toContain(`UPDATE "access_links" a`);
+    expect(all[6]).toContain(`"revokedAt" = now()`);
+    expect(all[6]).toContain(`a."usedAt" IS NULL AND a."revokedAt" IS NULL`);
+    expect(all[6]).toContain(`a."purpose" IN ('PortalInvitation', 'PortalPasswordReset')`);
     expect(all[7]).toContain(`UPDATE "portal_refresh_tokens" t`);
     expect(all[7]).toContain(`t."isRevoked" = false`);
     for (const q of all.slice(4, 8)) expect(q).toContain(`p."deletedAt" IS NOT NULL`);

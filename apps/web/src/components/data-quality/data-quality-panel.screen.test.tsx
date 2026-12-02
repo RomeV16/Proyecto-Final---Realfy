@@ -301,7 +301,7 @@ describe('Unir personas repetidas', () => {
     routes({
       'POST /data-quality/persons/merge/preview': new ApiRequestError(409, 'MERGE_PORTAL_CREDENTIALS', 'Las dos personas tienen acceso', {
         error: 'MERGE_PORTAL_CREDENTIALS',
-        conflicts: [{ entity: 'inquilinoCredential', field: 'personId', count: 1 }],
+        conflicts: [{ entity: 'portalCredential', field: 'personId', count: 1 }],
       }),
     });
     const user = await openMerge();

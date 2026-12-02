@@ -4,11 +4,16 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient, push, setStoredUser } = vi.hoisted(() => ({
+const { apiClient, push, setStoredUser, setPortalTokens, assignLocation } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   push: vi.fn(),
   setStoredUser: vi.fn(),
+  setPortalTokens: vi.fn(),
+  assignLocation: vi.fn(),
 }));
+
+vi.mock('@/lib/portal-api-client', () => ({ setPortalTokens: (...args: unknown[]) => setPortalTokens(...args) }));
+vi.mock('@/lib/hard-navigation', () => ({ assignLocation: (...args: unknown[]) => assignLocation(...args), replaceLocation: vi.fn() }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -154,6 +159,83 @@ describe('ActivateForm (/activar)', () => {
       await user.click(await screen.findByRole('button', { name: 'Confirmar el correo' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Este correo ya tiene una cuenta');
       expect(screen.getByRole('button', { name: 'Confirmar el correo' })).toBeEnabled();
+    });
+  });
+
+  describe('portal', () => {
+    const PORTAL = {
+      purpose: 'PortalInvitation',
+      agencyName: 'Inmobiliaria Sur',
+      emailMasked: 'v***@example.test',
+      needsName: false,
+      portals: { inquilino: false, titular: true },
+    };
+    const SESSION = {
+      person: { id: 'per-1', email: 'vera@example.test', firstName: 'Vera', lastName: 'Invitada', tenantId: 't1', locale: 'es' },
+      tokens: { accessToken: 'acc', refreshToken: 'ref' },
+    };
+
+    beforeEach(() => {
+      setPortalTokens.mockReset();
+      assignLocation.mockReset();
+      localStorage.clear();
+    });
+
+    it('CP-4458 — la invitación del portal dice a qué portal entra, no pide nombre y avisa con qué correo entra', async () => {
+      apiClient.mockResolvedValue(PORTAL);
+      renderEs(<ActivateForm token="tok" />);
+      expect(await screen.findByText(/te invitó al portal de titulares de Realfy/)).toHaveTextContent('v***@example.test');
+      expect(screen.queryByLabelText(/^Nombre/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Activar mi acceso' })).toBeInTheDocument();
+    });
+
+    it('CP-4458 — con los dos portales habla del portal de clientes', async () => {
+      apiClient.mockResolvedValue({ ...PORTAL, portals: { inquilino: true, titular: true } });
+      renderEs(<ActivateForm token="tok" />);
+      expect(await screen.findByText(/portal de clientes de Realfy/)).toBeInTheDocument();
+    });
+
+    it('CP-4458 — activa solo con la contraseña, guarda la sesión del portal y entra al portal con una carga completa', async () => {
+      apiClient.mockImplementation((path: string) => Promise.resolve(path === '/access/inspect' ? PORTAL : SESSION));
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.type(await screen.findByLabelText(/^Contraseña/), GOOD);
+      await user.type(screen.getByLabelText(/^Repetí la contraseña/), GOOD);
+      await user.click(screen.getByRole('button', { name: 'Activar mi acceso' }));
+      await waitFor(() => expect(assignLocation).toHaveBeenCalled());
+      const complete = apiClient.mock.calls.find(([p]) => p === '/access/complete')!;
+      expect(JSON.parse(complete[1].body)).toEqual({ token: 'tok', password: GOOD });
+      expect(setPortalTokens).toHaveBeenCalledWith('acc', 'ref');
+      expect(JSON.parse(localStorage.getItem('portalPerson')!)).toMatchObject({ id: 'per-1', firstName: 'Vera', tenantId: 't1' });
+      expect(assignLocation.mock.calls[0][0]).toMatch(/\/portal$/);
+      expect(setStoredUser).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('CP-4458 — el restablecimiento tiene su título y su botón, y valida que las contraseñas coincidan', async () => {
+      apiClient.mockResolvedValue({ ...PORTAL, purpose: 'PortalPasswordReset' });
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      expect(await screen.findByRole('heading', { name: 'Elegí una contraseña nueva' })).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/^Contraseña/), GOOD);
+      await user.type(screen.getByLabelText(/^Repetí la contraseña/), 'OtraClave123');
+      await user.click(screen.getByRole('button', { name: 'Guardar la contraseña' }));
+      expect(await screen.findByText('Las contraseñas no coinciden')).toBeInTheDocument();
+      expect(apiClient).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-4458 — si el correo ya da acceso a otra persona lo dice y no entra', async () => {
+      apiClient.mockImplementation((path: string) =>
+        path === '/access/inspect' ? Promise.resolve(PORTAL) : Promise.reject(new ApiRequestError(409, 'EMAIL_IN_USE', 'x')),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.type(await screen.findByLabelText(/^Contraseña/), GOOD);
+      await user.type(screen.getByLabelText(/^Repetí la contraseña/), GOOD);
+      await user.click(screen.getByRole('button', { name: 'Activar mi acceso' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Este correo ya tiene una cuenta');
+      expect(assignLocation).not.toHaveBeenCalled();
+      expect(setPortalTokens).not.toHaveBeenCalled();
     });
   });
 });

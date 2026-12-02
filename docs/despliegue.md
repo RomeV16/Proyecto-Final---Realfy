@@ -924,9 +924,11 @@ un mensaje sale o no lo decide el ambiente, no una pantalla:
 |---|---|---|
 | `MESSAGING_MODE` | `off` | `off`: los mensajes se encolan y se ven en Mensajería, pero no sale ninguno. `allowlist`: solo salen a las direcciones de `MESSAGING_ALLOWLIST`; los demás quedan bloqueados. `live`: salen a quien corresponda, respetando el consentimiento y el horario. Un valor desconocido cuenta como `off`. |
 | `MESSAGING_ALLOWLIST` | vacío | Mails y teléfonos permitidos en modo `allowlist`, separados por coma o punto y coma. Los teléfonos se escriben con código de país (`+54 9 351 …`) o como celular argentino de 10 dígitos. |
-| `ACCESS_LINK_DAILY_SEND_LIMIT` | `50` | Invitaciones por correo (enlaces de acceso) que una inmobiliaria puede mandar en 24 horas. |
+| `ACCESS_LINK_DAILY_SEND_LIMIT` | `50` | Invitaciones por correo (enlaces de acceso del equipo y del portal, y contraseñas nuevas pedidas por el personal) que una inmobiliaria puede mandar en 24 horas. |
 | `ACCESS_LINK_NEW_AGENCY_DAILY_CAP` | `10` | Lo mismo para una inmobiliaria creada hace menos de 7 días (el registro es público). |
 | `ACCESS_LINK_GLOBAL_DAILY_CAP` | `300` | Invitaciones por correo de todas las inmobiliarias juntas en 24 horas; pasado el tope responde 429 `ACCESS_GLOBAL_SEND_LIMIT`. |
+| `ACCESS_LINK_RESET_TENANT_DAILY_CAP` | `30` | Pedidos públicos de contraseña nueva del portal que una inmobiliaria puede recibir en 24 horas. Presupuesto aparte de las invitaciones: agotarlo no frena invitar. |
+| `ACCESS_LINK_RESET_GLOBAL_DAILY_CAP` | `200` | Lo mismo para todas las inmobiliarias juntas. |
 | `MESSAGING_MAX_PENDING_HOURS` | `24` | Antigüedad máxima, en horas, de un mensaje retenido por el envío apagado: al encender el envío, uno más viejo no sale nunca solo (pasa a «Vencido sin enviar»). Un valor inválido vale 24. |
 
 - `production` (demo con datos sintéticos) puede estar en `allowlist` con las
