@@ -1,4 +1,4 @@
--- migracion: 20261201221000_datos_personales_cifrados
+-- migracion: 20261202005006_datos_personales_cifrados
 -- Datos personales cifrados, fase de expansión (ADR-0027): solo agrega columnas, índices no únicos, la versión de índice de
 -- cada inmobiliaria y los disparadores de transición. Ninguna fila cambia: todo el cifrado queda en NULL (lo repone el
 -- relleno de la API, que no corre en el ensayo), las inmobiliarias quedan en la versión 1 y los conteos son los de siempre
