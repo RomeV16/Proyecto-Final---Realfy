@@ -1871,7 +1871,7 @@
    },
    "audiences": {
     "Inquilino": "el inquilino",
-    "Propietario": "el propietario"
+    "Propietario": "el titular"
    },
    "shareWith": "Compartir con {who}",
    "sharedWith": "compartido con {who}",
