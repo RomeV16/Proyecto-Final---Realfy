@@ -1,4 +1,4 @@
--- migracion: 20261202013642_libro_iva_y_boletas_cifrados
+-- migracion: 20261202090520_libro_iva_y_boletas_cifrados
 -- Libro IVA y boletas en el almacén cifrado: la clave y la dirección del libro pasan a ser opcionales, y el libro y el
 -- documento de boleta suman `fileId`, único, sin tocar nada existente (todo conserva su clave y queda sin archivo
 -- cifrado: lo mueve la migración de archivos, S8). Devuelve filas SOLO si algo salió mal.
