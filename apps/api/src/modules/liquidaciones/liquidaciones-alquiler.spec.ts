@@ -413,6 +413,12 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
     // Si se anula la liquidación que la traía, vuelve a quedar pendiente.
     charged.db.liquidaciones[1].status = 'Anulada';
     expect(await linesFor(charged)).toHaveLength(1);
+    // DEF-710: si el borrador que la traía se eliminó (eliminación lógica), tampoco cuenta como cobrada.
+    const removed = world({ status: 'Enviada', rent: '104550' }, {
+      lines: [line('d-1', 'AjusteRetroactivo', '510', { liquidacionId: 'jan', sourceType: 'ContractAdjustment', forPeriod: DEC })],
+    });
+    removed.db.liquidaciones.push({ id: 'jan', period: JAN, status: 'Borrador', contractId: 'c-1', deletedAt: new Date() });
+    expect(await linesFor(removed)).toHaveLength(1);
     const lateCharge = world({ status: 'Enviada', rent: '100000' }, {
       charges: [{ id: 'pc', contractId: 'c-1', amount: '4550', forPeriod: DEC, status: 'Pendiente' }],
     });

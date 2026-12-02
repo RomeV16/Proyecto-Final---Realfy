@@ -461,6 +461,7 @@
    "PIPELINE_HAS_LEADS": "El embudo tiene {count, plural, one {# interesado} other {# interesados}} sin eliminar y no se puede eliminar mientras los tenga. Podés desactivarlo.",
    "LIQUIDACION_HAS_PAYMENTS": "La liquidación tiene pagos registrados: no se puede eliminar.",
    "LIQUIDACION_HAS_PENALTIES": "La liquidación tiene punitorios generados: no se puede eliminar.",
+   "LIQUIDACION_NOT_DRAFT": "La liquidación ya no es un borrador: no se puede eliminar, solo anular. Actualizá la pantalla.",
    "INVALID_TARGET_STAGE": "La etapa de destino tiene que ser distinta de la que se elimina.",
    "TARGET_STAGE_NOT_FOUND": "La etapa de destino ya no existe en este embudo. Actualizá la pantalla.",
    "ADJUSTMENT_PENDING": "Falta aplicar un ajuste del alquiler que rige en el mes: aplicalo desde Ajustes del mes (o esperá el índice) antes de aprobar la liquidación.",

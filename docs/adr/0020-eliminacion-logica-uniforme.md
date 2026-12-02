@@ -51,8 +51,13 @@ sale de las fichas, de los controles de calidad de la titularidad, del cálculo 
 no tiene contrato y de la última tasación. Ninguna de las dos tablas tiene único, así que una persona puede
 volver a cargarse como titular; el honorario de una tasación eliminada conserva su `valuationId`. El
 importador de propiedades, que reemplazaba el conjunto de titulares borrando, los marca y deja un `UPDATE`
-con `batchId` en la auditoría. Siguen pendientes adjuntos (fotos y documentos de personas y propiedades) y
-borradores de liquidación.
+con `batchId` en la auditoría. Y los borradores de liquidación (en Borrador o En Revisión; la emitida solo se anula): la fila y sus
+renglones quedan con la marca, sin restauración, y el único por contrato y período pasa a
+parcial para poder generar el mes otra vez (con lo que corresponde hoy; lo cargado a mano no vuelve). Los renglones no llevan
+marca propia: las consultas que los leen sin pasar por la liquidación filtran por
+`liquidacion: { deletedAt: null }` y el SQL directo de liquidaciones agrega
+`"deletedAt" IS NULL` (defensivo). Una prueba guardiana exige que toda lectura de renglones se acote.
+Siguen pendientes los adjuntos (fotos y documentos de personas y propiedades).
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa
@@ -231,7 +236,7 @@ que el código que traduce P2002 a 400 `TEMPLATE_NAME_EXISTS` no cambia. Prisma 
 índices parciales: el `@@unique` sale del esquema, un comentario `///` en el modelo
 apunta a la migración que lo crea, y el control de deriva del CI no lo ve (la consulta de
 índices del motor de Prisma descarta los parciales), así que no aparece como diferencia.
-Las verificaciones 59, 64 y 67 del ensayo de migraciones comprueban que cada índice
+Las verificaciones 59, 64, 67 y 70 del ensayo de migraciones comprueban que cada índice
 exista con su predicado y que no quede un único completo.
 
 **Restauración.** Personas, propiedades, interesados y proveedores se restauran

@@ -13,6 +13,7 @@ import { byCode } from '../../common/compare';
 import { OLD_LATE_CHARGE_MONTH } from '../charges/old-rent-charge';
 import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
 import { Prisma } from '@prisma/client';
+import { softDeleteData } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty, lessorsDateFor } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -1665,7 +1666,8 @@ export class LiquidacionesService implements OnModuleInit {
     paidDay: Date,
   ) {
     const locked: { id: string }[] = await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
+      Prisma.sql`-- incluye eliminados: bloqueo por id; quien lo toma vuelve a leer la liquidación con el filtro.
+      SELECT id FROM liquidaciones WHERE id = ${liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
     );
     if (locked.length === 0) {
       throw new NotFoundException({
@@ -2007,14 +2009,30 @@ export class LiquidacionesService implements OnModuleInit {
 
     const status = liquidacion.status as LiquidacionStatus;
 
-    // If in Borrador or Revision, hard delete; otherwise annul
+    // Un borrador (o una liquidación en revisión) se elimina de forma lógica (ADR-0020); el resto se anula.
     if (
       status === LiquidacionStatus.Borrador ||
       status === LiquidacionStatus.Revision
     ) {
+      const tenantId = this.tenantContext.getTenantId()!;
       // Las partes de boletas que traía vuelven a quedar pendientes para la próxima.
       await this.prisma.client.$transaction(async (tx: any) => {
-        // Un borrador con pagos o punitorios no se borra: se perderían con sus compensaciones.
+        await this.lockLiquidacion(tx, tenantId, id);
+        // Lo que se elimina se lee en la transacción, ya bloqueada: el estado no cambió desde la primera lectura.
+        const draft = await tx.liquidacion.findFirst({ where: { id } });
+        if (!draft) {
+          throw new NotFoundException({
+            error: 'LIQUIDACION_NOT_FOUND',
+            message: 'La liquidación ya no existe.',
+          });
+        }
+        if (draft.status !== LiquidacionStatus.Borrador && draft.status !== LiquidacionStatus.Revision) {
+          throw new ConflictException({
+            error: 'LIQUIDACION_NOT_DRAFT',
+            message: 'La liquidación ya no es un borrador: no se puede eliminar, solo anular.',
+          });
+        }
+        // Un borrador con pagos o punitorios no se elimina: quedarían sin su liquidación.
         if ((await tx.payment.count({ where: { liquidacionId: id } })) > 0) {
           throw new ConflictException({
             error: 'LIQUIDACION_HAS_PAYMENTS',
@@ -2027,22 +2045,19 @@ export class LiquidacionesService implements OnModuleInit {
             message: 'La liquidación tiene punitorios generados: no se puede eliminar.',
           });
         }
-        // Lo que se borra se lee en la transacción: el borrador y sus renglones quedan completos en la auditoría.
-        const draft = await tx.liquidacion.findFirst({ where: { id } });
         const lineItems = await tx.liquidacionLineItem.findMany({
           where: { liquidacionId: id },
           orderBy: { sortOrder: 'asc' },
         });
-        await this.releaseSources(tx, id, 'deleted', status);
-        // La clave foránea ya no borra en cascada: los renglones salen con el borrador.
-        await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: id } });
-        await tx.liquidacion.delete({ where: { id } });
+        await this.releaseSources(tx, id, 'deleted', draft.status as LiquidacionStatus);
+        // La fila y sus renglones quedan con la marca: no cuentan en ningún listado ni total y el mes se puede generar de nuevo.
+        await tx.liquidacion.update({ where: { id }, data: softDeleteData(this.tenantContext.getUserId()) });
         await this.audit.record(tx, {
           action: 'DELETE',
           entity: 'Liquidacion',
           entityId: id,
           before: { ...(auditJson(draft) as object), lineItems: auditJson(lineItems) },
-          metadata: { operation: 'liquidacion.draft.remove', fromStatus: status },
+          metadata: { operation: 'liquidacion.draft.remove', fromStatus: draft.status },
         });
       });
       this.logger.log('Liquidación deleted', { liquidacionId: id, status });
@@ -2181,7 +2196,7 @@ export class LiquidacionesService implements OnModuleInit {
         where: {
           forPeriod: range,
           sourceType: 'ContractAdjustment',
-          liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada } },
+          liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada }, deletedAt: null },
         },
       }),
       db.pendingCharge.findMany({ where: { contractId: contract.id, forPeriod: range } }).then((rows: any[]) => [...rows, ...previewCharges]),
@@ -2777,6 +2792,7 @@ export class LiquidacionesService implements OnModuleInit {
       SELECT DISTINCT l."contractId"
       FROM liquidaciones l
       WHERE l."tenantId" = ${tenantId}
+        AND l."deletedAt" IS NULL
         AND l."approvedRentNet" IS NULL
         AND l.status NOT IN ('Borrador', 'Revision', 'Anulada')
         ${only ? Prisma.sql`AND l."contractId" IN (${Prisma.join(only.length ? only : [''])})` : Prisma.empty}
@@ -2914,7 +2930,7 @@ export class LiquidacionesService implements OnModuleInit {
       db.rentDifferenceSettlement.findMany({ where: { contractId: contract.id, revokedAt: null } }),
       db.pendingCharge.findMany({ where: { contractId: contract.id, kind: PendingChargeKind.AjusteRetroactivo, sourceType: 'ContractAdjustment' } }),
       db.liquidacionLineItem.findMany({
-        where: { sourceType: 'ContractAdjustment', liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada } } },
+        where: { sourceType: 'ContractAdjustment', liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada }, deletedAt: null } },
         include: { liquidacion: { select: { id: true, period: true, status: true } } },
       }),
     ]);
@@ -2998,7 +3014,8 @@ export class LiquidacionesService implements OnModuleInit {
    */
   async lockLiquidacion(tx: any, tenantId: string, id: string) {
     const locked: { id: string }[] = await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`,
+      Prisma.sql`-- incluye eliminados: bloqueo por id; quien lo toma vuelve a leer la liquidación con el filtro.
+      SELECT id FROM liquidaciones WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`,
     );
     if (locked.length === 0) {
       throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });

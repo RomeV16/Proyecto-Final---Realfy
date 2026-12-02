@@ -67,7 +67,8 @@ export class CompensationsService {
       const head = await tx.payment.findFirst({ where: { id: input.paymentId }, select: { liquidacionId: true } });
       if (!head) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
       const locked: { id: string }[] = await tx.$queryRaw(
-        Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${head.liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
+        Prisma.sql`-- incluye eliminados: bloqueo por id; quien lo toma vuelve a leer la liquidación con el filtro.
+      SELECT id FROM liquidaciones WHERE id = ${head.liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
       );
       if (locked.length === 0) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
       const payment = await tx.payment.findFirst({

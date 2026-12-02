@@ -72,7 +72,8 @@ function matches(row: Row, where: Row = {}, related: (row: Row) => Row | undefin
       return !!parent && matches(parent, cond);
     }
     const value = row[key];
-    if (cond instanceof Date || cond === null || typeof cond !== 'object') return same(value, cond);
+    if (cond === null) return value == null;
+    if (cond instanceof Date || typeof cond !== 'object') return same(value, cond);
     if ('in' in cond && !(cond.in as unknown[]).some((v) => same(value, v))) return false;
     if ('notIn' in cond && (cond.notIn as unknown[]).some((v) => same(value, v))) return false;
     if ('not' in cond && same(value, cond.not)) return false;

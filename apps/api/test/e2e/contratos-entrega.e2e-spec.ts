@@ -10,6 +10,7 @@ import {
   listeningUrl,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
 import {
   AdjustmentPeriod,
@@ -218,7 +219,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect(early.body.error).toBe('HANDOVER_TOO_EARLY');
       // El piso es el comienzo del último período emitido (no su fin): dentro del mes emitido la fecha real vale.
       expect(early.body.minimum).toBe('2026-11-01');
-      await prisma.baseClient.liquidacion.deleteMany({ where: { contractId: active.id, status: 'Enviada' } });
+      await rawPrisma().liquidacion.deleteMany({ where: { contractId: active.id, status: 'Enviada' } });
 
       await prisma.baseClient.liquidacion.create({
         data: { tenantId: ctx.tenantId, contractId: active.id, period: new Date('2026-12-01'), dueDate: new Date('2026-12-10'), subtotal: '100000', total: '100000' },
@@ -760,7 +761,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
     const generate = (ctx: Ctx, month: number, year = 2026) => post(ctx, 'liquidaciones/generate', { month, year }).expect(201);
     const dropSettlements = async (where: Record<string, unknown>) => {
       await prisma.baseClient.liquidacionLineItem.deleteMany({ where: { liquidacion: where } });
-      await prisma.baseClient.liquidacion.deleteMany({ where });
+      await rawPrisma().liquidacion.deleteMany({ where });
     };
     const novDraft = async (ctx: Ctx, contractId: string) => prisma.baseClient.liquidacion.findFirstOrThrow({ where: { contractId, period: new Date('2026-11-01') } });
     /** Un contrato que arranca en octubre no tiene ajustes por aplicar en noviembre: la generación solo lee y crea. */

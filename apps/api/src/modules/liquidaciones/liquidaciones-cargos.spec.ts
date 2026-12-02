@@ -53,16 +53,46 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     const { service, client, charges } = build('Borrador');
     await service.remove('liq-1');
     expect(charges.releaseFromLiquidation).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
-    expect(client.liquidacion.delete).toHaveBeenCalledWith({ where: { id: 'liq-1' } });
+    expect(client.liquidacion.update).toHaveBeenCalledWith({
+      where: { id: 'liq-1' },
+      data: expect.objectContaining({ deletedAt: expect.any(Date) }),
+    });
   });
 
-  it('CP-1603: al borrar un borrador quita antes sus renglones, porque la base ya no lo hace en cascada', async () => {
+  it('CP-1603 y CP-3893: eliminar un borrador lo marca con deletedAt y deletedById, y ni la fila ni sus renglones se borran', async () => {
     const { service, client } = build('Borrador');
     await service.remove('liq-1');
-    expect(client.liquidacionLineItem.deleteMany).toHaveBeenCalledWith({ where: { liquidacionId: 'liq-1' } });
-    expect(client.liquidacionLineItem.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
-      client.liquidacion.delete.mock.invocationCallOrder[0],
+    expect(client.liquidacion.delete).not.toHaveBeenCalled();
+    expect(client.liquidacionLineItem.deleteMany).not.toHaveBeenCalled();
+    expect(client.liquidacionLineItem.delete).not.toHaveBeenCalled();
+    expect(client.liquidacion.update).toHaveBeenCalledTimes(1);
+    expect(client.liquidacion.update.mock.calls[0][0].data).toEqual({ deletedAt: expect.any(Date), deletedById: null });
+  });
+
+  it('CP-3894: lo libera bajo el bloqueo de la fila y deja en la auditoría el borrador con sus renglones', async () => {
+    const { service, client, audit } = build('Borrador');
+    await service.remove('liq-1');
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.liquidacion.update.mock.invocationCallOrder[0]);
+    expect(audit.record).toHaveBeenCalledWith(
+      client,
+      expect.objectContaining({
+        action: 'DELETE',
+        entity: 'Liquidacion',
+        entityId: 'liq-1',
+        before: expect.objectContaining({ id: 'liq-1', lineItems: expect.any(Array) }),
+        metadata: { operation: 'liquidacion.draft.remove', fromStatus: 'Borrador' },
+      }),
     );
+  });
+
+  it('CP-3895: si bajo el bloqueo ya no es un borrador, no se elimina (409 LIQUIDACION_NOT_DRAFT)', async () => {
+    const { service, client } = build('Borrador');
+    client.liquidacion.findFirst
+      .mockResolvedValueOnce({ id: 'liq-1', status: 'Borrador' })
+      .mockResolvedValueOnce({ id: 'liq-1', status: 'Aprobada' });
+    const err: any = await service.remove('liq-1').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'LIQUIDACION_NOT_DRAFT' });
+    expect(client.liquidacion.update).not.toHaveBeenCalled();
   });
 
   it('CP-1606: un borrador con pagos no se borra: 409 LIQUIDACION_HAS_PAYMENTS y no se toca nada', async () => {
@@ -70,8 +100,7 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     client.payment.count.mockResolvedValue(1);
     const err: any = await service.remove('liq-1').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'LIQUIDACION_HAS_PAYMENTS' });
-    expect(client.liquidacion.delete).not.toHaveBeenCalled();
-    expect(client.liquidacionLineItem.deleteMany).not.toHaveBeenCalled();
+    expect(client.liquidacion.update).not.toHaveBeenCalled();
     expect(charges.releaseFromLiquidation).not.toHaveBeenCalled();
   });
 
@@ -80,7 +109,7 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     client.penalty.count.mockResolvedValue(2);
     const err: any = await service.remove('liq-1').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'LIQUIDACION_HAS_PENALTIES' });
-    expect(client.liquidacion.delete).not.toHaveBeenCalled();
+    expect(client.liquidacion.update).not.toHaveBeenCalled();
   });
 
   it('al borrar un borrador libera también las partes de boletas, y audita (sus diferencias de alquiler dejan de contar solas)', async () => {

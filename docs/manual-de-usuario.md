@@ -1346,6 +1346,12 @@ lista cada uno (la propiedad, con el enlace al contrato) con el motivo: ese cont
 quedó sin liquidación del mes y hay que revisarlo.
 Está disponible para Admin, Gerente y Liquidaciones.
 
+Un borrador (o una liquidación en revisión) que no sirve se elimina con *Eliminar*, con su
+confirmación (Admin y Gerente): no se borra, pero deja de verse y de contar en cualquier
+listado o total, y las boletas, cargos y punitorios que traía vuelven a quedar pendientes
+para la próxima. Se puede generar el mes otra vez: se arma con lo que corresponde hoy por contrato, y lo cargado a mano en el borrador eliminado no vuelve. No se recupera. Una
+liquidación ya emitida no se elimina: se anula.
+
 Antes de armar el mes, el sistema aplica los ajustes de alquiler que vencen dentro
 de él: la liquidación de diciembre que se genera el 20 de noviembre ya lleva el
 ajuste del 1 de diciembre, porque su índice (con el rezago del contrato) ya está

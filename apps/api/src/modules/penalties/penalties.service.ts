@@ -180,7 +180,8 @@ export class PenaltiesService {
   ): Promise<{ created: Money | null; skipped: 'NO_BALANCE' | 'NOT_OVERDUE' | null }> {
     return this.prisma.client.$transaction(async (tx: any) => {
       await tx.$queryRaw(
-        Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
+        Prisma.sql`-- incluye eliminados: bloqueo por id; quien lo toma vuelve a leer la liquidación con el filtro.
+      SELECT id FROM liquidaciones WHERE id = ${liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
       );
       const liq = await tx.liquidacion.findFirst({
         where: { id: liquidacionId },
