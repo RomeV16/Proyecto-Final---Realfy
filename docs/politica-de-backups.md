@@ -25,7 +25,7 @@ modo que el RPO respecto de esos cambios es cero.
 | Ambiente | Contenido | Tratamiento |
 |---|---|---|
 | `piloto` | Datos reales de la inmobiliaria: base PostgreSQL (`db`) y archivos (bucket `realfy-media` en `storage`) | Política completa: todas las capas de este documento. |
-| `production` | Demostración con datos inventados | Sin copia externa. Los datos se reconstruyen con el sembrado y los scripts de demostración (`demo.md`). Se pueden activar las copias nativas del proveedor si se quiere, pero perder este ambiente no pierde información de nadie. |
+| `production` | Demostración con datos inventados | Copia lógica diaria cifrada de la base, con el mismo procedimiento que `piloto` (ver «Copias diarias cifradas»), porque es barata y sirve de ensayo permanente. Los datos también se reconstruyen con el sembrado y los scripts de demostración (`demo.md`); perder este ambiente no pierde información de nadie. |
 | Local y CI | Bases efímeras de desarrollo y pruebas | Sin copia. |
 
 No existen otros ambientes en Railway. Si se crea uno con datos reales (por
@@ -200,6 +200,70 @@ sube a R2, copia también los archivos, registra cada ejecución, falla de forma
 visible y deja la fecha de la última copia correcta, más el script de
 comprobación. Se activa con los pasos de «Activación». Mientras no se active, el
 estado real es el descrito arriba.
+
+## Copias diarias cifradas
+
+Desde el 2 de diciembre de 2026 una tarea programada del servidor del equipo
+copia cada día, a las 07:30 UTC (04:30 en Argentina), la base de `piloto` y la
+de la demostración (`production`). Son la capa 2 de esta política; la subida a R2
+está implementada pero omitida hasta que exista la cuenta de R2 (ver más abajo).
+
+**Qué se copia.** La base completa, con `pg_dump -Fc` ejecutado dentro del
+servicio `db` por `railway ssh` (así coincide la versión de `pg_dump` con la del
+servidor). Los archivos se guardan ya cifrados por la aplicación (ADR-0021 y
+ADR-0024) en MinIO: cuando R2 está configurado se espejan, objeto por objeto y
+de forma incremental, todos los buckets del servicio `storage` de cada ambiente
+a `files/<ambiente>/<bucket>/`, sin borrar nada en destino. Mientras R2 no esté
+configurado no se copian al disco del servidor (para no llenarlo): la ejecución
+solo registra cuántos objetos y bytes tiene cada bucket.
+
+**Cifrado.** Cada volcado se cifra al vuelo con `age` hacia dos destinatarios,
+el operador (clave en el servidor, para verificar y ensayar) y la custodia (clave
+privada que solo guarda el responsable del proyecto, fuera del servidor). Nunca
+se escribe el volcado sin cifrar en disco. Con cualquiera de las dos claves se
+puede descifrar; los archivos de claves tienen permisos 600.
+
+**Verificación.** Tras cifrar, la ejecución descifra el archivo en flujo con la
+clave del operador y lo pasa por `pg_restore --list`, sin escribir nada en
+claro; exige al menos 50 entradas. Guarda el `sha256` y el tamaño junto al
+archivo (`<ambiente>-<fecha UTC>.dump.age` y `.sha256`). Si algo falla, borra el
+archivo parcial y termina con error; todo queda en un registro de ejecuciones.
+
+**Retención local.** Las 14 copias más recientes de cada ambiente y, además, la
+última de cada una de las 8 semanas más recientes. El resto se borra.
+
+**Restaurar.**
+
+1. Descifrar con la clave del operador o la de custodia:
+   `age -d -i <clave> <ambiente>-<fecha>.dump.age > copia.dump` (en una máquina del
+   equipo y en un directorio con permisos 700; borrar `copia.dump` al terminar).
+2. Comprobar el `sha256` del archivo cifrado y el contenido con `pg_restore -l copia.dump`.
+3. Restaurar con `pg_restore --no-owner --no-privileges` sobre una base vacía y
+   seguir los pasos de «Procedimiento de restauración previsto».
+
+**Habilitar R2.**
+
+1. Activar R2 en el panel de Cloudflare (hoy no está habilitado en la cuenta).
+2. Crear el bucket privado `realfy-backups`, sin acceso público ni dominio.
+3. Crear un token de API de R2 con permiso de lectura y escritura de objetos
+   limitado a ese bucket.
+4. En el servidor, crear el archivo de configuración de R2 con permisos 600 y las
+   variables `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y
+   `R2_BUCKET`. Desde la siguiente ejecución se suben las copias a `db/<ambiente>/`
+   y se espejan los archivos; hasta entonces el registro dice «R2 sin configurar».
+5. Aplicar en el bucket una regla de ciclo de vida que borre `db/` a los 12 meses,
+   según la retención de la tabla de capas.
+
+**Ensayo mensual de restauración.** El primer lunes de cada mes: descifrar la copia
+más reciente de `piloto` con la clave del operador, restaurarla en un PostgreSQL
+local y comparar migraciones, inmobiliarias, contratos y personas con los de la
+base viva; registrar fecha, copia usada y tiempo. Cada semestre, repetirlo con la
+clave de custodia.
+
+**Pendiente de custodia.** Hasta que el responsable mueva la clave de custodia a
+su gestor de contraseñas y la borre del servidor, ambas claves viven en el mismo
+lugar y el cifrado no protege contra quien entre al servidor. Es el primer paso
+a cerrar.
 
 ## Activación
 
