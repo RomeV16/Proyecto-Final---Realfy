@@ -8,17 +8,18 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { PortalTicketsService } from './portal-tickets.service';
 
-/**
- * Apertura de archivos privados por el portal (`GET /portal/files/:id`, ADR-0024). La regla de quién abre qué es la de
- * `FileAccessPolicy`; acá se resuelven los hechos del negocio que necesita: de un adjunto de reclamo, si el reclamo le
- * es visible al inquilino (el que creó o el de su contrato que el personal abrió) y si el comentario es una nota
- * interna. Cualquier otro caso sale como un archivo que no existe.
- */
 /** Las audiencias de una persona: una por portal al que accede hoy (inquilino → `Inquilino`, titular → `Propietario`). */
 export function audiencesOf(access: PortalAccessKinds): PortalAudience[] {
   return [...(access.inquilino ? ['Inquilino' as const] : []), ...(access.titular ? ['Propietario' as const] : [])];
 }
 
+/**
+ * Apertura de archivos privados por el portal (`GET /portal/files/:id`, ADR-0024): las fotos y adjuntos de reclamos del
+ * inquilino y los documentos de su propia ficha compartidos con su portal. La regla de quién abre qué es la de
+ * `FileAccessPolicy`; acá se resuelven los hechos del negocio que necesita: de un adjunto de reclamo, si el reclamo le
+ * es visible al inquilino (el que creó o el de su contrato que el personal abrió) y si el comentario es una nota
+ * interna. Cualquier otro caso sale como un archivo que no existe.
+ */
 @Injectable()
 export class PortalFilesService {
   constructor(

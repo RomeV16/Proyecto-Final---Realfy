@@ -206,6 +206,9 @@ export class FileAccessService {
     }
     const target = request.variant === 'thumb' ? await this.findThumbnail(file.id) : file;
     if (!target) return log.deny(file.id, 'NOT_FOUND', notFound());
+    // Un PDF pedido en línea se entrega como adjunto: queda registrado como descarga, no como vista.
+    const inline = wantsInline && target.mimeType.startsWith('image/');
+    log.setAction(inline ? 'View' : 'Download');
 
     const dataClass = PURPOSE_RULES[file.purpose].dataClass;
     const isOriginal = target === file;
@@ -257,7 +260,7 @@ export class FileAccessService {
       if (counted && actorId) await this.alertOnVolume(tenantId, actorId, limits.hourlyAlert);
 
       // Un PDF se descarga siempre: el visor de PDF del navegador no corre bajo la CSP con `sandbox` (ADR-0024).
-      const disposition = wantsInline && target.mimeType.startsWith('image/') ? 'inline' : 'attachment';
+      const disposition = inline ? 'inline' : 'attachment';
       return {
         content,
         mimeType: target.mimeType,
@@ -321,12 +324,13 @@ export class FileAccessService {
 
   /** Arma las filas del registro de un pedido y registra los rechazos (los 404 de ids inexistentes, con tope). */
   private logger_(tenantId: string, action: AccessAction, userAgent: string | null, actor: AccessActor = this.staffActor()) {
+    let current = action;
     const entry = (subjectId: string | null, outcome: 'Granted' | 'Denied', reason?: AccessReason): AccessEntry => ({
       tenantId,
       resource: 'file',
       subjectId,
       actor,
-      action,
+      action: current,
       outcome,
       reason: reason ?? null,
       ipAddress: this.tenantContext.getIpAddress() ?? null,
@@ -339,7 +343,10 @@ export class FileAccessService {
       else await this.accessLog.recordQuietly(denied);
       throw error;
     };
-    return { entry, deny };
+    const setAction = (next: AccessAction) => {
+      current = next;
+    };
+    return { entry, deny, setAction };
   }
 
   private staffActor(): AccessActor {

@@ -187,7 +187,7 @@ export class PortalController {
   }
 
   /**
-   * GET /portal/files/:id — Un archivo privado del inquilino (hoy, los adjuntos de sus reclamos), descifrado. Solo
+   * GET /portal/files/:id — Un archivo privado de la persona (los adjuntos de sus reclamos o un documento de su ficha compartido con su portal), descifrado. Solo
    * si `FileAccessPolicy` lo permite; todo rechazo es el mismo 404 de un archivo que no existe.
    */
   @UseGuards(PortalAuthGuard)

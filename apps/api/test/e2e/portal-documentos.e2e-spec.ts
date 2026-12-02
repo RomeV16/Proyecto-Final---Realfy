@@ -180,7 +180,7 @@ describe('Portal: documentos compartidos (e2e)', () => {
     const rows = (await logs(doc.fileId)).filter((l) => l.actorType === 'Portal');
     expect(rows.map((l) => [l.actorId, l.action, l.outcome, l.resource])).toEqual([
       [s.a.id, 'Download', 'Granted', 'file'],
-      [s.a.id, 'View', 'Granted', 'file'],
+      [s.a.id, 'Download', 'Granted', 'file'],
     ]);
   });
 
