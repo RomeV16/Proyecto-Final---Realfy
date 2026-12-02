@@ -22,6 +22,18 @@ describe('TenantCron.forEachActiveTenant', () => {
     });
   });
 
+  it('CP-4397 — forEachInactiveTenant lista solo las dadas de baja y corre fn en su contexto', async () => {
+    const { tenantCron, prisma, tenantContext } = makeTenantCron([{ id: 't9', name: 'Baja' }]);
+    const seen: Array<string | undefined> = [];
+    const summary = await tenantCron.forEachInactiveTenant('job', async () => {
+      await Promise.resolve();
+      seen.push(tenantContext.getTenantId());
+    });
+    expect(prisma.baseClient.tenant.findMany).toHaveBeenCalledWith({ where: { isActive: false }, select: { id: true, name: true } });
+    expect(summary).toEqual({ ok: 1, failed: 0 });
+    expect(seen).toEqual(['t9']);
+  });
+
   it('runs fn once per tenant with that tenant set in the context', async () => {
     const { tenantCron, tenantContext } = makeTenantCron(tenants);
     const seen: Array<[string, string | undefined, string]> = [];

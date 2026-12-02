@@ -103,29 +103,27 @@ describe('imágenes de la propiedad: portada y orden', () => {
     expect(rows[0]).toMatchObject({ id: 'a', isPrimary: true });
   });
 
-  it('CP-2155 — borrar una foto la quita primero de la base, la audita y recién después borra el archivo', async () => {
+  it('CP-4398 — borrar una foto da de baja su archivo dentro de la misma transacción que quita la fila y la audita (DEF-779)', async () => {
     const { service, files, audit, client } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
     const order: string[] = [];
     client.$transaction.mockImplementationOnce(async (fn: any) => {
       const result = await fn(client);
-      order.push('base');
+      order.push('commit');
       return result;
     });
     files.remove.mockImplementationOnce(async () => {
       order.push('archivo');
     });
     await service.deleteMedia('p1', 'b');
-    expect(order).toEqual(['base', 'archivo']);
+    expect(order).toEqual(['archivo', 'commit']);
+    expect(files.remove).toHaveBeenCalledWith('file-b', client);
     expect(audit.record).toHaveBeenCalledWith(client, expect.objectContaining({ action: 'DELETE', entity: 'PropertyMedia', entityId: 'b' }));
   });
 
-  it('CP-2155 — si el archivo no se puede borrar, la foto igual queda dada de baja y el archivo huérfano se registra con su clave', async () => {
-    const { service, rows, files } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
-    const logged = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
+  it('CP-4398 — si el archivo no se puede dar de baja, la transacción entera falla y la foto no se pierde a medias (DEF-779)', async () => {
+    const { service, files } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
     files.remove.mockRejectedValueOnce(new Error('sin red'));
-    await expect(service.deleteMedia('p1', 'b')).resolves.toEqual({ deleted: true });
-    expect(rows.map((r) => r.id)).toEqual(['a']);
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining('archivo=file-b'), expect.any(String));
+    await expect(service.deleteMedia('p1', 'b')).rejects.toThrow('sin red');
   });
 
   it('CP-2155 — borrar una foto que no existe responde 404 y no audita', async () => {

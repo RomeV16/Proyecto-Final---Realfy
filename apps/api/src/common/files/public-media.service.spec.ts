@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { MemoryObjectStorage } from '../storage/memory-object-storage.testing';
-import { PublicMediaService } from './public-media.service';
+import { PublicMediaService, REQUEST_PUBLISH_CAP } from './public-media.service';
 
 const NOW = new Date();
 const PRIVATE_A = 'v1/t1/11111111-1111-4111-8111-111111111111';
@@ -178,6 +178,65 @@ describe('PublicMediaService', () => {
     expect(result.published).toBe(1);
     expect(rows[0].publicKey).toBeNull();
     expect(publicObjects(storage)).toHaveLength(1);
+  });
+
+  it('CP-4381 — una pausa entre la subida y el reclamo no deja copias: tras reclamar se vuelve a leer el estado y se retiran (DEF-778)', async () => {
+    const { service, storage, rows, client, property, logs } = build();
+    const original = client.storedFile.updateMany.getMockImplementation()!;
+    // Cuando A reclama la primera clave, otro usuario pausa el aviso: la relectura ya ve «no publicada».
+    client.storedFile.updateMany.mockImplementation(async (args: any) => {
+      property.listings = [];
+      return original(args);
+    });
+    const result = await service.syncProperty('p1');
+    expect(result).toEqual({ published: 0, removed: 2, failed: 0 });
+    expect(rows.every((r) => r.publicKey === null)).toBe(true);
+    expect(publicObjects(storage)).toEqual([]);
+    expect(logs.map((l) => l.action)).toEqual(['Share', 'Unshare']);
+  });
+
+  it('CP-4381 — si el reclamo de la clave lanza después de subir, el objeto público subido se borra (DEF-778)', async () => {
+    const { service, storage, rows, client } = build();
+    client.storedFile.updateMany.mockRejectedValueOnce(new Error('base caída'));
+    jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    const result = await service.syncProperty('p1');
+    expect(result).toMatchObject({ published: 1, failed: 1 });
+    expect(rows[0].publicKey).toBeNull();
+    expect(publicObjects(storage)).toHaveLength(1);
+  });
+
+  it('CP-4381 — por pedido se copian a lo sumo REQUEST_PUBLISH_CAP fotos; el resto queda para la pasada periódica (DEF-778)', async () => {
+    const { service, rows } = build();
+    for (let i = 3; i <= 80; i++) rows.push({ ...rows[0], id: `f${i}`, publicKey: null });
+    const property = (service as any).prisma.client.property;
+    property.findFirst.mockImplementation(async () => ({
+      deletedAt: null,
+      operations: [{ operationType: 'Alquiler', state: 'Disponible' }],
+      listings: [{ operationType: 'Alquiler', status: 'Publicado', expiresAt: null }],
+      media: rows.map((r) => ({ fileId: r.id, thumbFileId: null })),
+    }));
+    jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    expect(REQUEST_PUBLISH_CAP).toBe(30);
+    await service.syncPropertyQuietly('p1');
+    expect(rows.filter((r) => r.publicKey !== null)).toHaveLength(30);
+    // La pasada periódica no tiene tope.
+    const sweep = await service.syncProperty('p1');
+    expect(sweep.published).toBe(50);
+    expect(rows.every((r) => r.publicKey !== null)).toBe(true);
+  });
+
+  it('CP-4397 — syncTenant en modo solo retiro (inmobiliaria dada de baja) retira las copias aunque haya avisos vigentes y no publica nada (DEF-778)', async () => {
+    const { service, client, rows, storage } = build();
+    await service.syncProperty('p1');
+    expect(publicObjects(storage)).toHaveLength(2);
+    client.storedFile.findMany.mockImplementation(async (args: any) =>
+      args.distinct ? [{ ownerId: 'p1' }] : rows,
+    );
+    client.propertyListing = { findMany: jest.fn(async () => [{ propertyId: 'p9' }]) };
+    expect(await service.syncTenant({ removeOnly: true })).toEqual({ published: 0, removed: 2, failed: 0 });
+    expect(client.propertyListing.findMany).not.toHaveBeenCalled();
+    expect(publicObjects(storage)).toEqual([]);
+    expect(rows.every((r) => r.publicKey === null)).toBe(true);
   });
 
   it('CP-4381 — syncPropertyQuietly no propaga errores', async () => {

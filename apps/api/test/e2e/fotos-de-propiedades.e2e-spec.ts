@@ -321,6 +321,33 @@ describe('Fotos de propiedades privadas y copia pública (e2e)', () => {
       expect((await publicDetail(p.id).expect(200)).body.media).toHaveLength(1);
     });
 
+    it('CP-4397 — una inmobiliaria dada de baja pierde sus copias públicas en la pasada periódica (DEF-778)', async () => {
+      const p = await createProperty();
+      await upload(p.id).expect(201);
+      await publish(p.id);
+      expect(publicKeys()).toHaveLength(2);
+      await rawPrisma().tenant.update({ where: { id: tenantA }, data: { isActive: false } });
+      expect(await app.get(PublicMediaScheduler).syncAll()).toMatchObject({ removed: 2, published: 0, failed: 0, tenantsFailed: 0 });
+      expect(publicKeys()).toEqual([]);
+      expect((await files(p.id)).every((r) => r.publicKey === null)).toBe(true);
+    });
+
+    it('CP-4398 — un archivo de foto sin su fila de negocio no se abre aunque siga vivo, y la baja de la foto da de baja el archivo en la misma transacción (DEF-779)', async () => {
+      const p = await createProperty();
+      const orphan = (await upload(p.id).expect(201)).body;
+      await http().get(`/api/files/${orphan.fileId}?disposition=inline`).set(admin).expect(200);
+      await rawPrisma().propertyMedia.deleteMany({ where: { id: orphan.id } });
+      expect((await files(p.id)).every((r) => r.deletedAt === null)).toBe(true);
+      await http().get(`/api/files/${orphan.fileId}`).set(admin).expect(404);
+      await http().get(`/api/files/${orphan.fileId}?variant=thumb`).set(admin).expect(404);
+
+      const kept = (await upload(p.id).expect(201)).body;
+      await http().delete(`/api/properties/${p.id}/media/${kept.id}`).set(admin).expect(200);
+      const gone = await rawPrisma().storedFile.findMany({ where: { id: { in: [kept.fileId, kept.thumbFileId] } } });
+      expect(gone.every((r) => r.deletedAt !== null)).toBe(true);
+      expect(await rawPrisma().sensitiveAccessLog.count({ where: { subjectId: kept.fileId, action: 'Delete' } })).toBe(1);
+    });
+
     it('CP-4399 — eliminar la propiedad retira las copias y las fotos dejan de abrirse; restaurarla no las republica', async () => {
       const p = await createProperty();
       const { fileId } = (await upload(p.id).expect(201)).body;

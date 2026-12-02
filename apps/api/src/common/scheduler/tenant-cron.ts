@@ -44,10 +44,26 @@ export class TenantCron {
     jobName: string,
     fn: (tenantId: string, tenant: CronTenant) => Promise<void>,
   ): Promise<TenantCronSummary> {
+    return this.forEachTenantWhere(jobName, { isActive: true }, fn);
+  }
+
+  /** Igual que `forEachActiveTenant` pero para las inmobiliarias dadas de baja: solo para trabajos de limpieza. */
+  async forEachInactiveTenant(
+    jobName: string,
+    fn: (tenantId: string, tenant: CronTenant) => Promise<void>,
+  ): Promise<TenantCronSummary> {
+    return this.forEachTenantWhere(jobName, { isActive: false }, fn);
+  }
+
+  private async forEachTenantWhere(
+    jobName: string,
+    where: { isActive: boolean },
+    fn: (tenantId: string, tenant: CronTenant) => Promise<void>,
+  ): Promise<TenantCronSummary> {
     // La lista de inmobiliarias es lo único que se lee sin contexto: el
     // proceso todavía no sabe en cuál de ellas está.
     const tenants = await this.prisma.baseClient.tenant.findMany({
-      where: { isActive: true },
+      where,
       select: { id: true, name: true },
     });
 

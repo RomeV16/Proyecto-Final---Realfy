@@ -682,16 +682,18 @@ export class PropertiesService {
         before: auditJson(mediaRecord),
         metadata: { operation: 'property-media-delete', propertyId },
       });
+      // La fila y su archivo (con la miniatura) caen en la misma transacción; un archivo que ya no existe no frena la baja.
+      if (mediaRecord.fileId) {
+        await this.files.remove(mediaRecord.fileId, tx).catch((err: unknown) => {
+          if (!(err instanceof NotFoundException)) throw err;
+        });
+      }
       return mediaRecord;
     });
 
-    // La foto ya no existe para el producto. El archivo se da de baja (la baja lógica incluye la miniatura) y su copia
-    // pública se retira. Una foto anterior al almacén (sin `fileId`) conserva su objeto: lo migra o purga S8/S9.
-    if (removed.fileId) {
-      await this.files.remove(removed.fileId).catch((err: unknown) => {
-        this.logger.error(`Archivo de foto sin dar de baja (borrada en la base): archivo=${removed.fileId}`, String(err));
-      });
-    } else {
+    // La foto ya no existe para el producto y su archivo ya está dado de baja; su copia pública se retira abajo.
+    // Una foto anterior al almacén (sin `fileId`) conserva su objeto: lo migra o purga S8/S9.
+    if (!removed.fileId) {
       // Foto anterior al almacén: su objeto en claro se quita como hasta ahora hasta que S8 migre las existentes.
       const keyPrefix = `${this.tenantContext.getTenantId()!}/properties/${propertyId}/${mediaId}`;
       await this.media.deleteMedia(keyPrefix).catch((err: unknown) => {

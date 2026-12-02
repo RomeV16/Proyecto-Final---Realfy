@@ -23,6 +23,16 @@ export interface PublicMediaSyncResult {
   failed: number;
 }
 
+/** Fotos que se copian por pedido de un usuario; el resto queda para la pasada periódica. */
+export const REQUEST_PUBLISH_CAP = 30;
+
+export interface PublicMediaSyncOptions {
+  /** Tope de copias nuevas en esta llamada (los retiros nunca se topean). Sin tope, todas. */
+  maxPublish?: number;
+  /** Solo retira: el estado deseado es «ninguna copia» (inmobiliarias dadas de baja). */
+  removeOnly?: boolean;
+}
+
 const EMPTY: PublicMediaSyncResult = { published: 0, removed: 0, failed: 0 };
 
 /**
@@ -68,12 +78,11 @@ export class PublicMediaService {
     return base ? `${base.replace(/\/+$/, '')}/${publicKey}` : null;
   }
 
-  /** Deja las copias públicas de una propiedad como corresponde a su estado actual. Dentro del contexto de la inmobiliaria. */
-  async syncProperty(propertyId: string): Promise<PublicMediaSyncResult> {
-    const tenantId = this.tenantContext.getTenantId();
-    if (!tenantId) return { ...EMPTY };
-    const db = this.prisma.client;
-    const property = await db.property.findFirst({
+  /** Qué fotos deben tener copia pública ahora: las de la propiedad si está publicada, ninguna si no. */
+  private async wantedFiles(propertyId: string, removeOnly = false): Promise<Set<string>> {
+    const wanted = new Set<string>();
+    if (removeOnly) return wanted;
+    const property = await this.prisma.client.property.findFirst({
       where: { id: propertyId, ...includeDeleted() },
       select: {
         deletedAt: true,
@@ -85,13 +94,21 @@ export class PublicMediaService {
     const published = property
       ? isPublishedState({ deleted: property.deletedAt !== null, listings: property.listings, operations: property.operations }, new Date())
       : false;
-    const wanted = new Set<string>();
     if (published) {
       for (const m of property?.media ?? []) {
         if (m.fileId) wanted.add(m.fileId);
         if (m.thumbFileId) wanted.add(m.thumbFileId);
       }
     }
+    return wanted;
+  }
+
+  /** Deja las copias públicas de una propiedad como corresponde a su estado actual. Dentro del contexto de la inmobiliaria. */
+  async syncProperty(propertyId: string, options: PublicMediaSyncOptions = {}): Promise<PublicMediaSyncResult> {
+    const tenantId = this.tenantContext.getTenantId();
+    if (!tenantId) return { ...EMPTY };
+    const db = this.prisma.client;
+    const wanted = await this.wantedFiles(propertyId, options.removeOnly);
 
     // Todas las filas de fotos de la propiedad, también las eliminadas: la copia de una foto borrada se retira.
     const files = await db.storedFile.findMany({
@@ -114,11 +131,19 @@ export class PublicMediaService {
     });
 
     const result: PublicMediaSyncResult = { ...EMPTY };
+    const created: Array<{ file: SyncFile; key: string }> = [];
+    let attempts = 0;
     for (const file of files) {
       const shouldHave = wanted.has(file.id) && file.deletedAt === null && file.status === 'Listo';
       try {
         if (shouldHave && !file.publicKey) {
-          if (await this.publish(file)) result.published++;
+          if (options.maxPublish !== undefined && attempts >= options.maxPublish) continue;
+          attempts++;
+          const key = await this.publish(file);
+          if (key) {
+            result.published++;
+            created.push({ file, key });
+          }
         } else if (!shouldHave && file.publicKey) {
           await this.unpublish(file, file.publicKey);
           result.removed++;
@@ -129,7 +154,33 @@ export class PublicMediaService {
         this.logger.warn(`No se pudo sincronizar la copia pública (archivo=${file.id}): ${(err as Error).message}`);
       }
     }
+    await this.retractIfNoLongerPublished(propertyId, created, result);
     return result;
+  }
+
+  /**
+   * Carrera con una baja o una pausa: la pasada decidió con el estado del principio y reclamó las claves después. Con
+   * las copias ya reclamadas se vuelve a leer el estado; si cambió, se retiran las que sobran. Si el otro escritor
+   * confirma después de esta lectura, su propia sincronización ya ve las claves reclamadas y las retira.
+   */
+  private async retractIfNoLongerPublished(
+    propertyId: string,
+    created: Array<{ file: SyncFile; key: string }>,
+    result: PublicMediaSyncResult,
+  ): Promise<void> {
+    if (created.length === 0) return;
+    const still = await this.wantedFiles(propertyId);
+    for (const { file, key } of created) {
+      if (still.has(file.id)) continue;
+      try {
+        await this.unpublish(file, key);
+        result.published--;
+        result.removed++;
+      } catch (err) {
+        result.failed++;
+        this.logger.warn(`No se pudo retirar la copia pública tras un cambio de estado (archivo=${file.id}): ${(err as Error).message}`);
+      }
+    }
   }
 
   /**
@@ -137,7 +188,7 @@ export class PublicMediaService {
    * (para retirar las que se vencieron o dejaron de estar disponibles) y las que tienen un aviso vigente (para
    * crearlas). Es lo que cubre los vencimientos, que se evalúan al leer.
    */
-  async syncTenant(): Promise<PublicMediaSyncResult> {
+  async syncTenant(options: { removeOnly?: boolean } = {}): Promise<PublicMediaSyncResult> {
     const db = this.prisma.client;
     const withCopy = await db.storedFile.findMany({
       where: { ownerType: 'Property', purpose: 'PropertyPhoto', publicKey: { not: null }, ...includeDeleted() },
@@ -145,16 +196,18 @@ export class PublicMediaService {
       distinct: ['ownerId'],
       take: 5000,
     });
-    const live = await db.propertyListing.findMany({
-      where: liveListingWhere(new Date()),
-      select: { propertyId: true },
-      distinct: ['propertyId'],
-      take: 5000,
-    });
+    const live = options.removeOnly
+      ? []
+      : await db.propertyListing.findMany({
+          where: liveListingWhere(new Date()),
+          select: { propertyId: true },
+          distinct: ['propertyId'],
+          take: 5000,
+        });
     const ids = [...new Set([...withCopy.map((f) => f.ownerId), ...live.map((l) => l.propertyId)])].sort(byCode);
     const total: PublicMediaSyncResult = { ...EMPTY };
     for (const id of ids) {
-      const r = await this.syncProperty(id);
+      const r = await this.syncProperty(id, { removeOnly: options.removeOnly });
       total.published += r.published;
       total.removed += r.removed;
       total.failed += r.failed;
@@ -165,13 +218,14 @@ export class PublicMediaService {
   /** Mismo efecto que `syncProperty`, pero un fallo no corta a quien llama: es lo que una escritura del usuario necesita. */
   async syncPropertyQuietly(propertyId: string): Promise<void> {
     try {
-      await this.syncProperty(propertyId);
+      await this.syncProperty(propertyId, { maxPublish: REQUEST_PUBLISH_CAP });
     } catch (err) {
       this.logger.warn(`No se pudo sincronizar las fotos públicas (propiedad=${propertyId}): ${(err as Error).message}`);
     }
   }
 
-  private async publish(file: SyncFile): Promise<boolean> {
+  /** Copia la foto y reclama su clave. Devuelve la clave, o `null` si otro proceso ya la había publicado. */
+  private async publish(file: SyncFile): Promise<string | null> {
     const object = await this.storage.get('private', file.objectKey);
     if (createHash('sha256').update(object).digest('hex') !== file.storedSha256) throw new FileIntegrityError('authentication');
     const content = await this.crypto.open(object, file.dekWrapped, {
@@ -187,17 +241,28 @@ export class PublicMediaService {
     } finally {
       content.fill(0);
     }
-    // Solo si nadie la publicó mientras tanto y la foto sigue viva; si no, la copia recién subida sobra.
-    const claimed = await this.prisma.client.storedFile.updateMany({
-      where: { id: file.id, publicKey: null, status: 'Listo' },
-      data: { publicKey: key, publishedAt: new Date() },
-    });
+    // Solo si nadie la publicó mientras tanto y la foto sigue viva; si no, la copia recién subida sobra. Si el reclamo
+    // falla (base caída), el objeto subido no tiene fila: se borra para que no quede una copia en claro sin dueño.
+    let claimed: { count: number };
+    try {
+      claimed = await this.prisma.client.storedFile.updateMany({
+        where: { id: file.id, publicKey: null, status: 'Listo' },
+        data: { publicKey: key, publishedAt: new Date() },
+      });
+    } catch (err) {
+      await this.discardUnclaimed(key);
+      throw err;
+    }
     if (claimed.count === 0) {
-      await this.storage.delete('public', key).catch(() => this.logger.warn(`Quedó una copia pública sin fila (clave=${key})`));
-      return false;
+      await this.discardUnclaimed(key);
+      return null;
     }
     await this.record(file, 'Share');
-    return true;
+    return key;
+  }
+
+  private async discardUnclaimed(key: string): Promise<void> {
+    await this.storage.delete('public', key).catch(() => this.logger.warn(`Quedó una copia pública sin fila (clave=${key})`));
   }
 
   private async unpublish(file: SyncFile, publicKey: string): Promise<void> {

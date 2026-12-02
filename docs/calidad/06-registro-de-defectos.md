@@ -529,6 +529,8 @@ el registro oficial; este archivo es la copia versionada.
 
 | DEF-776 | Las fotos de propiedades que no estaban publicadas se podían leer con su dirección directa | Alta | — | CP-4386, CP-4387, CP-4391 | — | Corregido (1 dic) |
 | DEF-777 | Una foto de propiedad seguía abierta al despublicar el aviso, alquilar la propiedad, vencer el aviso o eliminarla | Alta | — | CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400 | — | Corregido (1 dic) |
+| DEF-778 | Una pausa concurrente, un fallo al reclamar la clave o una inmobiliaria dada de baja dejaban copias públicas de fotos no publicadas | Media | — | CP-4381, CP-4397 | — | Corregido (2 dic) |
+| DEF-779 | La baja de una foto no era atómica con su archivo y el archivo seguía abierto sin una foto viva que lo referenciara | Baja | — | CP-4398 | — | Corregido (2 dic) |
 
 ---
 
@@ -7420,3 +7422,25 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** `listings/publication-state.ts` fija la regla (un aviso vigente de una operación disponible, de cualquier portal) y `PublicMediaService.syncProperty` retira las copias públicas al cambiar los avisos, el estado de la operación, las fotos o la propiedad, y una pasada cada 15 minutos cubre los vencimientos y los cambios que no pasan por la propiedad. Cada publicación nueva genera claves nuevas.
 - **Prueba de regresión:** CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
+
+## DEF-778 — Quedaban copias públicas de fotos no publicadas
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión del PR de fotos de propiedades (M1, M2, L1, L3).
+- **Casos que lo detectan:** CP-4381, CP-4397.
+- **Severidad:** media.
+- **Resultado obtenido:** una pausa o baja entre la subida y el reclamo de la clave dejaba la copia hasta la pasada siguiente; si el reclamo fallaba quedaba un objeto sin fila; una inmobiliaria dada de baja nunca perdía sus copias; pasadas largas se solapaban.
+- **Corrección:** tras reclamar se relee el estado y se retiran las copias sobrantes; el objeto subido se borra si el reclamo falla; la pasada recorre también las inmobiliarias dadas de baja, solo para retirar; por pedido se copian a lo sumo 30 fotos y un cerrojo de la base evita pasadas solapadas.
+- **Prueba de regresión:** CP-4381, CP-4397.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).
+
+## DEF-779 — La foto borrada podía seguir abierta
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión del PR de fotos de propiedades (L2).
+- **Casos que lo detectan:** CP-4398.
+- **Severidad:** baja.
+- **Resultado obtenido:** si fallaba la baja del archivo después de borrar la fila de la foto, el archivo seguía vivo y se entregaba a cualquier rol del personal.
+- **Corrección:** la fila y el archivo se dan de baja en una sola transacción (`FileService.remove` acepta la transacción de quien llama) y `GET /files/:id` exige una foto viva que apunte al archivo.
+- **Prueba de regresión:** CP-4398.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).
