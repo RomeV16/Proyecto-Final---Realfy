@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useRouter } from '@/i18n/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { StatTile, StatTileSkeleton } from '@/components/ui/stat-tile';
 import { RowList } from '@/components/ui/card-grid';
@@ -166,13 +167,18 @@ function TenantHome() {
 }
 
 /**
- * Inicio del portal. Quien no es inquilino (solo titular) no tiene las secciones del inquilino: se le dice, en vez de
- * pedirlas al servidor, que se las niega.
+ * Inicio del portal. Quien solo es titular va a su portal; quien no tiene ningún acceso lo ve explicado, en vez de
+ * pedir al servidor lo que se le niega.
  */
 export default function PortalHomePage() {
   const t = useTranslations();
+  const router = useRouter();
   const me = usePortalMe();
-  if (me.isLoading) return null;
+  const ownerOnly = !!me.data?.access && !me.data.access.inquilino && me.data.access.titular;
+  useEffect(() => {
+    if (ownerOnly) router.replace('/portal/titular');
+  }, [ownerOnly, router]);
+  if (me.isLoading || ownerOnly) return null;
   if (me.data?.access && !me.data.access.inquilino) {
     return (
       <EmptyState iconName="dashboard" title={t('portal.noSections.title')} subtitle={t('portal.noSections.subtitle')} />

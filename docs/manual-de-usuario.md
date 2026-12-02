@@ -2541,6 +2541,23 @@ titular de una propiedad o tiene estados de cuenta emitidos).
 enlace para elegir una contraseña nueva (sirve una hora y una sola vez). La pantalla responde siempre lo mismo, tenga o no
 acceso ese correo. Al cambiar la contraseña se cierran las sesiones abiertas.
 
+## El portal de titulares
+
+Quien es titular de una propiedad, locador de un contrato en curso o tiene estados de cuenta emitidos entra con el mismo
+acceso del portal. Si solo es titular, abre directo su portal; si también es inquilino, arriba elige entre *Inquilino* y
+*Titular*. Tiene seis secciones, todas de solo lectura:
+
+- **Resumen**: cuántas propiedades y contratos en curso tiene y el saldo al último estado de cuenta emitido.
+- **Propiedades**: las que tiene vigentes. Si la comparte, dice *Compartida (tu parte: 60 %)*; nunca nombra a los otros titulares.
+- **Contratos**: los contratos en curso en los que cobra: alquiler, ajuste y próxima fecha, su porcentaje de cobro y el nombre
+  del inquilino (sin datos de contacto).
+- **Cuenta corriente**: sus movimientos hasta el cierre del último estado de cuenta emitido; lo posterior todavía no se muestra.
+  Con estados en más de una moneda, la elige arriba.
+- **Estados de cuenta**: los emitidos, con su PDF. Un borrador o uno anulado no aparece.
+- **Rendiciones**: las anteriores a los estados de cuenta, con su PDF.
+
+Los cambios de datos personales o bancarios se piden a la inmobiliaria.
+
 ### Acceso al portal (desde la ficha de la persona, Admin y Gerente)
 
 La ficha de persona tiene el panel *Acceso al portal*. Dice si la persona tiene acceso, con qué correo entra, cuándo

@@ -6052,7 +6052,85 @@
   },
   "noSections": {
    "title": "Nothing to see here yet",
-   "subtitle": "Your owner portal access will be enabled soon. Meanwhile, check with your agency."
+   "subtitle": "Your portal access has no sections enabled yet. Check with your agency."
+  },
+  "owner": {
+   "brand": "Owner portal",
+   "pdf": "PDF",
+   "loadMore": "Show more",
+   "switch": {
+    "label": "Choose your portal",
+    "tenant": "Tenant",
+    "owner": "Owner"
+   },
+   "nav": {
+    "home": "Overview",
+    "properties": "Properties",
+    "contracts": "Contracts",
+    "ledger": "Account",
+    "statements": "Statements",
+    "renditions": "Remittances",
+    "documents": "Documents"
+   },
+   "home": {
+    "greeting": "Hello, {name}",
+    "subtitle": "Your properties and your account with the agency.",
+    "properties": "Properties",
+    "contracts": "Current contracts",
+    "balance": "Balance at last statement",
+    "lastStatement": "Statement of {period}",
+    "noStatement": "No statement has been issued yet"
+   },
+   "properties": {
+    "title": "Properties",
+    "subtitle": "The properties you own.",
+    "empty": "You don't have any properties yet",
+    "emptySubtitle": "Once the agency records your ownership, you will see it here.",
+    "shared": "Shared (your share: {pct} %)",
+    "sharedNoPct": "Shared",
+    "whole": "Sole owner"
+   },
+   "contracts": {
+    "title": "Contracts",
+    "subtitle": "The current contracts on your properties.",
+    "empty": "There are no current contracts",
+    "emptySubtitle": "Here you will see the active contracts where you collect the rent.",
+    "period": "{start} to {end}",
+    "tenant": "Tenant: {names}",
+    "adjustment": "{type} adjustment, {period}",
+    "nextAdjustment": "next adjustment on {date}",
+    "payoutPct": "Your payout %: {pct} %",
+    "rent": "Rent"
+   },
+   "ledger": {
+    "title": "Account",
+    "subtitle": "Your movements with the agency.",
+    "cutoff": "Movements up to the close on {date}.",
+    "currency": "Currency",
+    "closing": "Closing balance",
+    "balance": "Balance {amount}",
+    "empty": "There are no movements to show yet",
+    "emptySubtitle": "They appear once the agency issues your first statement.",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {page} of {pages}"
+   },
+   "statements": {
+    "title": "Statements",
+    "subtitle": "The monthly summary of what was collected and what you were paid.",
+    "empty": "You don't have any statements yet",
+    "emptySubtitle": "They appear once the agency issues them.",
+    "closing": "Closing balance",
+    "downloadPdfFor": "Download the PDF of the {period} statement"
+   },
+   "renditions": {
+    "title": "Remittances",
+    "subtitle": "Earlier remittances, which the statement replaced.",
+    "empty": "You have no earlier remittances",
+    "emptySubtitle": "Remittances from earlier periods appear here.",
+    "net": "Net in your favor",
+    "downloadPdfFor": "Download the PDF of the {period} remittance"
+   }
   }
  },
  "import": {

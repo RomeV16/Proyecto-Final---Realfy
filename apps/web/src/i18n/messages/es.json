@@ -6052,7 +6052,85 @@
   },
   "noSections": {
    "title": "Todavía no hay nada para ver acá",
-   "subtitle": "Tu acceso al portal de titulares se va a habilitar pronto. Mientras tanto, consultá con tu inmobiliaria."
+   "subtitle": "Tu acceso al portal todavía no tiene secciones habilitadas. Consultá con tu inmobiliaria."
+  },
+  "owner": {
+   "brand": "Portal de titulares",
+   "pdf": "PDF",
+   "loadMore": "Ver más",
+   "switch": {
+    "label": "Elegí tu portal",
+    "tenant": "Inquilino",
+    "owner": "Titular"
+   },
+   "nav": {
+    "home": "Resumen",
+    "properties": "Propiedades",
+    "contracts": "Contratos",
+    "ledger": "Cuenta corriente",
+    "statements": "Estados de cuenta",
+    "renditions": "Rendiciones",
+    "documents": "Documentos"
+   },
+   "home": {
+    "greeting": "Hola, {name}",
+    "subtitle": "Tus propiedades y tu cuenta con la inmobiliaria.",
+    "properties": "Propiedades",
+    "contracts": "Contratos en curso",
+    "balance": "Saldo al último estado",
+    "lastStatement": "Estado de {period}",
+    "noStatement": "Todavía no hay un estado de cuenta emitido"
+   },
+   "properties": {
+    "title": "Propiedades",
+    "subtitle": "Las propiedades de las que sos titular.",
+    "empty": "Todavía no tenés propiedades",
+    "emptySubtitle": "Cuando la inmobiliaria registre tu titularidad, la vas a ver acá.",
+    "shared": "Compartida (tu parte: {pct} %)",
+    "sharedNoPct": "Compartida",
+    "whole": "Titular único"
+   },
+   "contracts": {
+    "title": "Contratos",
+    "subtitle": "Los contratos en curso de tus propiedades.",
+    "empty": "No hay contratos en curso",
+    "emptySubtitle": "Acá vas a ver los contratos vigentes en los que cobrás el alquiler.",
+    "period": "{start} a {end}",
+    "tenant": "Inquilino: {names}",
+    "adjustment": "Ajuste {type}, {period}",
+    "nextAdjustment": "próximo ajuste el {date}",
+    "payoutPct": "Tu porcentaje de cobro: {pct} %",
+    "rent": "Alquiler"
+   },
+   "ledger": {
+    "title": "Cuenta corriente",
+    "subtitle": "Tus movimientos con la inmobiliaria.",
+    "cutoff": "Movimientos hasta el cierre del {date}.",
+    "currency": "Moneda",
+    "closing": "Saldo al cierre",
+    "balance": "Saldo {amount}",
+    "empty": "Todavía no hay movimientos para mostrar",
+    "emptySubtitle": "Se muestran cuando la inmobiliaria emite tu primer estado de cuenta.",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "page": "Página {page} de {pages}"
+   },
+   "statements": {
+    "title": "Estados de cuenta",
+    "subtitle": "El resumen mensual de lo que se cobró y de lo que se te pagó.",
+    "empty": "Todavía no tenés estados de cuenta",
+    "emptySubtitle": "Aparecen cuando la inmobiliaria los emite.",
+    "closing": "Saldo al cierre",
+    "downloadPdfFor": "Descargar el PDF del estado de {period}"
+   },
+   "renditions": {
+    "title": "Rendiciones",
+    "subtitle": "Las rendiciones anteriores, que reemplazó el estado de cuenta.",
+    "empty": "No tenés rendiciones anteriores",
+    "emptySubtitle": "Las rendiciones de períodos anteriores aparecen acá.",
+    "net": "Neto a tu favor",
+    "downloadPdfFor": "Descargar el PDF de la rendición de {period}"
+   }
   }
  },
  "import": {
