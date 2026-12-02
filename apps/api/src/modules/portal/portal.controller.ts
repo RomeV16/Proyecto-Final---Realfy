@@ -24,6 +24,7 @@ import { FilesBusyError } from '../../common/files/semaphore';
 import { sendOpenedFile } from '../files/send-opened-file';
 import { PortalService } from './portal.service';
 import { PortalFilesService } from './portal-files.service';
+import { PortalDocumentsService } from './portal-documents.service';
 import { PortalTicketsService } from './portal-tickets.service';
 
 @Public()
@@ -33,6 +34,7 @@ export class PortalController {
     private readonly portalService: PortalService,
     private readonly portalTicketsService: PortalTicketsService,
     private readonly portalFiles: PortalFilesService,
+    private readonly portalDocuments: PortalDocumentsService,
     private readonly files: FileService,
   ) {}
 
@@ -172,6 +174,16 @@ export class PortalController {
   ) {
     // Sin validar acá: primero va la pertenencia del reclamo (404 para uno ajeno), después el contenido.
     return this.portalTicketsService.addComment(id, body, file);
+  }
+
+  /**
+   * GET /portal/documents — Los documentos de la propia persona que el personal compartió con su portal (inquilino o
+   * titular). Solo metadatos: el contenido se baja por `GET /portal/files/:id`.
+   */
+  @UseGuards(PortalAuthGuard)
+  @Get('documents')
+  async getDocuments() {
+    return this.portalDocuments.list();
   }
 
   /**

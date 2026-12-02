@@ -5886,6 +5886,7 @@
    "home": "Home",
    "invoices": "Invoices",
    "claims": "Requests",
+   "documents": "Documents",
    "logout": "Sign out"
   },
   "auth": {
@@ -5972,6 +5973,26 @@
    "downloadPdfFor": "Download the PDF for {period}",
    "pendingSummary": "{count, plural, one {# invoice to pay} other {# invoices to pay}}",
    "loadMore": "Load more invoices"
+  },
+  "documents": {
+   "title": "Documents",
+   "subtitle": "The documents your agency has shared with you.",
+   "empty": "No shared documents yet",
+   "emptySubtitle": "When your agency shares a document with you, you will find it here.",
+   "download": "Download",
+   "downloadFor": "Download {kind}",
+   "downloadFailed": "The document could not be downloaded. Please try again.",
+   "meta": "Uploaded on {date} · {size}",
+   "kinds": {
+    "DniFrente": "National ID (front)",
+    "DniDorso": "National ID (back)",
+    "Pasaporte": "Passport",
+    "ConstanciaCuil": "CUIL certificate",
+    "ComprobanteIngresos": "Proof of income",
+    "Garantia": "Guarantee",
+    "ContratoFirmado": "Signed contract",
+    "Otro": "Other document"
+   }
   },
   "claims": {
    "title": "Requests",

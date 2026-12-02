@@ -85,6 +85,12 @@ function PortalNav() {
             icon: 'tickets' as const,
             exact: false,
           },
+          {
+            href: '/portal/documentos',
+            label: t('portal.nav.documents'),
+            icon: 'contracts' as const,
+            exact: false,
+          },
         ]
       : []),
   ];

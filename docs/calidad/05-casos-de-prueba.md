@@ -3815,3 +3815,22 @@ Banda CP-4161 a CP-4190 (usados CP-4161 a CP-4168). Origen: la revisión del pro
 | CP-4167 | Los errores del ajuste mandan sus datos | `MissingIndexDataError` manda índice, meses y cantidad y `RentDecreaseRequiresReviewError` manda importes, variación y moneda en `params` | `apps/api/src/modules/index-data/adjustment-errors.spec.ts::CP-4167` | verde (1 dic, local) |
 | CP-4168 | Todo código que lanza la API tiene texto | la prueba de cobertura encuentra los códigos de las funciones que arman errores (también las declaradas en cada servicio), los de `error: cond ? 'A' : 'B'`, los de constantes con su propio nombre, los de los motores de `packages/shared` (`FeeEngineError`, `InvalidChargeRuleError`) y los que devuelve `ticketTransitionBlock`; los de una celda del CSV se buscan en `errors.rowCodes` | `apps/web/src/i18n/api-error-codes.test.ts::CP-4168` | verde (1 dic, local) |
 
+## Documentos compartidos en el portal (CP-4530 a CP-4542)
+
+Banda CP-4530 a CP-4549 (usados trece). Origen: S4 del plan de protección de documentos ([ADR-0024](../adr/0024-almacen-de-archivos-cifrados.md), adenda del 2 de diciembre de 2026).
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4530 | Audiencias del portal en la apertura | la apertura de un archivo por el portal usa las audiencias de los portales a los que accede la persona (inquilino, titular, los dos o ninguno) | `modules/portal/portal-files.service.spec.ts::CP-4530` | verde (2 dic, local) |
+| CP-4531 | Lista de documentos compartidos | la consulta filtra por la persona de la sesión, persona y archivo sin eliminar, listo y compartido con alguna de sus audiencias; la respuesta es solo `id`, tipo, tipo de archivo, tamaño y fecha | `modules/portal/portal-documents.service.spec.ts::CP-4531` | verde (2 dic, local) |
+| CP-4532 | Lista sin acceso al portal | sin ningún portal o sin persona en la sesión responde 403 `PORTAL_ACCESS_DENIED` sin consultar documentos | `modules/portal/portal-documents.service.spec.ts::CP-4532` | verde (2 dic, local) |
+| CP-4533 | Lista del inquilino en la API real | ve solo lo suyo compartido con el inquilino, sin nombre, dirección ni clave; el co-inquilino, otro inquilino y otra inmobiliaria ven solo lo suyo | `test/e2e/portal-documentos.e2e-spec.ts::CP-4533` | verde (2 dic, local) |
+| CP-4534 | Descarga y registro | el PDF sale descifrado como adjunto aunque se pida `inline`, con `no-store`, `nosniff` y `sandbox`; el registro deja `Download` y `View` del actor `Portal` con el id de la persona | `test/e2e/portal-documentos.e2e-spec.ts::CP-4534` | verde (2 dic, local) |
+| CP-4535 | Matriz de aislamiento | sin compartir, compartido solo con el propietario, de un co-inquilino, de otro inquilino, de otra inmobiliaria o inexistente: el mismo 404 `FILE_NOT_FOUND`; los rechazos quedan como `Denied` con su motivo | `test/e2e/portal-documentos.e2e-spec.ts::CP-4535` | verde (2 dic, local) |
+| CP-4536 | Dejar de compartir y eliminar | dejar de compartir, eliminar el documento o eliminar la persona lo saca de la lista y la descarga deja de abrir; compartirlo de nuevo lo vuelve a mostrar | `test/e2e/portal-documentos.e2e-spec.ts::CP-4536` | verde (2 dic, local) |
+| CP-4537 | Acceso al portal revocado | sin sesión 401; contrato en borrador: lista 403 `PORTAL_ACCESS_DENIED` y archivo 404; credencial desactivada: no entra | `test/e2e/portal-documentos.e2e-spec.ts::CP-4537` | verde (2 dic, local) |
+| CP-4538 | Titular | el propietario ve y abre lo compartido con `Propietario` y no lo compartido solo con el inquilino ni los documentos de un inquilino | `test/e2e/portal-documentos.e2e-spec.ts::CP-4538` | verde (2 dic, local) |
+| CP-4539 | Pantalla Documentos | lista los documentos con su tipo, fecha y tamaño, sin nombre de archivo | `app/[locale]/portal/documentos/page.screen.test.tsx::CP-4539` | verde (2 dic, local) |
+| CP-4540 | Descarga desde la pantalla | baja el archivo por `/portal/files/:id` con la sesión del portal y el nombre del servidor; si falla avisa y vuelve a habilitar el botón | `app/[locale]/portal/documentos/page.screen.test.tsx::CP-4540` | verde (2 dic, local) |
+| CP-4541 | Pantalla vacía o con error | sin documentos muestra el estado vacío; si la API falla, el aviso de error | `app/[locale]/portal/documentos/page.screen.test.tsx::CP-4541` | verde (2 dic, local) |
+| CP-4542 | Pantalla en inglés | los textos y los tipos salen en inglés | `app/[locale]/portal/documentos/page.screen.test.tsx::CP-4542` | verde (2 dic, local) |

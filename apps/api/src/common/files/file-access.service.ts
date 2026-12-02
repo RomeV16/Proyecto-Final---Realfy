@@ -21,7 +21,7 @@ import { OBJECT_STORAGE, ObjectMissingError, type ObjectStorage, StorageUnavaila
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { type AccessAction, type AccessActor, type AccessEntry, type AccessReason, AccessLogService } from './access-log.service';
 import { allowedWebOrigins, cacheControlFor, downloadName, requestOriginAllowed, volumeLimits } from './download-headers';
-import { checkPortal, checkStaff, type PortalAudience, type PortalFacts, type PortalPrincipal } from './file-access.policy';
+import { checkPortal, checkStaff, type PortalAudience, type PortalDenial, type PortalFacts } from './file-access.policy';
 import { FileOwners } from './file-owners';
 import { type FileDataClass, PURPOSE_RULES } from './file-purposes';
 import { FilesBusyError, type Lease, WeightedSemaphore } from './semaphore';
@@ -89,10 +89,11 @@ interface AccessMode {
 }
 
 /**
- * Propósitos que el portal abre hoy: solo las fotos de reclamos. Los documentos de personas se suman con la pantalla
- * y la matriz de S4 (con su fila de negocio y su tope de volumen); hasta entonces el portal los trata como inexistentes.
+ * Propósitos que el portal abre hoy: las fotos de reclamos y los documentos de la propia persona que el personal
+ * compartió con su audiencia. Los documentos de contrato se suman cuando haya cómo subirlos; hasta entonces el portal
+ * los trata como inexistentes.
  */
-const PORTAL_OPEN_PURPOSES: ReadonlySet<StoredFile['purpose']> = new Set<StoredFile['purpose']>(['TicketPhoto']);
+const PORTAL_OPEN_PURPOSES: ReadonlySet<StoredFile['purpose']> = new Set<StoredFile['purpose']>(['TicketPhoto', 'PersonDocument']);
 
 const notFound = () => new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
 const originForbidden = () =>
@@ -155,15 +156,22 @@ export class FileAccessService {
    */
   async openForPortal(
     request: OpenRequest,
-    principal: PortalPrincipal,
+    principal: { personId: string; audiences: readonly PortalAudience[] },
     resolveFacts: (file: StoredFile) => Promise<PortalFacts>,
   ): Promise<OpenedFile> {
     return this.openFile(request, {
       actor: { type: 'Portal', id: principal.personId, role: null },
       authorize: async (file) => {
         if (!PORTAL_OPEN_PURPOSES.has(file.purpose)) return { reason: 'NOT_OWNER', error: notFound() };
-        const decision = checkPortal(principal, file, await resolveFacts(file));
-        return decision.allowed ? null : { reason: decision.reason, error: notFound() };
+        const facts = await resolveFacts(file);
+        // Quien accede a dos portales abre lo que esté compartido con cualquiera de sus audiencias; sin ninguna, nada.
+        let reason: PortalDenial = 'NOT_OWNER';
+        for (const audience of principal.audiences) {
+          const decision = checkPortal({ personId: principal.personId, audience }, file, facts);
+          if (decision.allowed) return null;
+          reason = decision.reason;
+        }
+        return { reason, error: notFound() };
       },
       staffUserId: null,
       authorizeFirst: true,

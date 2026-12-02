@@ -48,6 +48,7 @@ describe('secciones del portal según el acceso (/portal/me)', () => {
     expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Facturas' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Reclamos' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Documentos' })).toHaveAttribute('href', '/portal/documentos');
   });
 
   it('CP-4461 — mientras no se sabe, o si falla la consulta, se muestra el menú de siempre', () => {
@@ -61,6 +62,7 @@ describe('secciones del portal según el acceso (/portal/me)', () => {
     expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Facturas' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Reclamos' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Documentos' })).toBeNull();
   });
 
   it('CP-4461 — el inicio de quien no es inquilino explica que todavía no hay nada, sin pedir lo del inquilino', () => {

@@ -2527,7 +2527,7 @@ sin perderlo, se lo desactiva.
 ## El portal del inquilino
 
 El portal es una aplicación aparte dentro de la misma web, con su propia
-navegación (Inicio, Facturas y Reclamos) y su propio acceso.
+navegación (Inicio, Facturas, Reclamos y Documentos) y su propio acceso.
 
 La persona no se registra: la inmobiliaria la invita desde su ficha (ver «Acceso al portal»). Llega un correo con
 un enlace a `/activar`; ahí elige su contraseña (no se le pide el nombre) y entra directo al portal. El enlace es de un
@@ -2583,6 +2583,12 @@ se listan los que abrió él y los de su contrato que el equipo marcó como visi
 para el inquilino; los tickets internos, y los comentarios que el equipo dejó como
 nota interna, nunca le llegan. El reclamo que abre desde acá entra como un ticket
 visible en el listado de la inmobiliaria.
+
+**Documentos** (`/portal/documentos`) lista los documentos de su ficha que la inmobiliaria marcó como compartidos con el
+inquilino (por ejemplo, el DNI o un comprobante): el tipo, la fecha de carga y el tamaño, con un botón *Descargar*. El
+archivo se baja con su sesión; un PDF siempre se descarga y no se abre en el navegador. Si la inmobiliaria deja de
+compartirlo o lo elimina, desaparece de la lista. Nunca ve documentos de otra persona, ni siquiera de quien comparte su
+contrato. Cada descarga queda registrada.
 
 El inquilino no tiene rol: su acceso no pasa por el sistema de permisos de los
 usuarios internos. Las consultas del portal se acotan a la persona
