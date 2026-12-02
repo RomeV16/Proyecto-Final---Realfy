@@ -820,6 +820,18 @@ integración que reproduce ese caso falla con la restricción anterior.
 la forma del código, no el vocabulario, así que un código mal escrito pasa igual
 (ADR-0005).
 
+**La interfaz y los errores están en español y en inglés; los documentos y los avisos, solo en español.**
+Todo texto que la persona ve en pantalla tiene su versión en los dos idiomas: etiquetas,
+botones, mensajes de error de la API (con sus datos variables, como meses, importes y
+estados, escritos en el idioma elegido), errores de importación por celda, fechas, números
+e importes. Los PDF (liquidaciones, comprobantes, estados de cuenta), las planillas Excel,
+los reportes descargables y las notificaciones por correo y WhatsApp se emiten siempre en
+español, cualquiera sea el idioma de la interfaz. Es una decisión del responsable del
+producto para esta versión, no un descuido: traducirlos exige plantillas por idioma y un
+criterio sobre el idioma de cada destinatario, que no se definió. Una prueba automática
+impide que vuelva a escribirse texto visible fuera del sistema de traducciones y otra
+verifica que todo código de error que lanza la API tenga su texto en los dos idiomas.
+
 **Un olvido en el sentido contrario rompe una tarea programada.** Usar el cliente
 con extensión desde una tarea programada ahora falla en lugar de correr sin
 filtro. Es el intercambio buscado, pero significa que las tareas programadas hay

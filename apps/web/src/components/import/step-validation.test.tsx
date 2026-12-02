@@ -79,3 +79,30 @@ describe('asistente de importación: errores', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No podés importar');
   });
 });
+
+describe('errores de celda traducidos (CP-4165)', () => {
+  beforeEach(() => apiClient.mockReset());
+
+  it('el código y los datos de la API se muestran en español y el campo con su nombre', async () => {
+    apiClient.mockResolvedValue({
+      totalRows: 2,
+      validRows: 0,
+      errorRows: 2,
+      errors: [
+        { row: 2, field: 'firstName', message: 'First name is required', code: 'CSV_REQUIRED' },
+        { row: 3, field: 'lastName', message: 'String must contain at most 5 character(s)', code: 'CSV_TOO_LONG', params: { max: 5 } },
+      ],
+      preview: [],
+    });
+    renderEs(<StepValidation uploadResult={upload} entityType="person" columnMappings={[]} onComplete={vi.fn()} onBack={vi.fn()} />);
+    expect(await screen.findByText('Falta este dato: es obligatorio.')).toBeInTheDocument();
+    expect(screen.getByText('El texto es demasiado largo: el máximo es de 5 caracteres.')).toBeInTheDocument();
+    expect(screen.queryByText('First name is required')).not.toBeInTheDocument();
+  });
+
+  it('un error sin código muestra el mensaje original', async () => {
+    apiClient.mockResolvedValue({ totalRows: 1, validRows: 0, errorRows: 1, errors: [{ row: 2, field: 'x', message: 'Mensaje viejo' }], preview: [] });
+    renderEs(<StepValidation uploadResult={upload} entityType="person" columnMappings={[]} onComplete={vi.fn()} onBack={vi.fn()} />);
+    expect(await screen.findByText('Mensaje viejo')).toBeInTheDocument();
+  });
+});

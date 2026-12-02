@@ -16,6 +16,7 @@ import type {
   ImportValidationResult,
   ImportExecuteResult,
 } from '@realfy/shared';
+import { csvRowError } from './csv-row-issue';
 import { CsvParserService, ParsedCsv } from './csv-parser.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import { assertCuitAvailable, assertDniNotOfDeleted, isCuitConflict, pickPersonFields } from '../persons/person-write';
@@ -113,12 +114,7 @@ export class ImportExportService {
         }
       } else {
         for (const issue of result.error.issues) {
-          errors.push({
-            row: i + 1,
-            field: issue.path.join('.'),
-            message: issue.message,
-            value: mapped[issue.path[0] as string],
-          });
+          errors.push(csvRowError(i + 1, issue, mapped[issue.path[0] as string]));
         }
         // Still add to preview for error highlighting
         if (preview.length < 10) {
@@ -167,12 +163,7 @@ export class ImportExportService {
           if (!result.success) {
             skippedCount++;
             for (const issue of result.error.issues) {
-              errors.push({
-                row: i + 1,
-                field: issue.path.join('.'),
-                message: issue.message,
-                value: mapped[issue.path[0] as string],
-              });
+              errors.push(csvRowError(i + 1, issue, mapped[issue.path[0] as string]));
             }
             continue;
           }
@@ -184,12 +175,7 @@ export class ImportExportService {
           if (!result.success) {
             skippedCount++;
             for (const issue of result.error.issues) {
-              errors.push({
-                row: i + 1,
-                field: issue.path.join('.'),
-                message: issue.message,
-                value: mapped[issue.path[0] as string],
-              });
+              errors.push(csvRowError(i + 1, issue, mapped[issue.path[0] as string]));
             }
             continue;
           }
@@ -221,6 +207,7 @@ export class ImportExportService {
             row: i + 1,
             field: 'cuit',
             message: 'Ya hay otra persona con ese CUIT/CUIL',
+            code: 'CSV_CUIT_TAKEN',
             value: mapped['cuit'],
           });
           continue;
@@ -230,6 +217,7 @@ export class ImportExportService {
             row: i + 1,
             field: 'dni',
             message: 'Ya hay una persona eliminada con ese DNI: restaurala en lugar de importarla otra vez',
+            code: 'CSV_DNI_OF_DELETED',
             value: mapped['dni'],
           });
           continue;
@@ -238,6 +226,7 @@ export class ImportExportService {
           row: i + 1,
           field: '_db',
           message: err.message ?? 'Database error',
+          code: 'CSV_DB_ERROR',
         });
       }
     }

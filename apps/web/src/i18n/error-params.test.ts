@@ -67,7 +67,8 @@ describe('los huecos de las traducciones de errores (CP-3497)', () => {
       const names = placeholders(codesEs[code]);
       let found = 0;
       for (const { file, text } of files) {
-        for (const m of text.matchAll(new RegExp(`'${code}'`, 'g'))) {
+        // También cuando el código se lanza con su constante (`error: MISSING_INDEX_DATA`).
+        for (const m of text.matchAll(new RegExp(`'${code}'|(?<=error:\\s*)\\b${code}\\b`, 'g'))) {
           // El lugar donde se lanza: desde el código hasta el cierre de la llamada o del objeto (acotado).
           const start = m.index;
           const window = text.slice(start, start + 1400);

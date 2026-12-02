@@ -18,11 +18,21 @@ export interface UploadResult {
   sampleRows: string[][];
 }
 
+/** Un problema de una celda del CSV: el mensaje original y, si la API lo manda, su código y datos para traducirlo. */
+export interface ImportCellError {
+  row: number;
+  field: string;
+  message: string;
+  value?: unknown;
+  code?: string;
+  params?: Record<string, unknown>;
+}
+
 export interface ValidationResult {
   totalRows: number;
   validRows: number;
   errorRows: number;
-  errors: { row: number; field: string; message: string; value?: unknown }[];
+  errors: ImportCellError[];
   preview: Record<string, unknown>[];
 }
 
@@ -30,7 +40,7 @@ export interface ExecuteResult {
   totalRows: number;
   importedRows: number;
   skippedRows: number;
-  errors: { row: number; field: string; message: string; value?: unknown }[];
+  errors: ImportCellError[];
 }
 
 type WizardStep = 'upload' | 'mapping' | 'validation' | 'confirm';

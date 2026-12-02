@@ -35,8 +35,8 @@ function PublicPropertyCard({
   const address = [property.street, property.city, property.province].filter(Boolean).join(', ');
 
   const specs: Array<{ icon?: 'mapPin'; label: string }> = [];
-  if (property.rooms) specs.push({ label: `${property.rooms} amb.` });
-  if (property.bedrooms) specs.push({ label: `${property.bedrooms} dorm.` });
+  if (property.rooms) specs.push({ label: t('card.rooms', { count: property.rooms }) });
+  if (property.bedrooms) specs.push({ label: t('card.bedrooms', { count: property.bedrooms }) });
   if (property.area) specs.push({ label: `${property.area} m²` });
   if (property.city) specs.push({ icon: 'mapPin', label: property.city });
 

@@ -8,7 +8,8 @@ import { formatDate, formatMoneyFixed, formatNumber, formatPercent } from './for
  *    del código los interpola (`{period}`, `{count}`); según el sufijo del nombre (sin distinguir mayúsculas) se les da el formato del idioma:
  *    `…money` (con `currency`, pesos si falta), `…date`, `…period` (`AAAA-MM`), `…pct` y `…number`; `count` (para los plurales) y los demás van tal cual. Una lista
  *    de meses (`AAAA-MM`) se escribe con los nombres de los meses.
- *    Un valor que es una lista se une con comas.
+ *    Un valor que es una lista se une con comas. Los datos `status`, `state`, `role`, `type`, `kind`, `from`, `to`, `condition` y
+ *    `operationType` llevan el valor de un enum y se muestran con su nombre en el idioma (`errors.enumValues`).
  *  - `detail`: texto libre de un tercero (el motivo que informa ARCA, la fuente del índice). Va tal cual, debajo del
  *    texto traducido.
  */
@@ -26,7 +27,11 @@ const MONTH = /^\d{4}-\d{2}$/;
 const monthName = (text: string, locale: string): string =>
   MONTH.test(text) ? formatDate(`${text}-01`, { month: 'long', year: 'numeric' }, locale) : text;
 
-function formatParam(name: string, value: unknown, params: Params, locale: string): string | number {
+/** Datos que viajan con el valor de un enum (un estado, un rol, un tipo): se muestran con su nombre en el idioma de la pantalla (`errors.enumValues`). */
+const ENUM_PARAM = /^(status|state|role|type|kind|from|to|condition|operationType)$/;
+
+function formatParam(name: string, value: unknown, params: Params, locale: string, t?: ErrorsTranslator): string | number {
+  if (t && typeof value === 'string' && ENUM_PARAM.test(name) && t.has(`enumValues.${value}`)) return t(`enumValues.${value}`);
   if (Array.isArray(value)) return value.map((item) => monthName(asText(item), locale)).join(', ');
   if (/money$/i.test(name)) return formatMoneyFixed(asText(value), asText(params.currency) || 'ARS', locale);
   if (/date$/i.test(name)) return formatDate(asText(value), 'numeric', locale);
@@ -37,8 +42,8 @@ function formatParam(name: string, value: unknown, params: Params, locale: strin
 }
 
 /** Los datos del error con el formato del idioma. */
-export function formatErrorParams(params: Params, locale: string): Record<string, string | number> {
-  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, formatParam(name, value, params, locale)]));
+export function formatErrorParams(params: Params, locale: string, t?: ErrorsTranslator): Record<string, string | number> {
+  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, formatParam(name, value, params, locale, t)]));
 }
 
 /** Cierre de la llave que abre en `from` (que apunta a un `{`), o -1. */
@@ -109,7 +114,7 @@ export function translateApiError(
   if (!t.has(key)) return null;
   const rawParams = body?.params;
   const params = rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) ? (rawParams as Params) : {};
-  const values = formatErrorParams(params, locale);
+  const values = formatErrorParams(params, locale, t);
   const template = typeof t.raw(key) === 'string' ? (t.raw(key) as string) : '';
   if (requiredParams(template, values).some((name) => !(name in values))) {
     // La respuesta no trae los datos (otro lugar de la API lanza el mismo código sin ellos): el texto sin datos, si hay.

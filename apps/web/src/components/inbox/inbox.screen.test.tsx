@@ -284,7 +284,7 @@ describe('Bandeja de consultas: hilo', () => {
     const user = await open();
     await user.type(screen.getByLabelText('Respuesta'), 'Hola');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
-    expect(await screen.findByText(/Ventana cerrada/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pasaron más de 24 horas/)).toBeInTheDocument();
   });
 
   it('Admin asigna a otra persona y cambia el estado', async () => {

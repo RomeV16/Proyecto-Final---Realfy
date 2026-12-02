@@ -557,6 +557,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-685 | Los registros del servidor escriben datos personales: correo de los envíos, CUIT de emisores y del padrón, nombre del archivo importado | Media | privacidad | CP-3790 a CP-3796 | — | Corregido (1 dic) |
 | DEF-686 | La importación por archivo no limita el tamaño: un CSV enorme se carga entero en memoria | Media | seguridad | CP-3797, CP-3798 | — | Corregido (1 dic) |
 | DEF-687 | Los documentos y exportaciones generados al vuelo no llevan `Cache-Control: no-store`: un proxy o el navegador compartido puede guardar un PDF con nombres, CUIT y CBU | Media | privacidad | CP-3799, CP-3800, CP-3801 | — | Corregido (1 dic) |
+| DEF-745 | Ocho códigos de error de la API se mostraban con el mensaje del servidor en inglés en la pantalla en español (`INVALID_TERM`, `MISSING_INDEX_DATA`, `NO_REPLY_CHANNEL`, `RENT_DECREASE_REQUIRES_REVIEW`, `TICKET_NEEDS_ESTIMATE`, `TICKET_NEEDS_PROVIDER`, `TICKET_USE_OWN_FLOW`, `WHATSAPP_WINDOW_CLOSED`) y la prueba de cobertura no los veía | Media | — | CP-4164, CP-4168 | — | Corregido (1 dic) |
+| DEF-746 | Los estados, roles y tipos que viajan dentro de un error (`Borrador`, `Propietario`, `PresupuestoAprobado`) salían en español con la pantalla en inglés | Media | — | CP-4163 | — | Corregido (1 dic) |
+| DEF-747 | Los errores por celda de la importación por CSV salían con el mensaje en inglés de la validación o en español fijo, sin código, y con el nombre interno del campo | Media | — | CP-4165, CP-4166 | — | Corregido (1 dic) |
+| DEF-748 | Los fallos por elemento de los procesos de liquidaciones (`failureOf`) perdían `params` y `detail` | Baja | — | CP-4167 | — | Corregido (1 dic) |
+| DEF-749 | Textos sueltos en la interfaz: `amb.` y `dorm.` en las tarjetas de propiedades, `PdV` en los emisores, `carousel` en el visor de fotos y los tipos de propiedad del panel con el nombre interno | Baja | — | CP-4161, CP-4162 | — | Corregido (1 dic) |
 
 ---
 
@@ -7901,3 +7906,14 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4124 (la imagen fija el tamaño del grupo).
 - **Estado:** corregido (1 dic).
 
+## DEF-745 a DEF-749 — La interfaz y los errores completos en español e inglés
+
+- **Requisito afectado:** interfaz en español e inglés sin mezclas (revisión del profesor).
+- **Origen:** barrido de textos, de códigos de error y de datos de errores con una prueba que recorre el código.
+- **Casos que lo detectan:** CP-4161 a CP-4168.
+- **Severidad:** media (con la pantalla en inglés quedaban frases en español o en inglés crudo del servidor).
+- **Resultado obtenido:** ocho códigos sin texto traducido; estados y roles dentro de un error sin traducir; errores de celda del CSV sin código; fallos por elemento sin datos; cuatro textos sueltos en componentes.
+- **Causa raíz:** la prueba de cobertura solo reconocía los códigos escritos como literal en un conjunto fijo de funciones, y nada impedía escribir texto en el JSX.
+- **Corrección:** traducciones nuevas con sus datos (`params`) en los dos idiomas; los valores de enum se traducen con `errors.enumValues`; los errores de celda del CSV llevan código `CSV_*` y datos; `failureOf` conserva `params` y `detail`; los textos sueltos pasan por `t()`; la prueba de cobertura detecta todo código que lanza la API y otra prueba falla ante texto literal en el JSX.
+- **Prueba de regresión:** CP-4161 a CP-4168.
+- **Evidencia rojo/verde:** con la prueba ampliada y sin las traducciones, la cobertura de códigos fallaba con 31 faltantes; con la corrección pasa. Ejecutado en local (1 dic).

@@ -91,7 +91,7 @@ export function PropertyGallery({
     <div className={cn('space-y-3', className)}>
       <div
         role="group"
-        aria-roledescription="carousel"
+        aria-roledescription={t('carousel')}
         aria-label={title}
         tabIndex={0}
         onKeyDown={handleKeyDown}

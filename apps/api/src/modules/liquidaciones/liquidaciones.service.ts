@@ -522,6 +522,14 @@ function termsAsOf(terms: any[], approvedAt: Date | null, period: Date) {
   return asOf.length > 0 && pickTermsAt<any>(asOf, period) ? asOf : terms;
 }
 
+/** Un elemento que falló en un proceso por lotes: su código (o mensaje) y los datos del error para traducirlo. */
+export interface BatchFailure {
+  id: string;
+  error: string;
+  params?: unknown;
+  detail?: unknown;
+}
+
 @Injectable()
 export class LiquidacionesService implements OnModuleInit {
   private readonly logger = new Logger(LiquidacionesService.name);
@@ -563,7 +571,7 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /** Deja constancia de los borradores o liquidaciones que un proceso no pudo tratar (los demás siguieron). */
-  private async recordFailures(operation: string, tenantId: string, entityId: string | null, failed: { id: string; error: string }[]) {
+  private async recordFailures(operation: string, tenantId: string, entityId: string | null, failed: BatchFailure[]) {
     if (failed.length === 0) return;
     this.logger.error(`${operation}: some items failed`, { failed });
     await this.audit.record(this.prisma.client as any, {
@@ -575,10 +583,15 @@ export class LiquidacionesService implements OnModuleInit {
     });
   }
 
-  /** El código o el mensaje con que falló un elemento de un proceso por lotes. */
-  private failureOf(id: string, error: unknown) {
-    const body = (error as { getResponse?: () => unknown }).getResponse?.() as { error?: string } | undefined;
-    return { id, error: body?.error ?? (error as Error).message };
+  /** El código (o el mensaje) con que falló un elemento de un proceso por lotes, con los datos (`params`) y el detalle que trae el error. */
+  private failureOf(id: string, error: unknown): BatchFailure {
+    const body = (error as { getResponse?: () => unknown }).getResponse?.() as { error?: string; params?: unknown; detail?: unknown } | undefined;
+    return {
+      id,
+      error: body?.error ?? (error as Error).message,
+      ...(body?.params === undefined ? {} : { params: body.params }),
+      ...(body?.detail === undefined ? {} : { detail: body.detail }),
+    };
   }
 
   // ─── Auto-Generation ────────────────────────────────
@@ -3100,7 +3113,7 @@ export class LiquidacionesService implements OnModuleInit {
       orderBy: { period: 'asc' },
     });
     let refreshed = 0;
-    const failed: { id: string; error: string }[] = [];
+    const failed: BatchFailure[] = [];
     for (const draft of drafts) {
       const trigger: RefreshTrigger = { kind: 'adjustment', adjustmentId: event.adjustmentId, adjustmentDate: event.adjustmentDate };
       // Cada borrador por su lado: uno que falla no deja sin recalcular a los demás.
@@ -3246,7 +3259,7 @@ export class LiquidacionesService implements OnModuleInit {
     const results: { id: string; result: RefreshResult; reason?: RefreshSkipReason }[] = [];
     const changes: RefreshPlan[] = [];
     const skippedDrafts: RefreshSkipped[] = [];
-    const failed: { id: string; error: string }[] = [];
+    const failed: BatchFailure[] = [];
     for (const draft of drafts) {
       try {
         const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance', ...(origin ? { origin } : {}) }, !dryRun);
@@ -3421,7 +3434,7 @@ export class LiquidacionesService implements OnModuleInit {
     const without = contractWithout(contract, event.adjustmentId);
     if (!without) return 0;
     let charged = 0;
-    const failed: { id: string; error: string }[] = [];
+    const failed: BatchFailure[] = [];
     for (const liq of emitted) {
       // Cada liquidación por su lado: una que falla no deja sin cobrar la diferencia de las demás.
       try {

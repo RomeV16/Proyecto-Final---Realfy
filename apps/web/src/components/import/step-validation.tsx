@@ -3,9 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
+import { useRowErrorTranslator } from '@/lib/use-error-text';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import type { ImportEntityType, ColumnMappingInput } from '@realfy/shared';
-import type { UploadResult, ValidationResult } from './import-wizard';
+import type { UploadResult, ValidationResult, ImportCellError } from './import-wizard';
 
 interface StepValidationProps {
   uploadResult: UploadResult;
@@ -17,6 +18,9 @@ interface StepValidationProps {
 
 export function StepValidation({ uploadResult, entityType, columnMappings, onComplete, onBack }: StepValidationProps) {
   const t = useTranslations('import');
+  const rowError = useRowErrorTranslator();
+  const cellErrorText = (err: ImportCellError) => (err.code ? rowError({ code: err.code, message: err.message, params: err.params }) : null) ?? err.message;
+  const fieldLabel = (field: string) => (t.has(`fields.${entityType}.${field}`) ? t(`fields.${entityType}.${field}`) : field);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -139,7 +143,7 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
                                 className={`px-3 py-2 max-w-[150px] truncate ${
                                   cellHasError ? 'text-red-700 font-medium' : 'text-slate-700'
                                 }`}
-                                title={cellHasError ? rowErrors.find((e) => e.field === m.targetField)?.message : value}
+                                title={cellHasError ? cellErrorText(rowErrors.find((e) => e.field === m.targetField)!) : value}
                               >
                                 {cellHasError && (
                                   <svg className="w-3 h-3 text-red-500 inline mr-1" fill="currentColor" viewBox="0 0 20 20">
@@ -189,8 +193,8 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
                     {result.errors.slice(0, 50).map((err, i) => (
                       <tr key={i}>
                         <td className="px-3 py-2 tabular-nums text-red-600">{err.row}</td>
-                        <td className="px-3 py-2 text-red-700 font-mono">{err.field}</td>
-                        <td className="px-3 py-2 text-red-600">{err.message}</td>
+                        <td className="px-3 py-2 text-red-700">{fieldLabel(err.field)}</td>
+                        <td className="px-3 py-2 text-red-600">{cellErrorText(err)}</td>
                       </tr>
                     ))}
                   </tbody>
