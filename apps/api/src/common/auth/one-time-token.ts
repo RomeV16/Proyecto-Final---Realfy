@@ -6,6 +6,8 @@ export const ONE_TIME_TOKEN_BYTES = 32;
 /** Las invitaciones viven 7 días; los enlaces de recupero, 1 hora. */
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+/** El enlace de confirmación de un cambio de correo vive 24 horas. */
+export const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface OneTimeToken {
   /** Valor en claro: se entrega una sola vez y no se guarda. */

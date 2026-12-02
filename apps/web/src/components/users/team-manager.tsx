@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { sortUserRoles, type InvitationLink, type ShareableLink, type TeamMember } from '@realfy/shared';
+import { sortUserRoles, type EmailChangeRequest, type InvitationLink, type ShareableLink, type TeamMember } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -15,6 +15,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { InviteDialog } from './invite-dialog';
+import { MemberEditDialog } from './member-edit-dialog';
 import { memberName } from './member-name';
 import { RoleDialog } from './role-dialog';
 import { useRoleLabel } from './role-select';
@@ -35,6 +36,7 @@ export function TeamManager() {
   const [actionError, setActionError] = useState<unknown>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [roleTarget, setRoleTarget] = useState<TeamMember | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const [shared, setShared] = useState<SharedLink | null>(null);
 
   const load = useCallback(async () => {
@@ -114,6 +116,16 @@ export function TeamManager() {
     if (data) setShared({ kind: 'reset', data });
   }
 
+  /** El correo nuevo no pudo salir: el Admin recibe el enlace (que va a la casilla nueva) para pasarlo a mano. */
+  function showEmailChangeLink(request: EmailChangeRequest) {
+    if (!request.link) return;
+    setEditId(null);
+    setShared({
+      kind: 'emailChange',
+      data: { email: request.newEmail, link: request.link, expiresAt: request.expiresAt, emailQueued: request.emailQueued },
+    });
+  }
+
   if (!canView) {
     return <p className="text-sm text-[var(--color-muted)]">{t('readOnly')}</p>;
   }
@@ -128,7 +140,16 @@ export function TeamManager() {
         </span>
       ),
     },
-    { key: 'email', header: t('table.email'), render: (m) => m.email },
+    {
+      key: 'email',
+      header: t('table.email'),
+      render: (m) => (
+        <>
+          {m.email}
+          {m.pendingEmail && <span className="block text-xs text-amber-700">{t('pendingEmail', { email: m.pendingEmail })}</span>}
+        </>
+      ),
+    },
     {
       key: 'role',
       header: t('table.role'),
@@ -187,6 +208,9 @@ export function TeamManager() {
             </>
           ) : (
             <>
+              <Button size="sm" variant="ghost" onClick={() => setEditId(m.id)}>
+                {t('actions.edit')}
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setRoleTarget(m)}>
                 {t('actions.changeRole')}
               </Button>
@@ -247,6 +271,12 @@ export function TeamManager() {
           toast.success(t('roleDialog.success'));
           void load();
         }}
+      />
+      <MemberEditDialog
+        member={members?.find((m) => m.id === editId) ?? null}
+        onClose={() => setEditId(null)}
+        onChanged={() => void load()}
+        onEmailChange={showEmailChangeLink}
       />
       <ShareLinkDialog shared={shared} onClose={() => setShared(null)} />
     </div>

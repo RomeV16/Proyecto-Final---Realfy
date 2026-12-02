@@ -40,6 +40,11 @@ export class AccessController {
   ) {
     // Abre una sesión sin credenciales previas: no se acepta desde un formulario de otro sitio (CSRF de inicio de sesión).
     assertSameSiteJson(req);
+    // Confirmar un correo nuevo no abre sesión: las del usuario se cerraron y entra con el correo nuevo.
+    if (await this.access.isEmailChange(body?.token)) {
+      await this.access.completeEmailChange(body?.token);
+      return { purpose: 'StaffEmailChange', emailChanged: true };
+    }
     const user = await this.access.completeStaff(body);
     const session = await this.auth.startSession(user.id);
     res.cookie('access_token', session.tokens.accessToken, COOKIE_OPTS_ACCESS);

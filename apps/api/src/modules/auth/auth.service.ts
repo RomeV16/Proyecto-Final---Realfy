@@ -15,6 +15,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ChangePasswordSchema, UserRole, primaryUserRole, sortUserRoles } from '@realfy/shared';
 import { JwtPayload } from '../../common/auth/jwt.strategy';
+import { AuditService } from '../../common/audit/audit.service';
 import { PipelinesService } from '../pipelines/pipelines.service';
 import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
@@ -50,6 +51,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly tenantContext: TenantContextService,
     private readonly pipelinesService: PipelinesService,
+    private readonly audit: AuditService,
   ) {
     this.accessTokenExpiry = this.configService.get('JWT_ACCESS_EXPIRY', '15m');
     this.refreshTokenDays = parseInt(
@@ -359,6 +361,38 @@ export class AuthService {
     });
 
     this.logger.log(`Logout: userId=${userId} — all tokens revoked`);
+  }
+
+  /**
+   * Cierra las demás sesiones de la propia cuenta y conserva esta: revoca los tokens de renovación salvo el de la sesión
+   * actual, que tiene que existir, ser del usuario y seguir vigente (si no, no se sabría cuál conservar). Queda auditado.
+   */
+  async revokeOtherSessions(userId: string, keepRefreshToken?: string): Promise<{ revoked: number }> {
+    const current = keepRefreshToken
+      ? await this.prisma.baseClient.refreshToken.findFirst({
+          where: { token: keepRefreshToken, userId, isRevoked: false, expiresAt: { gt: new Date() } },
+          select: { id: true },
+        })
+      : null;
+    if (!current) {
+      throw new BadRequestException({
+        error: 'CURRENT_SESSION_REQUIRED',
+        message: 'The current session could not be identified: sign in again',
+      });
+    }
+    const { count } = await this.prisma.baseClient.refreshToken.updateMany({
+      where: { userId, isRevoked: false, id: { not: current.id } },
+      data: { isRevoked: true },
+    });
+    await this.audit.record(this.prisma.baseClient, {
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: userId,
+      metadata: { operation: 'sessions-revoke-others', revoked: count },
+      ipAddress: this.tenantContext.getIpAddress(),
+    });
+    this.logger.log(`Other sessions closed: userId=${userId} revoked=${count}`);
+    return { revoked: count };
   }
 
   /**

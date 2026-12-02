@@ -3528,3 +3528,29 @@ Banda CP-4360 a CP-4374 (CP-4375 a CP-4379 sin usar). Origen: plan de identidad 
 | CP-4372 | Asistente de contrato | crear un inquilino desde el paso 2 lo agrega con su rol y conserva el paso, el locador elegido y los datos del paso 1 | `components/contracts/contract-form.test.tsx::CP-4372` | verde (1 dic, local) |
 | CP-4373 | Asistente de contrato | el botón del locador crea con `Propietario` y el del garante con `Garante` | `components/contracts/contract-form.test.tsx::CP-4373` | verde (1 dic, local) |
 | CP-4374 | Aviso de duplicados | con `onUse`, lo que bloquea (si no está eliminada) también ofrece *Usar esta persona*; con `newTab` los enlaces abren aparte | `components/persons/duplicate-notice.test.tsx::CP-4374` | verde (1 dic, local) |
+## Completar la gestión de usuarios: nombre de otro, cambio de correo y cierre de sesiones
+
+Banda CP-4430 a CP-4449 (usados todos). Origen: plan de personas y usuarios, paso U4. Más: plantillas transaccionales `email_change_confirm` y `email_change_notice` en `packages/shared/src/messaging/messaging.spec.ts::CP-3654`; pantallas en `web/components/users/member-edit-dialog.test.tsx`, `web/components/auth/change-email-form.test.tsx`, `other-sessions-card.test.tsx` y `activate-form.test.tsx`.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4430 | Nombre de otro | el Admin cambia el nombre de otro usuario y la auditoría guarda el nombre antes y después | `users/users.service.email-change.spec.ts::CP-4430` | verde (2 dic, local) |
+| CP-4431 | Mismo nombre | con el mismo nombre no escribe ni audita | `users/users.service.email-change.spec.ts::CP-4431` | verde (2 dic, local) |
+| CP-4432 | Nombre solo Admin | sin ser Admin da 403; nombre vacío o campo de más da 400 | `users/users.service.email-change.spec.ts::CP-4432` | verde (2 dic, local) |
+| CP-4433 | Nombre de otra inmobiliaria | un usuario de otra inmobiliaria responde `USER_NOT_FOUND` | `users/users.service.email-change.spec.ts::CP-4433` | verde (2 dic, local) |
+| CP-4434 | Pedir cambio de correo | emite el enlace con el correo en minúsculas, avisa a la dirección vieja y audita sin el enlace | `users/users.service.email-change.spec.ts::CP-4434` | verde (2 dic, local) |
+| CP-4435 | Correo que no sale | si el correo no puede salir, el Admin recibe el enlace una sola vez | `users/users.service.email-change.spec.ts::CP-4435` | verde (2 dic, local) |
+| CP-4436 | Rechazos del pedido | mismo correo, correo ya usado en la inmobiliaria, cuenta dada de baja y el propio id se rechazan con su código | `users/users.service.email-change.spec.ts::CP-4436` | verde (2 dic, local) |
+| CP-4437 | Cambio de correo solo Admin | sin ser Admin da 403 y un correo inválido da 400 | `users/users.service.email-change.spec.ts::CP-4437` | verde (2 dic, local) |
+| CP-4438 | Correo propio con contraseña | pide la contraseña actual y nunca devuelve el enlace | `users/users.service.email-change.spec.ts::CP-4438` | verde (2 dic, local) |
+| CP-4439 | Correo propio sin correo | sin servicio de correo, o si no queda en cola, 503 `EMAIL_CHANGE_UNAVAILABLE` y se revoca el enlace | `users/users.service.email-change.spec.ts::CP-4439` | verde (2 dic, local) |
+| CP-4440 | Cancelar el cambio | el Admin cancela el cambio pendiente y queda auditado | `users/users.service.email-change.spec.ts::CP-4440` | verde (2 dic, local) |
+| CP-4441 | Sesiones de otro | el Admin cierra todas las sesiones de un usuario y queda auditado | `users/users.service.email-change.spec.ts::CP-4441` | verde (2 dic, local) |
+| CP-4442 | Demás sesiones | cierra las demás sesiones, conserva la actual y audita la cantidad | `auth/auth.service.sessions.spec.ts::CP-4442` | verde (2 dic, local) |
+| CP-4443 | Sesión actual no identificable | sin la sesión actual identificable no revoca nada (`CURRENT_SESSION_REQUIRED`) | `auth/auth.service.sessions.spec.ts::CP-4443` | verde (2 dic, local) |
+| CP-4444 | Sesiones de punta a punta | revoke-others conserva la actual y refresca; el Admin cierra las de otro, no un Gerente ni otra inmobiliaria; el último Admin sigue activo | `e2e/usuarios-completos.e2e-spec.ts::CP-4444` | verde (2 dic, local) |
+| CP-4445 | Nombre de otro, de punta a punta | un usuario con varios roles conserva sus roles, queda la fila con antes y después, no hay fila al repetir, 403 sin Admin, 404 de otra inmobiliaria | `e2e/usuarios-completos.e2e-spec.ts::CP-4445` | verde (2 dic, local) |
+| CP-4446 | Cambio de correo completo | hasta confirmar entra con el viejo; el aviso va al viejo sin enlace; al confirmar entra con el nuevo, conserva sus roles, las sesiones quedan cerradas, el enlace no se reutiliza, auditoría antes y después, y el tope de envíos corta con 429 | `e2e/usuarios-completos.e2e-spec.ts::CP-4446` | verde (2 dic, local) |
+| CP-4447 | Correo ocupado | en la propia inmobiliaria se rechaza al pedir; en otra recién al confirmar (`EMAIL_IN_USE`) y el enlace queda gastado | `e2e/usuarios-completos.e2e-spec.ts::CP-4447` | verde (2 dic, local) |
+| CP-4448 | Carreras de correo | dos usuarios que piden el mismo correo dejan una sola cuenta; un pedido nuevo reemplaza al anterior; una confirmación y un registro a la vez dejan una sola cuenta | `e2e/usuarios-completos.e2e-spec.ts::CP-4448` | verde (2 dic, local) |
+| CP-4449 | Cambio propio y enlaces que no sirven | contraseña actual, sin enlace en la respuesta, el aviso sale aunque el enlace ya se usó y el de confirmación se cancela, 503 sin correo, vencido y de una cuenta dada de baja no sirven | `e2e/usuarios-completos.e2e-spec.ts::CP-4449` | verde (2 dic, local) |

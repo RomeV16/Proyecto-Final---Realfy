@@ -18,6 +18,7 @@ import {
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { CommonEmailService } from '../email/common-email.service';
 import { OutboxService, TRANSACTIONAL_RELATED_TYPE } from '../messaging/outbox.service';
 import { parseOrThrow } from '../validation/zod';
@@ -29,6 +30,7 @@ import {
   generateOneTimeToken,
   hashToken,
   INVITATION_TTL_MS,
+  EMAIL_CHANGE_TTL_MS,
   resolveWebBaseUrl,
 } from '../auth/one-time-token';
 
@@ -115,6 +117,7 @@ export class AccessLinksService {
     private readonly config: ConfigService,
     private readonly email: CommonEmailService,
     private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
   ) {}
 
   /** El enlace público que se comparte: el token va después de `#t=`, que no llega a ningún servidor ni al `Referer`. */
@@ -344,6 +347,180 @@ export class AccessLinksService {
     }
   }
 
+  // ---- Cambio de correo de una cuenta del equipo (StaffEmailChange) ----
+
+  /** Si el servicio de correo está configurado: sin él, el enlace de un cambio de correo no puede salir. */
+  emailAvailable(): boolean {
+    return this.email.isConfigured();
+  }
+
+  /** Cambios de correo abiertos y vigentes de la inmobiliaria, por usuario (para mostrarlos en el equipo). */
+  async listPendingEmailChanges(): Promise<Map<string, string>> {
+    const rows = await this.prisma.client.accessLink.findMany({
+      where: { purpose: 'StaffEmailChange', usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { userId: true, newEmail: true },
+    });
+    return new Map(rows.filter((r: any) => r.userId && r.newEmail).map((r: any) => [r.userId as string, r.newEmail as string]));
+  }
+
+  /**
+   * Emite el enlace de cambio de correo de un usuario, que vence en 24 horas y va a la dirección NUEVA. Una sola abierta
+   * por usuario: pedir otra revoca la anterior (y cancela lo que quedó en cola de ella). Dos pedidos a la vez para el
+   * mismo usuario se turnan con un cerrojo por usuario. Reserva el envío contra los topes (el del enlace y el del aviso).
+   */
+  async issueEmailChange(input: { tenantId: string; actorId: string; userId: string; newEmail: string }): Promise<IssuedAccessLink> {
+    const newEmail = normalizeLoginEmail(input.newEmail);
+    // Dos correos salen por pedido (el enlace y el aviso): los dos cuentan contra los topes diarios.
+    await this.assertCanSend(input.tenantId);
+    await this.assertCanSend(input.tenantId);
+    const { token, tokenHash } = generateOneTimeToken();
+    const expiresAt = expiryFromNow(EMAIL_CHANGE_TTL_MS);
+    const { row, replaced } = await this.prisma.client.$transaction(async (tx: any) => {
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:email-change:${input.userId}`}))::text AS locked`);
+      const open = await tx.accessLink.findMany({
+        where: { purpose: 'StaffEmailChange', userId: input.userId, usedAt: null, revokedAt: null },
+        select: { id: true },
+      });
+      if (open.length > 0) {
+        await tx.accessLink.updateMany({
+          where: { id: { in: open.map((o: { id: string }) => o.id) }, usedAt: null, revokedAt: null },
+          data: { revokedAt: new Date(), revokedById: input.actorId },
+        });
+      }
+      const created = await tx.accessLink.create({
+        data: {
+          tenantId: input.tenantId,
+          purpose: 'StaffEmailChange',
+          email: newEmail,
+          newEmail,
+          userId: input.userId,
+          tokenHash,
+          expiresAt,
+          createdById: input.actorId,
+          sendCount: 1,
+          lastSentAt: new Date(),
+        },
+      });
+      return { row: created, replaced: open.map((o: { id: string }) => o.id) as string[] };
+    });
+    for (const id of replaced) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
+    return { link: row as AccessLinkRow, token, url: this.buildUrl(token) };
+  }
+
+  /** Revoca los cambios de correo abiertos de un usuario (se dio de baja, o lo pidió el Admin). Devuelve cuántos. */
+  async revokeEmailChanges(userId: string, actorId: string): Promise<number> {
+    const open = await this.prisma.client.accessLink.findMany({
+      where: { purpose: 'StaffEmailChange', userId, usedAt: null, revokedAt: null },
+      select: { id: true },
+    });
+    if (open.length === 0) return 0;
+    const ids = open.map((o: { id: string }) => o.id);
+    const { count } = await this.prisma.client.accessLink.updateMany({
+      where: { id: { in: ids }, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date(), revokedById: actorId },
+    });
+    for (const id of ids) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
+    return count;
+  }
+
+  /**
+   * Encola el enlace de confirmación (a la dirección nueva) y el aviso sin enlace (a la vieja), los dos transaccionales.
+   * Devuelve si el enlace quedó en cola; sin servicio de correo no encola nada. Nunca hace fallar la operación.
+   */
+  async sendEmailChange(issued: IssuedAccessLink, actorId: string | null, oldEmail: string): Promise<boolean> {
+    if (!this.email.isConfigured()) return false;
+    const { link, token } = issued;
+    const hash = link.tokenHash.slice(0, 16);
+    try {
+      await this.outbox.enqueueTransactional(this.prisma.client, {
+        channel: MessageChannel.Email,
+        templateKey: 'email_change_confirm',
+        vars: { link: this.buildUrl(token) },
+        to: link.email,
+        relatedType: TRANSACTIONAL_RELATED_TYPE,
+        relatedId: link.id,
+        idempotencyKey: `AccessLink:${link.id}:${hash}`,
+        createdByUserId: actorId,
+      });
+      await this.outbox.enqueueTransactional(this.prisma.client, {
+        channel: MessageChannel.Email,
+        templateKey: 'email_change_notice',
+        vars: { newEmail: maskEmail(link.email) },
+        to: oldEmail,
+        relatedType: TRANSACTIONAL_RELATED_TYPE,
+        relatedId: link.id,
+        idempotencyKey: `AccessLink:${link.id}:notice:${hash}`,
+        createdByUserId: actorId,
+      });
+      return true;
+    } catch (err) {
+      this.logger.error(`Email change messages not queued: accessLinkId=${link.id} error=${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Aplica un cambio de correo: quien abre el enlace demuestra que controla la dirección nueva. Con el cerrojo del
+   * correo tomado (el mismo del alta y de la activación), reclama el enlace una sola vez, controla que el correo siga
+   * libre en TODAS las inmobiliarias (`EMAIL_IN_USE`, que solo ve quien tiene el enlace), cambia el correo, cierra
+   * todas las sesiones del usuario y deja la fila de auditoría con el correo antes y después. No abre sesión.
+   */
+  async completeEmailChange(token: unknown): Promise<{ userId: string; tenantId: string }> {
+    const link = await this.findByToken(token);
+    if (link.purpose !== 'StaffEmailChange' || !link.userId || !link.newEmail) throw invalid();
+    this.assertUsable(link);
+    const newEmail = normalizeLoginEmail(link.newEmail);
+    const userId = link.userId;
+    try {
+      return await this.prisma.baseClient.$transaction(async (tx: any) => {
+        await lockEmail(tx, newEmail);
+        const now = new Date();
+        const claimed = await tx.accessLink.updateMany({
+          where: { id: link.id, tokenHash: link.tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) {
+          const current = await tx.accessLink.findUnique({
+            where: { id: link.id },
+            select: { usedAt: true, revokedAt: true, tokenHash: true },
+          });
+          if (current?.revokedAt || current?.tokenHash !== link.tokenHash) throw invalid();
+          this.assertUsable({ usedAt: current?.usedAt ?? null, expiresAt: new Date(0) }, now);
+        }
+        const user = await tx.user.findFirst({ where: { id: userId, tenantId: link.tenantId }, select: { id: true, email: true, isActive: true } });
+        // Una cuenta dada de baja no cambia de correo: el enlace ya no sirve.
+        if (!user || !user.isActive) throw invalid();
+        const taken = await tx.user.findFirst({ where: { email: sameEmail(newEmail), id: { not: userId } }, select: { id: true } });
+        if (taken) {
+          throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
+        }
+        await tx.user.update({ where: { id: userId }, data: { email: newEmail } });
+        // Cualquier otro pedido de cambio de este usuario deja de servir.
+        await tx.accessLink.updateMany({
+          where: { purpose: 'StaffEmailChange', userId, usedAt: null, revokedAt: null, id: { not: link.id } },
+          data: { revokedAt: now },
+        });
+        await tx.refreshToken.updateMany({ where: { userId }, data: { isRevoked: true } });
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'User',
+          entityId: userId,
+          userId: null,
+          tenantId: link.tenantId,
+          before: { email: user.email },
+          after: { email: newEmail },
+          metadata: { operation: 'email-change-confirm', requestedById: link.createdById ?? null },
+        });
+        return { userId, tenantId: link.tenantId };
+      });
+    } catch (err) {
+      if (err instanceof ConflictException && (err.getResponse() as { error?: string }).error === 'EMAIL_IN_USE') {
+        await this.revokeAfterEmailInUse(link.id);
+      }
+      throw err;
+    }
+  }
+
   /** Para quién es un enlace, sin gastarlo. Solo lo ve quien tiene el token (el secreto): no revela cuentas. */
   async inspect(token: unknown): Promise<AccessInspection> {
     const link = await this.findByToken(token);
@@ -355,6 +532,12 @@ export class AccessLinksService {
       emailMasked: maskEmail(link.email),
       needsName: link.purpose === 'StaffInvitation',
     };
+  }
+
+  /** Si el token es de un cambio de correo (y sirve): la activación pública lo trata distinto, sin contraseña ni sesión. */
+  async isEmailChange(token: unknown): Promise<boolean> {
+    const link = await this.findByToken(token);
+    return link.purpose === 'StaffEmailChange';
   }
 
   private async findByToken(token: unknown) {

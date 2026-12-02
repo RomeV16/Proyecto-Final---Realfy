@@ -73,7 +73,17 @@
    "missingToken": "The access link is missing. Ask the agency to send it again.",
    "askNew": "Ask the agency for a new link.",
    "error": "The account could not be activated. Try again.",
-   "loginLink": "Already have an account? Sign in"
+   "loginLink": "Already have an account? Sign in",
+   "emailChange": {
+    "title": "Confirm your new email",
+    "intro": "Confirm the new email of your account at {agency}.",
+    "confirm": "Confirm the email",
+    "confirming": "Confirming…",
+    "doneTitle": "Email confirmed",
+    "done": "Done: from now on you sign in with your new email.",
+    "loginLink": "Sign in",
+    "error": "The email could not be confirmed. Ask the agency for a new link."
+   }
   },
   "passwordReset": {
    "title": "Choose a new password",
@@ -895,7 +905,11 @@
    "PDF_ENCRYPTED": "The PDF is password-protected or encrypted. Remove the protection (or print it to PDF) and upload it again.",
    "PDF_UPLOAD_RATE_LIMITED": "Too many PDFs were uploaded in a short time. Try again in {seconds} s.",
    "FILE_STORAGE_ERROR": "The file is not available.",
-   "FILE_STORAGE_UNAVAILABLE": "File storage did not respond. Try again."
+   "FILE_STORAGE_UNAVAILABLE": "File storage did not respond. Try again.",
+   "USE_OWN_EMAIL_CHANGE": "To change your own email use your profile: it asks for your current password.",
+   "EMAIL_UNCHANGED": "The new email is the same as the current one.",
+   "EMAIL_CHANGE_UNAVAILABLE": "The email cannot be changed right now: email sending is unavailable. Try again later.",
+   "CURRENT_SESSION_REQUIRED": "Your current session could not be identified: sign in again and retry."
   },
   "segment": {
    "loading": "Loading…",
@@ -1196,7 +1210,8 @@
    "resendInvitation": "Resend invitation",
    "revokeInvitation": "Revoke invitation",
    "copyInvitationLink": "Copy link",
-   "resetLink": "Password change link"
+   "resetLink": "Password change link",
+   "edit": "Edit"
   },
   "readOnly": "Only an administrator can invite or modify users.",
   "status": {
@@ -1263,9 +1278,39 @@
    "copy": "Copy link",
    "copied": "Link copied",
    "copyFailed": "Could not copy: select the link and copy it by hand.",
-   "close": "Done"
+   "close": "Done",
+   "emailChangeTitle": "Link to confirm the new email",
+   "emailChangeIntro": "Share this link with {email}: opening it from that mailbox confirms the new email."
   },
-  "cardSubtitle": "Invite the team, change roles and recover access"
+  "cardSubtitle": "Invite the team, change roles and recover access",
+  "pendingEmail": "Pending: {email}",
+  "edit": {
+   "title": "Edit user",
+   "body": "{name} · {email}",
+   "nameTitle": "Name",
+   "firstName": "First name",
+   "lastName": "Last name",
+   "saveName": "Save name",
+   "nameSaved": "Name updated",
+   "emailTitle": "Sign-in email",
+   "newEmail": "New email",
+   "newEmailHint": "We send a confirmation link to that address; until they open it, they keep signing in with the current email.",
+   "sendConfirmation": "Send confirmation link",
+   "emailSent": "We sent the confirmation link to {email}",
+   "pending": "Email change pending to {email}",
+   "cancelPending": "Cancel change",
+   "pendingCancelled": "Email change cancelled",
+   "sessions": {
+    "title": "Sessions",
+    "hint": "Closes all of the user's open sessions: they have to sign in again.",
+    "action": "Close this user's sessions",
+    "confirmTitle": "Close sessions",
+    "confirmBody": "{name} will have to sign in again on every device.",
+    "confirm": "Close sessions",
+    "done": "{count, plural, =0 {There were no open sessions} one {1 session closed} other {# sessions closed}}"
+   },
+   "error": "The action could not be completed"
+  }
  },
  "audit": {
   "title": "Audit log",
@@ -6534,6 +6579,24 @@
    "saving": "Saving…",
    "saved": "Password updated",
    "error": "The password could not be changed"
+  },
+  "sessions": {
+   "title": "Sessions",
+   "subtitle": "Sign out of your other devices; this one stays open.",
+   "action": "Close other sessions",
+   "closing": "Closing…",
+   "done": "{count, plural, =0 {There were no other open sessions} one {1 session closed} other {# sessions closed}}",
+   "error": "The other sessions could not be closed"
+  },
+  "emailChange": {
+   "title": "Sign-in email",
+   "subtitle": "We send a link to the new address to confirm it.",
+   "newEmail": "New email",
+   "currentPassword": "Your current password",
+   "submit": "Change email",
+   "sending": "Sending…",
+   "sent": "We sent a link to {email}; until you confirm it you keep signing in with the current one.",
+   "error": "The email change could not be requested"
   }
  },
  "importBatches": {
@@ -9509,7 +9572,9 @@
    "payment_reminder_1": "Payment reminder (friendly)",
    "payment_reminder_2": "Payment reminder (firm)",
    "payment_reminder_3": "Pending payment notice (last reminder)",
-   "inbox_message": "Reply to an inquiry"
+   "inbox_message": "Reply to an inquiry",
+   "email_change_confirm": "New email confirmation",
+   "email_change_notice": "Email change notice"
   },
   "related": {
    "Receipt": "Receipt",

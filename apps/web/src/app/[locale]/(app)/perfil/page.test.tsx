@@ -26,6 +26,13 @@ describe('/perfil', () => {
     expect(screen.getByLabelText('Rol')).toHaveValue('Ventas');
   });
 
+  it('ofrece cambiar el correo y cerrar las demás sesiones, debajo de la contraseña', () => {
+    renderEs(<PerfilPage />);
+    expect(screen.getByRole('heading', { name: 'Correo de ingreso' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar correo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar las demás sesiones' })).toBeInTheDocument();
+  });
+
   it('CP-3539 — con varios roles muestra todos, traducidos y en orden de prioridad, bajo «Roles»', () => {
     session.user = { ...session.user, role: 'Liquidaciones', roles: ['Ventas', 'Lectura', 'Liquidaciones'] };
     renderEs(<PerfilPage />);

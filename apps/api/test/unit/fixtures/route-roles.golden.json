@@ -36,6 +36,7 @@
   "src/modules/auth/auth.controller.ts#AuthController.confirmPasswordReset": null,
   "src/modules/auth/auth.controller.ts#AuthController.logout": null,
   "src/modules/auth/auth.controller.ts#AuthController.me": null,
+  "src/modules/auth/auth.controller.ts#AuthController.revokeOtherSessions": null,
   "src/modules/bills-intake/bills-intake-mail.controller.ts#BillsIntakeMailController.emailIngest": null,
   "src/modules/bills-intake/bills-intake.controller.ts#BillsIntakeController.upload": [
     "Admin",
@@ -1842,6 +1843,19 @@
     "Admin"
   ],
   "src/modules/users/users.controller.ts#UsersController.passwordResetLink": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.startOwnEmailChange": null,
+  "src/modules/users/users.controller.ts#UsersController.updateProfile": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.startEmailChange": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.cancelEmailChange": [
+    "Admin"
+  ],
+  "src/modules/users/users.controller.ts#UsersController.revokeSessions": [
     "Admin"
   ],
   "src/modules/valuations/valuations.controller.ts#ValuationsController.findAll": null,

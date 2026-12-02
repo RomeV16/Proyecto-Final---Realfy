@@ -62,6 +62,8 @@ function build(opts: { role?: UserRole; emailQueued?: boolean } = {}) {
   const issued = { link: row, token: 'tok-en-claro', url: 'https://app.example.com/activar#t=tok-en-claro' };
   const access: any = {
     listOpenStaff: jest.fn().mockResolvedValue([]),
+    listPendingEmailChanges: jest.fn().mockResolvedValue(new Map()),
+    revokeEmailChanges: jest.fn().mockResolvedValue(0),
     issueStaff: jest.fn().mockResolvedValue(issued),
     rotate: jest.fn().mockResolvedValue(issued),
     revoke: jest.fn().mockResolvedValue(undefined),

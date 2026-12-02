@@ -69,7 +69,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
       ? jest.fn().mockRejectedValue(new Error('NO_CONTACT_ADDRESS'))
       : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
   };
-  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox);
+  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, { record: jest.fn() } as any);
   return { service, rows, sends, accessLinkSend, accessLink, client, baseClient, tx, outbox, email, messageOutbox };
 }
 

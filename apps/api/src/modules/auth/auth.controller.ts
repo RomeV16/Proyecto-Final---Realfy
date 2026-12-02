@@ -121,6 +121,17 @@ export class AuthController {
     await this.authService.changePassword(user.userId, body, keep);
   }
 
+  /** POST /auth/sessions/revoke-others — cierra las demás sesiones de la cuenta y conserva la actual. */
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.OK)
+  async revokeOtherSessions(@Req() req: Request) {
+    const user = req.user as { userId: string };
+    const keep =
+      (req.cookies as Record<string, string> | undefined)?.refresh_token ||
+      (typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined);
+    return this.authService.revokeOtherSessions(user.userId, keep);
+  }
+
   /**
    * Pedido de recupero por correo. Responde siempre 202, exista o no la
    * cuenta, y si no hay servicio de correo no envía nada.

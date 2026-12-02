@@ -8,6 +8,8 @@ import { roleLabels } from '@/lib/user-roles';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ChangePasswordForm } from '@/components/auth/change-password-form';
+import { ChangeEmailForm } from '@/components/auth/change-email-form';
+import { OtherSessionsCard } from '@/components/auth/other-sessions-card';
 
 interface UpdatedUser {
   id: string;
@@ -144,6 +146,8 @@ export default function PerfilPage() {
       </div>
 
       <ChangePasswordForm />
+      <ChangeEmailForm />
+      <OtherSessionsCard />
     </div>
   );
 }

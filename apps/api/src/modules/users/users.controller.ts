@@ -66,6 +66,49 @@ export class UsersController {
     return this.usersService.updateMe(body);
   }
 
+  /**
+   * POST /users/me/email-change — pide cambiar el propio correo (`{newEmail, currentPassword}`). El correo nuevo se
+   * confirma desde un enlace que va a esa dirección; hasta entonces se sigue entrando con el viejo.
+   */
+  @Throttle(CREDENTIALS_THROTTLE)
+  @Post('me/email-change')
+  @HttpCode(202)
+  async startOwnEmailChange(@Body() body: Record<string, unknown>) {
+    return this.usersService.startOwnEmailChange(body);
+  }
+
+  /** PATCH /users/:id/profile — el Admin corrige el nombre de otro usuario. La fila de auditoría la escribe el servicio. */
+  @Roles(...ADMIN_ONLY)
+  @Patch(':id/profile')
+  async updateProfile(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.usersService.updateProfile(id, body);
+  }
+
+  /** POST /users/:id/email-change — el Admin pide el cambio de correo de otro usuario (`{newEmail}`). */
+  @Roles(...ADMIN_ONLY)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/email-change')
+  @HttpCode(202)
+  async startEmailChange(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.usersService.startEmailChange(id, body);
+  }
+
+  /** POST /users/:id/email-change/revoke — cancela el cambio de correo pendiente. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @Post(':id/email-change/revoke')
+  @HttpCode(200)
+  async cancelEmailChange(@Param('id') id: string) {
+    return this.usersService.cancelEmailChange(id);
+  }
+
+  /** POST /users/:id/sessions/revoke — cierra todas las sesiones de un usuario. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @Post(':id/sessions/revoke')
+  @HttpCode(200)
+  async revokeSessions(@Param('id') id: string) {
+    return this.usersService.revokeSessions(id);
+  }
+
   /** PATCH /users/:id — cambia el rol. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('role-change')

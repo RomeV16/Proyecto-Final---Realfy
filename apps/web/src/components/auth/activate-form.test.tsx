@@ -118,4 +118,42 @@ describe('ActivateForm (/activar)', () => {
     expect(window.location.hash).toBe('');
     expect(document.querySelector('meta[name="referrer"]')).not.toBeNull();
   });
+
+  describe('cambio de correo del equipo', () => {
+    const EMAIL_CHANGE = { purpose: 'StaffEmailChange', agencyName: 'Inmobiliaria Sur', emailMasked: 'n***@example.test', needsName: false };
+
+    it('muestra la confirmación sin pedir contraseña ni nombre', async () => {
+      apiClient.mockResolvedValue(EMAIL_CHANGE);
+      renderEs(<ActivateForm token="tok" />);
+      expect(await screen.findByText('Confirmá el correo nuevo de tu cuenta en Inmobiliaria Sur.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Confirmar el correo' })).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Contraseña/)).not.toBeInTheDocument();
+    });
+
+    it('confirma con solo el token, no abre sesión y ofrece iniciar sesión', async () => {
+      apiClient.mockImplementation((path: string) =>
+        Promise.resolve(path === '/access/inspect' ? EMAIL_CHANGE : { purpose: 'StaffEmailChange', emailChanged: true }),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.click(await screen.findByRole('button', { name: 'Confirmar el correo' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('desde ahora ingresás con tu correo nuevo');
+      const complete = apiClient.mock.calls.find(([p]) => p === '/access/complete')!;
+      expect(JSON.parse(complete[1].body)).toEqual({ token: 'tok' });
+      expect(setStoredUser).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      expect(screen.getByRole('link', { name: 'Iniciar sesión' })).toHaveAttribute('href', '/auth/login');
+    });
+
+    it('si falla muestra el motivo y deja reintentar', async () => {
+      apiClient.mockImplementation((path: string) =>
+        path === '/access/inspect' ? Promise.resolve(EMAIL_CHANGE) : Promise.reject(new ApiRequestError(409, 'EMAIL_IN_USE', 'x')),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.click(await screen.findByRole('button', { name: 'Confirmar el correo' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Este correo ya tiene una cuenta');
+      expect(screen.getByRole('button', { name: 'Confirmar el correo' })).toBeEnabled();
+    });
+  });
 });
