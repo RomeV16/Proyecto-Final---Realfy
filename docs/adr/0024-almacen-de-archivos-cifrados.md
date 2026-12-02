@@ -4,11 +4,11 @@
 
 Aceptado. Entran el almacén (tabla `stored_files`, bucket privado, clave opaca), la descarga autenticada
 `GET /api/files/:id` con su registro de accesos de solo inserción, el recurso `persons.files` de la política de
-lectura y la detección de tipo por contenido. Ningún flujo del usuario guarda todavía en el almacén: los documentos
-de persona, los del contrato, las fotos de reclamos, las de propiedades (con su copia pública), el Libro IVA y las
-boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Hasta que se muden, los
-documentos de persona ya cargados se siguen leyendo como antes (con su dirección directa, para todo rol que ve la
-ficha): `persons.files` todavía no los oculta.** Las tres pasadas de la revisión de seguridad del pedido (#284)
+lectura y la detección de tipo por contenido. Los documentos de persona ya guardan en el almacén (ver «Adenda: documentos
+de persona»); los del contrato, las fotos de reclamos, las de propiedades (con su copia pública), el Libro IVA y las
+boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Los documentos de persona
+cargados antes del almacén se siguen leyendo con su dirección directa, solo para quien puede abrir los archivos,
+hasta que el procedimiento de migración los pase.** Las tres pasadas de la revisión de seguridad del pedido (#284)
 cambiaron la revisión de los PDF, la memoria y el envío de las descargas, el registro y varias restricciones; este
 texto describe el resultado.
 
@@ -284,6 +284,30 @@ llegan por correo de remitentes externos (S7)— hace falta, en el pedido que lo
 
 Hasta entonces, ningún flujo guarda PDF en el almacén.
 
+## Adenda: documentos de persona sobre el almacén
+
+Los documentos de persona (DNI, recibos, garantías) pasaron al almacén:
+
+- **Cada documento tiene tipo** (`PersonDocumentKind`) y, si se comparte, su audiencia del portal (`sharedWith`). Son clase
+  A, sin miniatura. La fila de negocio (`person_documents`) guarda el tipo, el tamaño, la fecha y `fileId`; no guarda el
+  nombre original (queda cifrado en el archivo y se entrega solo como nombre de la descarga) ni una dirección.
+- **La apertura exige la fila de negocio.** Además de la persona dueña viva, `GET /files/:id` comprueba que exista un
+  `PersonDocument` que apunte a ese archivo y a esa persona (paso 3 del plan); un archivo sin fila no se abre.
+- **Un cambio de dueño vuelve a envolver la clave.** La fusión de personas llama a `FileService.reassignOwner` dentro de su
+  transacción: desenvuelve la clave de datos con el dueño anterior, la envuelve para la conservada con la versión activa,
+  y escribe sobre y dueño juntos con comparar e intercambiar sobre el sobre leído. Si no hay clave, el sobre no abre o otro
+  proceso lo cambió, la fusión entera falla y no mueve nada. Deja una fila `Rewrap` en el registro de accesos.
+- **Compartir exige poder abrir.** Quien sube o edita documentos pero no puede abrirlos (Ventas, por defecto) no decide con
+  quién del portal se comparten.
+- **Persona eliminada.** La ficha eliminada lista sus documentos sin poder abrirlos (`canOpen` falso, descarga 404 por
+  dueño eliminado); al restaurarla vuelven a abrirse. No se sube ni se cambia nada en una persona eliminada.
+- **Transición.** Las filas anteriores (`fileId` nulo) siguen con su nombre y su `url`, esta última solo para quien puede
+  abrir los archivos; eliminar una limpia su objeto en claro; no se comparten. `url` pasó a aceptar nulo.
+- **PDF de persona.** La condición previa de esta decisión (normalizar el PDF con una herramienta como `qpdf`, probar
+  contra lectores de escritorio reales y ampliar la prueba diferencial) no se cumplió en este pedido. Ver la adenda del
+  1 de diciembre de 2026 más abajo: la subida de PDF queda encendida por defecto y `FILES_PDF_UPLOADS=off` la apaga
+  (400 `PDF_UPLOADS_DISABLED`).
+
 ## Alternativas descartadas## Alternativas descartadas
 
 - **Enlaces firmados de vida corta emitidos por la API:** el token queda en la URL (historial, registros del proxy,
@@ -334,3 +358,17 @@ Hasta entonces, ningún flujo guarda PDF en el almacén.
   subida» (normalizar, probar con lectores de escritorio y ampliar la prueba diferencial).
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK
   fuera del almacén; se achica en cada mudanza y queda vacía cuando se retiren las direcciones.
+
+## Adenda del 1 de diciembre de 2026: PDF de documentos de persona
+
+Las inmobiliarias suben los DNI escaneados como PDF; apagar la subida sería una regresión funcional. Por eso los PDF de
+documentos de persona se aceptan por defecto, **sin normalizar con `qpdf`**, y el riesgo residual se acepta (R-16, que
+alcanza ahora también a los documentos de persona además de los PDF recibidos por correo):
+
+- Se mantiene la validación estructural y de tamaño ya vigente (tope de 10 MB, páginas, bomba de descompresión, contenido
+  activo).
+- Un PDF de afuera se sirve siempre como adjunto: `Content-Disposition: attachment` aunque se pida `inline`,
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy` con `sandbox`, y sin miniatura.
+- `FILES_PDF_UPLOADS=off` apaga la subida (400 `PDF_UPLOADS_DISABLED`).
+- Pendientes: normalización con `qpdf`, pruebas con lectores de escritorio reales y prueba diferencial ampliada. Revisión
+  de la aceptación del riesgo a más tardar en marzo de 2027.

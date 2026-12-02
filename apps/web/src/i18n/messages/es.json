@@ -883,6 +883,9 @@
    "FILE_ORIGIN_FORBIDDEN": "El archivo solo se abre desde la aplicación.",
    "ACCESS_LOG_UNAVAILABLE": "No se pudo registrar el acceso: el archivo no se entrega.",
    "FILE_VOLUME_LIMIT": "Abriste demasiados documentos hoy. Probá de nuevo mañana.",
+   "PDF_UPLOADS_DISABLED": "Esta inmobiliaria no admite PDF por ahora: subí una foto del documento.",
+   "DOCUMENT_NOT_SHAREABLE": "Este documento todavía no está en el almacén cifrado: no se puede compartir.",
+   "FILE_CHANGED_CONCURRENTLY": "El archivo cambió mientras se unía: volvé a intentarlo.",
    "FILE_PURPOSE_NOT_ENABLED": "Este tipo de archivo todavía no se puede guardar.",
    "FILE_OWNER_NOT_FOUND": "No se encontró a quién pertenece el archivo.",
    "FILES_BUSY": "Hay muchos archivos descargándose: probá de nuevo en unos segundos.",
@@ -1845,7 +1848,7 @@
   "documents": {
    "title": "Documentos adjuntos",
    "upload": "Subir documento",
-   "uploadHint": "PDF, JPG, PNG, WebP o TIFF — máx. 10 MB",
+   "uploadHint": "Foto del documento en JPG, PNG o WebP, o un PDF — máx. 10 MB. Se guarda cifrada.",
    "noDocuments": "No hay documentos cargados",
    "delete": "Eliminar documento",
    "deleteConfirm": "¿Eliminar este documento?",
@@ -1854,7 +1857,26 @@
    "fileName": "Archivo",
    "fileSize": "Tamaño",
    "uploadDate": "Fecha de carga",
-   "download": "Descargar"
+   "download": "Descargar",
+   "kind": "Tipo de documento",
+   "kinds": {
+    "DniFrente": "DNI (frente)",
+    "DniDorso": "DNI (dorso)",
+    "Pasaporte": "Pasaporte",
+    "ConstanciaCuil": "Constancia de CUIL",
+    "ComprobanteIngresos": "Comprobante de ingresos",
+    "Garantia": "Garantía",
+    "ContratoFirmado": "Contrato firmado",
+    "Otro": "Otro documento"
+   },
+   "audiences": {
+    "Inquilino": "el inquilino",
+    "Propietario": "el titular"
+   },
+   "shareWith": "Compartir con {who}",
+   "sharedWith": "compartido con {who}",
+   "updateError": "No se pudo actualizar el documento",
+   "downloadError": "No se pudo descargar el documento"
   },
   "card": {
    "noEmail": "Sin correo",

@@ -1355,6 +1355,11 @@
     "Gerente",
     "Ventas"
   ],
+  "src/modules/persons/persons.controller.ts#PersonsController.updateDocument": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/persons/persons.controller.ts#PersonsController.updatePower": [
     "Admin",
     "Gerente",

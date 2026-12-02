@@ -135,3 +135,11 @@ export const maxBytesFor = (rule: PurposeRule, kind: StoredFileKind): number => 
 
 /** El mayor tope de todos: se controla antes de mirar el contenido, para no recorrer un archivo que se rechaza igual. */
 export const MAX_UPLOAD_BYTES = Math.max(MAX_IMAGE_BYTES, ...Object.values(PURPOSE_RULES).map((rule) => rule.maxPdfBytes));
+
+/**
+ * Los PDF que sube una persona (documentos de persona, S3) entran al almacén salvo que `FILES_PDF_UPLOADS=off`. La normalización
+ * con `qpdf`, la prueba con lectores de escritorio reales y la prueba diferencial ampliada que pedía el ADR-0024 siguen
+ * pendientes: mientras tanto el riesgo residual está aceptado (adenda del 1 de diciembre de 2026) porque un PDF de afuera
+ * se sirve siempre como adjunto, con `nosniff` y `sandbox`. Las imágenes no dependen de esto (se recodifican siempre).
+ */
+export const pdfUploadsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.FILES_PDF_UPLOADS !== 'off';

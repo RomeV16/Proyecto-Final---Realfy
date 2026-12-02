@@ -248,6 +248,8 @@ export {
   AssignPersonRoleSchema,
   CreatePersonBankAccountSchema,
   UpdatePersonBankAccountSchema,
+  UploadPersonDocumentSchema,
+  UpdatePersonDocumentSchema,
   canonicalCuit,
   cuitDigits,
   cuitField,
@@ -1601,7 +1603,7 @@ export {
 export { salesMachine, OPEN_SALES_STATUSES } from './state-machine/sales-state-machine';
 
 // ─── Almacén de archivos cifrados (ADR-0024) ─────────────
-export { FileClass, FileOwnerType, FilePurpose, FileVariant, FileStatus, PortalAudience } from './enums';
+export { FileClass, FileOwnerType, FilePurpose, FileVariant, FileStatus, PortalAudience, PersonDocumentKind } from './enums';
 export {
   SALES_DOC_TEMPLATE,
   SALES_DOC_CODES,

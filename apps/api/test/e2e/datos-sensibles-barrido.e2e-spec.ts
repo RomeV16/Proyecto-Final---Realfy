@@ -636,6 +636,10 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
         originalName: `${FILE_NAME_SENTINEL}.pdf`,
       });
     });
+    // La apertura exige la fila de negocio del documento, como la que crea POST /persons/:id/documents.
+    await prisma.baseClient.personDocument.create({
+      data: { tenantId, personId: p1, fileId: storedDocument.id, fileName: '', mimeType: 'application/pdf' },
+    });
     const receipts = await prisma.baseClient.receipt.findMany({ where: { tenantId }, select: { id: true } });
     const accounts = await prisma.baseClient.financialAccount.findMany({ where: { tenantId }, select: { id: true } });
     const statements = await prisma.baseClient.ownerStatement.findMany({ where: { tenantId }, select: { id: true } });

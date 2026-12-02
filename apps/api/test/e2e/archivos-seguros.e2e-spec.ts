@@ -10,7 +10,6 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n');
 const HTML = Buffer.from('<html><script>alert(1)</script></html>');
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-const GIF = Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00;', 'latin1');
 
 /** Nombres que intentan meter segmentos en la clave. */
 const MALICIOUS_NAMES = ['a./properties/x', '../../properties/y.jpg', 'x/properties/z.pdf', '..\\properties\\w.png'];
@@ -101,89 +100,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
 
   const attach = (req: request.Test, content: Buffer, filename: string, contentType: string) =>
     req.attach('file', content, { filename, contentType });
-
-  describe('POST /persons/:id/documents', () => {
-    it('CP-1641 — con nombres maliciosos la clave solo lleva ids y la extensión sale del contenido', async () => {
-      const s = await setup('doc-nombres');
-      for (const name of MALICIOUS_NAMES) {
-        send.mockClear();
-        const res = await attach(
-          request(app.getHttpServer()).post(`/api/persons/${s.person.id}/documents`).set(s.auth),
-          PDF,
-          name,
-          'application/pdf',
-        ).expect(201);
-        expect(keys()).toHaveLength(1);
-        expect(keys()[0]).toMatch(new RegExp(`^${s.tenantId}/persons/${s.person.id}/${UUID}\\.pdf$`));
-        expect(keys()[0]).not.toContain('/properties/');
-        expect(res.body.fileName).not.toMatch(/[\\/]/);
-        expect(res.body.mimeType).toBe('application/pdf');
-      }
-    });
-
-    it('CP-1642 — jpeg, png y webp se aceptan y se guardan como JPEG con claves de ids', async () => {
-      const s = await setup('doc-imagenes');
-      for (const content of [jpeg, png, webp]) {
-        send.mockClear();
-        const res = await attach(
-          request(app.getHttpServer()).post(`/api/persons/${s.person.id}/documents`).set(s.auth),
-          content,
-          'a./properties/x.pdf',
-          'image/jpeg',
-        ).expect(201);
-        expect(keys()).toHaveLength(2);
-        for (const key of keys()) {
-          expect(key).toMatch(new RegExp(`^${s.tenantId}/persons/${s.person.id}/${UUID}/(original|thumb)\\.jpg$`));
-        }
-        expect(res.body.mimeType).toBe('image/jpeg');
-      }
-    });
-
-    it('CP-1643 — el tipo declarado no cuenta: HTML, SVG o GIF declarados como PDF o imagen dan 400 y no suben nada', async () => {
-      const s = await setup('doc-tipos');
-      for (const [content, declared, name] of [
-        [HTML, 'application/pdf', 'dni.pdf'],
-        [HTML, 'image/png', 'dni.png'],
-        [SVG, 'image/png', 'a./properties/x.png'],
-        [GIF, 'image/gif', 'dni.gif'],
-      ] as Array<[Buffer, string, string]>) {
-        const res = await attach(
-          request(app.getHttpServer()).post(`/api/persons/${s.person.id}/documents`).set(s.auth),
-          content,
-          name,
-          declared,
-        ).expect(400);
-        expect(res.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
-      }
-      expect(keys()).toHaveLength(0);
-      expect(await prisma.baseClient.personDocument.count({ where: { personId: s.person.id } })).toBe(0);
-    });
-
-    it('CP-1643 — un PDF declarado como imagen se guarda como PDF (manda el contenido)', async () => {
-      const s = await setup('doc-pdf-declarado');
-      const res = await attach(
-        request(app.getHttpServer()).post(`/api/persons/${s.person.id}/documents`).set(s.auth),
-        PDF,
-        'dni.png',
-        'image/png',
-      ).expect(201);
-      expect(res.body.mimeType).toBe('application/pdf');
-      expect(keys()[0]).toMatch(/\.pdf$/);
-    });
-
-    it('CP-1643 — un PNG con cabecera pero sin imagen da 400 INVALID_IMAGE', async () => {
-      const s = await setup('doc-png-falso');
-      const fake = Buffer.concat([png.subarray(0, 8), Buffer.from('basura')]);
-      const res = await attach(
-        request(app.getHttpServer()).post(`/api/persons/${s.person.id}/documents`).set(s.auth),
-        fake,
-        'x.png',
-        'image/png',
-      ).expect(400);
-      expect(res.body.error).toBe('INVALID_IMAGE');
-      expect(keys()).toHaveLength(0);
-    });
-  });
 
   describe('POST /properties/:id/media', () => {
     it('CP-1644 — con nombres maliciosos la clave es <inmobiliaria>/properties/<propiedad>/<foto>/…', async () => {

@@ -5,6 +5,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
@@ -14,14 +15,10 @@ import { ReadPolicyService } from '../../common/read-policy/read-policy.service'
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
 import { S3Service } from '../../common/media/s3.service';
-import {
-  assertAllowedContent,
-  DOCUMENT_FILE_TYPES,
-  DOCUMENT_IMAGE_FILE_TYPES,
-  extensionFor,
-  mimeTypeFor,
-  sanitizeDisplayFileName,
-} from '../../common/media/file-signature';
+import { pdfUploadsEnabled } from '../../common/files/file-purposes';
+import { FileService } from '../../common/files/file.service';
+import { checkStaff } from '../../common/files/file-access.policy';
+import { isPdf } from '../bills-intake/pdf-text.service';
 import {
   CreatePersonSchema,
   MatchPersonSchema,
@@ -29,6 +26,8 @@ import {
   UpdatePersonSchema,
   PersonFilterSchema,
   AssignPersonRoleSchema,
+  UploadPersonDocumentSchema,
+  UpdatePersonDocumentSchema,
   PersonRole,
   canReadResource,
   personName,
@@ -119,6 +118,7 @@ export class PersonsService {
     private readonly media: MediaService,
     private readonly s3: S3Service,
     private readonly audit: AuditService,
+    private readonly files: FileService,
     @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
@@ -127,6 +127,41 @@ export class PersonsService {
     if (!this.readPolicy) return true;
     const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
     return canReadResource(policy, 'persons.document', this.tenantContext.getUserRoles());
+  }
+
+  /** Si el rol del usuario puede abrir los archivos de los documentos (`persons.files`): el rol y la política de lectura. */
+  private async canOpenFiles(): Promise<boolean> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const policy = this.readPolicy ? await this.readPolicy.getPolicy(tenantId) : null;
+    return checkStaff({ roles: this.tenantContext.getUserRoles(), policy }, { purpose: 'PersonDocument' }).allowed;
+  }
+
+  /**
+   * Los documentos de una ficha como los ve quien la pide: tipo, tamaño, fecha y con quién se comparten; nunca la
+   * clave del archivo ni una dirección del almacén. `canOpen` dice si su rol puede abrirlo (`GET /files/:id` lo decide
+   * de nuevo). Una fila anterior al almacén (`fileId` nulo) conserva su nombre y su `url` hasta que se migre (S8), y
+   * la `url` solo la ve quien puede abrir. Las de una persona eliminada no se abren.
+   */
+  private async withDocumentViews<T extends { deletedAt?: Date | null; documents?: any[] }>(person: T): Promise<T> {
+    const docs = person.documents;
+    if (!docs?.length) return person;
+    const mayOpen = await this.canOpenFiles();
+    const canOpen = !person.deletedAt && mayOpen;
+    const fileIds = docs.map((d) => d.fileId).filter((id): id is string => !!id);
+    const shared = fileIds.length
+      ? await this.prisma.client.storedFile.findMany({ where: { id: { in: fileIds } }, select: { id: true, sharedWith: true } })
+      : [];
+    const sharedById = new Map(shared.map((f) => [f.id, f.sharedWith]));
+    const documents = docs.map(({ url, fileId, fileName, ...doc }) => ({
+      ...doc,
+      fileId: fileId ?? null,
+      // El nombre original de una fila anterior al almacén lo ve solo quien lee `persons.files`; el resto ve el tipo.
+      fileName: !fileId && mayOpen ? fileName : null,
+      url: !fileId && canOpen ? url : null,
+      sharedWith: fileId ? (sharedById.get(fileId) ?? []) : [],
+      canOpen: !!fileId && canOpen,
+    }));
+    return { ...person, documents };
   }
 
   // ─── List ───────────────────────────────────────────
@@ -215,7 +250,7 @@ export class PersonsService {
     }
 
     const [marked] = await withMergedInto(this.prisma.client, await withDeletedBy(this.prisma.client, [person]));
-    return marked;
+    return this.withDocumentViews(marked);
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -383,7 +418,7 @@ export class PersonsService {
 
     this.logger.log(`Person updated: personId=${id}`);
 
-    return updated;
+    return this.withDocumentViews(updated);
   }
 
   // ─── Soft Delete ────────────────────────────────────
@@ -568,11 +603,19 @@ export class PersonsService {
 
   // ─── Documents ──────────────────────────────────────
 
+  /**
+   * Sube un documento de una persona (ADR-0024): el contenido se guarda cifrado en el almacén de archivos, sin
+   * miniatura y sin dirección pública; la fila guarda el tipo y el vínculo al archivo. El tipo sale del contenido
+   * (imagen o PDF reales, nunca el declarado) y las imágenes se recodifican. Un PDF entra salvo que
+   * `FILES_PDF_UPLOADS=off`; con eso, 400 `PDF_UPLOADS_DISABLED`.
+   * `fields` trae `kind` (obligatorio) y `sharedWith`; compartir con el portal exige poder abrir los archivos.
+   */
   async uploadDocument(
     personId: string,
     file: { buffer: Buffer; mimetype: string; originalname: string },
+    fields: unknown = {},
   ) {
-    // Check person exists
+    const input = parseOrThrow(UploadPersonDocumentSchema, fields ?? {}, 'Invalid document data');
     const person = await this.prisma.client.person.findFirst({
       where: { id: personId, ...includeDeleted() },
     });
@@ -584,62 +627,95 @@ export class PersonsService {
       });
     }
     assertNotDeleted(person, 'person');
-
-    const tenantId = this.tenantContext.getTenantId()!;
-    const docId = crypto.randomUUID();
-
-    // El tipo sale de los primeros bytes: ni el nombre ni el tipo que declara el cliente
-    // intervienen en la clave. Solo imágenes (jpeg, png, webp) y PDF.
-    const type = assertAllowedContent(file.buffer, DOCUMENT_FILE_TYPES);
-    const fileName = sanitizeDisplayFileName(file.originalname);
-
-    if (type !== 'pdf') {
-      // Las imágenes se redimensionan y se guardan como JPEG
-      const keyPrefix = `${tenantId}/persons/${personId}/${docId}`;
-      const processed = await this.media.processAndUpload(file, keyPrefix, { allowed: DOCUMENT_IMAGE_FILE_TYPES });
-
-      const doc = await this.prisma.client.personDocument.create({
-        data: {
-          id: docId,
-          personId,
-          tenantId,
-          fileName,
-          url: processed.url,
-          mimeType: mimeTypeFor('jpeg'),
-          sizeBytes: processed.sizeBytes,
-        },
+    if (input.sharedWith.length) await this.assertCanShare();
+    if (isPdf(file.buffer) && !pdfUploadsEnabled()) {
+      throw new BadRequestException({
+        error: 'PDF_UPLOADS_DISABLED',
+        message: 'Los PDF están desactivados: subí una imagen del documento.',
       });
-
-      this.logger.log(`Document uploaded (image): personId=${personId} docId=${docId}`);
-
-      return doc;
     }
 
-    // PDF: se sube el contenido tal cual, con una clave que solo lleva ids generados por el servidor
-    const key = `${tenantId}/persons/${personId}/${docId}.${extensionFor(type)}`;
-    await this.s3.upload(key, file.buffer, mimeTypeFor(type), {
-      contentDisposition: 'attachment; filename="documento.pdf"',
+    const tenantId = this.tenantContext.getTenantId()!;
+    const stored = await this.files.store({
+      purpose: 'PersonDocument',
+      ownerId: personId,
+      content: file.buffer,
+      originalName: file.originalname,
+      sharedWith: input.sharedWith,
     });
-    const url = this.s3.getObjectUrl(key);
+    try {
+      const saved = await this.prisma.client.storedFile.findFirstOrThrow({
+        where: { id: stored.id },
+        select: { mimeType: true, sizeBytes: true },
+      });
+      const doc = await this.prisma.client.personDocument.create({
+        data: {
+          personId,
+          tenantId,
+          fileId: stored.id,
+          kind: input.kind,
+          // El nombre original va cifrado en el archivo: la fila no lo guarda.
+          fileName: '',
+          mimeType: saved.mimeType,
+          sizeBytes: saved.sizeBytes,
+        },
+      });
+      this.logger.log(`Document uploaded: personId=${personId} docId=${doc.id} kind=${input.kind}`);
+      return { ...doc, fileId: stored.id, fileName: null, url: null, sharedWith: input.sharedWith, canOpen: await this.canOpenFiles() };
+    } catch (err) {
+      // El archivo quedó guardado pero la fila no: se retira para que no quede un objeto sin dueño.
+      await this.files.remove(stored.id).catch(() => this.logger.warn(`Quedó un archivo sin documento (archivo=${stored.id})`));
+      throw err;
+    }
+  }
 
-    const doc = await this.prisma.client.personDocument.create({
-      data: {
-        id: docId,
-        personId,
-        tenantId,
-        fileName,
-        url,
-        mimeType: mimeTypeFor(type),
-        sizeBytes: file.buffer.length,
-      },
+  /** Cambia el tipo o con quién se comparte un documento. Un documento anterior al almacén solo cambia de tipo. */
+  async updateDocument(personId: string, docId: string, body: unknown) {
+    const input = parseOrThrow(UpdatePersonDocumentSchema, body, 'Invalid document data');
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() } });
+    if (!person) {
+      throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+    }
+    assertNotDeleted(person, 'person');
+    const doc = await this.prisma.client.personDocument.findFirst({ where: { id: docId, personId } });
+    if (!doc) {
+      throw new NotFoundException({ error: 'DOCUMENT_NOT_FOUND', message: 'Document not found' });
+    }
+    if (input.sharedWith !== undefined) {
+      if (!doc.fileId) {
+        throw new ConflictException({
+          error: 'DOCUMENT_NOT_SHAREABLE',
+          message: 'Este documento todavía no está en el almacén cifrado: no se puede compartir.',
+        });
+      }
+      await this.assertCanShare();
+      await this.files.setSharedWith(doc.fileId, input.sharedWith);
+    }
+    if (input.kind !== undefined && input.kind !== doc.kind) {
+      await this.prisma.client.personDocument.update({ where: { id: docId }, data: { kind: input.kind } });
+    }
+    this.logger.log(`Document updated: personId=${personId} docId=${docId}`);
+    const [view] = (await this.withDocumentViews({ deletedAt: null, documents: [await this.prisma.client.personDocument.findFirstOrThrow({ where: { id: docId } })] })).documents!;
+    return view;
+  }
+
+  /** Compartir un documento con el portal lo expone a otra persona: quien no puede abrir los archivos no lo decide. */
+  private async assertCanShare(): Promise<void> {
+    if (await this.canOpenFiles()) return;
+    throw new ForbiddenException({
+      error: 'READ_FORBIDDEN',
+      params: { resource: 'persons.files' },
+      message: 'Tu rol no tiene acceso de lectura a persons.files',
+      resource: 'persons.files',
     });
-
-    this.logger.log(`Document uploaded (file): personId=${personId} docId=${docId}`);
-
-    return doc;
   }
 
   async deleteDocument(personId: string, docId: string) {
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() } });
+    if (!person) {
+      throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+    }
+    assertNotDeleted(person, 'person');
     const doc = await this.prisma.client.personDocument.findFirst({
       where: { id: docId, personId },
     });
@@ -651,6 +727,19 @@ export class PersonsService {
       });
     }
 
+    if (doc.fileId) {
+      // Primero la fila: sin ella el archivo ya no se abre; después se lo marca eliminado (el objeto queda hasta la purga).
+      // Todo en una transacción: si la marca falla, la fila vuelve y no se pierde la fila `Delete` del registro.
+      const fileId = doc.fileId;
+      await this.prisma.client.$transaction(async (tx) => {
+        await tx.personDocument.delete({ where: { id: docId } });
+        await this.files.remove(fileId, tx);
+      });
+      this.logger.log(`Document deleted: personId=${personId} docId=${docId}`);
+      return { deleted: true };
+    }
+
+    // Fila anterior al almacén: se limpia el objeto en claro como hasta ahora.
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Best-effort S3 cleanup. La clave sale de la URL guardada del documento: los subidos antes
@@ -658,7 +747,7 @@ export class PersonsService {
     // reconstruir (por ejemplo, con `./properties/x`), y ese objeto no puede quedar sin borrar.
     const docPrefix = `${tenantId}/persons/${personId}/${docId}`;
     const keys = new Set<string>();
-    const storedKey = this.s3.keyFromObjectUrl(doc.url);
+    const storedKey = doc.url ? this.s3.keyFromObjectUrl(doc.url) : null;
     const ownsKey = (key: string) =>
       (key === docPrefix || key.startsWith(`${docPrefix}.`) || key.startsWith(`${docPrefix}/`)) &&
       !key.split('/').includes('..');

@@ -137,7 +137,9 @@ export class FileAccessService {
 
     const denial = await this.staffDenial(file);
     if (denial) return log.deny(file.id, denial.reason, denial.error);
-    if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId))) return log.deny(file.id, 'NOT_OWNER', notFound());
+    if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId)) || !(await this.owners.linked(file))) {
+      return log.deny(file.id, 'NOT_OWNER', notFound());
+    }
     const target = request.variant === 'thumb' ? await this.findThumbnail(file.id) : file;
     if (!target) return log.deny(file.id, 'NOT_FOUND', notFound());
 
@@ -220,7 +222,9 @@ export class FileAccessService {
     if (file.deletedAt) return log.deny(file.id, 'DELETED', notFound());
     const denial = await this.staffDenial(file);
     if (denial?.reason === 'ROLE') return log.deny(file.id, 'ROLE', denial.error);
-    if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId))) return log.deny(file.id, 'NOT_OWNER', notFound());
+    if (!(await this.owners.exists(file.ownerType, file.ownerId, tenantId)) || !(await this.owners.linked(file))) {
+      return log.deny(file.id, 'NOT_OWNER', notFound());
+    }
     const dataClass = PURPOSE_RULES[file.purpose].dataClass;
     const canOpen = !denial;
     let originalName: string | null = null;
