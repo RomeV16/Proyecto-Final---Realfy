@@ -5886,6 +5886,7 @@
    "home": "Inicio",
    "invoices": "Facturas",
    "claims": "Reclamos",
+   "documents": "Documentos",
    "logout": "Cerrar sesión"
   },
   "auth": {
@@ -5972,6 +5973,26 @@
    "downloadPdfFor": "Descargar el PDF de {period}",
    "pendingSummary": "{count, plural, one {# factura por pagar} other {# facturas por pagar}}",
    "loadMore": "Ver más facturas"
+  },
+  "documents": {
+   "title": "Documentos",
+   "subtitle": "Los documentos que tu inmobiliaria compartió con vos.",
+   "empty": "Todavía no hay documentos compartidos",
+   "emptySubtitle": "Cuando tu inmobiliaria comparta un documento con vos, lo vas a encontrar acá.",
+   "download": "Descargar",
+   "downloadFor": "Descargar {kind}",
+   "downloadFailed": "No se pudo descargar el documento. Intentá de nuevo.",
+   "meta": "Cargado el {date} · {size}",
+   "kinds": {
+    "DniFrente": "DNI (frente)",
+    "DniDorso": "DNI (dorso)",
+    "Pasaporte": "Pasaporte",
+    "ConstanciaCuil": "Constancia de CUIL",
+    "ComprobanteIngresos": "Comprobante de ingresos",
+    "Garantia": "Garantía",
+    "ContratoFirmado": "Contrato firmado",
+    "Otro": "Otro documento"
+   }
   },
   "claims": {
    "title": "Reclamos",

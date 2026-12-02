@@ -24,6 +24,7 @@ import { FilesBusyError } from '../../common/files/semaphore';
 import { sendOpenedFile } from '../files/send-opened-file';
 import { PortalService } from './portal.service';
 import { PortalFilesService } from './portal-files.service';
+import { PortalDocumentsService } from './portal-documents.service';
 import { PortalTicketsService } from './portal-tickets.service';
 
 @Public()
@@ -33,6 +34,7 @@ export class PortalController {
     private readonly portalService: PortalService,
     private readonly portalTicketsService: PortalTicketsService,
     private readonly portalFiles: PortalFilesService,
+    private readonly portalDocuments: PortalDocumentsService,
     private readonly files: FileService,
   ) {}
 
@@ -175,7 +177,17 @@ export class PortalController {
   }
 
   /**
-   * GET /portal/files/:id — Un archivo privado del inquilino (hoy, los adjuntos de sus reclamos), descifrado. Solo
+   * GET /portal/documents — Los documentos de la propia persona que el personal compartió con su portal (inquilino o
+   * titular). Solo metadatos: el contenido se baja por `GET /portal/files/:id`.
+   */
+  @UseGuards(PortalAuthGuard)
+  @Get('documents')
+  async getDocuments() {
+    return this.portalDocuments.list();
+  }
+
+  /**
+   * GET /portal/files/:id — Un archivo privado de la persona (los adjuntos de sus reclamos o un documento de su ficha compartido con su portal), descifrado. Solo
    * si `FileAccessPolicy` lo permite; todo rechazo es el mismo 404 de un archivo que no existe.
    */
   @UseGuards(PortalAuthGuard)

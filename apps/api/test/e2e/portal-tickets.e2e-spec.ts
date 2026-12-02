@@ -1428,9 +1428,9 @@ describe('Portal Tickets (e2e)', () => {
       await staffOpen(setup.staff.accessToken, fileId).expect(200);
     });
 
-    it('CP-3931 — el portal solo abre fotos de reclamos: un documento de persona compartido, el Libro IVA y una boleta responden 404', async () => {
+    it('CP-3931 — el portal no abre propósitos del personal ni documentos de contrato: la foto de una propiedad, un documento de contrato, el Libro IVA y una boleta responden 404', async () => {
       const { setup, tokenA } = await scenario('cp3931');
-      const make = (purpose: 'PersonDocument' | 'LibroIva' | 'BillPdf', ownerType: 'Person' | 'Tenant' | 'BillDocument', ownerId: string, mimeType: string) => {
+      const make = (purpose: 'PropertyPhoto' | 'ContractDocument' | 'LibroIva' | 'BillPdf', ownerType: 'Property' | 'Contract' | 'Tenant' | 'BillDocument', ownerId: string, mimeType: string) => {
         const id = randomUUID();
         return rawPrisma()
           .storedFile.create({
@@ -1440,7 +1440,7 @@ describe('Portal Tickets (e2e)', () => {
               ownerType,
               ownerId,
               purpose,
-              dataClass: purpose === 'PersonDocument' ? 'Sensible' : 'Interno',
+              dataClass: purpose === 'ContractDocument' ? 'Sensible' : 'Interno',
               objectKey: `v1/${setup.tenantId}/${id}`,
               mimeType,
               sizeBytes: 10,
@@ -1453,7 +1453,8 @@ describe('Portal Tickets (e2e)', () => {
           .then((row) => row.id);
       };
       const ids = [
-        await make('PersonDocument', 'Person', setup.inquilino.id, 'image/jpeg'),
+        await make('PropertyPhoto', 'Property', randomUUID(), 'image/jpeg'),
+        await make('ContractDocument', 'Contract', randomUUID(), 'application/pdf'),
         await make('LibroIva', 'Tenant', setup.tenantId, 'application/pdf'),
         await make('BillPdf', 'BillDocument', randomUUID(), 'application/pdf'),
       ];
