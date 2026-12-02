@@ -1988,6 +1988,14 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/persons/persons.controller.ts#PersonsController.sendPortalPasswordReset": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.copyPortalPasswordResetLink": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/portal-auth/portal-auth.controller.ts#PortalAuthController.requestPasswordReset": null,
   "src/modules/portal/portal.controller.ts#PortalController.me": null
 }

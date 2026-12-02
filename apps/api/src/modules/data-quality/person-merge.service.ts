@@ -109,10 +109,16 @@ export class PersonMergeService {
       const accountsKept = accountDupes.map((d) => d.id);
       // Un enlace de acceso al portal que sigue abierto en una persona unida deja de servir antes de pasar las filas: la
       // conservada puede tener el suyo y solo hay uno abierto por persona y propósito.
-      await tx.accessLink.updateMany({
-        where: { personId: { in: mergeIds }, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      const openLinkWhere = { personId: { in: mergeIds }, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null };
+      const openLinks: { id: string }[] = await tx.accessLink.findMany({ where: openLinkWhere, select: { id: true } });
+      await tx.accessLink.updateMany({ where: openLinkWhere, data: { revokedAt: new Date() } });
+      // Lo que seguía en cola de esos enlaces se cancela también, y con él desaparece el enlace de la bandeja.
+      if (openLinks.length) {
+        await tx.messageOutbox.updateMany({
+          where: { relatedType: 'AccessLink', relatedId: { in: openLinks.map((l) => l.id) }, status: { in: ['Pending', 'Blocked'] } },
+          data: { status: 'Cancelled', statusReason: 'INVITATION_REVOKED', nextAttemptAt: null, vars: {} },
+        });
+      }
       for (const o of outcomes) {
         await this.apply(tx, o, keepId, mergeIds, discardedRows, o.rule.delegate === 'personBankAccount' ? accountsKept : []);
       }
@@ -488,11 +494,13 @@ export class PersonMergeService {
       const kept = await tx.portalCredential.findFirst({ where: { id: o.credentialTransfer.keepCredentialId } });
       // El estado anterior del acceso de la conservada queda en la auditoría (sin la contraseña).
       discardedRows.push({ entity: 'portalCredential', rows: [{ ...kept, passwordHash: undefined }] });
+      // El correo de acceso viaja con la contraseña: primero se libera en la unida (es único en toda la base) y después lo
+      // toma la conservada, que deja el suyo. Así la persona entra con el correo de siempre.
+      await tx.portalCredential.update({ where: { id: from.id }, data: { isActive: false, loginEmail: null } });
       await tx.portalCredential.update({
         where: { id: o.credentialTransfer.keepCredentialId },
-        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null },
+        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null, loginEmail: from.loginEmail },
       });
-      await tx.portalCredential.update({ where: { id: from.id }, data: { isActive: false } });
     }
     if (o.revive) {
       const from = await tx.providerProfile.findFirst({ where: { id: o.revive.fromId } });

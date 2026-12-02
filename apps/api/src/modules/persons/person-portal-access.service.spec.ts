@@ -116,6 +116,36 @@ describe('PersonPortalAccessService', () => {
     });
   });
 
+  describe('contraseña nueva de un acceso activo', () => {
+    const active = { id: 'c', loginEmail: 'vera@ejemplo.test' };
+
+    it('CP-4473 — manda el enlace al correo de acceso con el presupuesto de las invitaciones y lo audita sin el enlace', async () => {
+      const { service, access, audit } = build({ credential: active, emailQueued: true });
+      const sent = await service.sendPasswordReset('p1');
+      expect(access.issuePortal).toHaveBeenCalledWith(
+        { tenantId: 't1', actorId: 'u1', personId: 'p1', email: 'vera@ejemplo.test', purpose: 'PortalPasswordReset' },
+        { forSend: true },
+      );
+      expect(sent.link).toBeUndefined();
+      expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { operation: 'portal-access-password-reset-send', personId: 'p1' } });
+      expect(JSON.stringify(audit.record.mock.calls)).not.toContain('tok');
+    });
+
+    it('CP-4473 — «Copiar enlace» de contraseña nueva rota sin mandar y devuelve el enlace una vez', async () => {
+      const { service, access, audit } = build({ credential: active });
+      const copy = await service.copyPasswordResetLink('p1');
+      expect(access.issuePortal).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'PortalPasswordReset' }));
+      expect(access.send).not.toHaveBeenCalled();
+      expect(copy).toMatchObject({ emailQueued: false, link: 'https://app.test/activar#t=tok' });
+      expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { operation: 'portal-access-password-reset-link-copy' } });
+    });
+
+    it('CP-4473 — sin un acceso activo con correo, o con la persona eliminada, no se emite nada', async () => {
+      await expect(build().service.sendPasswordReset('p1')).rejects.toMatchObject({ response: { error: 'PORTAL_NOT_ACTIVE' } });
+      await expect(build({ person: { id: 'p1', email: 'a@b.test', deletedAt: new Date() }, credential: active }).service.copyPasswordResetLink('p1')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+    });
+  });
+
   describe('disable y enable', () => {
     it('CP-4466 — desactivar cierra las sesiones, revoca los enlaces abiertos y lo audita; repetirlo no cambia nada', async () => {
       const on = build({ credential: { id: 'c1', isActive: true } });

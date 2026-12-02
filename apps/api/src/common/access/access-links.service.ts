@@ -38,6 +38,7 @@ import {
 } from '../auth/one-time-token';
 import { latestConsent } from '../messaging/consent-policy';
 import type { MessageVars } from '../messaging/message-templates';
+import { AuditService } from '../audit/audit.service';
 import { PortalAccessService } from './portal-access.service';
 import { revokePortalSessions } from '../../modules/portal-auth/portal-sessions';
 
@@ -58,6 +59,13 @@ export const DEFAULT_GLOBAL_DAILY_CAP = 300;
 /** Tope diario de una inmobiliaria creada hace menos de `NEW_AGENCY_DAYS` días (`ACCESS_LINK_NEW_AGENCY_DAILY_CAP`). */
 export const DEFAULT_NEW_AGENCY_DAILY_CAP = 10;
 const NEW_AGENCY_DAYS = 7;
+
+/** Pedidos públicos de contraseña nueva del portal: tope por inmobiliaria y global en 24 horas (`ACCESS_LINK_RESET_TENANT_DAILY_CAP`, `ACCESS_LINK_RESET_GLOBAL_DAILY_CAP`). No cuentan para los de las invitaciones. */
+export const DEFAULT_RESET_TENANT_DAILY_CAP = 30;
+export const DEFAULT_RESET_GLOBAL_DAILY_CAP = 200;
+
+/** Tipo de un envío anotado en `access_link_sends`: de él dependen los topes que lo cuentan. */
+export type SendKind = 'invite' | 'reset';
 
 const GLOBAL_SEND_LOCK = 'realfy:access-link-send:global';
 
@@ -91,6 +99,7 @@ export interface AccessLinkRow {
   usedAt: Date | null;
   revokedAt: Date | null;
   sendCount: number;
+  lastSentAt?: Date | null;
 }
 
 /** Un enlace de acceso recién emitido o rotado: la fila y el token en claro (que no se guarda). */
@@ -140,6 +149,7 @@ export class AccessLinksService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly portalAccess: PortalAccessService,
+    private readonly audit: AuditService,
   ) {}
 
   /** El enlace público que se comparte: el token va después de `#t=`, que no llega a ningún servidor ni al `Referer`. */
@@ -172,8 +182,14 @@ export class AccessLinksService {
    * un mismo enlace, los de la inmobiliaria en 24 horas (menos para una creada hace poco: el registro es público) y
    * los de todas las inmobiliarias juntas. El correo de este canal sale aunque el modo de mensajes esté apagado, así
    * que esto es lo que impide usarlo para mandar correo a cualquiera. Con `link`, también suma su `sendCount`.
+   * `kind: 'reset'` (el pedido público de contraseña nueva del portal) tiene topes propios, por inmobiliaria y globales,
+   * y no gasta los de las invitaciones: un pedido anónimo no puede dejar sin cupo a la inmobiliaria.
    */
-  async assertCanSend(tenantId: string, link?: { id: string; sendCount: number } | null): Promise<void> {
+  async assertCanSend(
+    tenantId: string,
+    link?: { id: string; sendCount: number } | null,
+    kind: SendKind = 'invite',
+  ): Promise<void> {
     await this.prisma.baseClient.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${GLOBAL_SEND_LOCK}))::text AS locked`);
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:access-link-send:${tenantId}`}))::text AS locked`);
@@ -186,18 +202,24 @@ export class AccessLinksService {
       const since = new Date(Date.now() - DAY_MS);
       const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { createdAt: true } });
       const isNew = !!tenant && Date.now() - tenant.createdAt.getTime() < NEW_AGENCY_DAYS * DAY_MS;
-      const tenantLimit = isNew
-        ? Math.min(this.dailyLimit(), this.intEnv('ACCESS_LINK_NEW_AGENCY_DAILY_CAP', DEFAULT_NEW_AGENCY_DAILY_CAP))
-        : this.dailyLimit();
-      const ofTenant = await tx.accessLinkSend.count({ where: { tenantId, createdAt: { gte: since } } });
+      const isReset = kind === 'reset';
+      const tenantLimit = isReset
+        ? this.intEnv('ACCESS_LINK_RESET_TENANT_DAILY_CAP', DEFAULT_RESET_TENANT_DAILY_CAP)
+        : isNew
+          ? Math.min(this.dailyLimit(), this.intEnv('ACCESS_LINK_NEW_AGENCY_DAILY_CAP', DEFAULT_NEW_AGENCY_DAILY_CAP))
+          : this.dailyLimit();
+      const ofTenant = await tx.accessLinkSend.count({ where: { tenantId, kind, createdAt: { gte: since } } });
       if (ofTenant >= tenantLimit) {
         throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
       }
-      const overall = await tx.accessLinkSend.count({ where: { createdAt: { gte: since } } });
-      if (overall >= this.intEnv('ACCESS_LINK_GLOBAL_DAILY_CAP', DEFAULT_GLOBAL_DAILY_CAP)) {
+      const overall = await tx.accessLinkSend.count({ where: { kind, createdAt: { gte: since } } });
+      const globalLimit = isReset
+        ? this.intEnv('ACCESS_LINK_RESET_GLOBAL_DAILY_CAP', DEFAULT_RESET_GLOBAL_DAILY_CAP)
+        : this.intEnv('ACCESS_LINK_GLOBAL_DAILY_CAP', DEFAULT_GLOBAL_DAILY_CAP);
+      if (overall >= globalLimit) {
         throw tooMany('ACCESS_GLOBAL_SEND_LIMIT', 'The service reached its daily limit of invitation emails: try again tomorrow or copy the link');
       }
-      await tx.accessLinkSend.create({ data: { tenantId, accessLinkId: link?.id ?? null } });
+      await tx.accessLinkSend.create({ data: { tenantId, accessLinkId: link?.id ?? null, kind } });
       if (link) {
         await tx.accessLink.update({ where: { id: link.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
       }
@@ -318,9 +340,9 @@ export class AccessLinksService {
   }
 
   /** Cancela lo que sigue en cola de este enlace y borra el enlace de la bandeja (`vars`). */
-  private async cancelPendingMessages(accessLinkId: string, reason: string): Promise<void> {
+  private async cancelPendingMessages(accessLinkId: string, reason: string, db: any = this.prisma.baseClient): Promise<void> {
     // El id del enlace es único: no depende de la inmobiliaria del pedido (la activación es pública y no tiene ninguna).
-    await this.prisma.baseClient.messageOutbox.updateMany({
+    await db.messageOutbox.updateMany({
       where: {
         relatedType: TRANSACTIONAL_RELATED_TYPE,
         relatedId: accessLinkId,
@@ -607,14 +629,25 @@ export class AccessLinksService {
    * Emite la invitación (o el restablecimiento) del portal de una persona. Una sola abierta por persona y propósito: si
    * ya hay una, se reutiliza rotando el token (la anterior deja de servir, también el correo que no salió) y renovando
    * el plazo, en vez de duplicarla. `actorId` es `null` cuando lo pide la propia persona (restablecimiento público).
+   * Un restablecimiento vencido no se reutiliza: se revoca y se emite uno nuevo, con el contador de envíos en cero, así
+   * el tope por enlace nunca deja a la persona sin salida. `sendKind: 'reset'` anota el envío en el presupuesto del
+   * pedido público.
    */
   async issuePortal(
     input: { tenantId: string; actorId: string | null; personId: string; email: string; purpose: PortalPurpose },
-    options: { forSend?: boolean } = {},
+    options: { forSend?: boolean; sendKind?: SendKind } = {},
   ): Promise<IssuedAccessLink> {
     const email = normalizeLoginEmail(input.email);
-    const open = await this.findOpenForPerson(input.personId, input.purpose);
-    if (options.forSend) await this.assertCanSend(input.tenantId, open);
+    let open = await this.findOpenForPerson(input.personId, input.purpose);
+    if (open && input.purpose === AccessLinkPurpose.PortalPasswordReset && open.expiresAt.getTime() <= Date.now()) {
+      await this.prisma.client.accessLink.updateMany({
+        where: { id: open.id, usedAt: null, revokedAt: null },
+        data: { revokedAt: new Date(), revokedById: input.actorId },
+      });
+      await this.cancelPendingMessages(open.id, 'LINK_EXPIRED');
+      open = null;
+    }
+    if (options.forSend) await this.assertCanSend(input.tenantId, open, options.sendKind ?? 'invite');
     const { token, tokenHash } = generateOneTimeToken();
     const expiresAt = expiryFromNow(ttlFor(input.purpose));
     try {
@@ -649,7 +682,8 @@ export class AccessLinksService {
    * Revoca de un golpe los enlaces del portal abiertos de una persona (se la dio de baja, se desactivó su acceso o se
    * unió con otra): dejan de servir y lo que seguía en cola se cancela. Devuelve cuántos.
    */
-  async revokeOpenForPerson(personId: string, actorId: string | null, db: any = this.prisma.client): Promise<number> {
+  async revokeOpenForPerson(personId: string, actorId: string | null, tx?: any): Promise<number> {
+    const db = tx ?? this.prisma.client;
     const open = await db.accessLink.findMany({
       where: { personId, purpose: { in: [...PORTAL_PURPOSES] }, usedAt: null, revokedAt: null },
       select: { id: true },
@@ -660,7 +694,7 @@ export class AccessLinksService {
       where: { id: { in: ids }, usedAt: null, revokedAt: null },
       data: { revokedAt: new Date(), revokedById: actorId },
     });
-    for (const id of ids) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
+    for (const id of ids) await this.cancelPendingMessages(id, 'INVITATION_REVOKED', tx ?? this.prisma.baseClient);
     this.logger.log(`Portal access links revoked for a person: personId=${personId} count=${count}`);
     return count as number;
   }
@@ -872,10 +906,24 @@ export class AccessLinksService {
           }
         }
         // La contraseña nueva es la única que vale: cierra las sesiones anteriores y deja sin efecto los demás enlaces.
-        await revokePortalSessions(tx, { personId });
+        const revokedSessions = await revokePortalSessions(tx, { personId });
         await tx.accessLink.updateMany({
           where: { personId, purpose: { in: [...PORTAL_PURPOSES] }, usedAt: null, revokedAt: null, id: { not: link.id } },
           data: { revokedAt: now },
+        });
+        // Queda en la bitácora (sin el token ni la contraseña): quien activa no tiene usuario del personal.
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'PortalCredential',
+          entityId: existing?.id ?? personId,
+          tenantId: link.tenantId,
+          userId: null,
+          metadata: {
+            operation: isReset ? 'portal-password-reset-complete' : 'portal-access-complete',
+            personId,
+            accessLinkId: link.id,
+            revokedSessions,
+          },
         });
       });
     } catch (err) {

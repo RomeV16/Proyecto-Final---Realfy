@@ -305,6 +305,22 @@ export class PersonsController {
     return this.portalAccess.copyLink(id);
   }
 
+  /** POST /persons/:id/portal-access/password-reset — Manda al correo de acceso el enlace para cambiar la contraseña (acceso activo). Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/password-reset')
+  async sendPortalPasswordReset(@Param('id') id: string) {
+    return this.portalAccess.sendPasswordReset(id);
+  }
+
+  /** POST /persons/:id/portal-access/password-reset/link — Copia el enlace para cambiar la contraseña, sin mandar correo. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/password-reset/link')
+  async copyPortalPasswordResetLink(@Param('id') id: string) {
+    return this.portalAccess.copyPasswordResetLink(id);
+  }
+
   /**
    * POST /persons/:id/portal-access/disable — Desactiva el acceso de la persona al portal y revoca sus sesiones y sus
    * enlaces abiertos (nada se borra). `/deactivate` es el nombre anterior. Admin y Gerente.

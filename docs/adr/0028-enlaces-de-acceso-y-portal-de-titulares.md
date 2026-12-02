@@ -103,9 +103,15 @@ migración conviene correr el ensayo sobre la copia (`scripts/migration-rehearsa
   secciones según `GET /portal/me`.
 - Con `MESSAGING_MODE=off` la invitación y la contraseña nueva del portal salen igual; recibos, estados de cuenta y
   recordatorios siguen retenidos. Un e2e lo comprueba y otra prueba fija la lista exacta de plantillas transaccionales.
-- Un pedido público de contraseña nueva consume los topes de envío de la inmobiliaria: quien conozca correos con acceso
-  puede agotar el tope diario. Lo acota el límite de 5 pedidos por minuto y por dirección, y el administrador puede copiar el
-  enlace a mano. Un tope propio para los pedidos públicos queda como mejora.
+- El pedido público de contraseña nueva tiene su propio presupuesto de envíos (`access_link_sends.kind = 'reset'`: 30 por
+  inmobiliaria y 200 globales por día, configurables) y no gasta el de las invitaciones: un anónimo no puede dejar a la
+  inmobiliaria sin cupo para invitar. Un restablecimiento vencido se reemplaza por uno nuevo (el tope de 5 envíos por enlace
+  no bloquea a la persona para siempre) y, con uno vigente enviado hace menos de 5 minutos, el pedido no rota ni manda, para
+  que nadie invalide el enlace que la persona acaba de recibir. Para un acceso activo, el administrador puede enviar o
+  copiar el enlace para cambiar la contraseña desde el panel (con el presupuesto de las invitaciones y auditado).
+- El pedido público contesta 202 sin esperar el trabajo (buscar la credencial, emitir, encolar), que corre aparte: el tiempo de
+  respuesta no distingue un correo con acceso de uno sin él. Residual: bajo mucha carga ese trabajo compite por la misma base,
+  pero no se mide en la respuesta. El pedido y la activación de un enlace quedan en la bitácora, sin el token.
 - La sesión del portal sigue en `localStorage` hasta el pedido de cookies `HttpOnly`; el enlace de activación abre la sesión con
   el mismo par de tokens que el ingreso.
 - Prisma no describe los índices parciales ni el `CHECK` de los enlaces del portal: los controla la verificación 79 del

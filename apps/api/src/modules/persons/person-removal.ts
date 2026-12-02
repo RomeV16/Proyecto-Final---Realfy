@@ -69,9 +69,10 @@ export async function cascadePersonRemoval(
     });
   }
 
-  const credential = await tx.portalCredential.findFirst({ where: { personId, isActive: true } });
+  // También la credencial ya desactivada: el correo de acceso se libera siempre (una persona eliminada no ocupa el correo
+  // de otra; al volver, se la invita de nuevo).
+  const credential = await tx.portalCredential.findFirst({ where: { personId } });
   if (credential) {
-    // El correo de acceso se libera: una persona eliminada no ocupa el correo de otra (al volver, se la invita de nuevo).
     await tx.portalCredential.update({ where: { id: credential.id }, data: { isActive: false, loginEmail: null } });
     // Sin el hash de la clave.
     const { passwordHash: _hash, ...safe } = credential;
@@ -80,7 +81,7 @@ export async function cascadePersonRemoval(
       entity: 'PortalCredential',
       entityId: credential.id,
       before: auditJson(safe),
-      after: auditJson({ ...safe, isActive: false }),
+      after: auditJson({ ...safe, isActive: false, loginEmail: null }),
       metadata,
     });
   }

@@ -10,9 +10,9 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
   const rows: any[] = [];
   const sends: any[] = [];
   const accessLinkSend = {
-    count: jest.fn(async ({ where }: any) => sends.filter((x) => (!where.tenantId || x.tenantId === where.tenantId) && x.createdAt >= where.createdAt.gte).length),
+    count: jest.fn(async ({ where }: any) => sends.filter((x) => (!where.tenantId || x.tenantId === where.tenantId) && (!where.kind || x.kind === where.kind) && x.createdAt >= where.createdAt.gte).length),
     create: jest.fn(async ({ data }: any) => {
-      sends.push({ ...data, createdAt: new Date() });
+      sends.push({ kind: 'invite', ...data, createdAt: new Date() });
     }),
   };
   const accessLink = {
@@ -217,7 +217,7 @@ describe('AccessLinksService', () => {
 
     it('CP-4126 — la inmobiliaria con su tope diario de correos no invita ni reenvía (429 ACCESS_DAILY_SEND_LIMIT); el tope se configura', async () => {
       const { service, accessLink, accessLinkSend, sends } = build();
-      for (let i = 0; i < DEFAULT_DAILY_SENDS_PER_TENANT - 1; i++) sends.push({ tenantId: 't1', createdAt: new Date() });
+      for (let i = 0; i < DEFAULT_DAILY_SENDS_PER_TENANT - 1; i++) sends.push({ tenantId: 't1', kind: 'invite', createdAt: new Date() });
       await service.issueStaff(staff, { forSend: true });
       await expect(service.issueStaff({ ...staff, email: 'otra@ejemplo.com' }, { forSend: true })).rejects.toMatchObject({
         status: 429,
@@ -228,14 +228,19 @@ describe('AccessLinksService', () => {
       expect(where.createdAt.gte.getTime()).toBeGreaterThan(Date.now() - 25 * 3600_000);
       // Los envíos de otra inmobiliaria o de hace más de 24 horas no cuentan para esta.
       const small = build({ env: { ACCESS_LINK_DAILY_SEND_LIMIT: '3' } });
-      small.sends.push({ tenantId: 't1', createdAt: new Date() }, { tenantId: 't1', createdAt: new Date() }, { tenantId: 't2', createdAt: new Date() }, { tenantId: 't1', createdAt: new Date(Date.now() - 25 * 3600_000) });
+      small.sends.push(
+        { tenantId: 't1', kind: 'invite', createdAt: new Date() },
+        { tenantId: 't1', kind: 'invite', createdAt: new Date() },
+        { tenantId: 't2', kind: 'invite', createdAt: new Date() },
+        { tenantId: 't1', kind: 'invite', createdAt: new Date(Date.now() - 25 * 3600_000) },
+      );
       await expect(small.service.assertCanSend('t1')).resolves.toBeUndefined();
       await expect(small.service.assertCanSend('t1')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
     });
 
     it('CP-4141 — tope global: todas las inmobiliarias juntas no pasan ACCESS_LINK_GLOBAL_DAILY_CAP (300 por defecto) en 24 horas (429 ACCESS_GLOBAL_SEND_LIMIT)', async () => {
       const { service, sends } = build();
-      for (let i = 0; i < 299; i++) sends.push({ tenantId: `t${i}`, createdAt: new Date() });
+      for (let i = 0; i < 299; i++) sends.push({ tenantId: `t${i}`, kind: 'invite', createdAt: new Date() });
       await expect(service.assertCanSend('t-vieja')).resolves.toBeUndefined();
       await expect(service.assertCanSend('t-otra')).rejects.toMatchObject({ status: 429, response: { error: 'ACCESS_GLOBAL_SEND_LIMIT' } });
       const small = build({ env: { ACCESS_LINK_GLOBAL_DAILY_CAP: '2' } });
@@ -243,6 +248,23 @@ describe('AccessLinksService', () => {
       await small.service.assertCanSend('b');
       await expect(small.service.assertCanSend('c')).rejects.toMatchObject({ response: { error: 'ACCESS_GLOBAL_SEND_LIMIT' } });
       expect(small.sends).toHaveLength(2);
+    });
+
+    it('CP-4472 — los pedidos públicos de contraseña nueva tienen topes propios (30 por inmobiliaria, 200 globales) y no gastan los de las invitaciones', async () => {
+      const { service, sends } = build();
+      for (let i = 0; i < 30; i++) await service.assertCanSend('t1', null, 'reset');
+      await expect(service.assertCanSend('t1', null, 'reset')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
+      // Con el presupuesto de restablecimientos agotado, la inmobiliaria sigue invitando.
+      await expect(service.assertCanSend('t1')).resolves.toBeUndefined();
+      expect(sends.filter((x) => x.kind === 'reset')).toHaveLength(30);
+      const small = build({ env: { ACCESS_LINK_RESET_GLOBAL_DAILY_CAP: '2' } });
+      await small.service.assertCanSend('a', null, 'reset');
+      await small.service.assertCanSend('b', null, 'reset');
+      await expect(small.service.assertCanSend('c', null, 'reset')).rejects.toMatchObject({ response: { error: 'ACCESS_GLOBAL_SEND_LIMIT' } });
+      await expect(small.service.assertCanSend('c')).resolves.toBeUndefined();
+      const tenantCap = build({ env: { ACCESS_LINK_RESET_TENANT_DAILY_CAP: '1' } });
+      await tenantCap.service.assertCanSend('t1', null, 'reset');
+      await expect(tenantCap.service.assertCanSend('t1', null, 'reset')).rejects.toMatchObject({ response: { error: 'ACCESS_DAILY_SEND_LIMIT' } });
     });
 
     it('CP-4142 — una inmobiliaria creada hace menos de 7 días tiene 10 por día (ACCESS_LINK_NEW_AGENCY_DAILY_CAP) y una más vieja 50', async () => {

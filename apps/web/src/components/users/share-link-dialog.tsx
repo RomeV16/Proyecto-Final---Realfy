@@ -17,7 +17,7 @@ export interface SharedLinkData {
 }
 
 export interface SharedLink {
-  kind: 'invitation' | 'reset' | 'copy' | 'emailChange';
+  kind: 'invitation' | 'reset' | 'copy' | 'resetCopy' | 'emailChange';
   data: SharedLinkData;
 }
 
@@ -44,7 +44,11 @@ export function ShareLinkDialog({ shared, onClose }: { shared: SharedLink | null
     <Dialog open={shared !== null} onClose={onClose} describedBy="share-link-note">
       <DialogHeader>
         <h2 className="text-base font-semibold text-[var(--color-text)]">
-          {shared?.kind === 'reset' ? t('resetTitle') : shared?.kind === 'emailChange' ? t('emailChangeTitle') : t('invitationTitle')}
+          {shared?.kind === 'reset' || shared?.kind === 'resetCopy'
+            ? t('resetTitle')
+            : shared?.kind === 'emailChange'
+              ? t('emailChangeTitle')
+              : t('invitationTitle')}
         </h2>
       </DialogHeader>
       <DialogBody className="space-y-4">
@@ -57,7 +61,7 @@ export function ShareLinkDialog({ shared, onClose }: { shared: SharedLink | null
               )}
             </FormField>
             <div id="share-link-note" className="space-y-1 text-sm text-[var(--color-muted)]">
-              <p>{shared.kind === 'copy' ? t('linkChanged') : shared.data.emailQueued ? t('emailQueued') : t('noEmail')}</p>
+              <p>{shared.kind === 'copy' || shared.kind === 'resetCopy' ? t('linkChanged') : shared.data.emailQueued ? t('emailQueued') : t('noEmail')}</p>
               <p>{t('singleUse', { date: formatDateTime(shared.data.expiresAt, undefined, locale) })}</p>
             </div>
           </>

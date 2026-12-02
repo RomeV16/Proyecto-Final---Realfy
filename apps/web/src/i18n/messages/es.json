@@ -924,6 +924,7 @@
    "ADMIN_PASSWORD_REQUIRED": "Para cambiarle el correo a otro Admin tenés que escribir tu contraseña actual, y tiene que ser correcta.",
    "EMAIL_CHANGE_USER_LIMIT": "Ya pediste cambiar tu correo 3 veces en las últimas 24 horas. Probá de nuevo mañana.",
    "CURRENT_SESSION_REQUIRED": "No se pudo identificar tu sesión actual: volvé a iniciar sesión e intentá de nuevo.",
+   "PORTAL_NOT_ACTIVE": "La persona no tiene un acceso activo al portal: invitala en lugar de restablecer la contraseña.",
    "PORTAL_ALREADY_ACTIVE": "La persona ya tiene acceso al portal: si no recuerda la contraseña, que pida una nueva desde el ingreso.",
    "PORTAL_EMAIL_IN_USE": "Este correo ya da acceso al portal a {name}. Cada acceso necesita un correo propio.",
    "PORTAL_NOT_APPLICABLE": "La persona no es inquilina ni titular de nada vigente: todavía no tiene nada para ver en un portal.",
@@ -1830,6 +1831,9 @@
    "revokeTitle": "Revocar la invitación",
    "revokeBody": "El enlace deja de servir y el correo que todavía no salió se cancela. Se puede volver a invitar.",
    "enable": "Reactivar acceso",
+   "sendReset": "Enviar enlace para cambiar la contraseña",
+   "copyResetLink": "Copiar enlace de contraseña nueva",
+   "resetSentTo": "Enlace para cambiar la contraseña enviado a {email}.",
    "sentTo": "Invitación enviada a {email}.",
    "noLoginEmail": "Tiene acceso, pero sin correo con el que ingresar (el correo estaba repetido): invitala de nuevo."
   },

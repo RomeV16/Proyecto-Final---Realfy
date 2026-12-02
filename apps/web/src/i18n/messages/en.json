@@ -924,6 +924,7 @@
    "ADMIN_PASSWORD_REQUIRED": "To change another Admin's email you must enter your own current password, and it must be correct.",
    "EMAIL_CHANGE_USER_LIMIT": "You already asked to change your email 3 times in the last 24 hours. Try again tomorrow.",
    "CURRENT_SESSION_REQUIRED": "Your current session could not be identified: sign in again and retry.",
+   "PORTAL_NOT_ACTIVE": "The person has no active portal access: invite them instead of resetting the password.",
    "PORTAL_ALREADY_ACTIVE": "The person already has portal access: if they do not remember the password, they can ask for a new one from the sign-in page.",
    "PORTAL_EMAIL_IN_USE": "This email already gives portal access to {name}. Each access needs its own email.",
    "PORTAL_NOT_APPLICABLE": "The person is neither a tenant nor an owner of anything current: they have nothing to see in a portal yet.",
@@ -1830,6 +1831,9 @@
    "revokeTitle": "Revoke the invitation",
    "revokeBody": "The link stops working and the email that has not gone out yet is cancelled. They can be invited again.",
    "enable": "Reactivate access",
+   "sendReset": "Send link to change the password",
+   "copyResetLink": "Copy new-password link",
+   "resetSentTo": "Link to change the password sent to {email}.",
    "sentTo": "Invitation sent to {email}.",
    "noLoginEmail": "Has access, but no email to sign in with (the email was repeated): invite them again."
   },

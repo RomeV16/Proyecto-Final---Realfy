@@ -555,12 +555,15 @@ model AccessLinkSend {
   id           String   @id @default(uuid())
   tenantId     String
   accessLinkId String?
+  /// 'invite' (invitaciones y restablecimientos pedidos por el personal) o 'reset' (pedido público de contraseña nueva del portal): cada uno tiene sus topes.
+  kind         String   @default("invite")
   createdAt    DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
   @@index([tenantId, createdAt])
+  @@index([tenantId, kind, createdAt])
   @@map("access_link_sends")
 }
 

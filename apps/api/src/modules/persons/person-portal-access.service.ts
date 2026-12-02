@@ -262,6 +262,48 @@ export class PersonPortalAccessService {
     return this.shareable(personId, issued, false, true);
   }
 
+  /** La credencial activa con correo de ingreso de la persona: lo que hace falta para restablecer su contraseña. */
+  private async assertResettable(personId: string): Promise<{ email: string; tenantId: string }> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const person = await this.loadPerson(personId);
+    assertNotDeleted(person, 'person');
+    const credential = await this.prisma.client.portalCredential.findFirst({
+      where: { personId, isActive: true, loginEmail: { not: null } },
+      select: { loginEmail: true },
+    });
+    if (!credential?.loginEmail) {
+      throw new ConflictException({
+        error: 'PORTAL_NOT_ACTIVE',
+        message: 'The person has no active portal access: invite them instead',
+      });
+    }
+    return { email: credential.loginEmail, tenantId };
+  }
+
+  /**
+   * «Enviar enlace para cambiar la contraseña» de un acceso activo: emite un restablecimiento (1 hora, un solo uso) y lo
+   * manda al correo de acceso. Cuenta contra el presupuesto de las invitaciones y queda auditado, sin el enlace. El enlace
+   * vuelve en la respuesta solo si el correo no puede salir.
+   */
+  async sendPasswordReset(personId: string): Promise<PortalInvitationLink> {
+    const userId = this.tenantContext.getUserId()!;
+    const { email, tenantId } = await this.assertResettable(personId);
+    const issued = await this.access.issuePortal({ tenantId, actorId: userId, personId, email, purpose: RESET }, { forSend: true });
+    const emailQueued = await this.access.send(issued, userId);
+    await this.record(issued.link.id, 'portal-access-password-reset-send', personId, { emailQueued });
+    this.logger.log(`Portal password reset sent by staff: personId=${personId} accessLinkId=${issued.link.id} queued=${emailQueued}`);
+    return this.shareable(personId, issued, emailQueued);
+  }
+
+  /** «Copiar enlace» de contraseña nueva: rota el restablecimiento sin mandar correo y devuelve el enlace una sola vez. Auditado. */
+  async copyPasswordResetLink(personId: string): Promise<PortalInvitationLink> {
+    const userId = this.tenantContext.getUserId()!;
+    const { email, tenantId } = await this.assertResettable(personId);
+    const issued = await this.access.issuePortal({ tenantId, actorId: userId, personId, email, purpose: RESET });
+    await this.record(issued.link.id, 'portal-access-password-reset-link-copy', personId);
+    return this.shareable(personId, issued, false, true);
+  }
+
   /**
    * Desactiva el acceso (nada se borra): la persona no puede volver a ingresar, sus sesiones se cierran y los enlaces
    * abiertos dejan de servir. Es lo que pide la unión de dos personas que tienen las dos su acceso. Repetirlo no cambia nada.

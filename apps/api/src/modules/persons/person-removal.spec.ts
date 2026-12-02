@@ -52,10 +52,10 @@ describe('softDeletePerson: lo que cae con la persona', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('CP-2845 (DEF-525) — la credencial activa del portal queda inactiva y se revocan las sesiones', async () => {
+  it('CP-2845 (DEF-525) — la credencial del portal queda inactiva (también la ya desactivada) y sin correo de acceso, y se revocan las sesiones', async () => {
     const tx = build({ credential: { id: 'cr-1', personId: 'p-1', isActive: true } });
     const result = await run(tx);
-    expect(tx.portalCredential.findFirst).toHaveBeenCalledWith({ where: { personId: 'p-1', isActive: true } });
+    expect(tx.portalCredential.findFirst).toHaveBeenCalledWith({ where: { personId: 'p-1' } });
     expect(tx.portalCredential.update).toHaveBeenCalledWith({ where: { id: 'cr-1' }, data: { isActive: false, loginEmail: null } });
     // R5: revocar en bloque también vence (y vence las ya rotadas), así la gracia del refresco no las acepta.
     expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({

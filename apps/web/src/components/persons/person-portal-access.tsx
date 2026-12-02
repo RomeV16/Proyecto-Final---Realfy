@@ -42,7 +42,11 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
   if (!canManage) return null;
 
   /** Una acción del personal: corre, recarga el estado y, si hace falta, muestra el enlace una sola vez. */
-  async function run(action: () => Promise<PortalInvitationLink | void>, kind: SharedLink['kind'] = 'invitation') {
+  async function run(
+    action: () => Promise<PortalInvitationLink | void>,
+    kind: SharedLink['kind'] = 'invitation',
+    sentKey: 'sentTo' | 'resetSentTo' = 'sentTo',
+  ) {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -51,7 +55,7 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
       if (result && result.link) {
         setShared({ kind, data: { email: result.email, link: result.link, expiresAt: result.expiresAt, emailQueued: result.emailQueued } });
       } else if (result) {
-        toast.success(t('sentTo', { email: result.email }));
+        toast.success(t(sentKey, { email: result.email }));
       }
       await load();
     } catch (err) {
@@ -143,6 +147,16 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
                 <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('link'), 'copy')}>
                   {t('copyLink')}
                 </button>
+              )}
+              {access.isActive && !!access.loginEmail && access.blocker !== 'DELETED' && (
+                <>
+                  <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('password-reset'), 'reset', 'resetSentTo')}>
+                    {t('sendReset')}
+                  </button>
+                  <button type="button" className={buttonClass} disabled={busy} onClick={() => void run(() => post('password-reset/link'), 'resetCopy')}>
+                    {t('copyResetLink')}
+                  </button>
+                </>
               )}
               {invitation && (
                 <button type="button" className={dangerClass} disabled={busy} onClick={() => void revoke()}>

@@ -13,11 +13,12 @@ import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
 import { MAX_SENDS_PER_LINK } from '../../src/common/access/access-links.service';
+import { PortalPasswordResetService } from '../../src/modules/portal-auth/portal-password-reset.service';
 import { hashToken } from '../../src/common/auth/one-time-token';
 
 const PASSWORD = 'Password123!';
 const NEW_PASSWORD = 'OtraClave456!';
-const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST', 'ACCESS_LINK_DAILY_SEND_LIMIT', 'ACCESS_LINK_GLOBAL_DAILY_CAP', 'ACCESS_LINK_NEW_AGENCY_DAILY_CAP'] as const;
+const MESSAGING_ENV = ['MESSAGING_MODE', 'MESSAGING_ALLOWLIST', 'ACCESS_LINK_DAILY_SEND_LIMIT', 'ACCESS_LINK_GLOBAL_DAILY_CAP', 'ACCESS_LINK_NEW_AGENCY_DAILY_CAP', 'ACCESS_LINK_RESET_TENANT_DAILY_CAP', 'ACCESS_LINK_RESET_GLOBAL_DAILY_CAP'] as const;
 
 /**
  * Invitación al portal por correo (A2): `PortalCredential` con `loginEmail`, enlaces `PortalInvitation` y
@@ -30,6 +31,17 @@ describe('Acceso al portal por correo (e2e)', () => {
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const db = () => prisma.baseClient as any;
+  const pendingResets: Promise<void>[] = [];
+
+  /** `POST /portal/auth/password-reset/request`: 202 y, después, espera a que termine el trabajo en segundo plano. */
+  async function requestReset(email: string) {
+    const res = await http().post('/api/portal/auth/password-reset/request').send({ email }).expect(202);
+    await Promise.all(pendingResets.splice(0));
+    return res;
+  }
+  /** Deja atrás el enfriamiento del restablecimiento abierto de la persona (para pedir otro enseguida). */
+  const cooldownOver = (personId: string) =>
+    db().accessLink.updateMany({ where: { personId, purpose: 'PortalPasswordReset', usedAt: null, revokedAt: null }, data: { lastSentAt: new Date(Date.now() - 10 * 60_000) } });
 
   beforeAll(async () => {
     for (const k of MESSAGING_ENV) saved[k] = process.env[k];
@@ -50,6 +62,14 @@ describe('Acceso al portal por correo (e2e)', () => {
   beforeEach(async () => {
     for (const k of MESSAGING_ENV) delete process.env[k];
     await cleanDatabase(prisma);
+    // El pedido público contesta 202 y trabaja aparte: se guardan esas tareas para esperarlas antes de mirar la base.
+    const resets = app.get(PortalPasswordResetService);
+    const real = resets.process.bind(resets);
+    jest.spyOn(resets, 'process').mockImplementation((e: string) => {
+      const task = real(e);
+      pendingResets.push(task);
+      return task;
+    });
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -428,7 +448,7 @@ describe('Acceso al portal por correo (e2e)', () => {
       process.env.MESSAGING_MODE = 'off';
       const p = await person(a.token, 'vera@reset.test');
       const { session } = await onboard(a.token, p);
-      await http().post('/api/portal/auth/password-reset/request').send({ email: 'Vera@Reset.test' }).expect(202);
+      await requestReset('Vera@Reset.test');
       const link = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset' } });
       expect(link.expiresAt.getTime()).toBeLessThan(Date.now() + 61 * 60_000);
       expect((await view(a.token, p).expect(200)).body.resetPending).toBe(true);
@@ -447,7 +467,7 @@ describe('Acceso al portal por correo (e2e)', () => {
       expect((await activate(token, NEW_PASSWORD).expect(400)).body.error).toBe('ACCESS_LINK_USED');
 
       // Con el acceso desactivado, un restablecimiento pendiente no lo reactiva.
-      await http().post('/api/portal/auth/password-reset/request').send({ email: 'vera@reset.test' }).expect(202);
+      await requestReset('vera@reset.test');
       const open = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset', usedAt: null } });
       await http().post(`/api/persons/${p}/portal-access/disable`).set(auth(a.token)).expect(201);
       expect((await db().accessLink.findUniqueOrThrow({ where: { id: open.id } })).revokedAt).not.toBeNull();
@@ -534,7 +554,7 @@ describe('Acceso al portal por correo (e2e)', () => {
 
       const bodies: unknown[] = [];
       for (const email of ['existe@enum.test', 'inactiva@enum.test', 'eliminada@enum.test', 'nadie@enum.test']) {
-        const res = await http().post('/api/portal/auth/password-reset/request').send({ email }).expect(202);
+        const res = await requestReset(email);
         bodies.push(res.body);
       }
       expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
@@ -542,7 +562,7 @@ describe('Acceso al portal por correo (e2e)', () => {
       expect(await db().accessLink.count({ where: { purpose: 'PortalPasswordReset' } })).toBe(0);
       jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
       for (const email of ['existe@enum.test', 'inactiva@enum.test', 'eliminada@enum.test', 'nadie@enum.test']) {
-        await http().post('/api/portal/auth/password-reset/request').send({ email }).expect(202);
+        await requestReset(email);
       }
       const links = await db().accessLink.findMany({ where: { purpose: 'PortalPasswordReset' } });
       expect(links.map((l: any) => l.email)).toEqual(['existe@enum.test']);
@@ -630,18 +650,174 @@ describe('Acceso al portal por correo (e2e)', () => {
       expect(await db().accessLinkSend.count()).toBe(4);
     });
 
-    it('CP-4468 — el restablecimiento público también cuenta en los topes y, alcanzados, responde 202 igual sin mandar nada', async () => {
+    it('CP-4468 — el pedido público de contraseña nueva respeta el tope por enlace: dentro de la hora, tras el enfriamiento, el sexto envío no sale y responde 202 igual', async () => {
       process.env.MESSAGING_MODE = 'off';
       jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
       const a = await agency('tope-reset');
       const p = await person(a.token, 'vera@tope-reset.test');
       await onboard(a.token, p);
       for (let i = 0; i < MAX_SENDS_PER_LINK + 2; i++) {
-        await http().post('/api/portal/auth/password-reset/request').send({ email: 'vera@tope-reset.test' }).expect(202);
+        await requestReset('vera@tope-reset.test');
+        await cooldownOver(p);
       }
-      const link = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset' } });
+      const link = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset', revokedAt: null } });
       expect(link.sendCount).toBe(MAX_SENDS_PER_LINK);
       expect(await db().messageOutbox.count({ where: { templateKey: 'portal_password_reset', status: { not: 'Cancelled' } } })).toBe(1);
+      expect(await db().accessLinkSend.count({ where: { kind: 'reset' } })).toBe(MAX_SENDS_PER_LINK);
+    });
+
+    it('CP-4472 — una avalancha de pedidos anónimos agota el presupuesto de restablecimientos pero no frena las invitaciones de la inmobiliaria', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      process.env.ACCESS_LINK_DAILY_SEND_LIMIT = '6';
+      process.env.ACCESS_LINK_RESET_TENANT_DAILY_CAP = '2';
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      const a = await agency('avalancha');
+      const ids: string[] = [];
+      for (const n of ['uno', 'dos', 'tres']) {
+        const p = await person(a.token, `${n}@avalancha.test`, n);
+        await onboard(a.token, p);
+        ids.push(p);
+      }
+      // Tres personas piden contraseña nueva: el presupuesto de restablecimientos (2) no alcanza para la tercera.
+      for (const [i, n] of ['uno', 'dos', 'tres'].entries()) {
+        await requestReset(`${n}@avalancha.test`);
+        expect(await db().accessLink.count({ where: { personId: ids[i], purpose: 'PortalPasswordReset' } })).toBe(i < 2 ? 1 : 0);
+      }
+      expect(await db().accessLinkSend.count({ where: { tenantId: a.tenantId, kind: 'reset' } })).toBe(2);
+      // Las invitaciones usadas (3, de `onboard`) no se tocaron y todavía hay cupo para invitar.
+      expect(await db().accessLinkSend.count({ where: { tenantId: a.tenantId, kind: 'invite' } })).toBe(3);
+      const nueva = await person(a.token, 'nueva@avalancha.test', 'nueva');
+      await makePortalEligible(app, nueva);
+      await invite(a.token, nueva).expect(201);
+    });
+
+    it('CP-4473 — un restablecimiento vencido se reemplaza por uno nuevo (el tope por enlace no bloquea para siempre) y la persona vuelve a recibir el correo', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      const a = await agency('vencido');
+      const p = await person(a.token, 'vera@vencido.test');
+      await onboard(a.token, p);
+      await requestReset('vera@vencido.test');
+      const first = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset' } });
+      await db().accessLink.update({
+        where: { id: first.id },
+        data: { sendCount: MAX_SENDS_PER_LINK, expiresAt: new Date(Date.now() - 60_000), lastSentAt: new Date(Date.now() - 2 * 3_600_000) },
+      });
+      await requestReset('vera@vencido.test');
+      const links = await db().accessLink.findMany({ where: { personId: p, purpose: 'PortalPasswordReset' }, orderBy: { createdAt: 'asc' } });
+      expect(links).toHaveLength(2);
+      expect(links[0]).toMatchObject({ id: first.id });
+      expect(links[0].revokedAt).not.toBeNull();
+      expect(links[1]).toMatchObject({ revokedAt: null, sendCount: 1 });
+      expect(links[1].expiresAt.getTime()).toBeGreaterThan(Date.now());
+      expect(await db().messageOutbox.count({ where: { templateKey: 'portal_password_reset', relatedId: links[1].id } })).toBe(1);
+    });
+
+    it('CP-4474 — con un restablecimiento vigente enviado hace menos de 5 minutos, otro pedido no rota el enlace ni manda otro correo', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      const a = await agency('enfria');
+      const p = await person(a.token, 'vera@enfria.test');
+      await onboard(a.token, p);
+      await requestReset('vera@enfria.test');
+      const before = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset' } });
+      for (let i = 0; i < 3; i++) await requestReset('vera@enfria.test');
+      const after = await db().accessLink.findFirstOrThrow({ where: { personId: p, purpose: 'PortalPasswordReset' } });
+      expect(after).toMatchObject({ id: before.id, tokenHash: before.tokenHash, sendCount: 1 });
+      expect(await db().accessLinkSend.count({ where: { kind: 'reset' } })).toBe(1);
+      // Pasado el enfriamiento, vuelve a salir y rota.
+      await cooldownOver(p);
+      await requestReset('vera@enfria.test');
+      expect((await db().accessLink.findUniqueOrThrow({ where: { id: before.id } })).tokenHash).not.toBe(before.tokenHash);
+    });
+
+    it('CP-4475 — el pedido público y la activación del enlace quedan en la bitácora, sin el token ni el correo en claro', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      const email = (app.get<MessageProvider[]>(MESSAGE_PROVIDERS) as any[]).find((x) => x.channel === 'Email');
+      email.reset();
+      const a = await agency('bitacora');
+      const p = await person(a.token, 'vera@bitacora.test');
+      await onboard(a.token, p);
+      await requestReset('vera@bitacora.test');
+      await http().post('/api/outbox/_run-now').set(auth(a.token)).expect(200);
+      const token = decodeURIComponent(email.sent.find((m: any) => m.templateKey === 'portal_password_reset').vars.link.split('#t=')[1]);
+      await activate(token, NEW_PASSWORD).expect(200);
+      const rows = await db().auditLog.findMany({ where: { tenantId: a.tenantId, entity: 'PortalCredential' } });
+      const ops = rows.map((r: any) => r.changes?.operation);
+      expect(ops).toEqual(expect.arrayContaining(['portal-access-complete', 'portal-password-reset-request', 'portal-password-reset-complete']));
+      for (const r of rows) expect(r.userId).toBeNull();
+      const dump = JSON.stringify(rows);
+      expect(dump).not.toContain(token);
+      expect(dump).not.toContain('vera@bitacora.test');
+    });
+
+    it('CP-4476 — el administrador envía o copia el enlace de contraseña nueva de un acceso activo (en lugar del 409): queda auditado y usa el cupo de las invitaciones', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      jest.spyOn(app.get(CommonEmailService), 'isConfigured').mockReturnValue(true);
+      const email = (app.get<MessageProvider[]>(MESSAGE_PROVIDERS) as any[]).find((x) => x.channel === 'Email');
+      email.reset();
+      const a = await agency('admin-reset');
+      const p = await person(a.token, 'vera@admin-reset.test');
+      await onboard(a.token, p);
+      await http().post(`/api/persons/${p}/portal-access/password-reset`).set(auth(a.token)).expect(201);
+      expect(await db().accessLinkSend.count({ where: { tenantId: a.tenantId, kind: 'reset' } })).toBe(0);
+      await http().post('/api/outbox/_run-now').set(auth(a.token)).expect(200);
+      const mail = email.sent.find((m: any) => m.templateKey === 'portal_password_reset');
+      expect(mail.to).toBe('vera@admin-reset.test');
+      expect((await view(a.token, p).expect(200)).body.resetPending).toBe(true);
+
+      const copy = await http().post(`/api/persons/${p}/portal-access/password-reset/link`).set(auth(a.token)).expect(201);
+      expect(copy.body.link).toContain('/activar#t=');
+      await activate(copy.body.token, NEW_PASSWORD).expect(200);
+      await portalLoginRes('vera@admin-reset.test', NEW_PASSWORD).expect(200);
+      const ops = (await db().auditLog.findMany({ where: { tenantId: a.tenantId, entity: 'AccessLink' } })).map((r: any) => r.changes?.operation);
+      expect(ops).toEqual(expect.arrayContaining(['portal-access-password-reset-send', 'portal-access-password-reset-link-copy']));
+
+      // Sin acceso activo no hay qué restablecer.
+      const q = await person(a.token, 'ana@admin-reset.test', 'Ana');
+      await makePortalEligible(app, q);
+      expect((await http().post(`/api/persons/${q}/portal-access/password-reset`).set(auth(a.token)).expect(409)).body.error).toBe('PORTAL_NOT_ACTIVE');
+      await http().post(`/api/persons/${p}/portal-access/disable`).set(auth(a.token)).expect(201);
+      await http().post(`/api/persons/${p}/portal-access/password-reset/link`).set(auth(a.token)).expect(409);
+    });
+  });
+
+  // ─── Correo de acceso al desactivar, eliminar y unir ──
+
+  describe('el correo de acceso viaja o se libera con la credencial', () => {
+    it('CP-4477 — desactivar y después eliminar a la persona libera el correo: otra persona con ese correo se invita y activa sin reiniciar la API', async () => {
+      const a = await agency('libera');
+      const p = await person(a.token, 'vera@libera.test');
+      await onboard(a.token, p);
+      await http().post(`/api/persons/${p}/portal-access/disable`).set(auth(a.token)).expect(201);
+      expect((await db().portalCredential.findUniqueOrThrow({ where: { personId: p } })).loginEmail).toBe('vera@libera.test');
+      await http().delete(`/api/persons/${p}`).set(auth(a.token)).expect(200);
+      expect(await db().portalCredential.findUniqueOrThrow({ where: { personId: p } })).toMatchObject({ isActive: false, loginEmail: null });
+
+      const q = await person(a.token, 'vera@libera.test', 'Otra');
+      await makePortalEligible(app, q);
+      const inv = await invite(a.token, q).expect(201);
+      const link = inv.body.token ?? (await http().post(`/api/persons/${q}/portal-access/link`).set(auth(a.token)).expect(201)).body.token;
+      await activate(link).expect(200);
+      await portalLoginRes('vera@libera.test', PASSWORD).expect(200);
+    });
+
+    it('CP-4478 — unir con transferencia de acceso: la persona conservada (acceso desactivado) entra con el correo de la unida y con su contraseña; la unida libera el correo', async () => {
+      const a = await agency('une');
+      const keep = await person(a.token, 'conservada@une.test', 'Conservada');
+      await onboard(a.token, keep);
+      await http().post(`/api/persons/${keep}/portal-access/disable`).set(auth(a.token)).expect(201);
+      const merged = await person(a.token, 'unida@une.test', 'Unida');
+      await onboard(a.token, merged);
+
+      await http().post('/api/data-quality/persons/merge').set(auth(a.token)).send({ keepId: keep, mergeIds: [merged] }).expect(201);
+      const kept = await db().portalCredential.findUniqueOrThrow({ where: { personId: keep } });
+      expect(kept).toMatchObject({ isActive: true, loginEmail: 'unida@une.test' });
+      expect(await db().portalCredential.findUniqueOrThrow({ where: { personId: merged } })).toMatchObject({ isActive: false, loginEmail: null });
+      await portalLoginRes('unida@une.test', PASSWORD).expect(200);
+      // El correo anterior de la conservada ya no abre la cuenta.
+      await portalLoginRes('conservada@une.test', PASSWORD).expect(401);
     });
   });
 

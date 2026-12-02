@@ -51,8 +51,9 @@ function build(opts: { mailConfigured?: boolean; optedOut?: boolean; open?: any;
     accessFor: jest.fn().mockResolvedValue({ inquilino: false, titular: true }),
     portalName: jest.fn().mockReturnValue('portal de titulares'),
   };
-  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess);
-  return { service, accessLink, client, baseClient, tx, outbox, portalAccess, contactConsent };
+  const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
+  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, audit);
+  return { service, accessLink, client, baseClient, tx, outbox, portalAccess, contactConsent, audit };
 }
 
 const input = { tenantId: 't1', actorId: 'me', personId: 'per-1', email: ' Vera@Ejemplo.COM ', purpose: 'PortalInvitation' as const };
@@ -83,6 +84,18 @@ describe('AccessLinksService — portal', () => {
       expect(accessLink.update.mock.calls[0][0].data.tokenHash).toBe(hashToken(issued.token));
       expect(accessLink.update.mock.calls[0][0].data.tokenHash).not.toBe('viejo');
       expect(baseClient.messageOutbox.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'Cancelled', statusReason: 'LINK_ROTATED', vars: {} }) }));
+    });
+
+    it('CP-4472 — un restablecimiento vencido se revoca y se emite uno nuevo con el contador en cero (el tope por enlace no bloquea para siempre)', async () => {
+      const open = { id: 'al-r', tenantId: 't1', purpose: 'PortalPasswordReset', personId: 'per-1', tokenHash: 'viejo', sendCount: 5, expiresAt: new Date('2020-01-01') };
+      const { service, accessLink, tx, baseClient } = build({ open });
+      accessLink.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      await service.issuePortal({ ...input, actorId: null, purpose: 'PortalPasswordReset' }, { forSend: true, sendKind: 'reset' });
+      expect(accessLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'al-r' }), data: expect.objectContaining({ revokedAt: expect.any(Date) }) }));
+      expect(baseClient.messageOutbox.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ statusReason: 'LINK_EXPIRED' }) }));
+      expect(accessLink.create.mock.calls[0][0].data).toMatchObject({ sendCount: 1 });
+      expect(accessLink.update).not.toHaveBeenCalled();
+      expect(tx.accessLinkSend.create).toHaveBeenCalledWith({ data: { tenantId: 't1', accessLinkId: null, kind: 'reset' } });
     });
 
     it('CP-4452 — dos pedidos a la vez para la misma persona: la violación del índice único parcial responde 409', async () => {
@@ -170,7 +183,7 @@ describe('AccessLinksService — portal', () => {
     });
 
     it('CP-4455 — la invitación crea la credencial con el correo de acceso del enlace, cierra las sesiones y deja sin efecto los demás enlaces', async () => {
-      const { service, tx } = build({ link: link() });
+      const { service, tx, audit } = build({ link: link() });
       expect(await service.complete(body)).toEqual({ kind: 'portal', personId: 'per-1', tenantId: 't1' });
       expect(tx.accessLink.updateMany).toHaveBeenNthCalledWith(1, {
         where: { id: 'al-1', tokenHash: hashToken('tok'), usedAt: null, revokedAt: null, expiresAt: { gt: expect.any(Date) } },
@@ -181,6 +194,12 @@ describe('AccessLinksService — portal', () => {
       });
       expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({ where: { personId: 'per-1', isRevoked: false }, data: { isRevoked: true, expiresAt: expect.any(Date) } });
       expect(tx.accessLink.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: expect.objectContaining({ personId: 'per-1', id: { not: 'al-1' } }) }));
+      // La activación queda en la bitácora, sin el token ni la contraseña.
+      expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+        entity: 'PortalCredential', tenantId: 't1', userId: null,
+        metadata: expect.objectContaining({ operation: 'portal-access-complete', personId: 'per-1', accessLinkId: 'al-1' }),
+      }));
+      expect(JSON.stringify(audit.record.mock.calls)).not.toContain('hash-nuevo');
     });
 
     it('CP-4455 — con una credencial previa (inactiva) la reactiva con la contraseña nueva y el correo del enlace', async () => {

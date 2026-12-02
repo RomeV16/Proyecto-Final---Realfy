@@ -158,6 +158,33 @@ describe('PersonPortalAccess (DEF-538)', () => {
     expect(dialog.textContent).toContain('Este enlace reemplaza al anterior');
   });
 
+  it('CP-4476 — con acceso activo ofrece enviar o copiar el enlace para cambiar la contraseña; no se ofrece sin acceso activo', async () => {
+    const ACTIVE = { ...VIEW, hasAccess: true, isActive: true, loginEmail: 'vera@ejemplo.test', blocker: 'ALREADY_ACTIVE' };
+    apiClient
+      .mockResolvedValueOnce(ACTIVE)
+      .mockResolvedValueOnce({ id: 'al-2', personId: 'p-1', email: 'vera@ejemplo.test', expiresAt: '2026-12-02T12:00:00.000Z', emailQueued: true })
+      .mockResolvedValueOnce(ACTIVE)
+      .mockResolvedValueOnce({ id: 'al-3', personId: 'p-1', email: 'vera@ejemplo.test', expiresAt: '2026-12-02T12:00:00.000Z', emailQueued: false, link: 'https://app.test/activar#t=nuevo' })
+      .mockResolvedValueOnce(ACTIVE);
+    const user = userEvent.setup();
+    const { unmount } = setup();
+    await user.click(await screen.findByRole('button', { name: 'Enviar enlace para cambiar la contraseña' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/persons/p-1/portal-access/password-reset', { method: 'POST' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Copiar enlace de contraseña nueva' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(apiClient).toHaveBeenCalledWith('/persons/p-1/portal-access/password-reset/link', { method: 'POST' });
+    expect(dialog.textContent).toContain('Enlace para cambiar la contraseña');
+    expect(dialog.textContent).toContain('Este enlace reemplaza al anterior');
+    unmount();
+
+    apiClient.mockReset();
+    apiClient.mockResolvedValueOnce({ ...VIEW, hasAccess: true, isActive: false, loginEmail: 'vera@ejemplo.test' });
+    setup();
+    await screen.findByRole('button', { name: 'Reactivar acceso' });
+    expect(screen.queryByRole('button', { name: 'Enviar enlace para cambiar la contraseña' })).toBeNull();
+  });
+
   it('CP-4459 — «Revocar invitación» pide confirmación y llama a su ruta', async () => {
     apiClient
       .mockResolvedValueOnce({ ...VIEW, invitation: invitation('sent') })
