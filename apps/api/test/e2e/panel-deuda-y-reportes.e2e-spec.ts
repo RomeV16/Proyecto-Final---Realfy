@@ -60,6 +60,9 @@ describe('Panel, deuda y reportes: la salida no cambia (e2e)', () => {
   let tokenA: string;
   let tokenB: string;
   const actual: Record<string, unknown> = {};
+  // El escenario fija el ambiente de facturación (simulado): sin certificado ni simulador los reportes no filtran por
+  // ambiente y los comprobantes de homologación entrarían en lo facturado.
+  const previousArcaMock = process.env['ARCA_MOCK'];
 
   const get = async (token: string, url: string) => {
     const res = await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${token}`).expect(200);
@@ -67,6 +70,7 @@ describe('Panel, deuda y reportes: la salida no cambia (e2e)', () => {
   };
 
   beforeAll(async () => {
+    process.env['ARCA_MOCK'] = '1';
     ({ app } = await setupTestApp());
     await cleanDatabase();
     jest.useFakeTimers({ now: PANEL_NOW, doNotFake: [...DATE_ONLY] });
@@ -83,6 +87,8 @@ describe('Panel, deuda y reportes: la salida no cambia (e2e)', () => {
 
   afterAll(async () => {
     jest.useRealTimers();
+    if (previousArcaMock === undefined) delete process.env['ARCA_MOCK'];
+    else process.env['ARCA_MOCK'] = previousArcaMock;
     await cleanDatabase();
     await teardownTestApp();
   });
