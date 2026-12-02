@@ -3471,7 +3471,7 @@ Banda CP-4410 a CP-4429 (usados CP-4410 a CP-4420). Origen: etapa H2 del plan de
 
 ## Fotos de propiedades privadas y cifradas, con copia pública solo de las publicadas (DEF-776, DEF-777)
 
-Banda CP-4380 a CP-4409 (usados todos). Origen: plan de seguridad de documentos, S6 (ADR-0024, adenda de las fotos de propiedades). Migración `20261201233035_fotos_de_propiedades_cifradas`, verificada por el ensayo (comprobación 78). CP-1635 y CP-1644 cambian con el almacén: los formatos admitidos son JPEG, PNG y WebP y la clave del objeto es `v1/<inmobiliaria>/<archivo>`.
+Banda CP-4380 a CP-4409 (usados todos). Origen: plan de seguridad de documentos, S6 (ADR-0024, adenda de las fotos de propiedades). Migración `20261202012200_fotos_de_propiedades_cifradas`, verificada por el ensayo (comprobación 78). CP-1635 y CP-1644 cambian con el almacén: los formatos admitidos son JPEG, PNG y WebP y la clave del objeto es `v1/<inmobiliaria>/<archivo>`.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|

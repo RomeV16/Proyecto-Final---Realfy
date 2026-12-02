@@ -1,4 +1,4 @@
--- migracion: 20261201233035_fotos_de_propiedades_cifradas
+-- migracion: 20261202012200_fotos_de_propiedades_cifradas
 -- La migración solo agrega columnas opcionales y restricciones a `property_media` y `stored_files`: las fotos que ya
 -- había (con su dirección directa y sin archivo) quedan como estaban y siguen siendo válidas. Cada restricción nueva se
 -- prueba por su comportamiento: una fila que la viola tiene que fallar con esa restricción y una válida tiene que

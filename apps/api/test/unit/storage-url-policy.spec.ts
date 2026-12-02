@@ -57,7 +57,6 @@ const PENDING_SDK_FILES: Record<string, string> = {
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
 const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
-  'modules/persons/persons.controller.ts': 'S3: documentos de persona',
   'modules/tickets/tickets.controller.ts': 'S5: fotos de reclamos',
   'modules/portal/portal.controller.ts': 'S5: fotos de reclamos desde el portal',
   'modules/bills-intake/bills-intake.controller.ts': 'S7: boletas',
