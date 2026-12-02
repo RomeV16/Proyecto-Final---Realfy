@@ -42,12 +42,13 @@ export const MERGE_MODELS: Record<string, string> = {
   ticketQuote: 'TicketQuote',
   portalRefreshToken: 'PortalRefreshToken',
   portalInvitation: 'PortalInvitation',
+  accessLink: 'AccessLink',
   personRoleAssignment: 'PersonRoleAssignment',
   contractPerson: 'ContractPerson',
   ownerRendicion: 'OwnerRendicion',
   tenantScore: 'TenantScore',
   providerProfile: 'ProviderProfile',
-  inquilinoCredential: 'InquilinoCredential',
+  portalCredential: 'PortalCredential',
   messageOutbox: 'MessageOutbox',
   contactConsent: 'ContactConsent',
   inboundMessage: 'InboundMessage',
@@ -82,6 +83,9 @@ export const MERGE_RULES: MergeRule[] = [
   { kind: 'repoint', delegate: 'ticketComment', field: 'personId' },
   { kind: 'repoint', delegate: 'portalRefreshToken', field: 'personId' },
   { kind: 'repoint', delegate: 'portalInvitation', field: 'personId' },
+  // Enlaces de acceso del portal (invitación, restablecimiento): el historial pasa a la conservada. Los abiertos de la unida
+  // se revocan antes (solo hay uno abierto por persona y propósito).
+  { kind: 'repoint', delegate: 'accessLink', field: 'personId' },
   // Honorarios: quien paga y la persona que cobra la comisión pasan a la conservada.
   { kind: 'repoint', delegate: 'fee', field: 'payerPersonId' },
   { kind: 'repoint', delegate: 'staffCommission', field: 'personId' },
@@ -114,7 +118,7 @@ export const MERGE_RULES: MergeRule[] = [
   { kind: 'conflict', delegate: 'lessorInvoiceJob', field: 'personId', scope: ['sourceType', 'sourceId', 'kind'] },
   { kind: 'conflict', delegate: 'tenantScore', field: 'personId', scope: [] },
   { kind: 'conflict', delegate: 'providerProfile', field: 'personId', scope: [] },
-  { kind: 'conflict', delegate: 'inquilinoCredential', field: 'personId', scope: [] },
+  { kind: 'conflict', delegate: 'portalCredential', field: 'personId', scope: [] },
 ];
 
 /** Campos de la persona que se completan desde la unida si la conservada los tiene vacíos. */

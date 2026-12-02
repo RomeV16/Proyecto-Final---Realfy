@@ -44,7 +44,7 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
       });
     }
 
-    const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
+    const credential = await this.prisma.baseClient.portalCredential.findFirst({
       where: {
         personId: payload.sub,
         tenantId: payload.tenantId,

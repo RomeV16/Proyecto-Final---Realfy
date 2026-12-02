@@ -129,6 +129,12 @@ export const AcceptInvitationFormSchema = withConfirmation(
   'password',
 );
 
+/** Activar el acceso al portal (invitación o contraseña nueva): solo la contraseña, repetida. */
+export const ActivatePortalFormSchema = withConfirmation(
+  z.object({ password: newPassword, confirmPassword: z.string() }),
+  'password',
+);
+
 export const ChangePasswordFormSchema = withConfirmation(
   ChangePasswordSchema.extend({ confirmPassword: z.string() }),
   'newPassword',
@@ -209,6 +215,8 @@ export interface AccessInspection {
   emailMasked: string;
   /** `true` si la activación pide nombre y apellido (la invitación al equipo). */
   needsName: boolean;
+  /** Portales a los que entra la persona (invitación del portal); el correo dice «portal de inquilinos», «de titulares» o «de clientes». */
+  portals?: { inquilino: boolean; titular: boolean };
 }
 
 /**

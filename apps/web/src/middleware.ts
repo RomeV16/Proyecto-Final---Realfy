@@ -15,6 +15,7 @@ const publicPaths = [
   '/auth/password-reset',
   '/portal/auth/login',
   '/portal/auth/set-password',
+  '/portal/auth/forgot-password',
   '/docs',
   '/producto',
   '/casos',

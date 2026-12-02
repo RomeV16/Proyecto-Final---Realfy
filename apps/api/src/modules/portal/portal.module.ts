@@ -5,9 +5,10 @@ import { PortalTicketsService } from './portal-tickets.service';
 import { LiquidacionesModule } from '../liquidaciones/liquidaciones.module';
 import { TicketsModule } from '../tickets/tickets.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { AccessLinksModule } from '../../common/access/access-links.module';
 
 @Module({
-  imports: [LiquidacionesModule, TicketsModule, NotificationsModule],
+  imports: [LiquidacionesModule, TicketsModule, NotificationsModule, AccessLinksModule],
   controllers: [PortalController],
   providers: [PortalService, PortalTicketsService],
 })

@@ -241,7 +241,11 @@ export class OutboxDispatcherService extends CronBaseService {
         data: { statusReason, nextAttemptAt, firstHeldAt: message.firstHeldAt ?? now },
       });
     const block = async (statusReason: string) => {
-      await db.messageOutbox.update({ where: { id: message.id }, data: { status: MessageStatus.Blocked, statusReason } });
+      await db.messageOutbox.update({
+        where: { id: message.id },
+        // Un mensaje con un enlace de un solo uso que no va a salir no guarda el enlace.
+        data: { status: MessageStatus.Blocked, statusReason, vars: redactMessageVars(message.templateKey, message.vars) },
+      });
       await releaseReplyHold(db, message.id);
     };
 
@@ -277,7 +281,9 @@ export class OutboxDispatcherService extends CronBaseService {
       await block('NOT_IN_ALLOWLIST');
       return 'blocked';
     }
-    if (!transactional) {
+    // La invitación al equipo no depende del consentimiento (no es una persona de la cartera); la del portal sí: una baja
+    // explícita del correo la frena (`OPTED_OUT`) y el administrador copia el enlace a mano.
+    if (!transactional || message.personId) {
       const latest = await latestConsent(db, { channel: message.channel, personId: message.personId, address: message.to });
       const consent = consentBlock(latest, message.channel, message.templateKey);
       if (consent) {
@@ -286,7 +292,8 @@ export class OutboxDispatcherService extends CronBaseService {
       }
     }
     const audience = MESSAGE_TEMPLATES[message.templateKey as MessageTemplateKey]?.audience;
-    if (audience === 'client' && !isInsideSendingWindow(now, window)) {
+    // El horario permitido no rige para lo transaccional: la persona espera el enlace al momento de pedirlo.
+    if (audience === 'client' && !transactional && !isInsideSendingWindow(now, window)) {
       await hold('QUIET_HOURS', nextSendingWindowStart(now, window));
       return 'held';
     }

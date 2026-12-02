@@ -109,6 +109,25 @@ const EMAIL: Record<MessageTemplateKey, (vars: MessageVars) => RenderedEmail> = 
       `<p>Pidieron cambiar el correo de ingreso de tu cuenta en Realfy a <strong>${v(x, 'newEmail')}</strong>.</p>` +
       `<p>Hasta que se confirme desde esa dirección, seguís entrando con este correo. Si no lo pediste vos, cambiá tu contraseña o cancelalo desde Mi perfil, y avisale a quien administra tu inmobiliaria.</p>`,
   }),
+  // Invitación al portal de una persona de la cartera (inquilino, titular o los dos). El enlace sirve una sola vez.
+  portal_invitation: (x) => ({
+    subject: `${x.agency ?? 'Tu inmobiliaria'} te invitó al ${x.portalName ?? 'portal de clientes'} de Realfy`,
+    html:
+      `<p>Hola,</p>` +
+      `<p>${v(x, 'agency')} te invitó a ingresar al <strong>${v(x, 'portalName')}</strong> de Realfy.</p>` +
+      `<p>Elegí tu contraseña desde este enlace. Sirve una sola vez y vence en 7 días:</p>` +
+      `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>` +
+      `<p>Si no esperabas este mensaje, podés ignorarlo.</p>`,
+  }),
+  portal_password_reset: (x) => ({
+    subject: 'Elegí una contraseña nueva para tu portal de Realfy',
+    html:
+      `<p>Hola,</p>` +
+      `<p>Pediste elegir una contraseña nueva para tu acceso al portal de ${v(x, 'agency')}.</p>` +
+      `<p>Entrá a este enlace. Sirve una sola vez y vence en 1 hora:</p>` +
+      `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>` +
+      `<p>Si no lo pediste, ignorá este mensaje: tu contraseña actual sigue valiendo.</p>`,
+  }),
   // Mismo texto que mandaban los avisos al personal antes de la bandeja de salida.
   staff_alert: (x) => ({
     subject: x.subject ?? '',

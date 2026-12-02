@@ -1963,5 +1963,31 @@
     "Admin",
     "Gerente",
     "Ventas"
-  ]
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.invitePortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.resendPortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.revokePortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.copyPortalAccessLink": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.disablePortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/persons/persons.controller.ts#PersonsController.enablePortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/portal-auth/portal-auth.controller.ts#PortalAuthController.requestPasswordReset": null,
+  "src/modules/portal/portal.controller.ts#PortalController.me": null
 }

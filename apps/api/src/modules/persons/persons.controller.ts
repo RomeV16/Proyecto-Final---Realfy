@@ -14,9 +14,12 @@ import {
   HttpCode,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { PersonsService } from './persons.service';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { PersonPowersService } from './person-powers.service';
+import { PersonPortalAccessService } from './person-portal-access.service';
+import { INVITE_THROTTLE } from '../../common/auth/credentials-throttle';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 import { MaskReads, ReadResource } from '../../common/read-policy/read-resource.decorator';
@@ -28,6 +31,7 @@ export class PersonsController {
     private readonly personsService: PersonsService,
     private readonly bankAccounts: PersonBankAccountsService,
     private readonly powers: PersonPowersService,
+    private readonly portalAccess: PersonPortalAccessService,
   ) {}
 
   /**
@@ -250,33 +254,78 @@ export class PersonsController {
     return this.personsService.deleteDocument(id, docId);
   }
 
-  // ─── Invitaciones al portal ─────────────────────────
+  // ─── Acceso al portal ───────────────────────────────
 
   /**
-   * POST /persons/:id/portal-invite — Genera el token con el que el inquilino
-   * crea su contraseña y activa el acceso al portal. Admin y Gerente.
+   * POST /persons/:id/portal-invite — Alias, por un ciclo, de `POST /persons/:id/portal-access/invite`. Manda la
+   * invitación por correo; el enlace vuelve en la respuesta solo si el correo no puede salir. Admin y Gerente.
    */
   @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
   @Post(':id/portal-invite')
   async createPortalInvitation(@Param('id') id: string) {
-    return this.personsService.createPortalInvitation(id);
+    return this.portalAccess.invite(id);
   }
 
-  /** GET /persons/:id/portal-access — Si la persona tiene acceso al portal de inquilinos y si está activo. Admin y Gerente. */
+  /** GET /persons/:id/portal-access — Estado del acceso al portal, de la invitación y del correo. Admin y Gerente. */
   @Roles(...MANAGEMENT_ROLES)
   @Get(':id/portal-access')
   async getPortalAccess(@Param('id') id: string) {
-    return this.personsService.getPortalAccess(id);
+    return this.portalAccess.view(id);
+  }
+
+  /** POST /persons/:id/portal-access/invite — Invita a la persona al portal por correo. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/invite')
+  async invitePortalAccess(@Param('id') id: string) {
+    return this.portalAccess.invite(id);
+  }
+
+  /** POST /persons/:id/portal-access/resend — Reenvía la invitación abierta (rota el token). Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/resend')
+  async resendPortalAccess(@Param('id') id: string) {
+    return this.portalAccess.resend(id);
+  }
+
+  /** POST /persons/:id/portal-access/revoke — Revoca la invitación abierta. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/portal-access/revoke')
+  async revokePortalAccess(@Param('id') id: string) {
+    return this.portalAccess.revoke(id);
+  }
+
+  /** POST /persons/:id/portal-access/link — «Copiar enlace»: rota sin mandar y devuelve el enlace una vez. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/link')
+  async copyPortalAccessLink(@Param('id') id: string) {
+    return this.portalAccess.copyLink(id);
   }
 
   /**
-   * POST /persons/:id/portal-access/deactivate — Desactiva el acceso de la persona al portal de inquilinos y revoca sus sesiones
-   * (nada se borra). Admin y Gerente.
+   * POST /persons/:id/portal-access/disable — Desactiva el acceso de la persona al portal y revoca sus sesiones y sus
+   * enlaces abiertos (nada se borra). `/deactivate` es el nombre anterior. Admin y Gerente.
    */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/portal-access/disable')
+  async disablePortalAccess(@Param('id') id: string) {
+    return this.portalAccess.disable(id);
+  }
+
   @Roles(...MANAGEMENT_ROLES)
   @Post(':id/portal-access/deactivate')
   async deactivatePortalAccess(@Param('id') id: string) {
-    return this.personsService.deactivatePortalAccess(id);
+    return this.portalAccess.disable(id);
+  }
+
+  /** POST /persons/:id/portal-access/enable — Vuelve a activar un acceso desactivado. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/portal-access/enable')
+  async enablePortalAccess(@Param('id') id: string) {
+    return this.portalAccess.enable(id);
   }
 
   // ─── Poderes ────────────────────────────────────────

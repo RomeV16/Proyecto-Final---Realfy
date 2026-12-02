@@ -9,13 +9,15 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  AccessLinkPurpose,
   CompleteAccessSchema,
+  ConsentStatus,
   MessageChannel,
   MessageStatus,
   UserRole,
   type AccessInspection,
 } from '@realfy/shared';
-import { Prisma } from '@prisma/client';
+import { Prisma, type $Enums } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -31,8 +33,13 @@ import {
   hashToken,
   INVITATION_TTL_MS,
   EMAIL_CHANGE_TTL_MS,
+  PASSWORD_RESET_TTL_MS,
   resolveWebBaseUrl,
 } from '../auth/one-time-token';
+import { latestConsent } from '../messaging/consent-policy';
+import type { MessageVars } from '../messaging/message-templates';
+import { PortalAccessService } from './portal-access.service';
+import { revokePortalSessions } from '../../modules/portal-auth/portal-sessions';
 
 /** Ruta de la página común de activación; el token va en el fragmento (`#t=`). */
 const ACTIVATE_PATH = '/activar';
@@ -62,11 +69,22 @@ const MAX_OWN_EMAIL_CHANGES_PER_DAY = 3;
 const tooMany = (error: string, message: string) =>
   new HttpException({ error, message }, HttpStatus.TOO_MANY_REQUESTS);
 
+/** Los enlaces de una persona del portal (inquilino o titular): invitación y restablecimiento de contraseña. */
+export const PORTAL_PURPOSES = ['PortalInvitation', 'PortalPasswordReset'] as const;
+export type PortalPurpose = (typeof PORTAL_PURPOSES)[number];
+const STAFF_PURPOSES = ['StaffInvitation'] as const;
+
+/** Cuánto sirve cada enlace desde que se emite o se rota. */
+function ttlFor(purpose: string): number {
+  return purpose === AccessLinkPurpose.PortalPasswordReset ? PASSWORD_RESET_TTL_MS : INVITATION_TTL_MS;
+}
+
 export interface AccessLinkRow {
   id: string;
   tenantId: string;
   purpose: string;
   email: string;
+  personId: string | null;
   roles: UserRole[];
   tokenHash: string;
   expiresAt: Date;
@@ -121,6 +139,7 @@ export class AccessLinksService {
     private readonly email: CommonEmailService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly portalAccess: PortalAccessService,
   ) {}
 
   /** El enlace público que se comparte: el token va después de `#t=`, que no llega a ningún servidor ni al `Referer`. */
@@ -236,9 +255,9 @@ export class AccessLinksService {
     }
   }
 
-  private async findOpen(id: string): Promise<AccessLinkRow> {
+  private async findOpen(id: string, purposes: readonly $Enums.AccessLinkPurpose[] = STAFF_PURPOSES): Promise<AccessLinkRow> {
     const row = await this.prisma.client.accessLink.findFirst({
-      where: { id, purpose: 'StaffInvitation', usedAt: null, revokedAt: null },
+      where: { id, purpose: { in: [...purposes] }, usedAt: null, revokedAt: null },
     });
     if (!row) throw notFound();
     return row as AccessLinkRow;
@@ -248,11 +267,14 @@ export class AccessLinksService {
    * Rota el token (el anterior deja de servir, también el del correo que todavía no salió) y renueva el plazo.
    * Condicionada a que siga abierta: si se usó o se revocó entre la lectura y la escritura, no rota.
    */
-  async rotate(id: string, options: { forSend?: boolean } = {}): Promise<IssuedAccessLink> {
-    const row = await this.findOpen(id);
+  async rotate(
+    id: string,
+    options: { forSend?: boolean; purposes?: readonly $Enums.AccessLinkPurpose[] } = {},
+  ): Promise<IssuedAccessLink> {
+    const row = await this.findOpen(id, options.purposes);
     if (options.forSend) await this.assertCanSend(row.tenantId, row);
     const { token, tokenHash } = generateOneTimeToken();
-    const expiresAt = expiryFromNow(INVITATION_TTL_MS);
+    const expiresAt = expiryFromNow(ttlFor(row.purpose));
     const { count } = await this.prisma.client.accessLink.updateMany({
       where: { id: row.id, usedAt: null, revokedAt: null },
       data: { tokenHash, expiresAt },
@@ -284,10 +306,10 @@ export class AccessLinksService {
   }
 
   /** Revoca el enlace: deja de servir y el correo que todavía no salió se cancela. */
-  async revoke(id: string, actorId: string): Promise<void> {
-    await this.findOpen(id);
+  async revoke(id: string, actorId: string, purposes: readonly $Enums.AccessLinkPurpose[] = STAFF_PURPOSES): Promise<void> {
+    await this.findOpen(id, purposes);
     const { count } = await this.prisma.client.accessLink.updateMany({
-      where: { id, purpose: 'StaffInvitation', usedAt: null, revokedAt: null },
+      where: { id, purpose: { in: [...purposes] }, usedAt: null, revokedAt: null },
       data: { revokedAt: new Date(), revokedById: actorId },
     });
     if (count !== 1) throw notFound();
@@ -310,18 +332,20 @@ export class AccessLinksService {
 
   /**
    * Encola el enlace por correo, TRANSACCIONAL: sale aunque `MESSAGING_MODE` esté en `off`. Es la única llamada a
-   * `enqueueTransactional` del sistema. Sin servicio de correo no encola (el Admin copia el enlace). Nunca hace
-   * fallar la operación.
+   * `enqueueTransactional` del sistema. Sin servicio de correo no encola (el administrador copia el enlace). Para una
+   * persona del portal tampoco encola si pidió no recibir correos (`OptOut`): el enlace vuelve en la respuesta y el
+   * administrador lo copia a mano. Nunca hace fallar la operación.
    */
   async send(issued: IssuedAccessLink, actorId: string | null): Promise<boolean> {
     if (!this.email.isConfigured()) return false;
     const { link, token } = issued;
     try {
+      const message = await this.messageFor(link, token);
+      if (!message) return false;
       await this.cancelPendingMessages(link.id, 'LINK_ROTATED');
       await this.outbox.enqueueTransactional(this.prisma.client, {
         channel: MessageChannel.Email,
-        templateKey: 'user_invitation',
-        vars: { link: this.buildUrl(token) },
+        ...message,
         to: link.email,
         relatedType: TRANSACTIONAL_RELATED_TYPE,
         relatedId: link.id,
@@ -334,6 +358,29 @@ export class AccessLinksService {
       this.logger.error(`Access link email not queued: accessLinkId=${link.id} error=${(err as Error).message}`);
       return false;
     }
+  }
+
+  /** La plantilla y las variables del correo de un enlace; `null` si a esa persona no se le escribe (baja explícita del correo). */
+  private async messageFor(link: AccessLinkRow, token: string) {
+    const url = this.buildUrl(token);
+    if (link.purpose === AccessLinkPurpose.StaffInvitation) {
+      return { templateKey: 'user_invitation' as const, vars: { link: url } as MessageVars, personId: null };
+    }
+    if (!link.personId) return null;
+    // La baja explícita del correo se respeta: no se encola y la respuesta trae el enlace.
+    const consent = await latestConsent(this.prisma.client, { channel: MessageChannel.Email, personId: link.personId, address: link.email });
+    if (consent?.status === ConsentStatus.OptOut) return null;
+    const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: link.tenantId }, select: { name: true } });
+    const agency = tenant?.name ?? '';
+    if (link.purpose === AccessLinkPurpose.PortalPasswordReset) {
+      return { templateKey: 'portal_password_reset' as const, vars: { link: url, agency } as MessageVars, personId: link.personId };
+    }
+    const access = await this.portalAccess.accessFor(link.personId, link.tenantId);
+    return {
+      templateKey: 'portal_invitation' as const,
+      vars: { link: url, portalName: this.portalAccess.portalName(access), agency } as MessageVars,
+      personId: link.personId,
+    };
   }
 
   /** Revoca (sin actor: lo hizo el sistema) el enlace cuyo correo resultó ocupado, y cancela lo que siga en cola. */
@@ -548,16 +595,91 @@ export class AccessLinksService {
     }
   }
 
+  /** El enlace abierto (sin usar ni revocar) de una persona del portal para ese propósito, si lo hay. */
+  async findOpenForPerson(personId: string, purpose: PortalPurpose): Promise<AccessLinkRow | null> {
+    const row = await this.prisma.client.accessLink.findFirst({
+      where: { personId, purpose, usedAt: null, revokedAt: null },
+    });
+    return (row as AccessLinkRow | null) ?? null;
+  }
+
+  /**
+   * Emite la invitación (o el restablecimiento) del portal de una persona. Una sola abierta por persona y propósito: si
+   * ya hay una, se reutiliza rotando el token (la anterior deja de servir, también el correo que no salió) y renovando
+   * el plazo, en vez de duplicarla. `actorId` es `null` cuando lo pide la propia persona (restablecimiento público).
+   */
+  async issuePortal(
+    input: { tenantId: string; actorId: string | null; personId: string; email: string; purpose: PortalPurpose },
+    options: { forSend?: boolean } = {},
+  ): Promise<IssuedAccessLink> {
+    const email = normalizeLoginEmail(input.email);
+    const open = await this.findOpenForPerson(input.personId, input.purpose);
+    if (options.forSend) await this.assertCanSend(input.tenantId, open);
+    const { token, tokenHash } = generateOneTimeToken();
+    const expiresAt = expiryFromNow(ttlFor(input.purpose));
+    try {
+      const row = open
+        ? await this.prisma.client.accessLink.update({
+            where: { id: open.id },
+            data: { email, tokenHash, expiresAt, createdById: input.actorId },
+          })
+        : await this.prisma.client.accessLink.create({
+            data: {
+              tenantId: input.tenantId,
+              purpose: input.purpose,
+              email,
+              personId: input.personId,
+              tokenHash,
+              expiresAt,
+              createdById: input.actorId,
+              // El envío ya quedó reservado y contado arriba (`assertCanSend` solo suma a un enlace que ya existía).
+              ...(options.forSend ? { sendCount: 1, lastSentAt: new Date() } : {}),
+            },
+          });
+      if (open) await this.cancelPendingMessages(open.id, 'LINK_ROTATED');
+      return { link: row as AccessLinkRow, token, url: this.buildUrl(token) };
+    } catch (err) {
+      // Dos pedidos a la vez para la misma persona: el índice único parcial deja pasar uno solo.
+      if ((err as { code?: string }).code === 'P2002') throw alreadyPending();
+      throw err;
+    }
+  }
+
+  /**
+   * Revoca de un golpe los enlaces del portal abiertos de una persona (se la dio de baja, se desactivó su acceso o se
+   * unió con otra): dejan de servir y lo que seguía en cola se cancela. Devuelve cuántos.
+   */
+  async revokeOpenForPerson(personId: string, actorId: string | null, db: any = this.prisma.client): Promise<number> {
+    const open = await db.accessLink.findMany({
+      where: { personId, purpose: { in: [...PORTAL_PURPOSES] }, usedAt: null, revokedAt: null },
+      select: { id: true },
+    });
+    if (open.length === 0) return 0;
+    const ids = open.map((l: { id: string }) => l.id);
+    const { count } = await db.accessLink.updateMany({
+      where: { id: { in: ids }, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date(), revokedById: actorId },
+    });
+    for (const id of ids) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
+    this.logger.log(`Portal access links revoked for a person: personId=${personId} count=${count}`);
+    return count as number;
+  }
+
   /** Para quién es un enlace, sin gastarlo. Solo lo ve quien tiene el token (el secreto): no revela cuentas. */
   async inspect(token: unknown): Promise<AccessInspection> {
     const link = await this.findByToken(token);
     this.assertUsable(link);
+    const isPortal = this.isPortalLink(link);
+    if (isPortal && !(await this.portalLinkStillApplies(link))) throw invalid();
     const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: link.tenantId }, select: { name: true } });
     return {
       purpose: link.purpose,
       agencyName: tenant?.name ?? '',
       emailMasked: maskEmail(link.email),
       needsName: link.purpose === 'StaffInvitation',
+      ...(isPortal && link.personId
+        ? { portals: await this.portalAccess.accessFor(link.personId, link.tenantId) }
+        : {}),
     };
   }
 
@@ -565,6 +687,26 @@ export class AccessLinksService {
   async isEmailChange(token: unknown): Promise<boolean> {
     const link = await this.findByToken(token);
     return link.purpose === 'StaffEmailChange';
+  }
+
+  private isPortalLink(link: { purpose: string }): boolean {
+    return (PORTAL_PURPOSES as readonly string[]).includes(link.purpose);
+  }
+
+  /**
+   * Un enlace del portal solo sirve si la persona sigue viva y, para un restablecimiento, si su acceso sigue activo
+   * (si no, el enlace quedó sin efecto aunque no haya vencido).
+   */
+  private async portalLinkStillApplies(link: { purpose: string; personId: string | null; tenantId: string }): Promise<boolean> {
+    if (!link.personId) return false;
+    const person = await this.prisma.baseClient.person.findFirst({ where: { id: link.personId, tenantId: link.tenantId }, select: { id: true } });
+    if (!person) return false;
+    if (link.purpose !== AccessLinkPurpose.PortalPasswordReset) return true;
+    const credential = await this.prisma.baseClient.portalCredential.findFirst({
+      where: { personId: link.personId, tenantId: link.tenantId, isActive: true },
+      select: { id: true },
+    });
+    return !!credential;
   }
 
   private async findByToken(token: unknown) {
@@ -653,5 +795,101 @@ export class AccessLinksService {
       roles: UserRole[];
       tenantId: string;
     };
+  }
+  /**
+   * Activa el enlace según para quién es: la invitación del equipo crea el usuario; la del portal crea (o reemplaza) la
+   * credencial de la persona; el restablecimiento le cambia la contraseña. El llamador abre la sesión que corresponda.
+   * `only` limita a un tipo de enlace (los alias viejos de cada puerta no activan los del otro).
+   */
+  async complete(
+    data: unknown,
+    only?: 'staff' | 'portal',
+  ): Promise<{ kind: 'staff'; user: Awaited<ReturnType<AccessLinksService['completeStaff']>> } | { kind: 'portal'; personId: string; tenantId: string }> {
+    const body = parseOrThrow(CompleteAccessSchema, data, 'token and password are required');
+    const link = await this.findByToken(body.token);
+    if (this.isPortalLink(link)) {
+      if (only === 'staff') throw invalid();
+      return { kind: 'portal', ...(await this.completePortal(body, link)) };
+    }
+    if (only === 'portal') throw invalid();
+    return { kind: 'staff', user: await this.completeStaff(data) };
+  }
+
+  /**
+   * Activa un enlace del portal. El correo de la credencial (`loginEmail`) es el del enlace. En una sola transacción,
+   * con la persona y el correo bloqueados: reclama el enlace (una sola vez), controla que ningún otro acceso use ese
+   * correo en ninguna inmobiliaria (`EMAIL_IN_USE`, que solo ve quien tiene el token), crea o actualiza la credencial,
+   * cierra las sesiones anteriores y deja sin efecto los demás enlaces abiertos de la persona.
+   */
+  private async completePortal(
+    body: { token: string; password: string },
+    link: Awaited<ReturnType<AccessLinksService['findByToken']>>,
+  ): Promise<{ personId: string; tenantId: string }> {
+    this.assertUsable(link);
+    const personId = link.personId;
+    if (!personId) throw invalid();
+    const email = normalizeLoginEmail(link.email);
+    const isReset = link.purpose === AccessLinkPurpose.PortalPasswordReset;
+    const passwordHash = await bcrypt.hash(body.password, BCRYPT_ROUNDS);
+
+    try {
+      await this.prisma.baseClient.$transaction(async (tx: any) => {
+        // Dos activaciones del mismo correo se turnan: la segunda ve la credencial de la primera.
+        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:portal-email:${email}`}))::text AS locked`);
+        // Se bloquea la persona viva: una baja que corre a la vez espera o se ve, y nunca queda una credencial activa de
+        // una persona eliminada.
+        const alive: { id: string }[] = await tx.$queryRaw(Prisma.sql`
+          SELECT id FROM persons WHERE id = ${personId} AND "tenantId" = ${link.tenantId} AND "deletedAt" IS NULL FOR UPDATE`);
+        if (alive.length === 0) throw invalid();
+
+        const now = new Date();
+        // El reclamo exige el token vigente: si se rotó mientras se calculaba el hash, el viejo no sirve.
+        const claimed = await tx.accessLink.updateMany({
+          where: { id: link.id, tokenHash: link.tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) {
+          const current = await tx.accessLink.findUnique({
+            where: { id: link.id },
+            select: { usedAt: true, revokedAt: true, tokenHash: true },
+          });
+          if (current?.revokedAt || current?.tokenHash !== link.tokenHash) throw invalid();
+          this.assertUsable({ usedAt: current?.usedAt ?? null, expiresAt: new Date(0) }, now);
+        }
+
+        const existing = await tx.portalCredential.findUnique({ where: { personId }, select: { id: true, isActive: true } });
+        if (isReset) {
+          // Solo se restablece un acceso que existe y está activo: si lo desactivaron, el enlace no lo reactiva.
+          if (!existing?.isActive) throw invalid();
+          await tx.portalCredential.update({ where: { id: existing.id }, data: { passwordHash } });
+        } else {
+          const taken = await tx.portalCredential.findFirst({ where: { loginEmail: email, personId: { not: personId } }, select: { id: true } });
+          if (taken) throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
+          if (existing) {
+            await tx.portalCredential.update({ where: { id: existing.id }, data: { passwordHash, isActive: true, loginEmail: email } });
+          } else {
+            await tx.portalCredential.create({ data: { personId, tenantId: link.tenantId, passwordHash, isActive: true, loginEmail: email } });
+          }
+        }
+        // La contraseña nueva es la única que vale: cierra las sesiones anteriores y deja sin efecto los demás enlaces.
+        await revokePortalSessions(tx, { personId });
+        await tx.accessLink.updateMany({
+          where: { personId, purpose: { in: [...PORTAL_PURPOSES] }, usedAt: null, revokedAt: null, id: { not: link.id } },
+          data: { revokedAt: now },
+        });
+      });
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      const inUse = err instanceof ConflictException && (err.getResponse() as { error?: string }).error === 'EMAIL_IN_USE';
+      // Quien tiene el token no puede probar correos gratis: avisar que el correo está ocupado gasta el enlace.
+      if (inUse || code === 'P2002') {
+        await this.revokeAfterEmailInUse(link.id);
+        if (code === 'P2002') throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
+      }
+      throw err;
+    }
+
+    this.logger.log(`Portal access link completed: accessLinkId=${link.id} personId=${personId} purpose=${link.purpose}`);
+    return { personId, tenantId: link.tenantId };
   }
 }

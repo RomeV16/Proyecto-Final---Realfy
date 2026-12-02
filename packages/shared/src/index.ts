@@ -132,6 +132,7 @@ export {
   StartEmailChangeSchema,
   StartOwnEmailChangeSchema,
   AcceptInvitationFormSchema,
+  ActivatePortalFormSchema,
   ChangePasswordFormSchema,
   PasswordResetFormSchema,
   USER_STATUSES,
@@ -1157,6 +1158,7 @@ import {
 export type PortalLoginRequestInput = z.infer<typeof _PortalLoginRequestSchema>;
 export type PortalSetPasswordInput = z.infer<typeof _PortalSetPasswordRequestSchema>;
 export type PortalRefreshTokenRequestInput = z.infer<typeof _PortalRefreshTokenRequestSchema>;
+export * from './schemas/portal-access.schema';
 export interface PortalAuthResponse {
   person: { id: string; email: string; firstName: string; lastName: string; tenantId: string; locale?: UiLocale };
   tokens: AuthTokens;

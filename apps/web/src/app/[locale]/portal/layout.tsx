@@ -9,6 +9,7 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { cn } from '@/lib/cn';
 import { LanguageSwitcher } from '@/components/layout/language-switcher';
 import { portalApiClient } from '@/lib/portal-api-client';
+import { usePortalMe } from '@/components/portal/portal-me';
 
 function makeQueryClient() {
   return new QueryClient({
@@ -63,22 +64,29 @@ function PortalHeader() {
 function PortalNav() {
   const t = useTranslations();
   const pathname = usePathname();
+  const me = usePortalMe();
+  // Mientras no se sabe (o si falla la consulta) se muestra el menú de siempre; una persona sin portal de inquilino no lo ve.
+  const tenantSections = me.data?.access?.inquilino !== false;
 
   const items: { href: string; label: string; icon: IconName; exact: boolean }[] = [
     { href: '/portal', label: t('portal.nav.home'), icon: 'dashboard', exact: true },
-    {
-      // The route keeps the API's name; the label is the tenant's.
-      href: '/portal/liquidaciones',
-      label: t('portal.nav.invoices'),
-      icon: 'invoices',
-      exact: false,
-    },
-    {
-      href: '/portal/tickets',
-      label: t('portal.nav.claims'),
-      icon: 'tickets',
-      exact: false,
-    },
+    ...(tenantSections
+      ? [
+          {
+            // The route keeps the API's name; the label is the tenant's.
+            href: '/portal/liquidaciones',
+            label: t('portal.nav.invoices'),
+            icon: 'invoices' as const,
+            exact: false,
+          },
+          {
+            href: '/portal/tickets',
+            label: t('portal.nav.claims'),
+            icon: 'tickets' as const,
+            exact: false,
+          },
+        ]
+      : []),
   ];
 
   return (

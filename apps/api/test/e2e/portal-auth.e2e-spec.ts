@@ -153,7 +153,7 @@ describe('Portal Auth (e2e)', () => {
       );
 
       // Expire the invitation directly in DB
-      await prisma.baseClient.portalInvitation.update({
+      await prisma.baseClient.accessLink.update({
         where: { id: invitation.id },
         data: { expiresAt: new Date('2020-01-01') },
       });
@@ -163,7 +163,7 @@ describe('Portal Auth (e2e)', () => {
         .send({ token: invitation.token, password: 'MyPortalPass1!' })
         .expect(400);
 
-      expect(res.body.error).toBe('INVITATION_EXPIRED');
+      expect(res.body.error).toBe('ACCESS_LINK_EXPIRED');
     });
 
     it('set-password with already-used token fails', async () => {
@@ -184,7 +184,7 @@ describe('Portal Auth (e2e)', () => {
         .send({ token: invitation.token, password: 'MyPortalPass2!' })
         .expect(400);
 
-      expect(res.body.error).toBe('INVITATION_ALREADY_ACCEPTED');
+      expect(res.body.error).toBe('ACCESS_LINK_USED');
     });
 
     it('set-password with invalid (non-existent) token fails', async () => {
@@ -193,7 +193,7 @@ describe('Portal Auth (e2e)', () => {
         .send({ token: 'non-existent-token', password: 'MyPortalPass1!' })
         .expect(400);
 
-      expect(res.body.error).toBe('INVITATION_INVALID');
+      expect(res.body.error).toBe('ACCESS_LINK_INVALID');
     });
   });
 
@@ -245,7 +245,7 @@ describe('Portal Auth (e2e)', () => {
       const setup = await setupPortalUser('login-deactivated');
 
       // Deactivate the credential
-      await prisma.baseClient.inquilinoCredential.updateMany({
+      await prisma.baseClient.portalCredential.updateMany({
         where: { personId: setup.person.id },
         data: { isActive: false },
       });

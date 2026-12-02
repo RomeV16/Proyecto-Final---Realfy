@@ -1,5 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { hashToken } from '../../src/common/auth/one-time-token';
 import {
   AdjustmentPeriod,
   AdjustmentType,
@@ -343,12 +345,16 @@ describe('Restauración de eliminados (e2e)', () => {
     const p = await persona(token, 'Portal', { email: 'portal@cp3096.test' }, PersonRole.Inquilino);
     const invitation = await createPortalInvitation(app, token, p.id);
     await portalSetPassword(app, invitation.token, 'PortalPass123!');
-    const pendiente = await createPortalInvitation(app, token, p.id);
+    // Un restablecimiento pendiente (lo que emite el pedido público de contraseña nueva), que la baja deja sin efecto.
+    const pendiente = { token: randomUUID() };
+    await rawPrisma().accessLink.create({
+      data: { tenantId: p.tenantId, personId: p.id, purpose: 'PortalPasswordReset', email: 'portal@cp3096.test', tokenHash: hashToken(pendiente.token), expiresAt: new Date(Date.now() + 3_600_000) },
+    });
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
 
     const res = await http().post(`/api/persons/${p.id}/restore`).set(auth(token)).expect(200);
     expect(res.body.portalAccess).toBe('needs-invite');
-    const credential = await rawPrisma().inquilinoCredential.findFirstOrThrow({ where: { personId: p.id } });
+    const credential = await rawPrisma().portalCredential.findFirstOrThrow({ where: { personId: p.id } });
     expect(credential.isActive).toBe(false);
     const access = await http().get(`/api/persons/${p.id}/portal-access`).set(auth(token)).expect(200);
     expect(access.body).toMatchObject({ hasAccess: true, isActive: false });

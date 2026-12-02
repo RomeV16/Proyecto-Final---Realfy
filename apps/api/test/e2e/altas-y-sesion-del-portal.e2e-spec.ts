@@ -84,7 +84,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       }
 
       expect(await prisma.baseClient.person.count()).toBe(antes);
-      expect(await prisma.baseClient.inquilinoCredential.count()).toBe(0);
+      expect(await prisma.baseClient.portalCredential.count()).toBe(0);
     });
 
     it('CP-1652: la edición rechaza lo mismo y no cambia la persona', async () => {
@@ -103,7 +103,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const persona = await prisma.baseClient.person.findFirstOrThrow({ where: { id: creado.body.id } });
       expect(persona.lastName).toBe('Plomero');
       expect(persona.tenantId).toBe(a.user.tenantId);
-      expect(await prisma.baseClient.inquilinoCredential.count()).toBe(0);
+      expect(await prisma.baseClient.portalCredential.count()).toBe(0);
     });
 
     it('CP-1653: el CUIT del proveedor se valida con el dígito verificador y se guarda en su forma única', async () => {
@@ -438,7 +438,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
 
     it('CP-1660: renovar con la credencial dada de baja o la persona eliminada falla', async () => {
       const s = await conContrato('ren-baja');
-      await prisma.baseClient.inquilinoCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: false } });
+      await prisma.baseClient.portalCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: false } });
       const res = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken });
       expect(res.status).toBe(401);
     });
@@ -568,11 +568,11 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       expect(Object.keys(login.body.person).sort()).toEqual(['email', 'firstName', 'id', 'lastName', 'locale', 'tenantId']);
     });
 
-    it('CP-1663: un contrato en borrador no se muestra al inquilino', async () => {
+    it('CP-1663: un contrato en borrador no se muestra al inquilino (sin otro contrato, no hay portal de inquilino: 403)', async () => {
       const s = await conContrato('borrador-contrato');
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { status: ContractStatus.Borrador } });
-      const res = await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
-      expect(res.body).toEqual([]);
+      const res = await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(403);
+      expect(res.body.error).toBe('PORTAL_ACCESS_DENIED');
     });
 
     // ── Credencial revalidada ──
@@ -581,14 +581,14 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const s = await conContrato('baja-cred');
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
 
-      await prisma.baseClient.inquilinoCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: false } });
+      await prisma.baseClient.portalCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: false } });
       const res = await http().get('/api/portal/contract').set(as(s.tokens.accessToken));
       expect(res.status).toBe(401);
       await http().get('/api/portal/liquidaciones').set(as(s.tokens.accessToken)).expect(401);
       await http().get('/api/portal/tickets').set(as(s.tokens.accessToken)).expect(401);
 
       // Reactivarla vuelve a dejar pasar el mismo token.
-      await prisma.baseClient.inquilinoCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: true } });
+      await prisma.baseClient.portalCredential.update({ where: { personId: s.inquilino.id }, data: { isActive: true } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
     });
 
@@ -600,7 +600,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
 
-      await prisma.baseClient.inquilinoCredential.delete({ where: { personId: s.inquilino.id } });
+      await prisma.baseClient.portalCredential.delete({ where: { personId: s.inquilino.id } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(401);
     });
 
@@ -877,7 +877,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
 
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: true, status: ContractStatus.Borrador, closedAt: null } });
-      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
+      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(403)).body.error).toBe('PORTAL_ACCESS_DENIED');
     });
   });
 });

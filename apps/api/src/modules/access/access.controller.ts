@@ -6,17 +6,19 @@ import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
 import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { AccessLinksService } from '../../common/access/access-links.service';
 import { AuthService } from '../auth/auth.service';
+import { PortalAuthService } from '../portal-auth/portal-auth.service';
 import { COOKIE_OPTS_ACCESS, COOKIE_OPTS_REFRESH } from '../auth/auth-cookies';
 
 /**
  * Página común de activación (`/activar`): `inspect` dice para quién es el enlace y `complete` lo gasta, crea la cuenta
- * y abre la sesión. Públicos: el token (256 bits) es el secreto y viaja solo en el cuerpo, nunca en la dirección.
+ * (del equipo o del portal) y abre la sesión. Públicos: el token (256 bits) es el secreto y viaja solo en el cuerpo, nunca en la dirección.
  */
 @Controller('access')
 export class AccessController {
   constructor(
     private readonly access: AccessLinksService,
     private readonly auth: AuthService,
+    private readonly portalAuth: PortalAuthService,
   ) {}
 
   /** POST /access/inspect {token} — inmobiliaria, correo tapado y si pide nombre. */
@@ -49,8 +51,10 @@ export class AccessController {
       });
       return { purpose: 'StaffEmailChange', emailChanged: true };
     }
-    const user = await this.access.completeStaff(body);
-    const session = await this.auth.startSession(user.id);
+    const done = await this.access.complete(body);
+    // Un enlace del portal abre la sesión del portal (otro token, otra respuesta); uno del equipo, la del personal con cookies.
+    if (done.kind === 'portal') return this.portalAuth.startSession(done.personId, done.tenantId);
+    const session = await this.auth.startSession(done.user.id);
     res.cookie('access_token', session.tokens.accessToken, COOKIE_OPTS_ACCESS);
     res.cookie('refresh_token', session.tokens.refreshToken, COOKIE_OPTS_REFRESH);
     return session;

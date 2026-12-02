@@ -15,6 +15,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
+import { PortalAccess } from '../../common/auth/portal-access.guard';
 import { PortalService } from './portal.service';
 import { PortalTicketsService } from './portal-tickets.service';
 
@@ -27,9 +28,19 @@ export class PortalController {
   ) {}
 
   /**
-   * GET /portal/contract — Active contracts for the authenticated inquilino.
+   * GET /portal/me — Quién es la persona del portal y a qué secciones accede (`access`). Solo exige una sesión vigente:
+   * la web arma el menú con esto. Nada más: sin correo ni datos de contacto.
    */
   @UseGuards(PortalAuthGuard)
+  @Get('me')
+  async me() {
+    return this.portalService.me();
+  }
+
+  /**
+   * GET /portal/contract — Active contracts for the authenticated inquilino.
+   */
+  @PortalAccess('inquilino')
   @Get('contract')
   async getContracts() {
     return this.portalService.getContracts();
@@ -38,7 +49,7 @@ export class PortalController {
   /**
    * GET /portal/liquidaciones — Paginated liquidaciones for inquilino's contracts.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Get('liquidaciones')
   async getLiquidaciones(
     @Query('page') page?: string,
@@ -54,7 +65,7 @@ export class PortalController {
    * GET /portal/liquidaciones/:id/pdf — Download PDF receipt for a liquidacion.
    * Ownership check ensures inquilino can only access their own.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Get('liquidaciones/:id/pdf')
   async getLiquidacionPdf(@Param('id') id: string, @Res() res: Response) {
     const pdfBuffer = await this.portalService.getLiquidacionPdf(id);
@@ -71,7 +82,7 @@ export class PortalController {
   /**
    * GET /portal/categories — Active ticket categories for the tenant.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Get('categories')
   async getCategories() {
     return this.portalTicketsService.getCategories();
@@ -80,7 +91,7 @@ export class PortalController {
   /**
    * GET /portal/tickets — List tickets for inquilino's properties.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Get('tickets')
   async getTickets(
     @Query('page') page?: string,
@@ -95,7 +106,7 @@ export class PortalController {
   /**
    * POST /portal/tickets — Create ticket from portal.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Post('tickets')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -119,7 +130,7 @@ export class PortalController {
   /**
    * GET /portal/tickets/:id — Ticket detail with timeline.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Get('tickets/:id')
   async getTicketDetail(@Param('id') id: string) {
     return this.portalTicketsService.getTicketDetail(id);
@@ -128,7 +139,7 @@ export class PortalController {
   /**
    * POST /portal/tickets/:id/comments — Add comment from portal.
    */
-  @UseGuards(PortalAuthGuard)
+  @PortalAccess('inquilino')
   @Post('tickets/:id/comments')
   @UseInterceptors(
     FileInterceptor('file', {

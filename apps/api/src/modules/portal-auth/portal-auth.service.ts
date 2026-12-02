@@ -1,10 +1,8 @@
 import {
   Injectable,
   UnauthorizedException,
-  BadRequestException,
   Logger,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { revokePortalSessions } from './portal-sessions';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -13,9 +11,8 @@ import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
-import { pickOldestAccount, sameEmail } from '../../common/auth/login-email';
+import { normalizeLoginEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
-import { assertPersonsActive } from '../../common/errors/assert-active';
 
 /** Tiempo en que un token recién rotado sigue valiendo para una segunda pestaña que todavía tenía el anterior. */
 export const PORTAL_REFRESH_GRACE_MS = 10_000;
@@ -56,23 +53,19 @@ export class PortalAuthService {
     this.tenantContext.setBypassTenantFilter(true);
 
     try {
-      // Find person by email with active portal credential. La persona es una relación
-      // a-uno, que la eliminación lógica no filtra: se exige a mano que no esté eliminada.
-      const matches = await this.prisma.baseClient.inquilinoCredential.findMany({
+      // La credencial se busca por su correo de acceso (`loginEmail`, único y en minúsculas), no por el de la ficha, que
+      // no es único y que el personal puede corregir. La persona es una relación a-uno, que la eliminación lógica no
+      // filtra: se exige a mano que no esté eliminada.
+      const credential = await this.prisma.baseClient.portalCredential.findFirst({
         where: {
+          loginEmail: normalizeLoginEmail(email),
           isActive: true,
-          person: {
-            email: sameEmail(email),
-            deletedAt: null,
-          },
+          person: { deletedAt: null },
         },
         include: {
           person: true,
         },
-        take: 5,
       });
-      // Un mismo correo puede estar en más de una ficha: gana siempre la credencial más antigua.
-      const credential = pickOldestAccount(matches, this.logger, 'Portal login');
 
       if (!credential) {
         await bcrypt.compare(password, TIMING_EQUALIZER_HASH);
@@ -95,7 +88,7 @@ export class PortalAuthService {
       }
 
       // Update last login
-      await this.prisma.baseClient.inquilinoCredential.update({
+      await this.prisma.baseClient.portalCredential.update({
         where: { id: credential.id },
         data: { lastLoginAt: new Date() },
       });
@@ -181,7 +174,7 @@ export class PortalAuthService {
   private async assertAccessActive(stored: { personId: string; tenantId: string; person: { deletedAt: Date | null } }) {
     // `person` es una relación a-uno: llega aunque la persona esté eliminada.
     const credential = !stored.person.deletedAt
-      ? await this.prisma.baseClient.inquilinoCredential.findFirst({
+      ? await this.prisma.baseClient.portalCredential.findFirst({
           where: { personId: stored.personId, tenantId: stored.tenantId, isActive: true },
           select: { id: true },
         })
@@ -238,125 +231,31 @@ export class PortalAuthService {
   }
 
   /**
-   * Set password from invitation token.
-   * Validates the invitation token, creates InquilinoCredential, and marks invitation as accepted.
+   * Abre la sesión del portal de una persona que acaba de activar su acceso (invitación o restablecimiento): los mismos
+   * tokens y la misma forma que el ingreso. La contraseña ya la verificó el enlace de un solo uso.
    */
-  async setPassword(
-    invitationToken: string,
-    password: string,
-  ): Promise<{ person: any; tokens: PortalAuthTokens }> {
-    this.tenantContext.setBypassTenantFilter(true);
-
-    try {
-      const invitation = await this.prisma.baseClient.portalInvitation.findUnique({
-        where: { token: invitationToken },
-        include: { person: true },
-      });
-
-      if (!invitation) {
-        throw new BadRequestException({
-          error: 'INVITATION_INVALID',
-          message: 'Invalid invitation token',
-        });
-      }
-
-      if (invitation.acceptedAt) {
-        throw new BadRequestException({
-          error: 'INVITATION_ALREADY_ACCEPTED',
-          message: 'This invitation has already been used',
-        });
-      }
-
-      if (invitation.expiresAt < new Date()) {
-        throw new BadRequestException({
-          error: 'INVITATION_EXPIRED',
-          message: 'This invitation has expired',
-        });
-      }
-
-      // La invitación de una persona eliminada después de invitarla ya no vale.
-      if (invitation.person.deletedAt) {
-        throw new BadRequestException({
-          error: 'INVITATION_INVALID',
-          message: 'Invalid invitation token',
-        });
-      }
-
-      const passwordHash = await bcrypt.hash(password, this.bcryptRounds);
-
-      // Create or update credential + accept invitation in a transaction
-      const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
-        // La persona se bloquea (exclusivo) antes de tocar ninguna invitación: dos aceptaciones a la vez de
-        // invitaciones distintas de la misma persona se turnan en vez de interbloquearse. Y se mira acá adentro: una
-        // baja que corre a la vez espera o se ve, y nunca queda una credencial activa de una persona eliminada.
-        await tx.$queryRaw(Prisma.sql`
-          -- incluye eliminados: bloqueo por id; si está eliminada lo rechaza assertPersonsActive a continuación.
-          SELECT id FROM persons WHERE id = ${invitation.personId} FOR UPDATE`);
-        await assertPersonsActive(tx, [invitation.personId]);
-
-        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos, y una que
-        // venció mientras tanto (porque se emitió o se aceptó otra) ya no se acepta.
-        const now = new Date();
-        const claimed = await tx.portalInvitation.updateMany({
-          where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
-          data: { acceptedAt: now },
-        });
-        if (claimed.count === 0) {
-          const current = await tx.portalInvitation.findUnique({ where: { id: invitation.id }, select: { acceptedAt: true } });
-          throw new BadRequestException(
-            current?.acceptedAt
-              ? { error: 'INVITATION_ALREADY_ACCEPTED', message: 'This invitation has already been used' }
-              : { error: 'INVITATION_EXPIRED', message: 'This invitation has expired' },
-          );
-        }
-        // Aceptar una invitación vence todas las demás pendientes de la persona y cierra las sesiones anteriores: la
-        // contraseña nueva es la única que vale.
-        await tx.portalInvitation.updateMany({
-          where: { personId: invitation.personId, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
-          data: { expiresAt: now },
-        });
-        await revokePortalSessions(tx, { personId: invitation.personId });
-
-        // Upsert credential — person may already have one from a previous invitation
-        const credential = await tx.inquilinoCredential.upsert({
-          where: { personId: invitation.personId },
-          create: {
-            personId: invitation.personId,
-            tenantId: invitation.tenantId,
-            passwordHash,
-            isActive: true,
-          },
-          update: {
-            passwordHash,
-            isActive: true,
-          },
-        });
-
-        return credential;
-      });
-
-      const tokens = await this.generateTokens(
-        invitation.personId,
-        invitation.tenantId,
-      );
-
-      this.logger.log(
-        `Portal password set: personId=${invitation.personId} invitationId=${invitation.id}`,
-      );
-
-      return {
-        person: {
-          id: invitation.person.id,
-          email: invitation.person.email,
-          firstName: invitation.person.firstName,
-          lastName: invitation.person.lastName,
-          tenantId: invitation.tenantId,
-        },
-        tokens,
-      };
-    } finally {
-      this.tenantContext.setBypassTenantFilter(false);
+  async startSession(personId: string, tenantId: string): Promise<{ person: any; tokens: PortalAuthTokens }> {
+    const credential = await this.prisma.baseClient.portalCredential.findFirst({
+      where: { personId, tenantId, isActive: true, person: { deletedAt: null } },
+      include: { person: true },
+    });
+    if (!credential) {
+      throw new UnauthorizedException({ error: 'PERSON_INACTIVE', message: 'Account is deactivated' });
     }
+    await this.prisma.baseClient.portalCredential.update({ where: { id: credential.id }, data: { lastLoginAt: new Date() } });
+    const tokens = await this.generateTokens(personId, tenantId);
+    this.logger.log(`Portal session started from an access link: personId=${personId} tenantId=${tenantId}`);
+    return {
+      person: {
+        id: credential.person.id,
+        email: credential.person.email,
+        firstName: credential.person.firstName,
+        lastName: credential.person.lastName,
+        tenantId,
+        locale: credential.locale ?? 'es',
+      },
+      tokens,
+    };
   }
 
   /**
@@ -364,7 +263,7 @@ export class PortalAuthService {
    */
   /** Guarda el idioma de la interfaz del acceso del inquilino. */
   async setLocale(personId: string, locale: string): Promise<{ locale: string }> {
-    await this.prisma.baseClient.inquilinoCredential.update({
+    await this.prisma.baseClient.portalCredential.update({
       where: { personId },
       data: { locale },
     });

@@ -206,11 +206,11 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     await post(token, `/persons/${p.id}/roles`, { role: PersonRole.Inquilino }).expect(201);
     const invitation = await createPortalInvitation(app, token, p.id);
     const { tokens } = await portalSetPassword(app, invitation.token, 'PortalPass123!');
-    expect((await rawPrisma().inquilinoCredential.findUniqueOrThrow({ where: { personId: p.id } })).isActive).toBe(true);
+    expect((await rawPrisma().portalCredential.findUniqueOrThrow({ where: { personId: p.id } })).isActive).toBe(true);
 
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
 
-    expect((await rawPrisma().inquilinoCredential.findUniqueOrThrow({ where: { personId: p.id } })).isActive).toBe(false);
+    expect((await rawPrisma().portalCredential.findUniqueOrThrow({ where: { personId: p.id } })).isActive).toBe(false);
     expect(await rawPrisma().portalRefreshToken.count({ where: { personId: p.id, isRevoked: false } })).toBe(0);
     await http().post('/api/portal/auth/refresh').send({ refreshToken: tokens.refreshToken }).expect(401);
     await http().post('/api/portal/auth/login').send({ email: 'portal@def525.test', password: 'PortalPass123!' }).expect(401);
@@ -227,41 +227,42 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     const a = await mk('uno');
     const b = await mk('dos');
     await http().delete(`/api/persons/${a.id}`).set(auth(token)).expect(200);
-    expect((await rawPrisma().inquilinoCredential.findUniqueOrThrow({ where: { personId: b.id } })).isActive).toBe(true);
+    expect((await rawPrisma().portalCredential.findUniqueOrThrow({ where: { personId: b.id } })).isActive).toBe(true);
     await http().post('/api/portal/auth/login').send({ email: 'dos@def525b.test', password: 'PortalPass123!' }).expect(200);
   });
 
-  it('CP-2866 (DEF-525) — eliminar a una persona vence sus invitaciones pendientes del portal en la misma baja', async () => {
+  it('CP-2866 (DEF-525) — eliminar a una persona deja sin efecto sus invitaciones pendientes del portal en la misma baja', async () => {
     const token = await agency('def525-inv');
     const p = (await post(token, '/persons', { firstName: 'Invitada', lastName: 'Prueba', email: 'inv@def525.test' }).expect(201)).body;
     await post(token, `/persons/${p.id}/roles`, { role: PersonRole.Inquilino }).expect(201);
     const invitation = await createPortalInvitation(app, token, p.id);
-    const before = await rawPrisma().portalInvitation.findFirstOrThrow({ where: { personId: p.id } });
-    expect(before.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    const before = await rawPrisma().accessLink.findUniqueOrThrow({ where: { id: invitation.id } });
+    expect(before.revokedAt).toBeNull();
 
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
 
-    const after = await rawPrisma().portalInvitation.findFirstOrThrow({ where: { personId: p.id } });
-    expect(after.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
-    expect(after.acceptedAt).toBeNull();
+    const after = await rawPrisma().accessLink.findUniqueOrThrow({ where: { id: invitation.id } });
+    expect(after.revokedAt).not.toBeNull();
+    expect(after.usedAt).toBeNull();
     await http().post('/api/portal/auth/set-password').send({ token: invitation.token, password: 'PortalPass123!' }).expect(400);
     const audit = await rawPrisma().auditLog.findFirst({
-      where: { entity: 'PortalInvitation', entityId: after.id, changes: { path: ['operation'], equals: 'person-delete-cascade' } },
+      where: { entity: 'AccessLink', entityId: after.id, changes: { path: ['operation'], equals: 'person-delete-cascade' } },
     });
     expect(audit).toBeTruthy();
     expect(JSON.stringify(audit!.changes)).not.toContain(invitation.token);
+    expect(JSON.stringify(audit!.changes)).not.toContain(after.tokenHash);
   });
 
   it('CP-2867 — la baja por DELETE /providers/:id también audita la credencial y el perfil que caen, con el antes y el después', async () => {
     const token = await agency('def524-aud');
     const pro = (await post(token, '/providers', { firstName: 'Pro', lastName: 'Audita', rubros: ['Gas'], coverageZones: ['CABA'] }).expect(201)).body;
-    const credential = await rawPrisma().inquilinoCredential.create({ data: { personId: pro.id, tenantId: pro.tenantId, passwordHash: 'hash-secreto', isActive: true } });
+    const credential = await rawPrisma().portalCredential.create({ data: { personId: pro.id, tenantId: pro.tenantId, passwordHash: 'hash-secreto', isActive: true } });
     await http().delete(`/api/providers/${pro.id}`).set(auth(token)).expect(200);
 
     const rows = await rawPrisma().auditLog.findMany({ where: { changes: { path: ['operation'], equals: 'person-delete-cascade' } } });
     const byEntity = Object.fromEntries(rows.map((r) => [r.entity, r]));
-    expect(Object.keys(byEntity).sort()).toEqual(['InquilinoCredential', 'ProviderProfile']);
-    expect((byEntity['InquilinoCredential'].changes as any)).toMatchObject({ before: { id: credential.id, isActive: true }, after: { id: credential.id, isActive: false } });
+    expect(Object.keys(byEntity).sort()).toEqual(['PortalCredential', 'ProviderProfile']);
+    expect((byEntity['PortalCredential'].changes as any)).toMatchObject({ before: { id: credential.id, isActive: true }, after: { id: credential.id, isActive: false } });
     expect((byEntity['ProviderProfile'].changes as any).before.deletedAt).toBeNull();
     expect((byEntity['ProviderProfile'].changes as any).after.deletedAt).toEqual(expect.any(String));
     expect(JSON.stringify(rows)).not.toContain('hash-secreto');
@@ -270,9 +271,9 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
   it('CP-2869 — al arrancar, la API repara lo que una versión anterior dejó vivo de una persona eliminada: perfil, credencial, invitaciones y sesiones', async () => {
     const token = await agency('def524-rep');
     const pro = (await post(token, '/providers', { firstName: 'Pro', lastName: 'Vieja', rubros: ['Gas'], coverageZones: ['CABA'] }).expect(201)).body;
-    const credential = await rawPrisma().inquilinoCredential.create({ data: { personId: pro.id, tenantId: pro.tenantId, passwordHash: 'h', isActive: true } });
-    const inv = await rawPrisma().portalInvitation.create({
-      data: { personId: pro.id, tenantId: pro.tenantId, invitedByUserId: (await rawPrisma().user.findFirstOrThrow({ where: { tenantId: pro.tenantId } })).id, token: 'tok-rep', expiresAt: new Date(Date.now() + 86_400_000) },
+    const credential = await rawPrisma().portalCredential.create({ data: { personId: pro.id, tenantId: pro.tenantId, passwordHash: 'h', isActive: true } });
+    const inv = await rawPrisma().accessLink.create({
+      data: { personId: pro.id, tenantId: pro.tenantId, purpose: 'PortalInvitation', email: 'rep@def524.test', tokenHash: 'h'.repeat(64), expiresAt: new Date(Date.now() + 86_400_000) },
     });
     const session = await rawPrisma().portalRefreshToken.create({ data: { personId: pro.id, tenantId: pro.tenantId, token: 'ref-rep', expiresAt: new Date(Date.now() + 86_400_000) } });
     const when = new Date('2026-11-01T10:00:00Z');
@@ -283,8 +284,8 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
 
     const profile = await rawPrisma().providerProfile.findFirstOrThrow({ where: { personId: pro.id } });
     expect(profile.deletedAt).toEqual(when);
-    expect((await rawPrisma().inquilinoCredential.findUniqueOrThrow({ where: { id: credential.id } })).isActive).toBe(false);
-    expect((await rawPrisma().portalInvitation.findUniqueOrThrow({ where: { id: inv.id } })).expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect((await rawPrisma().portalCredential.findUniqueOrThrow({ where: { id: credential.id } })).isActive).toBe(false);
+    expect((await rawPrisma().accessLink.findUniqueOrThrow({ where: { id: inv.id } })).revokedAt).not.toBeNull();
     expect((await rawPrisma().portalRefreshToken.findUniqueOrThrow({ where: { id: session.id } })).isRevoked).toBe(true);
     // Una segunda corrida no cambia nada.
     await app.get(SoftDeleteCoherenceService).onApplicationBootstrap();

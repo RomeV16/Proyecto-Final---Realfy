@@ -3,7 +3,7 @@ import { PortalJwtStrategy } from './portal-jwt.strategy';
 
 function build(credential: unknown) {
   const findFirst = jest.fn().mockResolvedValue(credential);
-  const prisma: any = { baseClient: { inquilinoCredential: { findFirst } } };
+  const prisma: any = { baseClient: { portalCredential: { findFirst } } };
   const tenantContext: any = { setTenantId: jest.fn(), setPersonId: jest.fn(), setIsPortalRequest: jest.fn() };
   const config: any = { get: (k: string) => (k === 'JWT_SECRET' ? 'secret-for-tests' : undefined) };
   return { strategy: new PortalJwtStrategy(config, tenantContext, prisma), findFirst, tenantContext };

@@ -122,6 +122,8 @@ export const PersonFilterSchema = z.object({
   fiscalCondition: z.nativeEnum(FiscalCondition).optional(),
   personType: multiEnum(PersonType),
   externalRef: externalRefSchema.optional(),
+  /** `true`: solo quienes tienen acceso al portal activo; `false`: solo quienes no lo tienen. Lo usa el personal que gestiona el acceso. */
+  portalAccess: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   ...deletedFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

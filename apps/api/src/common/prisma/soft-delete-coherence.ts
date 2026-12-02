@@ -17,7 +17,7 @@ export interface CoherenceRepair {
   profiles: number;
   /** Credenciales del portal activas de una persona eliminada, que se desactivan. */
   credentials: number;
-  /** Invitaciones pendientes del portal de una persona eliminada, que vencen. */
+  /** Enlaces del portal (invitación, contraseña nueva) abiertos de una persona eliminada, que se revocan. */
   invitations: number;
   /** Sesiones del portal sin revocar de una persona eliminada, que se revocan. */
   sessions: number;
@@ -72,14 +72,15 @@ export async function repairSoftDeleteCoherence(client: CoherenceClient): Promis
       WHERE pp."personId" = p."id" AND p."deletedAt" IS NOT NULL AND pp."deletedAt" IS NULL`);
     const credentials = await tx.$executeRaw(Prisma.sql`
       UPDATE "inquilino_credentials" c
-      SET "isActive" = false, "updatedAt" = now()
+      SET "isActive" = false, "loginEmail" = NULL, "updatedAt" = now()
       FROM "persons" p
-      WHERE c."personId" = p."id" AND p."deletedAt" IS NOT NULL AND c."isActive" = true`);
+      WHERE c."personId" = p."id" AND p."deletedAt" IS NOT NULL AND (c."isActive" = true OR c."loginEmail" IS NOT NULL)`);
     const invitations = await tx.$executeRaw(Prisma.sql`
-      UPDATE "portal_invitations" i
-      SET "expiresAt" = now()
+      UPDATE "access_links" a
+      SET "revokedAt" = now(), "updatedAt" = now()
       FROM "persons" p
-      WHERE i."personId" = p."id" AND p."deletedAt" IS NOT NULL AND i."acceptedAt" IS NULL AND i."expiresAt" > now()`);
+      WHERE a."personId" = p."id" AND p."deletedAt" IS NOT NULL AND a."usedAt" IS NULL AND a."revokedAt" IS NULL
+        AND a."purpose" IN ('PortalInvitation', 'PortalPasswordReset')`);
     const sessions = await tx.$executeRaw(Prisma.sql`
       UPDATE "portal_refresh_tokens" t
       SET "isRevoked" = true

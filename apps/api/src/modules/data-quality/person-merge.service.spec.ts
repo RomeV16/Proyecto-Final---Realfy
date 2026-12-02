@@ -318,12 +318,12 @@ describe('PersonMergeService', () => {
   });
 
   it('CP-2868 (DEF-525) — la credencial del portal de la unida pasa a la conservada (no queda activa en la eliminada); con dos credenciales la unión no se hace', async () => {
-    const moved = setup({ inquilinoCredential: [{ id: 'cr-a', personId: A, isActive: true, passwordHash: 'h' }] });
+    const moved = setup({ portalCredential: [{ id: 'cr-a', personId: A, isActive: true, passwordHash: 'h' }] });
     await moved.service.merge({ keepId: KEEP, mergeIds: [A] });
-    expect(moved.db.tables.inquilinoCredential.find((r: Row) => r.id === 'cr-a')!).toMatchObject({ personId: KEEP, isActive: true });
+    expect(moved.db.tables.portalCredential.find((r: Row) => r.id === 'cr-a')!).toMatchObject({ personId: KEEP, isActive: true });
 
     const both = setup({
-      inquilinoCredential: [
+      portalCredential: [
         { id: 'cr-k', personId: KEEP, isActive: true },
         { id: 'cr-a', personId: A, isActive: true },
       ],
@@ -345,7 +345,7 @@ describe('PersonMergeService', () => {
 
   it('CP-2900 — dos accesos activos al portal: 409 MERGE_PORTAL_CREDENTIALS con qué hacer; desactivado el de la unida, se une y su acceso queda con ella', async () => {
     const both = setup({
-      inquilinoCredential: [
+      portalCredential: [
         { id: 'ic1', personId: KEEP, isActive: true },
         { id: 'ic2', personId: A, isActive: true },
       ],
@@ -356,13 +356,13 @@ describe('PersonMergeService', () => {
     expect(err.getResponse()).toMatchObject({
       error: 'MERGE_PORTAL_CREDENTIALS',
       message: expect.stringContaining('desactivá el acceso al portal'),
-      conflicts: [{ entity: 'inquilinoCredential', field: 'personId', count: 1 }],
+      conflicts: [{ entity: 'portalCredential', field: 'personId', count: 1 }],
     });
     expect(both.db.tables.propertyOwnership[0].personId).toBe(A);
 
-    both.db.tables.inquilinoCredential[1].isActive = false;
+    both.db.tables.portalCredential[1].isActive = false;
     await both.service.merge({ keepId: KEEP, mergeIds: [A] });
-    expect(both.db.tables.inquilinoCredential.map((r: Row) => [r.id, r.personId, r.isActive])).toEqual([
+    expect(both.db.tables.portalCredential.map((r: Row) => [r.id, r.personId, r.isActive])).toEqual([
       ['ic1', KEEP, true],
       ['ic2', A, false],
     ]);
@@ -370,12 +370,12 @@ describe('PersonMergeService', () => {
   });
 
   it('CP-2900 — sin acceso en la conservada pasa el activo de la unida; con otros choques el código sigue siendo MERGE_CONFLICT', async () => {
-    const move = setup({ inquilinoCredential: [{ id: 'ic2', personId: A, isActive: true }] });
+    const move = setup({ portalCredential: [{ id: 'ic2', personId: A, isActive: true }] });
     await move.service.merge({ keepId: KEEP, mergeIds: [A] });
-    expect(move.db.tables.inquilinoCredential[0].personId).toBe(KEEP);
+    expect(move.db.tables.portalCredential[0].personId).toBe(KEEP);
 
     const mixed = setup({
-      inquilinoCredential: [
+      portalCredential: [
         { id: 'ic1', personId: KEEP, isActive: true },
         { id: 'ic2', personId: A, isActive: true },
       ],
@@ -388,14 +388,14 @@ describe('PersonMergeService', () => {
   it('CP-2905 — la conservada con acceso DESACTIVADO y la unida con el único activo: no choca, el activo pasa a la conservada', async () => {
     const lastLoginAt = new Date('2026-11-20T10:00:00Z');
     const { db, service, audit } = setup({
-      inquilinoCredential: [
+      portalCredential: [
         { id: 'ic1', personId: KEEP, isActive: false, passwordHash: 'vieja', lastLoginAt: null },
         { id: 'ic2', personId: A, isActive: true, passwordHash: 'vigente', lastLoginAt },
       ],
     });
     const plan = await service.merge({ keepId: KEEP, mergeIds: [A] });
-    expect(plan.items).toEqual(expect.arrayContaining([{ entity: 'inquilinoCredential', field: 'personId', count: 1 }]));
-    expect(db.tables.inquilinoCredential).toEqual([
+    expect(plan.items).toEqual(expect.arrayContaining([{ entity: 'portalCredential', field: 'personId', count: 1 }]));
+    expect(db.tables.portalCredential).toEqual([
       expect.objectContaining({ id: 'ic1', personId: KEEP, isActive: true, passwordHash: 'vigente', lastLoginAt }),
       expect.objectContaining({ id: 'ic2', personId: A, isActive: false }),
     ]);
@@ -406,7 +406,7 @@ describe('PersonMergeService', () => {
 
     // Con dos unidas activas, una sola pasa: la otra es un choque.
     const two = setup({
-      inquilinoCredential: [
+      portalCredential: [
         { id: 'ic1', personId: KEEP, isActive: false },
         { id: 'ic2', personId: A, isActive: true },
         { id: 'ic3', personId: B, isActive: true },

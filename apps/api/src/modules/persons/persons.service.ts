@@ -7,7 +7,6 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -184,6 +183,13 @@ export class PersonsService {
       where.roles = { some: { role: { in: filters.role } } };
     }
     if (filters.personType) where.personType = { in: filters.personType };
+    // Con acceso al portal activo / sin él. Solo lo usa quien gestiona el acceso: a los demás no se les dice quién tiene uno.
+    if (filters.portalAccess !== undefined) {
+      if (!this.tenantContext.hasAnyRole(MANAGEMENT_ROLES)) {
+        throw new ForbiddenException({ error: 'FORBIDDEN', message: 'Only Admin and Gerente can filter by portal access' });
+      }
+      where.portalCredential = filters.portalAccess ? { is: { isActive: true } } : { isNot: { isActive: true } };
+    }
 
     // Cada palabra debe aparecer en el nombre, el apellido, el DNI, el CUIT, el email o el teléfono: así
     // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona. Quien puede leer documentos busca además el DNI y el
@@ -783,112 +789,5 @@ export class PersonsService {
     );
 
     return { deleted: true };
-  }
-
-  // ─── Invitaciones al portal ─────────────────────────
-
-  /**
-   * Crea una invitación al portal para un inquilino. Devuelve el token con el
-   * que la persona define su contraseña; vence a los 7 días. Las invitaciones
-   * pendientes anteriores de la persona vencen en ese momento: solo la última sirve.
-   */
-  async createPortalInvitation(personId: string) {
-    const person = await this.prisma.client.person.findFirst({
-      where: { id: personId, ...includeDeleted() },
-    });
-
-    if (!person) {
-      throw new NotFoundException({
-        error: 'PERSON_NOT_FOUND',
-        message: 'Person not found',
-      });
-    }
-    assertNotDeleted(person, 'person');
-
-    if (!person.email) {
-      throw new BadRequestException({
-        error: 'PERSON_NO_EMAIL',
-        message: 'Person must have an email address to receive a portal invitation',
-      });
-    }
-
-    const tenantId = this.tenantContext.getTenantId()!;
-    const userId = this.tenantContext.getUserId()!;
-    const token = crypto.randomUUID();
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
-
-    // Una invitación nueva deja sin efecto las pendientes anteriores de la persona, en la misma transacción y con la
-    // persona bloqueada: dos invitaciones a la vez no quedan las dos vivas.
-    const invitation = await this.prisma.baseClient.$transaction(async (tx: any) => {
-      await tx.$queryRaw`
-        -- incluye eliminados: bloqueo por id de la persona ya validada arriba (viva); solo ordena las invitaciones.
-        SELECT id FROM persons WHERE id = ${personId} AND "tenantId" = ${tenantId} FOR UPDATE`;
-      const now = new Date();
-      await tx.portalInvitation.updateMany({
-        where: { personId, acceptedAt: null, expiresAt: { gt: now } },
-        data: { expiresAt: now },
-      });
-      return tx.portalInvitation.create({
-        data: {
-          personId,
-          tenantId,
-          invitedByUserId: userId,
-          token,
-          expiresAt,
-        },
-      });
-    });
-
-    this.logger.log(
-      `Portal invitation created: personId=${personId} invitationId=${invitation.id} invitedBy=${userId}`,
-    );
-
-    return {
-      id: invitation.id,
-      personId,
-      token: invitation.token,
-      expiresAt: invitation.expiresAt,
-    };
-  }
-
-  /** El acceso de la persona al portal de inquilinos: si tiene, si está activo y cuándo ingresó por última vez. Nada secreto. */
-  async getPortalAccess(personId: string) {
-    const tenantId = this.tenantContext.getTenantId()!;
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() }, select: { id: true } });
-    if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
-    const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
-      where: { personId, tenantId },
-      select: { isActive: true, lastLoginAt: true },
-    });
-    return { personId, hasAccess: Boolean(credential), isActive: credential?.isActive ?? false, lastLoginAt: credential?.lastLoginAt ?? null };
-  }
-
-  /**
-   * Desactiva el acceso de la persona al portal de inquilinos (nada se borra): no puede volver a ingresar y sus sesiones
-   * abiertas se revocan. Es lo que pide la unión de dos personas que tienen las dos su acceso (409 `MERGE_PORTAL_CREDENTIALS`).
-   * Con auditoría; repetirlo no cambia nada.
-   */
-  async deactivatePortalAccess(personId: string) {
-    const tenantId = this.tenantContext.getTenantId()!;
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId }, select: { id: true } });
-    if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
-    return this.prisma.client.$transaction(async (tx: any) => {
-      const credential = await tx.inquilinoCredential.findFirst({ where: { personId, tenantId }, select: { id: true, isActive: true } });
-      if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
-      if (!credential.isActive) return { personId, isActive: false, revokedSessions: 0 };
-      await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
-      // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
-      const revoked = { count: await revokePortalSessions(tx, { personId, tenantId }) };
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'InquilinoCredential',
-        entityId: credential.id,
-        before: { isActive: true },
-        after: { isActive: false },
-        metadata: { operation: 'portal-access-deactivate', personId, revokedSessions: revoked.count },
-      });
-      return { personId, isActive: false, revokedSessions: revoked.count };
-    });
   }
 }

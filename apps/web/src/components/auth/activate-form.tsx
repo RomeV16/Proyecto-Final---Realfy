@@ -2,9 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AcceptInvitationFormSchema, type AccessInspection, type AuthResponse } from '@realfy/shared';
+import {
+  AcceptInvitationFormSchema,
+  ActivatePortalFormSchema,
+  type AccessInspection,
+  type AuthResponse,
+  type PortalAuthResponse,
+} from '@realfy/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, setStoredUser } from '@/lib/api-client';
+import { setPortalTokens } from '@/lib/portal-api-client';
+import { assignLocation } from '@/lib/hard-navigation';
+import { localizedPath } from '@/i18n/locale-path';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
@@ -14,23 +23,20 @@ import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { PasswordFields } from './password-fields';
 
 const INITIAL = { firstName: '', lastName: '', password: '', confirmPassword: '' };
+const INITIAL_PORTAL = { password: '', confirmPassword: '' };
+
+const isPortal = (purpose: string) => purpose === 'PortalInvitation' || purpose === 'PortalPasswordReset';
 
 type Inspection = { state: 'loading' } | { state: 'ready'; data: AccessInspection } | { state: 'failed'; error: unknown };
 
 /**
  * Página común de activación de un enlace de acceso. Lee para quién es el enlace (`/access/inspect`), pide la
- * contraseña (y el nombre) y activa (`/access/complete`), que además abre la sesión. Hoy sirve a la invitación del
- * equipo; el portal del inquilino y del titular usarán la misma pantalla.
+ * contraseña (y el nombre, en la invitación del equipo) y activa (`/access/complete`), que además abre la sesión. Sirve
+ * a la invitación del equipo y a la del portal (inquilino, titular o los dos) y a la contraseña nueva del portal.
  */
 export function ActivateForm({ token }: { token: string | null }) {
   const t = useTranslations('auth.activate');
-  const router = useRouter();
   const [inspection, setInspection] = useState<Inspection>({ state: 'loading' });
-  const { values, set, errors, formError, submitting, submit } = useZodForm({
-    schema: AcceptInvitationFormSchema,
-    initialValues: INITIAL,
-    translate: useSchemaMessages(),
-  });
 
   useEffect(() => {
     if (!token) return;
@@ -75,6 +81,22 @@ export function ActivateForm({ token }: { token: string | null }) {
     return <ConfirmEmailChange token={token} agency={inspection.data.agencyName} />;
   }
 
+  return isPortal(inspection.data.purpose) ? (
+    <PortalActivation token={token} inspection={inspection.data} />
+  ) : (
+    <StaffActivation token={token} inspection={inspection.data} />
+  );
+}
+
+function StaffActivation({ token, inspection }: { token: string; inspection: AccessInspection }) {
+  const t = useTranslations('auth.activate');
+  const router = useRouter();
+  const { values, set, errors, formError, submitting, submit } = useZodForm({
+    schema: AcceptInvitationFormSchema,
+    initialValues: INITIAL,
+    translate: useSchemaMessages(),
+  });
+
   const handleSubmit = submit(async (data) => {
     const session = await apiClient<AuthResponse>('/access/complete', {
       method: 'POST',
@@ -94,7 +116,7 @@ export function ActivateForm({ token }: { token: string | null }) {
       <div className="mb-9">
         <h1 className="h1">{t('title')}</h1>
         <p className="lead mt-3 text-base">
-          {t('intro', { agency: inspection.data.agencyName, email: inspection.data.emailMasked })}
+          {t('intro', { agency: inspection.agencyName, email: inspection.emailMasked })}
         </p>
       </div>
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
@@ -182,6 +204,80 @@ function ConfirmEmailChange({ token, agency }: { token: string; agency: string }
         {state.status === 'working' && <Spinner className="w-4 h-4 text-white" />}
         {state.status === 'working' ? t('confirming') : t('confirm')}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * Activación del acceso al portal: solo la contraseña. El correo con el que entra es el del enlace. La respuesta trae
+ * la sesión del portal (otro token que el del equipo): se guarda y se navega al portal con una carga completa para que
+ * el proveedor de sesión la tome.
+ */
+function PortalActivation({ token, inspection }: { token: string; inspection: AccessInspection }) {
+  const t = useTranslations('auth.activate');
+  const { values, set, errors, formError, submitting, submit } = useZodForm({
+    schema: ActivatePortalFormSchema,
+    initialValues: INITIAL_PORTAL,
+    translate: useSchemaMessages(),
+  });
+  const isReset = inspection.purpose === 'PortalPasswordReset';
+  const portals = inspection.portals;
+  const portalName = portals?.inquilino && portals.titular ? 'both' : portals?.titular ? 'owner' : 'tenant';
+
+  const handleSubmit = submit(async (data) => {
+    const session = await apiClient<PortalAuthResponse>('/access/complete', {
+      method: 'POST',
+      body: JSON.stringify({ token, password: data.password }),
+    });
+    setPortalTokens(session.tokens.accessToken, session.tokens.refreshToken);
+    localStorage.setItem(
+      'portalPerson',
+      JSON.stringify({
+        id: session.person.id,
+        email: session.person.email,
+        firstName: session.person.firstName,
+        lastName: session.person.lastName,
+        tenantId: session.person.tenantId,
+        locale: session.person.locale,
+      }),
+    );
+    assignLocation(localizedPath('/portal'));
+  });
+
+  return (
+    <div>
+      <div className="mb-9">
+        <h1 className="h1">{isReset ? t('portalResetTitle') : t('portalTitle')}</h1>
+        <p className="lead mt-3 text-base">
+          {isReset
+            ? t('portalResetIntro', { agency: inspection.agencyName, email: inspection.emailMasked })
+            : t('portalIntro', { agency: inspection.agencyName, email: inspection.emailMasked, portal: t(`portalNames.${portalName}`) })}
+        </p>
+      </div>
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {formError != null && (
+          <ErrorNotice error={formError} fallback={typeof formError === 'string' ? undefined : t('error')} />
+        )}
+        <PasswordFields
+          password={values.password}
+          confirm={values.confirmPassword}
+          onPassword={(v) => set('password', v)}
+          onConfirm={(v) => set('confirmPassword', v)}
+          passwordError={errors.password}
+          confirmError={errors.confirmPassword}
+          passwordLabel={t('password')}
+          confirmLabel={t('confirmPassword')}
+        />
+        <Button type="submit" size="lg" disabled={submitting} className="w-full mt-2">
+          {submitting && <Spinner className="w-4 h-4 text-white" />}
+          {submitting ? t('submitting') : isReset ? t('portalResetSubmit') : t('portalSubmit')}
+        </Button>
+      </form>
+      <p className="mt-8 text-sm text-[var(--color-muted)]">
+        <a href={localizedPath('/portal/auth/login')} className="link-underline font-medium text-[var(--color-text)]">
+          {t('portalLoginLink')}
+        </a>
+      </p>
     </div>
   );
 }

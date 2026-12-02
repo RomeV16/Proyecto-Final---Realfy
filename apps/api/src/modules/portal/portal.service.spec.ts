@@ -6,6 +6,7 @@ describe('PortalService', () => {
   let prisma: any;
   let tenantContext: any;
   let liquidacionesService: any;
+  let portalAccess: any;
 
   beforeEach(() => {
     prisma = {
@@ -17,7 +18,8 @@ describe('PortalService', () => {
     tenantContext = { getPersonId: jest.fn() };
     liquidacionesService = { generatePdf: jest.fn() };
 
-    service = new PortalService(prisma, tenantContext, liquidacionesService);
+    portalAccess = { accessFor: jest.fn() };
+    service = new PortalService(prisma, tenantContext, liquidacionesService, portalAccess);
   });
 
   describe('getContracts', () => {

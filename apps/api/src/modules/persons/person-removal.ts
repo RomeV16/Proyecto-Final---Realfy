@@ -69,14 +69,15 @@ export async function cascadePersonRemoval(
     });
   }
 
-  const credential = await tx.inquilinoCredential.findFirst({ where: { personId, isActive: true } });
+  const credential = await tx.portalCredential.findFirst({ where: { personId, isActive: true } });
   if (credential) {
-    await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
+    // El correo de acceso se libera: una persona eliminada no ocupa el correo de otra (al volver, se la invita de nuevo).
+    await tx.portalCredential.update({ where: { id: credential.id }, data: { isActive: false, loginEmail: null } });
     // Sin el hash de la clave.
     const { passwordHash: _hash, ...safe } = credential;
     await audit.record(tx, {
       action: 'UPDATE',
-      entity: 'InquilinoCredential',
+      entity: 'PortalCredential',
       entityId: credential.id,
       before: auditJson(safe),
       after: auditJson({ ...safe, isActive: false }),
@@ -98,6 +99,31 @@ export async function cascadePersonRemoval(
         entityId: safe.id,
         before: auditJson(safe),
         after: auditJson({ ...safe, expiresAt: now }),
+        metadata,
+      });
+    }
+  }
+
+  // Los enlaces del portal abiertos (invitación, restablecimiento) dejan de servir y lo que seguía en cola se cancela.
+  const links: { id: string; purpose: string }[] = await tx.accessLink.findMany({
+    where: { personId, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null },
+    select: { id: true, purpose: true },
+  });
+  if (links.length) {
+    const ids = links.map((l) => l.id);
+    await tx.accessLink.updateMany({ where: { id: { in: ids } }, data: { revokedAt: now } });
+    await tx.messageOutbox.updateMany({
+      where: { relatedType: 'AccessLink', relatedId: { in: ids }, status: { in: ['Pending', 'Blocked'] } },
+      data: { status: 'Cancelled', statusReason: 'PERSON_DELETED', nextAttemptAt: null, vars: {} },
+    });
+    // Sin el hash del token: la auditoría solo dice que el enlace dejó de servir.
+    for (const { id, purpose } of links) {
+      await audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'AccessLink',
+        entityId: id,
+        before: { purpose, revokedAt: null },
+        after: { purpose, revokedAt: now },
         metadata,
       });
     }
