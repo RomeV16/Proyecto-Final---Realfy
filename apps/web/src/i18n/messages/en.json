@@ -1793,7 +1793,14 @@
    "nationality": "Nationality",
    "nationalityPlaceholder": "E.g. Argentine",
    "payoutMethod": "Payout method",
-   "payoutMethodPlaceholder": "Select a method"
+   "payoutMethodPlaceholder": "Select a method",
+   "moreData": "More details",
+   "lessData": "Fewer details"
+  },
+  "quickCreate": {
+   "hint": "Enter the basics. If the person already exists, the notice lets you use them.",
+   "submit": "Create person",
+   "useError": "Could not use the person. Try again."
   },
   "identity": {
    "blockingLive": "There is already a person with that {field}: {name}.",
@@ -2072,9 +2079,13 @@
     "short": "Parties",
     "searchLabel": "Search person",
     "noResults": "Nobody matches that name or CUIT.",
-    "createPerson": "Add a person",
     "roleHint": "Anyone can be a lessor. To add someone as tenant or guarantor they need that role on their profile.",
-    "missingPerson": "Is the person missing?",
+    "missingPerson": "Is the person missing? Search by name and choose “New person”: they are created here, with the right role, without losing what you have entered.",
+    "quickCreate": {
+     "propietario": "New lessor",
+     "inquilino": "New tenant",
+     "garante": "New guarantor"
+    },
     "venta": {
      "partyRequired": "Add at least one person to the contract (seller as lessor or buyer as tenant)."
     }
@@ -6786,7 +6797,8 @@
    "searching": "Searching…",
    "noResults": "No people match",
    "results": "Search results",
-   "moreResults": "There are more results: type more letters to narrow the search."
+   "moreResults": "There are more results: type more letters to narrow the search.",
+   "createNew": "+ New person “{text}”"
   },
   "capacity": {
    "Propietario": "Owner",
@@ -6989,6 +7001,7 @@
    "actions": "Actions",
    "sumWarning": "The recorded ownership percentages add up to {sum}, not 100 %. This is informative only and does not prevent saving.",
    "addTitle": "Add owner",
+   "quickCreateTitle": "New owner",
    "saved": "Owner saved",
    "saveError": "The owner could not be saved",
    "saving": "Saving…",

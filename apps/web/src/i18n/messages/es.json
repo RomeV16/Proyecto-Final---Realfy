@@ -1793,7 +1793,14 @@
    "nationality": "Nacionalidad",
    "nationalityPlaceholder": "Ej: Argentina",
    "payoutMethod": "Forma de cobro",
-   "payoutMethodPlaceholder": "Seleccioná una forma"
+   "payoutMethodPlaceholder": "Seleccioná una forma",
+   "moreData": "Más datos",
+   "lessData": "Menos datos"
+  },
+  "quickCreate": {
+   "hint": "Cargá lo básico. Si la persona ya existe, el aviso te deja usarla.",
+   "submit": "Crear persona",
+   "useError": "No se pudo usar a la persona. Intentá de nuevo."
   },
   "identity": {
    "blockingLive": "Ya hay una persona con ese {field}: {name}.",
@@ -2072,9 +2079,13 @@
     "short": "Partes",
     "searchLabel": "Buscar persona",
     "noResults": "No encontramos a nadie con ese nombre o CUIT.",
-    "createPerson": "Cargar una persona",
-    "roleHint": "Cualquier persona puede ser locadora. Para sumarla como inquilino o garante tiene que tener ese rol en su ficha.",
-    "missingPerson": "¿La persona no está cargada?",
+    "roleHint": "Cualquier persona puede ser locadora. Para sumarla como inquilino o garante tiene que tener ese rol en su ficha (si la cargás desde acá, ya lo tiene).",
+    "missingPerson": "¿La persona no está cargada? Buscala por nombre y elegí «Nueva persona»: se carga acá, con el rol que corresponde, sin perder lo que llevás.",
+    "quickCreate": {
+     "propietario": "Nuevo locador",
+     "inquilino": "Nuevo inquilino",
+     "garante": "Nuevo garante"
+    },
     "venta": {
      "partyRequired": "Sumá al menos una persona al contrato (vendedor como locador o comprador como inquilino)."
     }
@@ -6786,7 +6797,8 @@
    "searching": "Buscando…",
    "noResults": "No hay personas con ese dato",
    "results": "Resultados de la búsqueda",
-   "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda."
+   "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda.",
+   "createNew": "+ Nueva persona «{text}»"
   },
   "capacity": {
    "Propietario": "Titular",
@@ -6989,6 +7001,7 @@
    "actions": "Acciones",
    "sumWarning": "Los porcentajes de titularidad cargados suman {sum}, no 100 %. Es solo informativo y no impide guardar.",
    "addTitle": "Agregar titular",
+   "quickCreateTitle": "Nuevo titular",
    "saved": "Titular guardado",
    "saveError": "No se pudo guardar el titular",
    "saving": "Guardando…",

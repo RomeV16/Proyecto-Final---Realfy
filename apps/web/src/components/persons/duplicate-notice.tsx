@@ -48,6 +48,8 @@ interface DuplicateNoticeProps {
   onAcknowledge: (checked: boolean) => void;
   /** Si se ofrece, cada coincidencia tiene «Usar esta persona» (por ejemplo, al dar de alta un interesado). */
   onUse?: (personId: string) => void;
+  /** Si se da, los enlaces a la ficha abren en otra pestaña (dentro de un diálogo o de un asistente que no se debe dejar). */
+  newTab?: boolean;
   /** En la edición de una ficha la casilla dice «guardar igual» y no «crearla igual». */
   editing?: boolean;
 }
@@ -57,12 +59,13 @@ interface DuplicateNoticeProps {
  * otra persona bloquea, con un enlace a su ficha (o a restaurarla); el correo o el teléfono de otra solo advierte, y
  * para seguir hay que marcar que es otra persona.
  */
-export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledge, onUse, editing }: DuplicateNoticeProps) {
+export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledge, onUse, newTab, editing }: DuplicateNoticeProps) {
   const t = useTranslations('persons.identity');
   const tRoles = useTranslations('persons.roles');
   if (blocking.length === 0 && warnings.length === 0) return null;
   const field = (f: PersonMatch['field']) => t(`fields.${f}`);
   const roleLabel = (r: string) => (tRoles.has(r) ? tRoles(r) : r);
+  const tabProps = newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {};
 
   return (
     <div className="space-y-3">
@@ -78,9 +81,16 @@ export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledg
               : t(m.deleted ? 'blockingDeleted' : 'blockingLive', { field: field(m.field), name: m.displayName ?? '' })}
           </p>
           {m.personId && (
-            <Link href={`/persons/${m.personId}`} className="mt-1 inline-block font-medium underline">
-              {m.deleted ? t('restorePerson') : t('viewPerson')}
-            </Link>
+            <span className="mt-1 flex flex-wrap items-center gap-x-3">
+              <Link href={`/persons/${m.personId}`} className="inline-block font-medium underline" {...tabProps}>
+                {m.deleted ? t('restorePerson') : t('viewPerson')}
+              </Link>
+              {onUse && !m.deleted && (
+                <button type="button" onClick={() => onUse(m.personId!)} className="font-medium underline">
+                  {t('usePerson')}
+                </button>
+              )}
+            </span>
           )}
         </div>
       ))}
@@ -95,7 +105,7 @@ export function DuplicateNotice({ blocking, warnings, acknowledged, onAcknowledg
                   {[t('sameField', { field: field(m.field) }), ...m.roles.map(roleLabel)].join(' · ')}
                 </span>
                 {m.personId && (
-                  <Link href={`/persons/${m.personId}`} className="text-xs underline">
+                  <Link href={`/persons/${m.personId}`} className="text-xs underline" {...tabProps}>
                     {t('viewPerson')}
                   </Link>
                 )}

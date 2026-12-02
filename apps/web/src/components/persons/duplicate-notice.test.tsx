@@ -71,4 +71,26 @@ describe('DuplicateNotice (CP-3649)', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Es otra persona: crearla igual' }));
     expect(onAcknowledge).toHaveBeenCalledWith(true);
   });
+
+  it('CP-4374 — con onUse, lo que bloquea (si no está eliminada) también ofrece «Usar esta persona»; con newTab los enlaces abren aparte', async () => {
+    const onUse = vi.fn();
+    renderEs(
+      <DuplicateNotice
+        blocking={[
+          { personId: 'p-2', displayName: 'Beto Uno', field: 'dni', roles: [], deleted: false },
+          { personId: 'p-3', displayName: 'Cora Baja', field: 'cuit', roles: [], deleted: true },
+        ]}
+        warnings={[ana]}
+        acknowledged={false}
+        onAcknowledge={vi.fn()}
+        onUse={onUse}
+        newTab
+      />,
+    );
+    const uses = screen.getAllByRole('button', { name: 'Usar esta persona' });
+    expect(uses).toHaveLength(2);
+    await userEvent.setup().click(uses[0]);
+    expect(onUse).toHaveBeenCalledWith('p-2');
+    for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('target', '_blank');
+  });
 });

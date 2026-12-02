@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CreatePropertyOwnershipSchema, FULL_SHARE_UNITS, pctToUnits } from '@realfy/shared';
+import { CreatePropertyOwnershipSchema, FULL_SHARE_UNITS, PersonRole, pctToUnits } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { Link } from '@/i18n/navigation';
 import { formatPercent } from '@/lib/format';
@@ -18,6 +18,7 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { PersonQuickCreateDialog } from '@/components/persons/person-quick-create-dialog';
 import { PersonPicker } from './person-picker';
 import { orNull, partyFormSchema } from './party-forms';
 import { personName, type PartyPerson, type PropertyOwnership } from './parties';
@@ -51,6 +52,12 @@ function OwnershipDialog({
   const t = useTranslations('parties.ownerships');
   const tCommon = useTranslations('common');
   const [person, setPerson] = useState<PartyPerson | null>(null);
+  // Alta rápida del titular, en un diálogo anidado: la propiedad y lo ya cargado quedan como están.
+  const [creating, setCreating] = useState<string | null>(null);
+  const choose = (p: PartyPerson | null) => {
+    setPerson(p);
+    set('personId', p?.id ?? '');
+  };
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: partyFormSchema<Record<string, unknown>>(CreatePropertyOwnershipSchema, (v: OwnershipValues, locale) => ({
       personId: v.personId || undefined,
@@ -82,10 +89,8 @@ function OwnershipDialog({
             label={t('fields.person')}
             value={person}
             error={errors.personId}
-            onChange={(p) => {
-              setPerson(p);
-              set('personId', p?.id ?? '');
-            }}
+            onChange={choose}
+            onCreateNew={(text) => setCreating(text)}
           />
           <FormField label={t('fields.sharePct')} hint={t('sharePctHint')} error={errors.sharePct}>
             {(c) => (
@@ -113,6 +118,15 @@ function OwnershipDialog({
           </Button>
         </DialogFooter>
       </form>
+      {/* Fuera del <form>: un envío del diálogo anidado no debe guardar la titularidad. */}
+      <PersonQuickCreateDialog
+        open={creating !== null}
+        onClose={() => setCreating(null)}
+        onSelected={choose}
+        requiredRoles={[PersonRole.Propietario]}
+        initialText={creating ?? undefined}
+        title={t('quickCreateTitle')}
+      />
     </Dialog>
   );
 }
