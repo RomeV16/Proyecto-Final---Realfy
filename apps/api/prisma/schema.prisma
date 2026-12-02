@@ -1833,6 +1833,7 @@ model Payment {
   @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([liquidacionId])
+  @@index([tenantId, paidAt])
   @@map("payments")
 }
 

@@ -3750,3 +3750,31 @@ Banda CP-3810 a CP-3814. Ensayo manual del 1 de diciembre con la copia de la dem
 | CP-3812 | La API arranca contra la base restaurada y aplica las migraciones que faltan | de 98 a 102 migraciones aplicadas al arrancar, sin perder filas | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
 | CP-3813 | Lectura autenticada sobre la base restaurada | el inicio de sesión responde 200 y los GET de personas, propiedades, contratos, liquidaciones y pagos responden 200 con datos | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (1 dic, Railway) |
 | CP-3814 | RTO técnico de la restauración en Railway | el recorrido de crear la base a verificar la API tarda menos de 2 horas | `docs/ensayo-de-restauracion.md` (ensayo manual) | verde (unos 6 min, 1 dic, Railway) |
+
+
+## Panel, deuda y reportes sin leer toda la historia (DEF-723, DEF-724 y DEF-729)
+
+Banda CP-4070 a CP-4089 (usados CP-4070 a CP-4089). Origen: la prueba de estrés (`../prueba-de-estres.md`). Las pruebas de caracterización se escribieron y se corrieron contra el código anterior (el archivo de referencia sale de esa corrida) y siguen en verde con las agregaciones en la base: los números no cambian. Escenario sintético con dos inmobiliarias, el reloj fijo en el 15/06/2026, varios contratos y monedas, cobros parciales, de más y anulados, una liquidación cerrada sin cobro, una propiedad eliminada, comprobantes con notas de crédito (de otro ambiente, externos y anulados) y una reversión de anulación en la cuenta del locador.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4070 | Panel `GET /dashboard/stats` | la salida completa (cobranzas del mes, vencida, pendiente, ingresos de seis meses, agenda, bloques por moneda, ocupación, valor de la cartera) es la del código anterior | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4070` | verde (1 dic, local) |
+| CP-4071 | `GET /dashboard/delinquency-rate` | la tasa actual y los 12 meses de la serie son los del código anterior | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4071` | verde (1 dic, local) |
+| CP-4072 | `GET /payments/debt` | los renglones, saldos y totales por moneda (vencida y pendiente) son los del código anterior; los cobros anulados no restan | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4072` | verde (1 dic, local) |
+| CP-4073 | Rentabilidad por propiedad | cobrado, facturado neto, comisión por cobro redondeada y neto por propiedad y moneda, con comprobantes de otro ambiente, externos o anulados fuera y notas de crédito dentro | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4073` | verde (1 dic, local) |
+| CP-4074 | Rentabilidad con rango de fechas | el rango incluye el último día entero | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4074` | verde (1 dic, local) |
+| CP-4075 | Rentabilidad de una propiedad | el filtro por propiedad da solo la suya | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4075` | verde (1 dic, local) |
+| CP-4076 | Flujo de caja del año | un renglón por mes y moneda con ingresos, egresos (transferencias, efectivo y rendiciones depositadas) y facturado | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4076` | verde (1 dic, local) |
+| CP-4077 | Flujo de caja con rango | los meses del rango y sus monedas | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4077` | verde (1 dic, local) |
+| CP-4078 | Morosidad | las liquidaciones enviadas o vencidas con saldo, con inquilino, días vencidos y total por moneda; las saldadas o con pago de más no figuran | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4078` | verde (1 dic, local) |
+| CP-4079 | Morosidad con rango | filtra por vencimiento | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4079` | verde (1 dic, local) |
+| CP-4080 | Morosidad de una propiedad | filtra por propiedad | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4080` | verde (1 dic, local) |
+| CP-4081 | Morosidad de un contrato | filtra por contrato | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4081` | verde (1 dic, local) |
+| CP-4082 | Resumen de comisiones | comisión y gastos de la cuenta corriente por mes, contrato, locador y moneda, sin el cobro anulado ni su contrarrenglón del mismo mes, más las rendiciones históricas | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4082` | verde (1 dic, local) |
+| CP-4083 | Comisiones con rango | filtra por mes | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4083` | verde (1 dic, local) |
+| CP-4084 | Comisiones de un contrato | filtra por contrato | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4084` | verde (1 dic, local) |
+| CP-4085 | Otra inmobiliaria | la inmobiliaria B obtiene sus propias salidas y las de A no cambian con B cargada | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4085` | verde (1 dic, local) |
+| CP-4086 | Números del escenario | cobranzas del mes (total 935.002, pagada 200.001, pendiente 290.001, vencida 445.001), deuda por moneda, morosidad actual de 23,08 % y comisión del 5 % redondeada por cobro, calculados a mano | `e2e/panel-deuda-y-reportes.e2e-spec.ts::CP-4086` | verde (1 dic, local) |
+| CP-4087 | Índice de cobros por inmobiliaria y fecha | el ensayo de la migración encuentra `payments_tenantId_paidAt_idx` válido, no único y sin predicado, sobre (`tenantId`, `paidAt`); el esquema y la base migrada no difieren (`prisma migrate diff`) | `test/migration-data/checks/76_cobros_por_inmobiliaria_y_fecha.sql` | verde (1 dic, local) |
+| CP-4088 | Morosidad con dos consultas | la tasa actual y los 12 meses salen de dos agregaciones (por período y estado, y por vencimiento) y dan lo mismo que las 26 cuentas; la segunda lectura sale del caché | `modules/dashboard/dashboard-delinquency.spec.ts::CP-4088` | verde (1 dic, local) |
+| CP-4089 | Sumas de los reportes en la base | cada suma lleva la inmobiliaria explícita y solo los filtros pedidos; los importes salen exactos y una unidad sin título se nombra por su dirección | `modules/reports/report-aggregates.spec.ts::CP-4089` | verde (1 dic, local) |

@@ -1,4 +1,6 @@
+import Decimal from 'decimal.js';
 import { DashboardService } from '../dashboard/dashboard.service';
+import { fakeLiquidacion } from '../dashboard/dashboard-stats.testing';
 import { PaymentsService } from '../payments/payments.service';
 import { DailyContextService } from '../ai/daily-context.service';
 import { ReportsService } from '../reports/reports.service';
@@ -82,6 +84,19 @@ function findMany(rows: any[]) {
   });
 }
 
+/** `payment.groupBy` por liquidación: la suma de lo cobrado de las que esperan cobro. */
+function paymentSums(rows: any[]) {
+  return jest.fn(async (args: any) => {
+    const allowed: string[] = args.where.liquidacion.status.in;
+    return rows
+      .filter((l) => allowed.includes(l.status) && l.payments.length > 0)
+      .map((l) => ({
+        liquidacionId: l.id,
+        _sum: { amount: l.payments.reduce((acc: Decimal, p: any) => acc.plus(p.amount), new Decimal(0)) },
+      }));
+  });
+}
+
 describe('Lectores de deuda: escenario con pago parcial y liquidación vencida', () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW });
@@ -92,7 +107,7 @@ describe('Lectores de deuda: escenario con pago parcial y liquidación vencida',
   });
 
   it('resumen de pagos (PaymentsService.debtSummary)', async () => {
-    const prisma = { client: { liquidacion: { findMany: findMany(ALL) } } } as any;
+    const prisma = { client: { liquidacion: { findMany: findMany(ALL) }, payment: { groupBy: paymentSums(ALL) } } } as any;
     const summary = await new PaymentsService(prisma).debtSummary();
 
     // Por moneda y con centavos (DEF-257): el resumen ya no suma monedas ni redondea al peso.
@@ -107,7 +122,7 @@ describe('Lectores de deuda: escenario con pago parcial y liquidación vencida',
       client: {
         property: { findMany: jest.fn().mockResolvedValue([]) },
         contract: { findMany: jest.fn().mockResolvedValue([]) },
-        liquidacion: { findMany: findMany(ALL) },
+        liquidacion: fakeLiquidacion(ALL),
         ticket: { findMany: jest.fn().mockResolvedValue([]) },
         service: { count: jest.fn().mockResolvedValue(0) },
       },

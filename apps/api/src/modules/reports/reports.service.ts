@@ -4,7 +4,6 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { environmentFilter } from '../invoices/arca/arca-environment';
-import { netInvoicedByCurrency } from '../invoices/payment-fiscal-status';
 import { getParty } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -18,7 +17,6 @@ import {
   OwnerLedgerEntryType,
   PAYOUT_ENTRY_TYPES,
   OVERDUE_STATUSES,
-  LiquidacionStatus,
   LeadStatus,
   PersonRole,
   formatDateAR,
@@ -32,6 +30,8 @@ import Decimal from 'decimal.js';
 import { REPORT_REGISTRY } from './report-registry';
 import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 import { parseOrThrow } from '../../common/validation/zod';
+import { aggregateInflows, aggregateProfitability } from './report-aggregates';
+import { aggregateCommissions } from './report-commission-aggregate';
 
 // ─── Row types for each report ──────────────────────────
 
@@ -187,15 +187,15 @@ async function withoutVoided<T extends { id: string; sourceType: string; sourceI
 ): Promise<T[]> {
   if (entries.length === 0) return [];
   const reversalOriginals = entries.filter((e) => e.sourceType === 'PaymentVoid').map((e) => e.sourceId);
-  const others: { id: string; sourceType: string; sourceId: string; period: Date }[] = await db.ownerLedgerEntry.findMany({
-    where: {
-      OR: [
-        { sourceType: 'PaymentVoid', sourceId: { in: entries.map((e) => e.id) } },
-        ...(reversalOriginals.length > 0 ? [{ id: { in: reversalOriginals } }] : []),
-      ],
-    },
-    select: { id: true, sourceType: true, sourceId: true, period: true },
-  });
+  const select = { id: true, sourceType: true, sourceId: true, period: true } as const;
+  // Los contrarrenglones de lo que está en el reporte: se leen los de anulación (pocos) y se descartan los que no
+  // apuntan a un renglón del reporte, en lugar de pasarle a la base la lista entera de ids.
+  const entryIds = new Set(entries.map((e) => e.id));
+  const [reversals, originals]: [typeof entries, typeof entries] = await Promise.all([
+    db.ownerLedgerEntry.findMany({ where: { sourceType: 'PaymentVoid' }, select }),
+    reversalOriginals.length > 0 ? db.ownerLedgerEntry.findMany({ where: { id: { in: reversalOriginals } }, select }) : [],
+  ]);
+  const others = [...reversals.filter((r) => entryIds.has(r.sourceId)), ...originals];
   const periodOf = new Map<string, string>();
   for (const e of [...entries, ...others]) periodOf.set(e.id, periodKey(new Date(e.period)));
   const reversalOf = new Map<string, string>(); // id del original -> id de su contrarrenglón
@@ -339,101 +339,22 @@ export class ReportsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Build date filter for payments
-    const paymentWhere: any = {
-      liquidacion: {
-        contract: { tenantId },
-        status: LiquidacionStatus.Pagada,
-      },
-    };
-
-    if (filters.from || filters.to) {
-      paymentWhere.paidAt = {};
-      if (filters.from) paymentWhere.paidAt.gte = new Date(filters.from);
-      if (filters.to) paymentWhere.paidAt.lte = endOfDay(filters.to);
-    }
-
-    if (filters.propertyId) {
-      paymentWhere.liquidacion.contract.propertyId = filters.propertyId;
-    }
-
     // Solo cuentan los comprobantes del ambiente actual: un simulado o de homologación no es facturación real.
     const envFilter = await environmentFilter(this.prisma, tenantId);
-    const payments = await this.prisma.client.payment.findMany({
-      where: { ...paymentWhere, ...ACTIVE_PAYMENTS },
-      include: {
-        liquidacion: {
-          include: {
-            contract: {
-              include: {
-                property: true,
-                commission: true,
-              },
-            },
-          },
-        },
-        comprobantes: { where: { ...envFilter, origin: 'plataforma' }, include: { creditNotes: true } },
-      },
+
+    // Se suma en la base: una fila por propiedad y moneda, sin traer los cobros ni sus relaciones.
+    const aggregates = await aggregateProfitability(this.prisma.baseClient, {
+      tenantId,
+      paidLiquidacionOnly: true,
+      from: filters.from ? new Date(filters.from) : undefined,
+      to: filters.to ? endOfDay(filters.to) : undefined,
+      propertyId: filters.propertyId,
+      environment: envFilter.environment,
     });
 
-    // Aggregate by property
-    const propertyMap = new Map<string, {
-      title: string;
-      moneda: string;
-      cobrado: Decimal;
-      facturado: Decimal;
-      comisiones: Decimal;
-    }>();
-
-    for (const payment of payments) {
-      const property = payment.liquidacion?.contract?.property;
-      if (!property) continue;
-
-      // Cada importe va a la moneda en que está: lo facturado, la de su comprobante.
-      const bucket = (currency: string) => {
-        const mapKey = `${property.id}|${currency}`;
-        const found = propertyMap.get(mapKey);
-        if (found) return found;
-        const created = {
-          title: propertyLabel(property) || '—',
-          moneda: currency,
-          cobrado: new Decimal(0),
-          facturado: new Decimal(0),
-          comisiones: new Decimal(0),
-        };
-        propertyMap.set(mapKey, created);
-        return created;
-      };
-      const existing = bucket(payment.currency as string);
-
-      existing.cobrado = existing.cobrado.plus(payment.amount.toString());
-
-      // Lo facturado neto, en la moneda de cada comprobante: la nota de crédito resta y la de débito suma.
-      for (const [currency, amount] of netInvoicedByCurrency(payment.comprobantes ?? [], payment.currency as string)) {
-        const target = bucket(currency);
-        target.facturado = target.facturado.plus(amount);
-      }
-
-      // Commission amounts from contract commission config
-      const commission = payment.liquidacion?.contract?.commission;
-      if (commission) {
-        const paymentAmt = new Decimal(payment.amount.toString());
-        if (commission.percentage) {
-          existing.comisiones = existing.comisiones.plus(
-            paymentAmt.times(commission.percentage.toString()).dividedBy(100).toDecimalPlaces(2),
-          );
-        } else if (commission.fixedAmount) {
-          // El monto fijo está en la moneda de la comisión: se suma a esa moneda, no a la del cobro.
-          const target = bucket((commission.currency as string) ?? (payment.currency as string));
-          target.comisiones = target.comisiones.plus(commission.fixedAmount.toString());
-        }
-      }
-
-    }
-
-    const rows: PropertyProfitabilityRow[] = Array.from(propertyMap.values()).map((p: any) => ({
-      propiedad: p.title,
-      moneda: p.moneda,
+    const rows: PropertyProfitabilityRow[] = aggregates.map((p) => ({
+      propiedad: propertyLabel(p.property) || '—',
+      moneda: p.currency,
       cobrado: p.cobrado.toFixed(2),
       facturado: p.facturado.toFixed(2),
       comisiones: p.comisiones.toFixed(2),
@@ -477,21 +398,19 @@ export class ReportsService {
     // Inflow: Payments within date range
     // Solo cuentan los comprobantes del ambiente actual: un simulado o de homologación no es facturación real.
     const envFilter = await environmentFilter(this.prisma, tenantId);
-    const payments = await this.prisma.client.payment.findMany({
-      where: {
-        liquidacion: { contract: { tenantId } },
-        paidAt: { gte: fromDate, lte: toDate },
-        ...ACTIVE_PAYMENTS,
-      },
-      include: {
-        comprobantes: { where: { ...envFilter, origin: 'plataforma' }, include: { creditNotes: true } },
-      },
+    // Los cobros se suman en la base por mes y moneda: no se traen uno por uno con sus comprobantes.
+    const inflows = await aggregateInflows(this.prisma.baseClient, {
+      tenantId,
+      from: fromDate,
+      to: toDate,
+      environment: envFilter.environment,
     });
 
     // Egresos: pagos al locador de la cuenta corriente (transferencias y entregas de efectivo).
-    const payouts: any[] = await this.prisma.client.ownerLedgerEntry.findMany({
+    const payouts: any[] = await this.prisma.client.ownerLedgerEntry.groupBy({
+      by: ['date', 'currency'],
       where: { type: { in: PAYOUT_OUTFLOW_TYPES }, date: { gte: fromDate, lte: toDate } },
-      select: { amount: true, date: true, currency: true },
+      _sum: { amount: true },
     });
 
     // Y las rendiciones viejas depositadas (histórico).
@@ -501,6 +420,7 @@ export class ReportsService {
         status: RendicionStatus.Depositada,
         depositedAt: { gte: fromDate, lte: toDate },
       },
+      select: { depositedAt: true, period: true, currency: true, netDeposit: true },
     });
 
     // Un renglón por mes y moneda: los importes de monedas distintas no se suman.
@@ -528,16 +448,12 @@ export class ReportsService {
     const inRange = new Set(months);
 
     // Inflow by month
-    for (const payment of payments) {
-      const key = periodKey(new Date(payment.paidAt));
-      if (!inRange.has(key)) continue;
-      const entry = flowOf(payment.currency, key);
-      entry.ingresos = entry.ingresos.plus(payment.amount.toString());
-      // Lo facturado neto, en la moneda de cada comprobante: la nota de crédito resta y la de débito suma.
-      for (const [currency, amount] of netInvoicedByCurrency(payment.comprobantes ?? [], payment.currency as string)) {
-        const invoiced = flowOf(currency, key);
-        invoiced.facturado = invoiced.facturado.plus(amount);
-      }
+    for (const inflow of inflows) {
+      if (!inRange.has(inflow.monthKey)) continue;
+      // Lo facturado neto va a la moneda de cada comprobante: la nota de crédito resta y la de débito suma.
+      const entry = flowOf(inflow.currency, inflow.monthKey);
+      entry.ingresos = entry.ingresos.plus(inflow.ingresos);
+      entry.facturado = entry.facturado.plus(inflow.facturado);
     }
 
     // Outflow by month
@@ -545,7 +461,7 @@ export class ReportsService {
       const key = periodKey(new Date(payout.date));
       if (!inRange.has(key)) continue;
       const entry = flowOf(payout.currency, key);
-      entry.egresos = entry.egresos.minus(payout.amount.toString());
+      entry.egresos = entry.egresos.minus(payout._sum.amount?.toString() ?? '0');
     }
     for (const rend of rendiciones) {
       const depositedAt = rend.depositedAt ? new Date(rend.depositedAt) : new Date(rend.period);
@@ -626,42 +542,19 @@ export class ReportsService {
       where.contractId = filters.contractId;
     }
 
-    // Cuenta corriente: comisión y gastos administrativos por mes, contrato y locador.
-    const entries: any[] = await this.prisma.client.ownerLedgerEntry.findMany({
-      where: {
-        type: { in: [OwnerLedgerEntryType.Comision, OwnerLedgerEntryType.Honorario] },
-        ...(where.period ? { period: where.period } : {}),
-        ...(filters.contractId ? { contractId: filters.contractId } : {}),
-      },
-      include: {
-        person: { select: { id: true, firstName: true, lastName: true } },
-        property: { select: PROPERTY_LABEL_SELECT },
-        contract: { include: { property: true, commission: true } },
-      },
-      orderBy: [{ period: 'asc' }, { date: 'asc' }],
+    // Cuenta corriente: comisión y gastos administrativos por mes, contrato y locador, sumados en la base.
+    const ledgerAggregates = await aggregateCommissions(this.prisma.baseClient, {
+      tenantId,
+      periodFrom: filters.from ? new Date(filters.from).toISOString().slice(0, 10) : undefined,
+      periodTo: filters.to ? new Date(filters.to).toISOString().slice(0, 10) : undefined,
+      contractId: filters.contractId,
     });
-    const groups = new Map<string, { period: Date; row: Omit<CommissionSummaryRow, 'comision' | 'honorarios' | 'total'>; comision: Decimal; honorarios: Decimal }>();
-    for (const e of await withoutVoided(this.prisma.client, entries)) {
-      const key = `${periodKey(new Date(e.period))}|${e.contractId ?? ''}|${e.personId}|${e.currency}`;
-      const g = groups.get(key) ?? {
-        period: new Date(e.period),
-        row: {
-          propiedad: propertyLabel(e.contract?.property ?? e.property) || '—',
-          propietario: personName(e.person) || '—',
-          periodo: periodLabel(e.period),
-          tipoComision: e.contract?.commission?.type ?? '—',
-          moneda: e.currency,
-        },
-        comision: new Decimal(0),
-        honorarios: new Decimal(0),
-      };
-      const amount = new Decimal(e.amount.toString());
-      if (e.type === OwnerLedgerEntryType.Comision) g.comision = g.comision.minus(amount);
-      else g.honorarios = g.honorarios.minus(amount);
-      groups.set(key, g);
-    }
-    const ledgerRows: CommissionSummaryRow[] = [...groups.values()].map((g) => ({
-      ...g.row,
+    const ledgerRows: CommissionSummaryRow[] = ledgerAggregates.map((g) => ({
+      propiedad: propertyLabel(g.property) || '—',
+      propietario: personName(g.person) || '—',
+      periodo: periodLabel(g.period),
+      tipoComision: g.commissionType ?? '—',
+      moneda: g.currency,
       comision: g.comision.toFixed(2),
       honorarios: g.honorarios.toFixed(2),
       total: g.comision.plus(g.honorarios).toFixed(2),
@@ -670,14 +563,13 @@ export class ReportsService {
     // Rendiciones viejas: histórico de solo lectura.
     const rendiciones = await this.prisma.client.ownerRendicion.findMany({
       where,
-      include: {
-        contract: {
-          include: {
-            property: true,
-            commission: true,
-          },
-        },
-        owner: true,
+      select: {
+        period: true,
+        currency: true,
+        commissionAmount: true,
+        adminFeeAmount: true,
+        contract: { select: { property: { select: PROPERTY_LABEL_SELECT }, commission: { select: { type: true } } } },
+        owner: { select: { firstName: true, lastName: true } },
       },
       orderBy: { period: 'asc' },
     });
@@ -871,19 +763,24 @@ export class ReportsService {
 
     const withPayments = await this.prisma.client.liquidacion.findMany({
       where,
-      include: {
+      select: {
+        period: true,
+        dueDate: true,
+        total: true,
+        currency: true,
         payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
         contract: {
-          include: {
-            property: true,
+          select: {
+            property: { select: { title: true, street: true } },
             persons: {
               where: { role: PersonRole.Inquilino },
-              include: { person: true },
+              select: { role: true, person: { select: { firstName: true, lastName: true } } },
             },
           },
         },
       },
-      orderBy: { dueDate: 'asc' },
+      // Las del mismo vencimiento salen en el orden en que se emitieron, no en el físico de la tabla.
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     // La deuda es el saldo pendiente; una liquidación saldada no es morosa.
     const liquidaciones = withPayments.filter((liq: any) => outstandingBalance(liq).gt(0));
