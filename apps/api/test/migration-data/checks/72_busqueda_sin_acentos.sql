@@ -1,4 +1,4 @@
--- migracion: 20261202014218_busqueda_sin_acentos
+-- migracion: 20261202073300_busqueda_sin_acentos
 -- Relleno de `searchText` en personas y propiedades: sin acentos, en minúsculas, con los espacios simplificados y sin
 -- DNI, CUIT ni CBU. Devuelve filas SOLO si algo salió mal.
 
