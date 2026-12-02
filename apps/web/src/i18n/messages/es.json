@@ -36,7 +36,11 @@
    "passwordMin": "La contraseña debe tener al menos 8 caracteres",
    "firstNameRequired": "El nombre es obligatorio",
    "lastNameRequired": "El apellido es obligatorio",
-   "emailExists": "Ya existe una cuenta con este correo electrónico"
+   "emailExists": "Ya existe una cuenta con este correo electrónico",
+   "verifyTitle": "Revisá tu correo",
+   "verifySent": "Te mandamos un enlace a {email}. Abrilo para verificar tu cuenta: hasta entonces no se puede ingresar. Si no llega, pedí el reenvío desde la pantalla de ingreso.",
+   "verifyNotSent": "Creamos tu cuenta con {email}, pero el correo de verificación no pudo salir. Pedí el reenvío desde la pantalla de ingreso.",
+   "verifyLogin": "Ir al ingreso"
   },
   "email": {
    "required": "El correo electrónico es obligatorio",

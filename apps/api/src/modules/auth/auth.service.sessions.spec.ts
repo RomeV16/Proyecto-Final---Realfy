@@ -14,7 +14,7 @@ function build(current: { id: string } | null) {
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   const tenantContext: any = { getIpAddress: () => '203.0.113.7' };
   const config: any = { get: (_k: string, d?: string) => d };
-  const service = new AuthService(prisma, {} as any, config, tenantContext, {} as any, audit);
+  const service = new AuthService(prisma, {} as any, config, tenantContext, {} as any, audit, {} as any, {} as any);
   return { service, refreshToken, audit, accessLink };
 }
 

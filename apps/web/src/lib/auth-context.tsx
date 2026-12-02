@@ -193,10 +193,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       firstName: string;
       lastName: string;
     }) => {
-      const res = await apiClient<AuthResponse>('/auth/register', {
+      const res = await apiClient<AuthResponse & { emailVerificationPending?: boolean }>('/auth/register', {
         method: 'POST',
         body: JSON.stringify(data),
       });
+      // La cuenta nace sin verificar: no abre sesión hasta que su dueño abra el enlace que le llega por correo.
+      if (res.emailVerificationPending) return;
 
       const userData: User = toUser(res.user) ?? legacyUser(res.user);
       setStoredUser(userData);

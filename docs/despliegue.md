@@ -1022,16 +1022,27 @@ un mensaje sale o no lo decide el ambiente, no una pantalla:
 | `ACCESS_LINK_GLOBAL_DAILY_CAP` | `300` | Invitaciones por correo de todas las inmobiliarias juntas en 24 horas; pasado el tope responde 429 `ACCESS_GLOBAL_SEND_LIMIT`. |
 | `ACCESS_LINK_RESET_TENANT_DAILY_CAP` | `30` | Pedidos públicos de contraseña nueva del portal que una inmobiliaria puede recibir en 24 horas. Presupuesto aparte de las invitaciones: agotarlo no frena invitar. |
 | `ACCESS_LINK_RESET_GLOBAL_DAILY_CAP` | `200` | Lo mismo para todas las inmobiliarias juntas. |
-
-**Verificación de correo y revisión del acceso al portal (migración `verificacion_de_correo`).** Las cuentas que ya existen
-(usuarios del equipo y accesos al portal) quedan **verificadas** con su fecha de alta: nadie pierde el ingreso por el despliegue
-(la verificación 84 del ensayo lo comprueba). La regla rige para las cuentas que se creen desde ahora con un enlace de
-invitación: si el enlace no salió por correo a la persona, la cuenta queda sin poder ingresar hasta que abra el enlace de
-verificación, que sale por la puerta transaccional (aunque `MESSAGING_MODE=off`) y cuenta contra los topes de arriba. Hace falta
-el servicio de correo (Resend) configurado: sin él, una cuenta creada con un enlace copiado no puede verificarse. El proceso
-diario `portal-access-review` (06:00 de Buenos Aires, con cerrojo de la base) no necesita variables nuevas; solo avisa al equipo
-y no corta ningún acceso.
 | `MESSAGING_MAX_PENDING_HOURS` | `24` | Antigüedad máxima, en horas, de un mensaje retenido por el envío apagado: al encender el envío, uno más viejo no sale nunca solo (pasa a «Vencido sin enviar»). Un valor inválido vale 24. |
+
+**Verificación de correo y revisión del acceso al portal (migración `verificacion_de_correo`).** La migración marca como
+**verificadas**, con su fecha de alta, las cuentas que ya existen **y estaban activas** (usuarios del equipo y accesos al portal
+con correo): nadie que entraba pierde el ingreso por el despliegue (la verificación 84 del ensayo lo comprueba). Las dadas de baja
+no se dan por verificadas: al reactivarlas, su dueño tiene que probar el correo. Las invitaciones mandadas por correo antes del
+despliegue no tienen la anotación de entrega: quien las acepte después queda pendiente y recibe un correo de verificación (es
+seguro, solo agrega un paso). Desde ahora toda cuenta nueva (invitación, cambio de correo o **registro público**) ingresa solo
+cuando su dueño abre un enlace que llegó por correo a esa dirección. El registro público crea la cuenta sin verificar, no abre
+sesión y manda el enlace; una cuenta sin verificar de hace más de 7 días no reserva la dirección (su dueño real puede registrarse o
+aceptar una invitación). **Los correos de verificación son transaccionales: salen aunque `MESSAGING_MODE=off`** (el piloto tiene
+Resend desde el 3/11; salen a clientes reales y cuentan contra los topes de envío de arriba; los pedidos públicos usan el tope de
+«pedidos públicos»). **Sin servicio de correo no hay verificación posible**: en producción una cuenta registrada o creada con un enlace
+copiado queda sin poder ingresar. La **demo** (`production`) se arma desde la propia aplicación, registrándose: necesita `RESEND_API_KEY` y `RESEND_FROM` cargados
+(el dominio `realfy.app` ya está verificado en Resend). Si la demo no tiene proveedor de correo, la cuenta registrada queda
+pendiente y no ingresa; la salida de emergencia, para quien opera el ambiente, es marcarla verificada en la base
+(`UPDATE users SET "emailVerificationPending" = false, "emailVerifiedAt" = now() WHERE email = '<correo>'`), nunca una variable.
+No existe ninguna variable que saltee la verificación: solo con `NODE_ENV` igual a `test`, `development` o `staging` **y** sin
+proveedor de correo el registro deja la cuenta verificada (así corren las pruebas y la siembra local). El proceso diario
+`portal-access-review` (06:00 de Buenos Aires, con cerrojo de la base) no necesita variables nuevas; solo avisa al equipo y no corta
+ningún acceso.
 
 - `production` (demo con datos sintéticos) puede estar en `allowlist` con las
   direcciones del equipo, o en `live` si los destinatarios son ficticios. Al
@@ -1403,7 +1414,8 @@ curl https://<dominio-de-la-api>/api/health
 
 Del lado de la web, abrir el dominio raíz debería redirigir a `/es` y llevar a la
 pantalla de ingreso. La primera cuenta se crea desde `/es/auth/register`, que da
-de alta la inmobiliaria y su primer usuario con rol Admin en una sola operación.
+de alta la inmobiliaria y su primer usuario con rol Admin en una sola operación; esa cuenta ingresa recién cuando
+se abre el enlace de verificación que llega por correo (ver «Mensajería: modo de envío por ambiente»).
 No hay datos precargados: el repositorio no incluye una carga inicial de
 ejemplo, así que el contenido del ambiente de demostración se arma desde la
 propia aplicación.

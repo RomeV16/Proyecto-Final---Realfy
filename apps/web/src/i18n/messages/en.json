@@ -36,7 +36,11 @@
    "passwordMin": "Password must be at least 8 characters",
    "firstNameRequired": "First name is required",
    "lastNameRequired": "Last name is required",
-   "emailExists": "An account with this email already exists"
+   "emailExists": "An account with this email already exists",
+   "verifyTitle": "Check your email",
+   "verifySent": "We sent a link to {email}. Open it to verify your account: you cannot sign in until then. If it does not arrive, ask for it again from the sign-in screen.",
+   "verifyNotSent": "We created your account with {email}, but the verification email could not be sent. Ask for it again from the sign-in screen.",
+   "verifyLogin": "Go to sign in"
   },
   "email": {
    "required": "Email address is required",

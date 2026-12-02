@@ -1,4 +1,7 @@
 import { lockEmail } from '../../common/auth/email-lock';
+import { releaseStaleUnverifiedRegistrations, UNVERIFIED_RESERVATION_DAYS } from '../../common/auth/unverified-registration';
+import { AccessLinksService } from '../../common/access/access-links.service';
+import { CommonEmailService } from '../../common/email/common-email.service';
 import {
   ForbiddenException,
   Injectable,
@@ -55,6 +58,8 @@ export class AuthService {
     private readonly tenantContext: TenantContextService,
     private readonly pipelinesService: PipelinesService,
     private readonly audit: AuditService,
+    private readonly access: AccessLinksService,
+    private readonly mail: CommonEmailService,
   ) {
     this.accessTokenExpiry = this.configService.get('JWT_ACCESS_EXPIRY', '15m');
     this.refreshTokenDays = parseInt(
@@ -72,14 +77,16 @@ export class AuthService {
     password: string,
     firstName: string,
     lastName: string,
-  ): Promise<{ user: any; tokens: AuthTokens }> {
+  ): Promise<{ user: any; tokens?: AuthTokens; emailVerificationPending?: boolean; emailQueued?: boolean }> {
     // Bypass tenant filter — we're creating a new tenant
     this.tenantContext.setBypassTenantFilter(true);
 
     try {
-      // Check if email already exists globally (not tenant-scoped for registration)
+      // Check if email already exists globally (not tenant-scoped for registration). Un registro sin verificar de hace
+      // más de `UNVERIFIED_RESERVATION_DAYS` días no reserva la dirección: se libera dentro de la transacción.
+      const staleBefore = new Date(Date.now() - UNVERIFIED_RESERVATION_DAYS * 24 * 60 * 60 * 1000);
       const existingUser = await this.prisma.client.user.findFirst({
-        where: { email: sameEmail(email) },
+        where: { email: sameEmail(email), OR: [{ emailVerificationPending: false }, { createdAt: { gte: staleBefore } }] },
       });
 
       if (existingUser) {
@@ -97,11 +104,13 @@ export class AuthService {
       // Create tenant + admin user + default pipelines in a transaction. El identificador del micrositio lleva un
       // sufijo aleatorio (no se puede adivinar) y, si choca con uno usado, se vuelve a intentar con otro.
       let result: { tenant: any; user: any } | null = null;
+      const preVerified = this.skipsVerification();
       for (let attempt = 0; attempt < SLUG_ATTEMPTS && !result; attempt++) {
         try {
           result = await this.prisma.baseClient.$transaction(async (tx: any) => {
             // Mismo cerrojo que la activación de una invitación: dos altas del mismo correo se turnan.
             await lockEmail(tx, normalizeLoginEmail(email));
+            await releaseStaleUnverifiedRegistrations(tx, normalizeLoginEmail(email));
             const taken = await tx.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
             if (taken) {
               throw new ConflictException({
@@ -128,6 +137,10 @@ export class AuthService {
                 lastName,
                 roles: [UserRole.Admin],
                 tenantId: tenant.id,
+                // El registro es público: nadie probó que el correo es de quien lo escribió. La cuenta no ingresa hasta que
+                // su dueño abra el enlace que le llega (solo en desarrollo y pruebas, sin servicio de correo, nace verificada).
+                emailVerificationPending: !preVerified,
+                emailVerifiedAt: preVerified ? new Date() : null,
               },
             });
 
@@ -149,11 +162,40 @@ export class AuthService {
         throw new ConflictException({ error: 'SLUG_ALREADY_TAKEN', message: 'Could not generate a free slug' });
       }
 
-      const tokens = await this.generateTokens(result.user.id, result.tenant.id, result.user.roles);
-
       this.logger.log(
-        `User registered: userId=${result.user.id} tenantId=${result.tenant.id}`,
+        `User registered: userId=${result.user.id} tenantId=${result.tenant.id} verificationPending=${!preVerified}`,
       );
+
+      if (!preVerified) {
+        // La cuenta ya quedó creada: si el correo no sale, se puede reenviar desde la pantalla de ingreso. Usa el presupuesto
+        // de los pedidos públicos (no el de las invitaciones): un registro anónimo no deja sin cupo a ninguna inmobiliaria.
+        let emailQueued = false;
+        // La bandeja de salida es de la inmobiliaria nueva: el envío corre con su contexto, sin el atajo del registro.
+        this.tenantContext.setBypassTenantFilter(false);
+        try {
+          emailQueued = await this.access.startVerification(
+            { tenantId: result.tenant.id, userId: result.user.id, email: result.user.email, actorId: null },
+            { sendKind: 'reset' },
+          );
+        } catch (err) {
+          this.logger.warn(`Registration verification link not sent: userId=${result.user.id} error=${(err as Error).message}`);
+        }
+        return {
+          user: {
+            id: result.user.id,
+            email: result.user.email,
+            firstName: result.user.firstName,
+            lastName: result.user.lastName,
+            ...staffRoles(result.user.roles),
+            tenantId: result.tenant.id,
+            locale: result.user.locale ?? 'es',
+          },
+          emailVerificationPending: true,
+          emailQueued,
+        };
+      }
+
+      const tokens = await this.generateTokens(result.user.id, result.tenant.id, result.user.roles);
 
       return {
         user: {
@@ -170,6 +212,14 @@ export class AuthService {
     } finally {
       this.tenantContext.setBypassTenantFilter(false);
     }
+  }
+
+  /**
+   * Solo en desarrollo, pruebas y staging, y solo sin servicio de correo, una cuenta registrada nace verificada: no hay
+   * dónde mandar el enlace. En producción (o con el valor sin fijar) la verificación se exige siempre.
+   */
+  private skipsVerification(): boolean {
+    return ['test', 'development', 'staging'].includes(process.env.NODE_ENV ?? '') && !this.mail.isConfigured();
   }
 
   /**

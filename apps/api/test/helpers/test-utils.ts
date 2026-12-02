@@ -327,6 +327,21 @@ export async function registerUser(
     .send(data)
     .expect(201);
 
+  if (res.body.emailVerificationPending) {
+    // Con el servicio de correo activo (algunas pruebas lo simulan) el registro no abre sesión: nadie abre el enlace, así
+    // que se marca verificada la cuenta en la base y se ingresa. Las pruebas del registro no pasan por acá.
+    const db = app.get(PrismaService).baseClient as any;
+    const user = await db.user.findFirstOrThrow({ where: { email: data.email.trim().toLowerCase() } });
+    await db.user.update({ where: { id: user.id }, data: { emailVerificationPending: false, emailVerifiedAt: new Date() } });
+    // Y se borra lo que dejó el envío de la verificación (el enlace, su correo y el cupo gastado): el registro de prueba queda
+    // como antes de la regla y no altera los topes ni los correos que cuentan las pruebas.
+    const links = await db.accessLink.findMany({ where: { userId: user.id, purpose: 'EmailVerification' }, select: { id: true } });
+    await db.messageOutbox.deleteMany({ where: { relatedType: 'AccessLink', relatedId: { in: links.map((l: { id: string }) => l.id) } } });
+    await db.accessLinkSend.deleteMany({ where: { tenantId: user.tenantId } });
+    await db.accessLink.deleteMany({ where: { userId: user.id, purpose: 'EmailVerification' } });
+    return loginUser(app, data.email, data.password);
+  }
+
   return {
     accessToken: res.body.tokens.accessToken,
     refreshToken: res.body.tokens.refreshToken,

@@ -320,8 +320,12 @@ export class PersonPortalAccessService {
   async revokeReviewedAccess(reviewId: string) {
     const userId = this.tenantContext.getUserId()!;
     const review = await this.reviews.getPending(reviewId);
-    const result = await this.disable(review.personId);
-    await this.reviews.decide(review.id, 'Revoked', userId);
+    // Se reclama la revisión y se desactiva el acceso en una sola transacción: un «Mantener» que corre a la vez gana o pierde
+    // entero. Si pierde, no se quita nada; si la desactivación falla, la revisión sigue pendiente.
+    const result = await this.prisma.client.$transaction(async (tx: any) => {
+      await this.reviews.decide(review.id, 'Revoked', userId, tx);
+      return this.disableIn(tx, review.personId);
+    });
     return { id: review.id, personId: review.personId, status: 'Revoked' as const, revokedSessions: result.revokedSessions };
   }
 
@@ -355,27 +359,30 @@ export class PersonPortalAccessService {
    * abiertos dejan de servir. Es lo que pide la unión de dos personas que tienen las dos su acceso. Repetirlo no cambia nada.
    */
   async disable(personId: string) {
+    return this.prisma.client.$transaction((tx: any) => this.disableIn(tx, personId));
+  }
+
+  /** `disable` dentro de una transacción ya abierta (para que otra escritura y la desactivación valgan juntas o ninguna). */
+  private async disableIn(tx: any, personId: string) {
     const tenantId = this.tenantContext.getTenantId()!;
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId }, select: { id: true } });
+    const person = await tx.person.findFirst({ where: { id: personId }, select: { id: true } });
     if (!person) throw notFoundPerson();
-    return this.prisma.client.$transaction(async (tx: any) => {
-      const credential = await tx.portalCredential.findFirst({ where: { personId, tenantId }, select: { id: true, isActive: true } });
-      if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
-      if (!credential.isActive) return { personId, isActive: false, revokedSessions: 0 };
-      await tx.portalCredential.update({ where: { id: credential.id }, data: { isActive: false } });
-      // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
-      const revoked = { count: await revokePortalSessions(tx, { personId, tenantId }) };
-      const links = await this.access.revokeOpenForPerson(personId, this.tenantContext.getUserId() ?? null, tx);
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'PortalCredential',
-        entityId: credential.id,
-        before: { isActive: true },
-        after: { isActive: false },
-        metadata: { operation: 'portal-access-deactivate', personId, revokedSessions: revoked.count, revokedLinks: links },
-      });
-      return { personId, isActive: false, revokedSessions: revoked.count };
+    const credential = await tx.portalCredential.findFirst({ where: { personId, tenantId }, select: { id: true, isActive: true } });
+    if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
+    if (!credential.isActive) return { personId, isActive: false, revokedSessions: 0 };
+    await tx.portalCredential.update({ where: { id: credential.id }, data: { isActive: false } });
+    // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
+    const revoked = { count: await revokePortalSessions(tx, { personId, tenantId }) };
+    const links = await this.access.revokeOpenForPerson(personId, this.tenantContext.getUserId() ?? null, tx);
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'PortalCredential',
+      entityId: credential.id,
+      before: { isActive: true },
+      after: { isActive: false },
+      metadata: { operation: 'portal-access-deactivate', personId, revokedSessions: revoked.count, revokedLinks: links },
     });
+    return { personId, isActive: false, revokedSessions: revoked.count };
   }
 
   /**
@@ -386,29 +393,38 @@ export class PersonPortalAccessService {
     const tenantId = this.tenantContext.getTenantId()!;
     const person = await this.loadPerson(personId);
     assertNotDeleted(person, 'person');
-    return this.prisma.client.$transaction(async (tx: any) => {
+    const result = await this.prisma.client.$transaction(async (tx: any) => {
       const credential = await tx.portalCredential.findFirst({
         where: { personId, tenantId },
-        select: { id: true, isActive: true, loginEmail: true },
+        select: { id: true, isActive: true, loginEmail: true, emailVerifiedAt: true, emailVerificationPending: true },
       });
       if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
-      if (credential.isActive) return { personId, isActive: true };
+      if (credential.isActive) return { personId, isActive: true, loginEmail: null };
       if (!credential.loginEmail) {
         throw new ConflictException({
           error: 'PORTAL_NEEDS_INVITATION',
           message: 'This access has no login email: invite the person again',
         });
       }
-      await tx.portalCredential.update({ where: { id: credential.id }, data: { isActive: true } });
+      // Un acceso que nunca probó su correo (se desactivó antes de la verificación) vuelve sin poder ingresar hasta que su dueño lo pruebe.
+      const unproven = !credential.emailVerifiedAt && !credential.emailVerificationPending;
+      await tx.portalCredential.update({
+        where: { id: credential.id },
+        data: { isActive: true, ...(unproven ? { emailVerificationPending: true } : {}) },
+      });
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'PortalCredential',
         entityId: credential.id,
         before: { isActive: false },
         after: { isActive: true },
-        metadata: { operation: 'portal-access-enable', personId },
+        metadata: { operation: 'portal-access-enable', personId, emailVerificationPending: unproven },
       });
-      return { personId, isActive: true };
+      return { personId, isActive: true, loginEmail: unproven ? credential.loginEmail : null };
     });
+    if (result.loginEmail) {
+      await this.access.startVerificationQuietly({ tenantId, personId, email: result.loginEmail, actorId: this.tenantContext.getUserId() ?? null });
+    }
+    return { personId, isActive: true };
   }
 }

@@ -1,5 +1,6 @@
--- Verificación de correo y revisión del acceso al portal. Las cuentas que ya existen (usuarios del equipo y accesos del
--- portal) quedan como verificadas con su fecha de alta: la regla nueva rige para las que se creen desde ahora. El envío
+-- Verificación de correo y revisión del acceso al portal. Las cuentas que ya existen y estaban activas (usuarios del
+-- equipo y accesos del portal con correo) quedan como verificadas con su fecha de alta: la regla nueva rige para las que se
+-- creen desde ahora. Las dadas de baja no se dan por verificadas: al reactivarlas, su dueño tiene que probar el correo. El envío
 -- por correo de un enlace guarda a qué dirección se mandó (`deliveredToEmail`): un enlace que llegó por correo prueba que
 -- la persona controla esa dirección. Las revisiones del acceso al portal avisan al equipo de quien sigue con acceso sin
 -- contrato vivo ni propiedad (decide la inmobiliaria).
@@ -21,9 +22,10 @@ ADD COLUMN "emailVerifiedAt" TIMESTAMP(3);
 ALTER TABLE "inquilino_credentials" ADD COLUMN "emailVerificationPending" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN "emailVerifiedAt" TIMESTAMP(3);
 
--- Las cuentas anteriores a la regla quedan verificadas (con su fecha de alta).
-UPDATE "users" SET "emailVerifiedAt" = "createdAt" WHERE "emailVerifiedAt" IS NULL;
-UPDATE "inquilino_credentials" SET "emailVerifiedAt" = "createdAt" WHERE "emailVerifiedAt" IS NULL;
+-- Las cuentas activas anteriores a la regla quedan verificadas (con su fecha de alta).
+UPDATE "users" SET "emailVerifiedAt" = "createdAt" WHERE "emailVerifiedAt" IS NULL AND "isActive" = true;
+UPDATE "inquilino_credentials" SET "emailVerifiedAt" = "createdAt"
+WHERE "emailVerifiedAt" IS NULL AND "isActive" = true AND "loginEmail" IS NOT NULL;
 
 -- CreateEnum
 CREATE TYPE "PortalAccessReviewStatus" AS ENUM ('Pending', 'Kept', 'Revoked', 'Resolved');

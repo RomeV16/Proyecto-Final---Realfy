@@ -25,6 +25,7 @@ import { OutboxService, TRANSACTIONAL_RELATED_TYPE } from '../messaging/outbox.s
 import { parseOrThrow } from '../validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../auth/login-email';
 import { lockEmail } from '../auth/email-lock';
+import { releaseStaleUnverifiedRegistrations } from '../auth/unverified-registration';
 import {
   buildWebLink,
   expiryFromNow,
@@ -199,40 +200,49 @@ export class AccessLinksService {
     kind: SendKind = 'invite',
     options: { skipLinkCap?: boolean } = {},
   ): Promise<void> {
-    await this.prisma.baseClient.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${GLOBAL_SEND_LOCK}))::text AS locked`);
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:access-link-send:${tenantId}`}))::text AS locked`);
-      if (link) {
-        const fresh = await tx.accessLink.findUnique({ where: { id: link.id }, select: { sendCount: true } });
-        if (!options.skipLinkCap && (fresh?.sendCount ?? link.sendCount) >= MAX_SENDS_PER_LINK) {
-          throw tooMany('ACCESS_LINK_SEND_LIMIT', 'This invitation was already sent too many times: revoke it and invite again');
-        }
+    await this.prisma.baseClient.$transaction((tx) => this.reserveSendIn(tx, tenantId, link, kind, options));
+  }
+
+  /** `assertCanSend` dentro de una transacción ya abierta: quien reserva y cambia el enlace lo hace de una vez o no hace nada. */
+  private async reserveSendIn(
+    tx: any,
+    tenantId: string,
+    link: { id: string; sendCount: number } | null | undefined,
+    kind: SendKind,
+    options: { skipLinkCap?: boolean },
+  ): Promise<void> {
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${GLOBAL_SEND_LOCK}))::text AS locked`);
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:access-link-send:${tenantId}`}))::text AS locked`);
+    if (link) {
+      const fresh = await tx.accessLink.findUnique({ where: { id: link.id }, select: { sendCount: true } });
+      if (!options.skipLinkCap && (fresh?.sendCount ?? link.sendCount) >= MAX_SENDS_PER_LINK) {
+        throw tooMany('ACCESS_LINK_SEND_LIMIT', 'This invitation was already sent too many times: revoke it and invite again');
       }
-      const since = new Date(Date.now() - DAY_MS);
-      const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { createdAt: true } });
-      const isNew = !!tenant && Date.now() - tenant.createdAt.getTime() < NEW_AGENCY_DAYS * DAY_MS;
-      const isReset = kind === 'reset';
-      const tenantLimit = isReset
-        ? this.intEnv('ACCESS_LINK_RESET_TENANT_DAILY_CAP', DEFAULT_RESET_TENANT_DAILY_CAP)
-        : isNew
-          ? Math.min(this.dailyLimit(), this.intEnv('ACCESS_LINK_NEW_AGENCY_DAILY_CAP', DEFAULT_NEW_AGENCY_DAILY_CAP))
-          : this.dailyLimit();
-      const ofTenant = await tx.accessLinkSend.count({ where: { tenantId, kind, createdAt: { gte: since } } });
-      if (ofTenant >= tenantLimit) {
-        throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
-      }
-      const overall = await tx.accessLinkSend.count({ where: { kind, createdAt: { gte: since } } });
-      const globalLimit = isReset
-        ? this.intEnv('ACCESS_LINK_RESET_GLOBAL_DAILY_CAP', DEFAULT_RESET_GLOBAL_DAILY_CAP)
-        : this.intEnv('ACCESS_LINK_GLOBAL_DAILY_CAP', DEFAULT_GLOBAL_DAILY_CAP);
-      if (overall >= globalLimit) {
-        throw tooMany('ACCESS_GLOBAL_SEND_LIMIT', 'The service reached its daily limit of invitation emails: try again tomorrow or copy the link');
-      }
-      await tx.accessLinkSend.create({ data: { tenantId, accessLinkId: link?.id ?? null, kind } });
-      if (link) {
-        await tx.accessLink.update({ where: { id: link.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
-      }
-    });
+    }
+    const since = new Date(Date.now() - DAY_MS);
+    const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { createdAt: true } });
+    const isNew = !!tenant && Date.now() - tenant.createdAt.getTime() < NEW_AGENCY_DAYS * DAY_MS;
+    const isReset = kind === 'reset';
+    const tenantLimit = isReset
+      ? this.intEnv('ACCESS_LINK_RESET_TENANT_DAILY_CAP', DEFAULT_RESET_TENANT_DAILY_CAP)
+      : isNew
+        ? Math.min(this.dailyLimit(), this.intEnv('ACCESS_LINK_NEW_AGENCY_DAILY_CAP', DEFAULT_NEW_AGENCY_DAILY_CAP))
+        : this.dailyLimit();
+    const ofTenant = await tx.accessLinkSend.count({ where: { tenantId, kind, createdAt: { gte: since } } });
+    if (ofTenant >= tenantLimit) {
+      throw tooMany('ACCESS_DAILY_SEND_LIMIT', 'Your organization reached the daily limit of invitation emails: try again tomorrow');
+    }
+    const overall = await tx.accessLinkSend.count({ where: { kind, createdAt: { gte: since } } });
+    const globalLimit = isReset
+      ? this.intEnv('ACCESS_LINK_RESET_GLOBAL_DAILY_CAP', DEFAULT_RESET_GLOBAL_DAILY_CAP)
+      : this.intEnv('ACCESS_LINK_GLOBAL_DAILY_CAP', DEFAULT_GLOBAL_DAILY_CAP);
+    if (overall >= globalLimit) {
+      throw tooMany('ACCESS_GLOBAL_SEND_LIMIT', 'The service reached its daily limit of invitation emails: try again tomorrow or copy the link');
+    }
+    await tx.accessLinkSend.create({ data: { tenantId, accessLinkId: link?.id ?? null, kind } });
+    if (link) {
+      await tx.accessLink.update({ where: { id: link.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
+    }
   }
 
   /** Las invitaciones del equipo abiertas (sin usar ni revocar) de la inmobiliaria del pedido. */
@@ -559,6 +569,11 @@ export class AccessLinksService {
         idempotencyKey: `AccessLink:${link.id}:notice:${hash}`,
         createdByUserId: actorId,
       });
+      // Queda anotado que este token salió por correo a la dirección nueva: abrirlo prueba que su dueño la controla.
+      await this.prisma.baseClient.accessLink.updateMany({
+        where: { id: link.id, tokenHash: link.tokenHash },
+        data: { deliveredToEmail: normalizeLoginEmail(link.email) },
+      });
       return true;
     } catch (err) {
       this.logger.error(`Email change messages not queued: accessLinkId=${link.id} error=${(err as Error).message}`);
@@ -581,8 +596,10 @@ export class AccessLinksService {
     this.assertUsable(link);
     const newEmail = normalizeLoginEmail(link.newEmail);
     const userId = link.userId;
+    // Solo un enlace que llegó por correo a la dirección nueva prueba que su dueño la controla; el que el Admin copió, no.
+    const proves = this.arrivedByEmail(link, newEmail);
     try {
-      return await this.prisma.baseClient.$transaction(async (tx: any) => {
+      const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
         await lockEmail(tx, newEmail);
         const now = new Date();
         const claimed = await tx.accessLink.updateMany({
@@ -600,12 +617,19 @@ export class AccessLinksService {
         const user = await tx.user.findFirst({ where: { id: userId, tenantId: link.tenantId }, select: { id: true, email: true, isActive: true } });
         // Una cuenta dada de baja no cambia de correo: el enlace ya no sirve.
         if (!user || !user.isActive) throw invalid();
+        await releaseStaleUnverifiedRegistrations(tx, newEmail, now, userId);
         const taken = await tx.user.findFirst({ where: { email: sameEmail(newEmail), id: { not: userId } }, select: { id: true } });
         if (taken) {
           throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });
         }
-        // Abrir el enlace que llegó a la dirección nueva prueba que su dueño la controla: queda verificada.
-        await tx.user.update({ where: { id: userId }, data: { email: newEmail, emailVerificationPending: false, emailVerifiedAt: now } });
+        // Si el enlace llegó a la dirección nueva, su dueño la controla: queda verificada. Si no (el Admin lo copió), el
+        // cambio se aplica pero la cuenta queda sin poder ingresar hasta que el dueño de esa dirección la verifique.
+        await tx.user.update({
+          where: { id: userId },
+          data: proves
+            ? { email: newEmail, emailVerificationPending: false, emailVerifiedAt: now }
+            : { email: newEmail, emailVerificationPending: true, emailVerifiedAt: null },
+        });
         await tx.accessLink.updateMany({ where: { userId, purpose: 'EmailVerification', usedAt: null, revokedAt: null }, data: { revokedAt: now } });
         // Cualquier otro pedido de cambio de este usuario deja de servir.
         await tx.accessLink.updateMany({
@@ -625,10 +649,12 @@ export class AccessLinksService {
           tenantId: link.tenantId,
           before: { email: user.email },
           after: { email: newEmail },
-          metadata: { operation: 'email-change-confirm', requestedById: link.createdById ?? null },
+          metadata: { operation: 'email-change-confirm', requestedById: link.createdById ?? null, verified: proves },
         });
         return { userId, tenantId: link.tenantId };
       });
+      if (!proves) await this.startVerificationQuietly({ tenantId: link.tenantId, userId, email: newEmail, actorId: link.createdById ?? null });
+      return result;
     } catch (err) {
       if (err instanceof ConflictException && (err.getResponse() as { error?: string }).error === 'EMAIL_IN_USE') {
         await this.revokeAfterEmailInUse(link.id);
@@ -650,11 +676,16 @@ export class AccessLinksService {
     input: { tenantId: string; userId?: string; personId?: string; email: string; actorId: string | null },
     options: { sendKind?: SendKind } = {},
   ): Promise<boolean> {
+    // Sin servicio de correo no hay nada que mandar: no se toca el enlace que la persona ya tenga.
+    if (!this.email.isConfigured()) return false;
     const email = normalizeLoginEmail(input.email);
     // Quien activa un enlace o pide el reenvío desde la pantalla de ingreso no tiene inmobiliaria en el pedido: se toma la de la cuenta.
     if (this.tenantContext.getTenantId() !== input.tenantId) this.tenantContext.setTenantId(input.tenantId);
     const subject = input.userId ? { userId: input.userId } : { personId: input.personId };
     const subjectKey = input.userId ?? input.personId ?? '';
+    const kind = options.sendKind ?? 'invite';
+    // El envío se reserva (topes) en la misma transacción que rota el token: si no hay cupo, nada cambia y el enlace que
+    // la persona ya tenía sigue sirviendo. Cada pedido que llega a reservar cuenta para el tope por cuenta.
     const { link, token } = await this.prisma.baseClient.$transaction(async (tx: any) => {
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:email-verification:${subjectKey}`}))::text AS locked`);
       const open = await tx.accessLink.findFirst({
@@ -662,41 +693,39 @@ export class AccessLinksService {
       });
       const issued = generateOneTimeToken();
       const expiresAt = expiryFromNow(INVITATION_TTL_MS);
-      if (open) {
-        if (open.sendCount > 0) {
-          const recent = await tx.accessLinkSend.count({
-            where: { tenantId: input.tenantId, accessLinkId: open.id, createdAt: { gte: new Date(Date.now() - DAY_MS) } },
-          });
-          if (recent >= MAX_VERIFICATION_SENDS_PER_DAY) {
-            throw tooMany('EMAIL_VERIFICATION_LIMIT', 'The verification email was already sent too many times today: try again tomorrow');
-          }
-        }
-        const row = await tx.accessLink.update({
-          where: { id: open.id },
-          data: { email, tokenHash: issued.tokenHash, expiresAt, createdById: input.actorId, deliveredToEmail: null },
+      if (open && open.sendCount > 0) {
+        const recent = await tx.accessLinkSend.count({
+          where: { tenantId: input.tenantId, accessLinkId: open.id, createdAt: { gte: new Date(Date.now() - DAY_MS) } },
         });
-        return { link: row as AccessLinkRow, token: issued.token };
+        if (recent >= MAX_VERIFICATION_SENDS_PER_DAY) {
+          throw tooMany('EMAIL_VERIFICATION_LIMIT', 'The verification email was already sent too many times today: try again tomorrow');
+        }
       }
-      const row = await tx.accessLink.create({
-        data: {
-          tenantId: input.tenantId,
-          purpose: 'EmailVerification',
-          email,
-          ...subject,
-          tokenHash: issued.tokenHash,
-          expiresAt,
-          createdById: input.actorId,
-        },
-      });
-      return { link: row as AccessLinkRow, token: issued.token };
+      const row = open
+        ? await tx.accessLink.update({
+            where: { id: open.id },
+            data: { email, tokenHash: issued.tokenHash, expiresAt, createdById: input.actorId, deliveredToEmail: null },
+          })
+        : await tx.accessLink.create({
+            data: {
+              tenantId: input.tenantId,
+              purpose: 'EmailVerification',
+              email,
+              ...subject,
+              tokenHash: issued.tokenHash,
+              expiresAt,
+              createdById: input.actorId,
+            },
+          });
+      await this.reserveSendIn(tx, input.tenantId, row, kind, { skipLinkCap: true });
+      return { link: { ...row, sendCount: row.sendCount + 1 } as AccessLinkRow, token: issued.token };
     });
     await this.cancelPendingMessages(link.id, 'LINK_ROTATED');
-    await this.assertCanSend(input.tenantId, link, options.sendKind ?? 'invite', { skipLinkCap: true });
     return this.send({ link, token, url: this.buildUrl(token) }, input.actorId);
   }
 
   /** Igual que `startVerification` pero sin hacer fallar a quien llama: la cuenta ya quedó creada y se puede reenviar después. */
-  private async startVerificationQuietly(
+  async startVerificationQuietly(
     input: { tenantId: string; userId?: string; personId?: string; email: string; actorId: string | null },
     options: { sendKind?: SendKind } = {},
   ): Promise<void> {
@@ -767,6 +796,8 @@ export class AccessLinksService {
     if (link.purpose !== 'EmailVerification' || (!link.userId && !link.personId)) throw invalid();
     this.assertUsable(link);
     const email = normalizeLoginEmail(link.email);
+    // Salvaguarda: la prueba es que el enlace llegó por correo; uno que no salió así no verifica nada.
+    if (!this.arrivedByEmail(link, email)) throw invalid();
     return this.prisma.baseClient.$transaction(async (tx: any) => {
       const now = new Date();
       const claimed = await tx.accessLink.updateMany({
@@ -1018,6 +1049,7 @@ export class AccessLinksService {
           if (current?.revokedAt || current?.tokenHash !== link.tokenHash) throw invalid();
           this.assertUsable({ usedAt: current?.usedAt ?? null, expiresAt: new Date(0) }, now);
         }
+        await releaseStaleUnverifiedRegistrations(tx, email, now);
         const taken = await tx.user.findFirst({ where: { email: sameEmail(email) }, select: { id: true } });
         if (taken) {
           throw new ConflictException({ error: 'EMAIL_IN_USE', message: 'This email already has an account' });

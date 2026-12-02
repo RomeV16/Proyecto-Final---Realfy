@@ -187,13 +187,23 @@ puede no ser el dueño de la dirección. Decisión:
   en los topes de envío). El ingreso del equipo y del portal se rechaza con 403 `EMAIL_NOT_VERIFIED` recién con la contraseña
   correcta (con otra sigue el 401 de siempre, así el mensaje no revela cuentas).
 - La marca es una columna aparte (`emailVerificationPending`, falso por defecto) y no una fecha nula: ningún otro camino de
-  alta (registro, semillas, pruebas) queda sin ingresar por olvido. `emailVerifiedAt` guarda cuándo se probó; la migración
-  marca verificadas, con su fecha de alta, todas las cuentas que ya existían.
+  alta (semillas, pruebas) queda sin ingresar por olvido. `emailVerifiedAt` guarda cuándo se probó; la migración marca
+  verificadas, con su fecha de alta, las cuentas que ya existían y estaban activas (las dadas de baja vuelven pendientes al
+  reactivarlas).
 - Reenviar la verificación: el Admin (equipo) o Admin/Gerente (portal) desde su panel, y la propia persona desde la pantalla de
   ingreso (pedido público que responde siempre 202). Cada cuenta admite 3 envíos por día y todos cuentan contra los topes de
   envío; el enlace nunca se devuelve en una respuesta. Un restablecimiento de contraseña del portal que llegó por correo al
   correo de acceso y la confirmación de un cambio de correo (U4: el enlace va a la dirección nueva) también prueban el correo.
-- Consecuencia: sin servicio de correo, una cuenta creada con un enlace copiado no puede verificarse (el piloto usa Resend).
+- El registro público entra en la regla (decisión del dueño: el dueño del correo verifica siempre). `POST /auth/register` crea
+  la cuenta pendiente, manda la verificación (con el presupuesto de los pedidos públicos) y no abre sesión. Un registro sin
+  verificar de más de 7 días no reserva la dirección: quien lo hizo no probó que el correo es suyo, así que el dueño real puede
+  registrarse o aceptar una invitación y esa cuenta queda liberada (correo inválido, desactivada). No hay variable que saltee la
+  verificación: solo con `NODE_ENV` `test`, `development` o `staging` y sin proveedor de correo la cuenta nace verificada.
+- La unión de personas copia con el correo de acceso su estado de verificación, y el cambio de correo que el Admin confirma con
+  un enlace devuelto en la respuesta (el correo no salió) deja la cuenta pendiente.
+- El reenvío reserva el cupo de envío en la misma transacción que rota el token: si no hay cupo, el enlace que la persona ya tenía
+  sigue sirviendo. Completar una verificación exige además la prueba de entrega.
+- Consecuencia: sin servicio de correo, una cuenta registrada o creada con un enlace copiado no puede verificarse (el piloto usa Resend).
 
 **2. El acceso al portal tras terminar el contrato no se corta: avisa la plataforma y decide la inmobiliaria.** Una persona con
 acceso activo cuyos contratos como inquilino terminaron (ninguno `Activo`) o que dejó de ser titular (ninguna titularidad ni

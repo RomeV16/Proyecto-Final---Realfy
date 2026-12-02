@@ -671,10 +671,15 @@ export class UsersService {
 
   async reactivate(userId: string) {
     const user = await this.findUserOrThrow(userId);
+    // Una cuenta que nunca probó su correo (se dio de baja antes de la verificación) vuelve sin poder ingresar hasta que su dueño lo pruebe.
+    const unproven = !user.emailVerifiedAt && !user.emailVerificationPending;
     const updated = await this.prisma.client.user.update({
       where: { id: user.id },
-      data: { isActive: true },
+      data: { isActive: true, ...(unproven ? { emailVerificationPending: true } : {}) },
     });
+    if (unproven) {
+      await this.access.startVerificationQuietly({ tenantId: user.tenantId, userId: user.id, email: user.email, actorId: this.tenantContext.getUserId() ?? null });
+    }
 
     this.logger.log(`User reactivated: userId=${userId}`);
     return { id: updated.id, email: updated.email, isActive: updated.isActive };

@@ -83,9 +83,13 @@ export class PortalAccessReviewService {
     for (const [personId, kinds] of dead) {
       if (openByPerson.has(personId)) continue;
       try {
-        const review = await db.portalAccessReview.create({ data: { tenantId, personId, kinds } });
+        // La revisión y los avisos se escriben juntos: si el proceso se cae a mitad, no queda una revisión abierta sin avisar.
+        const sent = await db.$transaction(async (tx: any) => {
+          const review = await tx.portalAccessReview.create({ data: { tenantId, personId, kinds } });
+          return this.notifyStaff(tx, tenantId, review.id, personId, kinds);
+        });
         created++;
-        notified += await this.notifyStaff(tenantId, review.id, personId, kinds);
+        notified += sent;
       } catch (err) {
         // Otra corrida (o el reintento) abrió la misma revisión: el índice único parcial deja pasar una sola.
         if ((err as { code?: string }).code !== 'P2002') throw err;
@@ -94,8 +98,8 @@ export class PortalAccessReviewService {
     return { created, resolved, notified };
   }
 
-  private async notifyStaff(tenantId: string, reviewId: string, personId: string, kinds: PortalKind[]): Promise<number> {
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId }, select: { firstName: true, lastName: true } });
+  private async notifyStaff(tx: any, tenantId: string, reviewId: string, personId: string, kinds: PortalKind[]): Promise<number> {
+    const person = await tx.person.findFirst({ where: { id: personId }, select: { firstName: true, lastName: true } });
     const name = personName(person) || 'Una persona';
     const what = kinds.includes('inquilino') && kinds.includes('titular')
       ? 'ya no tiene contratos vivos ni propiedades'
@@ -106,7 +110,7 @@ export class PortalAccessReviewService {
     let sent = 0;
     for (const user of users) {
       // La revisión abierta ya es la deduplicación (una por persona): no se usa el corte de 24 horas de los demás avisos.
-      await this.prisma.baseClient.notification.create({
+      await tx.notification.create({
         data: {
           tenantId,
           userId: user.id,
@@ -204,21 +208,21 @@ export class PortalAccessReviewService {
    * Cierra la revisión con la decisión de la inmobiliaria. `Kept` la deja como decisión recordada (no se vuelve a avisar
    * mientras la persona siga sin nada vivo); `Revoked` la cierra (el acceso ya se quitó). Condicionada a que siga pendiente.
    */
-  async decide(id: string, status: 'Kept' | 'Revoked', actorId: string): Promise<void> {
-    const { count } = await this.prisma.client.portalAccessReview.updateMany({
+  async decide(id: string, status: 'Kept' | 'Revoked', actorId: string, db: any = this.prisma.client): Promise<void> {
+    const { count } = await db.portalAccessReview.updateMany({
       where: { id, status: 'Pending' },
       data: { status, decidedAt: new Date(), decidedById: actorId },
     });
     if (count !== 1) throw notFound();
-    const row = await this.prisma.client.portalAccessReview.findFirst({ where: { id }, select: { personId: true } });
+    const row = await db.portalAccessReview.findFirst({ where: { id }, select: { personId: true } });
     if (row) {
       // La decisión resuelve el aviso de todo el equipo.
-      await this.prisma.client.notification.updateMany({
+      await db.notification.updateMany({
         where: { type: 'PortalAccessReview', entityType: 'Person', entityId: row.personId, isRead: false },
         data: { isRead: true },
       });
     }
-    await this.audit.record(this.prisma.client, {
+    await this.audit.record(db, {
       action: 'UPDATE',
       entity: 'PortalAccessReview',
       entityId: id,

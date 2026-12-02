@@ -206,7 +206,7 @@ las condiciones previas del ADR-0024.
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| POST | `/auth/register` | Da de alta una inmobiliaria y su primer usuario, con rol Admin. El correo se guarda en minúsculas y no puede repetir el de otra cuenta aunque cambien las mayúsculas (409 `EMAIL_EXISTS`). | Público, 5/min |
+| POST | `/auth/register` | Da de alta una inmobiliaria y su primer usuario, con rol Admin. El correo se guarda en minúsculas y no puede repetir el de otra cuenta aunque cambien las mayúsculas (409 `EMAIL_EXISTS`). La cuenta nace **sin verificar**: la respuesta es `{ user, emailVerificationPending: true, emailQueued }` sin tokens ni cookies, y el ingreso responde 403 `EMAIL_NOT_VERIFIED` hasta que su dueño abre el enlace que llega por correo (sale aunque `MESSAGING_MODE=off`); un registro sin verificar de hace más de 7 días no reserva la dirección. Solo con `NODE_ENV` de pruebas, desarrollo o staging y sin servicio de correo nace verificada y abre sesión. | Público, 5/min |
 | POST | `/auth/login` | Inicia sesión y emite el par de tokens. El correo no distingue mayúsculas ni espacios al inicio o al final. `user` trae `roles` (en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte, Marketing, Lectura) y el rol principal en `role` (el primero de esa lista). | Público, 5/min |
 | GET | `/auth/me` | El usuario de la sesión con sus roles vigentes: `{ id, email, firstName, lastName, roles, role, tenantId }`. Un cambio de roles se ve acá desde el pedido siguiente, sin volver a iniciar sesión. | Autenticado |
 | POST | `/auth/refresh` | Rota el token de refresco y emite uno nuevo de acceso. Lo toma de la cookie `refresh_token` o del cuerpo; en la base solo está su SHA-256. | Público |

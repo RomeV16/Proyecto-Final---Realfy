@@ -499,12 +499,20 @@ export class PersonMergeService {
       const kept = await tx.portalCredential.findFirst({ where: { id: o.credentialTransfer.keepCredentialId } });
       // El estado anterior del acceso de la conservada queda en la auditoría (sin la contraseña).
       discardedRows.push({ entity: 'portalCredential', rows: [{ ...kept, passwordHash: undefined }] });
-      // El correo de acceso viaja con la contraseña: primero se libera en la unida (es único en toda la base) y después lo
+      // El correo de acceso (y su verificación) viaja con la contraseña: primero se libera en la unida (es único en toda la base) y después lo
       // toma la conservada, que deja el suyo. Así la persona entra con el correo de siempre.
       await tx.portalCredential.update({ where: { id: from.id }, data: { isActive: false, loginEmail: null } });
       await tx.portalCredential.update({
         where: { id: o.credentialTransfer.keepCredentialId },
-        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null, loginEmail: from.loginEmail },
+        data: {
+          passwordHash: from.passwordHash,
+          isActive: true,
+          lastLoginAt: from.lastLoginAt ?? null,
+          loginEmail: from.loginEmail,
+          // La prueba del correo viaja con el correo: una dirección que nadie probó no queda verificada por pasar a otra credencial.
+          emailVerificationPending: from.emailVerificationPending,
+          emailVerifiedAt: from.emailVerifiedAt ?? null,
+        },
       });
     }
     if (o.revive) {

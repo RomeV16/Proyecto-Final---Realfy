@@ -340,7 +340,7 @@ describe('UsersService', () => {
 
     it('la baja cierra las sesiones y reactivar vuelve a habilitar', async () => {
       const { service, client, base } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true, emailVerifiedAt: new Date() });
       await expect(service.deactivate('v')).resolves.toMatchObject({ isActive: false });
       expect(base.refreshToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'v' }, data: { isRevoked: true } });
       await expect(service.reactivate('v')).resolves.toMatchObject({ isActive: true });

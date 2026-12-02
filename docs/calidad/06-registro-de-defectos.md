@@ -520,6 +520,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido con residuo (2 dic) |
 | DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
 | DEF-805 | Una revisión del acceso al portal que se reabría dentro de las 24 horas no avisaba al equipo (el corte de duplicados de las notificaciones la descartaba) | Media | Acceso al portal (revisión tras el contrato) | CP-4586 | — | Corregido (2 dic) |
+| DEF-806 | El cambio de correo del Admin con el enlace devuelto y la unión de personas dejaban cuentas verificadas con una dirección que nadie probó | Alta | Verificación de correo | CP-4580, CP-4584 | — | Corregido (2 dic) |
+| DEF-807 | El registro público activaba cuentas con un correo sin probar y reservaba la dirección sin límite; el reenvío rotaba el enlace antes de reservar el cupo; «Quitar acceso» no era atómico; la migración daba por verificadas cuentas dadas de baja | Media | Verificación de correo | CP-4572, CP-4575, CP-4576, CP-4587, CP-4589 | — | Corregido (2 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -8054,4 +8056,28 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la revisión abierta (una por persona, índice único parcial) ya es la deduplicación: el aviso se crea directo, sin el corte de 24 horas.
 - **Prueba de regresión:** CP-4586.
 - **Evidencia rojo/verde:** el e2e falló (una notificación en lugar de dos) y pasa con la corrección; verde en local (2 dic).
+- **Estado:** corregido (2 dic).
+
+## DEF-806 — Cuentas verificadas con una dirección que nadie probó (cambio de correo del Admin y unión de personas)
+
+- **Requisito afectado:** el dueño del correo prueba que lo controla antes de que una cuenta ingrese.
+- **Origen:** revisión de seguridad del PR de verificación de correo (2 dic).
+- **Casos que lo detectan:** CP-4580 y CP-4584 (e2e `verificacion-de-correo.e2e-spec.ts` y `data-quality.e2e-spec.ts`).
+- **Severidad:** alta (una cuenta activa con un correo que nadie probó).
+- **Resultado obtenido:** el Admin invitaba con «Copiar enlace» (cuenta pendiente), pedía el cambio de correo con el servicio de correo caído y abría él mismo el enlace devuelto: la cuenta quedaba activa y verificada. Unir una persona con acceso pendiente a una con el acceso desactivado dejaba a la conservada activa y verificada con el correo de la otra.
+- **Causa raíz:** el envío del cambio de correo no anotaba la entrega y su confirmación siempre verificaba; la unión copiaba el correo de acceso y la contraseña pero no su estado de verificación.
+- **Corrección:** el envío del cambio de correo anota la entrega; confirmar un enlace que no salió por correo aplica el cambio, deja la cuenta pendiente y manda la verificación a la dirección nueva; la unión copia también el estado de verificación.
+- **Prueba de regresión:** CP-4580 y CP-4584.
+- **Estado:** corregido (2 dic).
+
+## DEF-807 — Registro público sin verificar, reenvío que rotaba antes de reservar y otras bajas
+
+- **Requisito afectado:** verificación del correo y revisión del acceso al portal.
+- **Origen:** revisión de seguridad del PR de verificación de correo (2 dic) y decisión del dueño del producto: el dueño del correo verifica siempre.
+- **Casos que lo detectan:** CP-4572, CP-4575, CP-4576, CP-4587 y CP-4589.
+- **Severidad:** media.
+- **Resultado obtenido:** el registro público abría sesión con un correo sin probar y lo reservaba para siempre; un pedido sin cupo de envío rotaba el enlace de la persona y no mandaba otro (repetible sin tope); dos reenvíos simultáneos pasaban el tope por cuenta; completar una verificación no exigía que el enlace hubiera llegado por correo; la migración daba por verificados a los usuarios dados de baja; «Quitar acceso» podía desactivar el acceso y quedar la revisión mantenida; un fallo a mitad del aviso dejaba una revisión abierta sin avisar.
+- **Causa raíz:** el registro quedó fuera de la regla; el cupo se reservaba después de rotar el token y en otra transacción; los pasos de «Quitar acceso» y del proceso diario no eran atómicos.
+- **Corrección:** el registro crea la cuenta pendiente, manda la verificación y no abre sesión (un registro sin verificar de más de 7 días no reserva la dirección); el cupo se reserva en la misma transacción que rota el token (sin cupo, no cambia nada); completar exige la entrega por correo; la migración marca verificadas solo las cuentas activas y reactivar una nunca verificada la deja pendiente; «Quitar acceso» reclama la revisión y desactiva el acceso en una transacción; la revisión y sus avisos se escriben juntos.
+- **Prueba de regresión:** CP-4572, CP-4575, CP-4576, CP-4587 y CP-4589.
 - **Estado:** corregido (2 dic).

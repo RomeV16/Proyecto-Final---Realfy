@@ -14,6 +14,7 @@ import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import { AccessLinksService, MAX_VERIFICATION_SENDS_PER_DAY } from '../../src/common/access/access-links.service';
 import { PortalAccessReviewScheduler } from '../../src/modules/persons/portal-access-review.scheduler';
+import { PortalAccessReviewService } from '../../src/modules/persons/portal-access-review.service';
 import { hashToken } from '../../src/common/auth/one-time-token';
 
 const PASSWORD = 'Password123!';
@@ -239,6 +240,200 @@ describe('Verificación de correo y revisión del acceso al portal (e2e)', () =>
       expect(await db().accessLink.count({ where: { purpose: 'EmailVerification', userId: user.id, usedAt: null, revokedAt: null } })).toBe(0);
       await login('nuria.nueva@equipo-cambio.test').expect(200);
     });
+
+    /** Una cuenta del equipo creada con un enlace copiado (sin verificar), con el servicio de correo activo. */
+    async function pendingMember(tag: string) {
+      mailOn();
+      const a = await agency(tag);
+      const email = `nuria@${tag}.test`;
+      const inv = await inviteStaff(a.token, email).expect(201);
+      const copied = await http().post(`/api/users/invitations/${inv.body.id}/link`).set(auth(a.token)).expect(200);
+      await completeStaff(copied.body.token).expect(200);
+      const user = await db().user.findFirstOrThrow({ where: { email } });
+      return { a, email, user };
+    }
+
+    it('CP-4580 — el Admin que cambia el correo con el enlace devuelto (el correo no salió) no deja la cuenta verificada: se aplica el cambio, la cuenta queda sin verificar y no ingresa hasta que el dueño de la dirección nueva la verifique', async () => {
+      const { a, user } = await pendingMember('equipo-cambio-copia');
+      expect(user).toMatchObject({ emailVerificationPending: true });
+      // El servicio de correo cae: el enlace de confirmación vuelve en la respuesta al Admin, que lo abre él mismo.
+      jest.restoreAllMocks();
+      const req = await http().post(`/api/users/${user.id}/email-change`).set(auth(a.token)).send({ newEmail: 'nadie.probo@equipo-cambio-copia.test' }).expect(202);
+      expect(req.body).toMatchObject({ emailQueued: false });
+      const row = await db().accessLink.findFirstOrThrow({ where: { purpose: 'StaffEmailChange', userId: user.id, revokedAt: null } });
+      expect(row.deliveredToEmail).toBeNull();
+      await http().post('/api/access/complete').send({ token: tokenOf(req.body.link) }).expect(200);
+
+      const after = await db().user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(after).toMatchObject({ email: 'nadie.probo@equipo-cambio-copia.test', emailVerificationPending: true, emailVerifiedAt: null, isActive: true });
+      expect((await login('nadie.probo@equipo-cambio-copia.test').expect(403)).body.error).toBe('EMAIL_NOT_VERIFIED');
+
+      // Vuelve el correo: el reenvío manda la verificación a la dirección nueva y quien la abre ya puede ingresar.
+      mailOn();
+      await http().post(`/api/users/${user.id}/verification/resend`).set(auth(a.token)).send({}).expect(200);
+      const link = (await mailedLink('email_verification', 'nadie.probo@equipo-cambio-copia.test'))!;
+      expect(link).not.toBeNull();
+      await http().post('/api/access/complete').send({ token: tokenOf(link) }).expect(200);
+      await login('nadie.probo@equipo-cambio-copia.test').expect(200);
+    });
+
+    it('CP-4580 — el cambio de correo que sí salió por correo anota la entrega; si el correo vuelve a salir al completar, la cuenta pendiente recibe la verificación en la dirección nueva', async () => {
+      const { a, user } = await pendingMember('equipo-cambio-envio');
+      await http().post(`/api/users/${user.id}/email-change`).set(auth(a.token)).send({ newEmail: 'nuevo@equipo-cambio-envio.test' }).expect(202);
+      const row = await db().accessLink.findFirstOrThrow({ where: { purpose: 'StaffEmailChange', userId: user.id, revokedAt: null } });
+      expect(row.deliveredToEmail).toBe('nuevo@equipo-cambio-envio.test');
+      // «Copiar enlace» no existe para el cambio de correo, pero una entrega borrada (token distinto) no prueba nada.
+      await db().accessLink.update({ where: { id: row.id }, data: { deliveredToEmail: null } });
+      const link = (await mailedLink('email_change_confirm', 'nuevo@equipo-cambio-envio.test'))!;
+      await http().post('/api/access/complete').send({ token: tokenOf(link) }).expect(200);
+      expect(await db().user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ email: 'nuevo@equipo-cambio-envio.test', emailVerificationPending: true });
+      expect(await countMail('email_verification', 'nuevo@equipo-cambio-envio.test')).toBe(1);
+    });
+
+    it('CP-4576 — si no hay cupo para enviar, el reenvío no toca el enlace vigente: sigue sirviendo y su prueba de entrega no se pierde', async () => {
+      const { a, user, email } = await pendingMember('equipo-sin-cupo');
+      const before = (await mailedLink('email_verification', email))!;
+      const linkRow = await db().accessLink.findFirstOrThrow({ where: { purpose: 'EmailVerification', userId: user.id, revokedAt: null } });
+      expect(linkRow.deliveredToEmail).toBe(email);
+      const sends = await db().accessLinkSend.count({ where: { tenantId: a.tenantId, kind: 'invite' } });
+      process.env.ACCESS_LINK_NEW_AGENCY_DAILY_CAP = String(sends);
+      const res = await http().post(`/api/users/${user.id}/verification/resend`).set(auth(a.token)).send({}).expect(429);
+      expect(res.body.error).toBe('ACCESS_DAILY_SEND_LIMIT');
+      // Nada cambió: mismo token, misma prueba, ningún correo ni envío nuevo, y se puede abrir.
+      const same = await db().accessLink.findUniqueOrThrow({ where: { id: linkRow.id } });
+      expect(same).toMatchObject({ tokenHash: linkRow.tokenHash, deliveredToEmail: email, sendCount: linkRow.sendCount });
+      expect(await db().accessLinkSend.count({ where: { tenantId: a.tenantId, kind: 'invite' } })).toBe(sends);
+      expect(await countMail('email_verification', email)).toBe(1);
+      await http().post('/api/access/inspect').send({ token: tokenOf(before) }).expect(200);
+      // Con cupo otra vez el reenvío funciona y rota el enlace.
+      delete process.env.ACCESS_LINK_NEW_AGENCY_DAILY_CAP;
+      await http().post(`/api/users/${user.id}/verification/resend`).set(auth(a.token)).send({}).expect(200);
+      expect((await http().post('/api/access/inspect').send({ token: tokenOf(before) }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    });
+
+    it('CP-4576 — el tope por cuenta cuenta los pedidos aunque lleguen a la vez: seis reenvíos simultáneos no pasan de los envíos diarios', async () => {
+      const { a, user } = await pendingMember('equipo-simultaneo');
+      const link = await db().accessLink.findFirstOrThrow({ where: { purpose: 'EmailVerification', userId: user.id, revokedAt: null } });
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => http().post(`/api/users/${user.id}/verification/resend`).set(auth(a.token)).send({})),
+      );
+      const ok = results.filter((r) => r.status === 200).length;
+      expect(results.filter((r) => r.status === 429).length).toBe(6 - ok);
+      expect(await db().accessLinkSend.count({ where: { accessLinkId: link.id } })).toBeLessThanOrEqual(MAX_VERIFICATION_SENDS_PER_DAY);
+      expect(await db().accessLink.count({ where: { purpose: 'EmailVerification', userId: user.id, usedAt: null, revokedAt: null } })).toBe(1);
+    });
+
+    it('CP-4579 — el pedido público que no consigue cupo (tope de los pedidos públicos agotado) no mata el enlace que la persona ya tenía', async () => {
+      const { user, email } = await pendingMember('equipo-publico-tope');
+      const before = (await mailedLink('email_verification', email))!;
+      process.env.ACCESS_LINK_RESET_TENANT_DAILY_CAP = '1';
+      // Un pedido que gasta el único cupo público de la inmobiliaria.
+      await db().accessLinkSend.create({ data: { tenantId: user.tenantId, kind: 'reset' } });
+      await http().post('/api/access/verification/resend').send({ email }).expect(202);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(await countMail('email_verification', email)).toBe(1);
+      await http().post('/api/access/inspect').send({ token: tokenOf(before) }).expect(200);
+      const row = await db().accessLink.findFirstOrThrow({ where: { purpose: 'EmailVerification', userId: user.id, revokedAt: null } });
+      expect(row.deliveredToEmail).toBe(email);
+    });
+
+    it('CP-4572 — un enlace de verificación sin la prueba de entrega no verifica nada (salvaguarda)', async () => {
+      const { user, email } = await pendingMember('equipo-salvaguarda');
+      const link = (await mailedLink('email_verification', email))!;
+      await db().accessLink.updateMany({ where: { purpose: 'EmailVerification', userId: user.id }, data: { deliveredToEmail: null } });
+      expect((await http().post('/api/access/complete').send({ token: tokenOf(link) }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+      expect(await db().user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ emailVerificationPending: true });
+    });
+
+    it('CP-4575 — una cuenta dada de baja antes de la regla no queda verificada y, al reactivarla, su dueño tiene que probar el correo', async () => {
+      mailOn();
+      const a = await agency('equipo-reactiva');
+      const inv = await inviteStaff(a.token, 'baja@equipo-reactiva.test').expect(201);
+      await completeStaff(tokenOf((await mailedLink('user_invitation', 'baja@equipo-reactiva.test'))!)).expect(200);
+      const user = await db().user.findFirstOrThrow({ where: { email: 'baja@equipo-reactiva.test' } });
+      expect(inv.status).toBe(201);
+      // Como la dejó la migración con una cuenta de baja: sin fecha de verificación.
+      await db().user.update({ where: { id: user.id }, data: { isActive: false, emailVerifiedAt: null } });
+      await http().post(`/api/users/${user.id}/reactivate`).set(auth(a.token)).send({}).expect((r) => expect([200, 201]).toContain(r.status));
+      expect(await db().user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ isActive: true, emailVerificationPending: true });
+      expect((await login('baja@equipo-reactiva.test').expect(403)).body.error).toBe('EMAIL_NOT_VERIFIED');
+      expect(await countMail('email_verification', 'baja@equipo-reactiva.test')).toBe(1);
+    });
+  });
+
+  describe('el registro público', () => {
+    const register = (email: string, password = PASSWORD) =>
+      http().post('/api/auth/register').send({ email, password, firstName: 'Reg', lastName: 'Istro' });
+    const releasedBefore = () => new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+
+    it('CP-4575 — con servicio de correo, el registro crea la cuenta sin verificar: no abre sesión ni cookies, el ingreso responde EMAIL_NOT_VERIFIED, llega el correo y al abrirlo se puede ingresar', async () => {
+      process.env.MESSAGING_MODE = 'off';
+      mailOn();
+      const res = await register('dueno@registro.test').expect(201);
+      expect(res.body).toMatchObject({ emailVerificationPending: true, emailQueued: true, user: { email: 'dueno@registro.test' } });
+      expect(res.body.tokens).toBeUndefined();
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await db().user.findFirstOrThrow({ where: { email: 'dueno@registro.test' } })).toMatchObject({ emailVerificationPending: true, emailVerifiedAt: null, isActive: true });
+      expect((await login('dueno@registro.test').expect(403)).body.error).toBe('EMAIL_NOT_VERIFIED');
+      const link = (await mailedLink('email_verification', 'dueno@registro.test'))!;
+      expect(link).not.toBeNull();
+      expect(JSON.stringify(res.body)).not.toContain(tokenOf(link));
+      await http().post('/api/access/complete').send({ token: tokenOf(link) }).expect(200);
+      await login('dueno@registro.test').expect(200);
+    });
+
+    it('CP-4575 — en producción sin servicio de correo no hay atajo: la cuenta nace sin verificar y el correo no sale; en pruebas, sin correo, nace verificada', async () => {
+      const saved = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const res = await register('prod@registro.test').expect(201);
+        expect(res.body).toMatchObject({ emailVerificationPending: true, emailQueued: false });
+      } finally {
+        process.env.NODE_ENV = saved;
+      }
+      expect((await login('prod@registro.test').expect(403)).body.error).toBe('EMAIL_NOT_VERIFIED');
+      const dev = await register('prueba@registro.test').expect(201);
+      expect(dev.body.tokens.accessToken).toEqual(expect.any(String));
+      expect(dev.body.emailVerificationPending).toBeUndefined();
+    });
+
+    it('CP-4575 — un registro sin verificar reserva la dirección 7 días: antes, otro registro responde EMAIL_EXISTS; después, el dueño real puede registrarse y la cuenta vieja se libera', async () => {
+      mailOn();
+      await register('victima@registro.test', 'ClaveDelAtacante1!').expect(201);
+      expect((await register('victima@registro.test').expect(409)).body.error).toBe('EMAIL_EXISTS');
+      const squatter = await db().user.findFirstOrThrow({ where: { email: 'victima@registro.test' } });
+      await db().user.update({ where: { id: squatter.id }, data: { createdAt: releasedBefore() } });
+
+      await register('victima@registro.test').expect(201);
+      const released = await db().user.findUniqueOrThrow({ where: { id: squatter.id } });
+      expect(released).toMatchObject({ isActive: false, email: `liberado-${squatter.id}@liberado.invalid` });
+      expect(await db().accessLink.count({ where: { userId: squatter.id, usedAt: null, revokedAt: null } })).toBe(0);
+      // El dueño real verifica y entra con su contraseña; la del atacante ya no sirve.
+      const link = (await mailedLink('email_verification', 'victima@registro.test'))!;
+      await http().post('/api/access/complete').send({ token: tokenOf(link) }).expect(200);
+      await login('victima@registro.test').expect(200);
+      await http().post('/api/auth/login').send({ email: 'victima@registro.test', password: 'ClaveDelAtacante1!' }).expect(401);
+    });
+
+    it('CP-4575 — una invitación que llegó por correo al dueño real toma la dirección de un registro sin verificar de hace más de 7 días; uno reciente la sigue reservando', async () => {
+      mailOn();
+      const a = await agency('registro-invita');
+      await register('invitado@registro-invita.test', 'ClaveDelAtacante1!').expect(201);
+      const squatter = await db().user.findFirstOrThrow({ where: { email: 'invitado@registro-invita.test' } });
+      await inviteStaff(a.token, 'invitado@registro-invita.test').expect(201);
+      const mailed = tokenOf((await mailedLink('user_invitation', 'invitado@registro-invita.test'))!);
+      expect((await completeStaff(mailed).expect(409)).body.error).toBe('EMAIL_IN_USE');
+
+      // El dato de un registro de hace más de 7 días: la invitación (que llegó por correo) ya puede tomarla.
+      await db().user.update({ where: { id: squatter.id }, data: { createdAt: releasedBefore() } });
+      // El choque gastó esa invitación: el Admin invita de nuevo.
+      await inviteStaff(a.token, 'invitado@registro-invita.test').expect(201);
+      const second = tokenOf((await mailedLink('user_invitation', 'invitado@registro-invita.test'))!);
+      const done = await completeStaff(second).expect(200);
+      expect(done.body.tokens.accessToken).toEqual(expect.any(String));
+      expect(await db().user.findUniqueOrThrow({ where: { id: squatter.id } })).toMatchObject({ isActive: false });
+      await login('invitado@registro-invita.test').expect(200);
+    });
   });
 
   describe('el portal', () => {
@@ -428,6 +623,38 @@ describe('Verificación de correo y revisión del acceso al portal (e2e)', () =>
       expect(operations).toEqual(expect.arrayContaining(['portal-access-deactivate', 'portal-access-review-revoke']));
       expect(await db().portalAccessReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: 'Revoked', decidedById: a.adminId });
       expect(await runJob()).toMatchObject({ created: 0 });
+    });
+
+    it('CP-4587 — «Quitar acceso» y «Mantener acceso» a la vez: gana uno solo y el estado es coherente (revisión mantenida con acceso activo, o revocada con acceso desactivado)', async () => {
+      for (let round = 0; round < 3; round++) {
+        const a = await agency(`rev-carrera-${round}`);
+        const p = await withAccess(a, `vera@rev-carrera-${round}.test`);
+        await makePortalEligible(app, p, { active: false });
+        await runJob();
+        const review = (await reviews(a.token).expect(200)).body.items[0];
+        const [keep, revoke] = await Promise.all([
+          http().post(`/api/portal-access-reviews/${review.id}/keep`).set(auth(a.token)).send({}),
+          http().post(`/api/portal-access-reviews/${review.id}/revoke`).set(auth(a.token)).send({}),
+        ]);
+        expect([keep.status, revoke.status].sort()).toEqual([200, 404]);
+        const status = (await db().portalAccessReview.findUniqueOrThrow({ where: { id: review.id } })).status;
+        const credential = await db().portalCredential.findUniqueOrThrow({ where: { personId: p } });
+        if (revoke.status === 200) expect([status, credential.isActive]).toEqual(['Revoked', false]);
+        else expect([status, credential.isActive]).toEqual(['Kept', true]);
+      }
+    });
+
+    it('CP-4589 — la revisión y sus avisos se escriben juntos: si el aviso falla a mitad, no queda una revisión abierta sin avisar y la próxima corrida la abre completa', async () => {
+      const a = await agency('rev-atomica');
+      const p = await withAccess(a, 'vera@rev-atomica.test');
+      await makePortalEligible(app, p, { active: false });
+      jest.spyOn(app.get(PortalAccessReviewService) as any, 'notifyStaff').mockRejectedValueOnce(new Error('caída a mitad del aviso'));
+      expect(await runJob()).toMatchObject({ tenantsFailed: 1, created: 0 });
+      expect(await db().portalAccessReview.count({ where: { personId: p } })).toBe(0);
+      expect(await notices(a.tenantId)).toHaveLength(0);
+      expect(await runJob()).toMatchObject({ tenantsFailed: 0, created: 1 });
+      expect(await db().portalAccessReview.count({ where: { personId: p } })).toBe(1);
+      expect(await notices(a.tenantId)).toHaveLength(1);
     });
 
     it('CP-4585 — un titular sin propiedad se avisa; con una propiedad vigente no, y quien es inquilino y titular solo cuando no le queda nada vivo en ninguno', async () => {

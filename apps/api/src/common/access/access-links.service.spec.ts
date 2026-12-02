@@ -53,6 +53,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
     },
     user: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(async ({ data }: any) => ({ id: 'u-1', ...data })),
     },
   };

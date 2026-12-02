@@ -28,6 +28,7 @@ function build(over: {
     person: { findFirst: jest.fn().mockResolvedValue({ firstName: 'Vera', lastName: 'Portal' }) },
     user: { findMany: jest.fn().mockResolvedValue([{ id: 'admin-1' }, { id: 'gerente-1' }]) },
   };
+  db.$transaction = jest.fn(async (fn: (tx: any) => unknown) => fn(db));
   const prisma: any = { client: db, baseClient: { ...db, user: db.user } };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   return { service: new PortalAccessReviewService(prisma, audit), db, audit };

@@ -21,7 +21,8 @@ usar la sesión del portal para entrar a la aplicación interna ni al revés.
 
 La primera cuenta de una inmobiliaria se crea en `/auth/register`. Ese formulario
 da de alta simultáneamente la inmobiliaria y su primer usuario, que queda con rol
-Admin. A partir de ahí las cuentas siguientes no se registran: se invitan desde
+Admin. Al registrarse llega un correo con un enlace: hasta abrirlo la cuenta no puede ingresar (si no llega, se pide el
+reenvío desde la pantalla de ingreso). A partir de ahí las cuentas siguientes no se registran: se invitan desde
 la aplicación, y quien recibe la invitación define su contraseña al aceptarla.
 
 ## Roles

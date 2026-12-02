@@ -10,6 +10,8 @@
  *
  * Sale con 0 si todos los pasos pasan y con 1 ante el primer fallo.
  */
+import { execFileSync } from 'node:child_process';
+
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
     const [k, v] = a.replace(/^--/, '').split('=');
@@ -42,6 +44,17 @@ async function call(method, path, { body, auth } = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Marca verificado el correo de una cuenta recién registrada, directo en la base (`--db` o SMOKE_DATABASE_URL; contra un
+ * localhost, la del despliegue efímero de CI). Hace falta el cliente `psql`.
+ */
+function markVerified(email) {
+  const url = args.db ?? process.env.SMOKE_DATABASE_URL ?? (/localhost|127\.0\.0\.1/.test(BASE) ? 'postgresql://realfy:realfy@localhost:5432/realfy_smoke' : null);
+  if (!url) throw new Error('la cuenta quedó sin verificar y no hay base para marcarla: pasá --db o SMOKE_DATABASE_URL');
+  const sql = `UPDATE users SET "emailVerificationPending" = false, "emailVerifiedAt" = now() WHERE email = '${email.replace(/'/g, "''")}'`;
+  execFileSync('psql', [url, '-v', 'ON_ERROR_STOP=1', '-c', sql], { stdio: 'pipe' });
 }
 
 async function step(name, fn) {
@@ -82,6 +95,18 @@ try {
       },
     });
     expect(status === 201, `HTTP ${status}: ${JSON.stringify(json).slice(0, 200)}`);
+    if (json?.emailVerificationPending) {
+      // En producción la cuenta nueva no ingresa hasta que su dueño abre el enlace que le llega por correo: el despliegue
+      // efímero no tiene servicio de correo, así que se la marca verificada en su base (la única vía fuera de la API).
+      expect(!json.tokens, 'una cuenta sin verificar no puede traer tokens');
+      const refused = await call('POST', '/api/auth/login', { body: { email: `smoke-${stamp}@realfy.test`, password: `Smoke${stamp}!a` } });
+      expect(refused.status === 403 && refused.json?.error === 'EMAIL_NOT_VERIFIED', `el ingreso sin verificar debía dar 403 EMAIL_NOT_VERIFIED, dio HTTP ${refused.status}`);
+      markVerified(`smoke-${stamp}@realfy.test`);
+      const login = await call('POST', '/api/auth/login', { body: { email: `smoke-${stamp}@realfy.test`, password: `Smoke${stamp}!a` } });
+      expect(login.status === 200, `ingreso tras verificar: HTTP ${login.status}`);
+      token = login.json.tokens.accessToken;
+      return `tenant=${json.user?.tenantId} (verificada en la base)`;
+    }
     expect(typeof json?.tokens?.accessToken === 'string', 'sin accessToken');
     token = json.tokens.accessToken;
     return `tenant=${json.user?.tenantId}`;
