@@ -511,13 +511,14 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-697 | Una prórroga de palabra, una renovación o deshacer la entrega reabrían un contrato con un locador vigente cobrando en una cuenta quitada | Alta | — | CP-3827, CP-3828, CP-3832 | — | Corregido (1 dic) |
 | DEF-698 | Quitar una cuenta y asignarla a un locador (o repuntarla en una unión de personas) a la vez podía dejar un contrato abierto con una cuenta quitada | Media | — | CP-3833, CP-3834, CP-3835 | — | Corregido (1 dic) |
 | DEF-699 | La cuenta quitada seguía marcada predeterminada, la vista previa de la unión contaba las quitadas y `ensureRole` escribía en cada alta | Baja | — | CP-3829, CP-3830, CP-3835 | — | Corregido (1 dic) |
-| DEF-725 | Generar liquidaciones era secuencial por contrato (27 s para 110 contratos en la prueba de estrés) | Alta | — | CP-4090, CP-4091, CP-4098 | — | Corregido (1 dic) |
+| DEF-725 | Generar liquidaciones era secuencial por contrato (27 s para 110 contratos en la prueba de estrés) | Alta | — | CP-4090, CP-4091, CP-4098 | — | Corregido con residuo (2 dic) |
 | DEF-726 | Registrar un cobro serializaba por inmobiliaria y respondía 500 bajo carga | Alta | — | CP-4092 a CP-4102 | — | Corregido (1 dic) |
 | DEF-727 | No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae | Alta | RNF de desempeño | CP-4110 a CP-4122 | — | Corregido (1 dic) |
 | DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
 | DEF-802 | Los tokens de renovación del personal y del portal se guardaban en claro: una copia de la base abría sesiones | Alta | seguridad | CP-4554, CP-4555, CP-4565, CP-4567 | — | Corregido (2 dic) |
 | DEF-803 | La sesión del portal vivía en `localStorage` y en una cookie sin `HttpOnly`: un XSS en el portal se llevaba la sesión | Alta | seguridad | CP-4550, CP-4561, CP-4563, CP-4564 | — | Corregido (2 dic) |
 | DEF-804 | La gracia de la renovación del portal se medía desde otro token, no tenía tope y una escritura con cookie sin `Origin` ni `Sec-Fetch-Site` pasaba | Baja | seguridad | CP-4557, CP-4569 | — | Corregido (2 dic) |
+| DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido con residuo (2 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -7009,6 +7010,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** una consulta trae las liquidaciones ya generadas del mes y esos contratos se saltean sin leer nada más; el resto se procesa de a `max(1, min(4, connection_limit / 4))` a la vez (3 con el `connection_limit=15` de `docs/despliegue.md`, para no dejar sin conexiones a los cobros), cada contrato en su transacción y con su cerrojo (mismo orden de bloqueos), y los resultados conservan el orden de los contratos. Los importes no cambian.
 - **Prueba de regresión:** CP-4090, CP-4091, CP-4098 (caracterización escrita antes del cambio y verde antes y después).
 - **Evidencia:** 60 contratos con la base a 8 ms de ida y vuelta (proxy local con latencia): generar tardaba 8,7 s y ahora 2,9 s; sin latencia, 0,80 s y 0,75 s. Ejecutado en local (1 dic).
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** el mes ya generado responde con mediana de 240 a 380 ms (antes 0,8 a 1,4 s), pero crear el mes de la inmobiliaria mayor tardó 18,6 s (antes 27,4 s) y con 25 usuarios un `generate` de 21 agotó los 30 s: mejora parcial, el pedido sigue siendo sincrónico y no se implementó la respuesta 202 con proceso en segundo plano (CP-4526). **Estado: corregido con residuo.**
 
 ## DEF-726 — Registrar un cobro serializa por inmobiliaria y responde 500 bajo carga
 
@@ -7021,6 +7023,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la cuenta por defecto y la custodia se buscan sin cerrojo y el cerrojo solo se toma para crearlas o reactivarlas (con nueva lectura adentro); la cuenta corriente de los locadores se asienta antes de numerar el recibo, pero el contador sigue bloqueado hasta el commit: después de numerar todavía se crean el recibo, el pago con su cuenta y la auditoría, y fuera de `applyPaymentInTx` el devengo de punitorios y el cambio de estado de la liquidación, así que la espera se acorta y no desaparece (con 60 cobros simultáneos con latencia, entre 16 y 22 siguen respondiendo 503). La numeración sigue siendo correlativa sin huecos ni duplicados (un `UPSERT` en la misma transacción) y los saldos no cambian. Si la transacción vence, no hay conexión libre en el pool (P2024, también en las lecturas previas) o la base corta la espera, la API responde 503 `PAYMENT_BUSY` (reutiliza `isLockConflict`: un cobro que pierde un abrazo mortal responde 503 y no 409) con `Retry-After` y la pantalla pide reintentar (traducido es/en); la clave del formulario evita duplicar.
 - **Prueba de regresión:** CP-4092 a CP-4102.
 - **Evidencia:** 60 cobros simultáneos de una inmobiliaria con la base a 8 ms de ida y vuelta (proxy local con latencia): antes 14 respuestas 200 y 46 respuestas 500; ahora 38 a 44 respuestas 200 y el resto 503 `PAYMENT_BUSY`, y con el reintento de la misma clave los 60 quedan registrados con recibos 1 a 60. Ejecutado en local (1 dic).
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** cero respuestas 500 en la rampa de 10 a 150 usuarios (antes, 91); un solo 503 `PAYMENT_BUSY` a los 150 usuarios, reintentable y sin registrar nada. El p95 con 25 usuarios es 1,85 s (antes 3,43 s), por encima de la meta de 1 s (CP-4527).
 
 ## DEF-700 — Quitar un titular borra la fila
 
@@ -7145,6 +7148,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4070, CP-4085, CP-4086.
 - **Evidencia rojo/verde:** CP-4070 se escribió y pasó contra el código anterior y sigue verde. Medido en local sobre 7.200 liquidaciones, 6.705 cobros y 200 contratos: 325 ms antes y 71 ms después con un pedido, y de 2.008 ms a 319 ms con ocho a la vez. Ejecutado en local (1 dic).
 - **Estado:** corregido (1 dic).
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** `GET /dashboard/stats` con 25 usuarios: p50 de 2,85 s a 436 ms y p95 de 28,0 s a 1,90 s; ya no escala con la historia, pero no llega a la meta de p95 < 1 s (CP-4524).
 
 ## DEF-724 — Los reportes cargan todos los cobros con relaciones anidadas
 
@@ -7155,7 +7159,8 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** `propertyProfitability` tarda 1,2 s solo, 17 a 22 s con 8 simultáneos y p95 de 11,3 s con 25 usuarios; en la rampa llega a 44 % de errores con 80 usuarios. La consulta de cobros dura 8,7 ms en reposo y 2.000 ms de media bajo carga (el tiempo es de la API).
 - **Causa raíz:** `ReportsService` hace `findMany` de todos los cobros del rango con `include` de liquidación, contrato, propiedad, comisión y comprobantes y agrega con `Decimal` en JavaScript; falta un índice por `(tenantId, paidAt)`.
 - **Corrección propuesta:** agregar en SQL, índice parcial `payments(tenantId, paidAt) WHERE voidedAt IS NULL`, límite de reportes simultáneos por inmobiliaria.
-- **Estado:** abierto (no se corrige en el cambio que lo registra).
+- **Estado:** corregido (1 dic, #310); confirmado con datos de volumen el 2 dic.
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** con 25 usuarios, `propertyProfitability` pasó de p95 11,3 s a 257 ms, `commissionSummary` de 11,1 s a 1,40 s, `morosidad` de 9,67 s a 1,33 s y `cashFlow` de 8,18 s a 643 ms; la consulta de cobros ya no figura entre las lentas (CP-4525).
 
 ## DEF-727 — No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae
 
@@ -7171,6 +7176,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** límite de concurrencia con cola acotada (503 `SERVER_BUSY` con `Retry-After` antes de empezar el pedido), tiempo máximo de 25 s por lectura (503 `REQUEST_TIMEOUT` sobre la respuesta, sin matar el trabajo ni cortar escrituras), salud siempre exenta, valores configurables por variable de entorno, `connection_limit` y `pool_timeout` documentados y la web con el mensaje de reintentar en español e inglés. Queda fuera, como trabajo de DEF-723 a DEF-726, el costo de los pedidos pesados y la concurrencia por inmobiliaria.
 - **Prueba de regresión:** CP-4110 a CP-4123.
 - **Estado:** corregido (1 dic).
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** la rampa ya no colapsa: el rendimiento se mantiene entre 13 y 19 pedidos/s (antes caía de 7 a 3), no hubo pedidos colgados hasta los 30 s y el p99 máximo fue de 7,2 s. Los 503 `SERVER_BUSY` y `REQUEST_TIMEOUT` no se dispararon (no se llenó el límite con 150 usuarios), así que su comportamiento bajo saturación real no quedó medido (CP-4528).
 
 ## DEF-728 — El inicio de sesión se encola en el grupo de 4 hilos de libuv
 
@@ -7186,6 +7192,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4073 a CP-4085, CP-4087, CP-4089.
 - **Evidencia rojo/verde:** las salidas de CP-4073 a CP-4084 se fijaron contra el código anterior y siguen verdes; sobre los datos medianos las salidas completas de los ocho pedidos son iguales (salvo el orden de las filas empatadas, que antes no estaba definido). Medido en local (un pedido / ocho a la vez): rentabilidad 1.405 ms / 6.402 ms antes y 40 ms / 125 ms después; flujo de caja 525 / 2.655 y 53 / 175; comisiones 2.065 / 10.506 y 550 / 3.658; morosidad 200 / 1.335 y 103 / 750. Ejecutado en local (1 dic).
 - **Estado:** corregido (1 dic).
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** con 10 usuarios la mediana del inicio de sesión bajó de 654 a 391 ms, pero con 25 simultáneos no mejoró (p50 de 1,31 s a 1,48 s; p95 2,0 s; 15 pedidos): el costo es de CPU y los hilos extra se turnan los mismos núcleos. **Estado: corregido con residuo** (falta que el cliente reutilice el token de refresco) (CP-4522).
 
 ## DEF-729 — La deuda y la morosidad leen o cuentan de más
 
@@ -7196,8 +7203,8 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** `GET /payments/debt` tiene p95 de 1,84 s con 25 usuarios y 6,26 s con 80.
 - **Causa raíz:** `debtSummary` trae todas las liquidaciones por cobrar con sus cobros y suma en memoria; `getDelinquencyRate` lanza 26 consultas `count` por pedido (2 más 24 de la tendencia de 12 meses).
 - **Corrección propuesta:** un `groupBy` por estado y moneda para la deuda y una sola consulta con `FILTER` por mes para la tendencia.
-- **Estado:** abierto (no se corrige en el cambio que lo registra).
-
+- **Estado:** corregido (1 dic, #310); confirmado con datos de volumen el 2 dic.
+- **Verificación en la segunda prueba de estrés (2 dic, Railway efímero, `../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras`):** `GET /payments/debt` con 25 usuarios: p95 de 1,84 s a 682 ms; `getDelinquencyRate`, p95 de 535 ms (CP-4522).
 
 ## DEF-734 — Invitar a un correo con cuenta en otra inmobiliaria revelaba que la tenía
 
