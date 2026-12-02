@@ -2282,7 +2282,8 @@ incluyen y el proyecto está en Hobby: su frecuencia y retención reales están 
 verificar en el panel.
 
 Objetivos: RPO de 24 horas y RTO de 2 horas. Al 2026-11-28 la copia externa
-programada no estaba generando copias y el RTO de punta a punta no está medido;
+programada no estaba generando copias y el RTO de punta a punta se midió el 1 de diciembre
+solo para la base (unos 6 minutos, ver `ensayo-de-restauracion.md`);
 el detalle está en la política. De la restauración se midió el 2026-11-02 solo el
 tramo local: unos 3 segundos para la copia completa de la base del piloto con sus
 datos reales, de alrededor de 1 MB.

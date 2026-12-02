@@ -186,7 +186,9 @@ en estos puntos:
   del equipo.
 - **Frecuencia.** La copia externa era semanal, es decir, un RPO de hasta 7 días,
   y en la práctica de más de tres semanas por lo anterior.
-- **RTO medido solo en parte.** El 2 de noviembre la restauración de la base en
+- **RTO medido (actualización del 1 de diciembre).** El ensayo de Railway con la
+  copia de la demo dio unos 6 minutos de recorrido técnico, sin descifrado ni
+  archivos. Lo siguiente describe el estado previo a ese ensayo. El 2 de noviembre la restauración de la base en
   un PostgreSQL local tardó unos 3 segundos, con una copia de alrededor de 1 MB.
   No se midió nunca el recorrido completo: crear la base nueva en Railway,
   restaurar, apuntar la API y verificar. El RTO de 2 horas es una meta, no una
@@ -220,9 +222,10 @@ Pasos del responsable, que no se hacen desde el repositorio:
 
 ## Procedimiento de restauración previsto
 
-Es el procedimiento previsto: se valida y se corrige en el primer ensayo en
-Railway, que es una tarea aparte. Hasta entonces, los pasos de Railway son
-hipótesis basadas en su documentación.
+Los pasos de la base en Railway se validaron en el primer ensayo del 1 de
+diciembre de 2026 (informe en [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md),
+RTO técnico de unos 6 minutos) y se corrigieron con lo que mostró. Los de archivos y
+la copia nativa siguen siendo hipótesis basadas en la documentación de Railway.
 
 ### Antes de empezar
 
@@ -253,11 +256,20 @@ Desde la copia externa:
    del existente).
 5. Restaurar con `pg_restore --no-owner --no-privileges` sobre la base vacía, ya
    sea por el acceso de red temporal del servicio o enviando el archivo por
-   `railway ssh`.
+   `railway ssh`. Este último no pasa la entrada estándar (`< archivo` deja el
+   archivo vacío): se envía el archivo en base64, en trozos de unos 60 KB como
+   argumento (`echo <trozo> >> /tmp/c.b64`), se decodifica en destino y se
+   compara el `sha256` antes de restaurar. Con `psql` dentro de `railway ssh`,
+   usar `-P pager=off`.
 6. Verificar: migraciones aplicadas y conteos de personas, contratos y pagos
    iguales a los de la copia.
 7. Apuntar `DATABASE_URL` del servicio `api` a la base restaurada y desplegar la
-   configuración vigente del servicio (no un redeploy).
+   configuración vigente del servicio (no un redeploy). En un servicio `api` nuevo
+   hay que cargar además `RAILWAY_DOCKERFILE_PATH=Dockerfile.api`, porque el
+   `railway.json` está en `apps/api/` y no en la raíz. Tener a mano antes de empezar
+   `DATA_MASTER_KEY_V<n>` del ambiente (custodia): con otra clave `/api/health`
+   responde 503 y el despliegue no reemplaza al anterior. Al arrancar, la API
+   aplica las migraciones que falten a la copia.
 8. Verificar `/api/health`, iniciar sesión y revisar con la inmobiliaria los
    últimos movimientos: lo posterior a la copia hay que volver a cargarlo.
 
@@ -314,7 +326,9 @@ los ensayos.
 - Activar el servicio de copias nuevo y la comprobación (sección «Activación»).
 - Verificar en el panel qué copias nativas existen en el plan Hobby y con qué
   retención.
-- Hacer el primer ensayo de restauración completa en Railway y medir el RTO.
+- Repetir el ensayo de Railway con la copia cifrada de R2, los archivos de
+  `storage` y la copia nativa (el del 1 de diciembre cubrió la base con una copia
+  de la demo: [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md)).
 - Elegir el canal de aviso de la alerta.
 - Confirmar que los secretos del ambiente `piloto` tienen un registro propio
   fuera de Railway.
