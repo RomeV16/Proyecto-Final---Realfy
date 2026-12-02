@@ -6973,7 +6973,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** media.
 - **Resultado obtenido:** `DELETE /properties/:id/ownerships/:ownershipId` borraba la fila en duro; solo quedaba la fila genérica de auditoría.
 - **Causa raíz:** el modelo no estaba en la lista de eliminación lógica.
-- **Corrección:** `deletedAt` y `deletedById` (migración `20261201135406_eliminacion_logica_titularidades_y_tasaciones`, sin relleno); la fila marcada sale de la ficha, de los controles de calidad y del cálculo de a quién se le carga lo que no tiene contrato.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261202012257_eliminacion_logica_titularidades_y_tasaciones`, sin relleno); la fila marcada sale de la ficha, de los controles de calidad y del cálculo de a quién se le carga lo que no tiene contrato.
 - **Prueba de regresión:** CP-3846, CP-3848 a CP-3850.
 - **Evidencia rojo/verde:** verde en local (1 dic); el código anterior no tiene las columnas ni la protección contra el borrado físico, que son lo que los casos comprueban.
 

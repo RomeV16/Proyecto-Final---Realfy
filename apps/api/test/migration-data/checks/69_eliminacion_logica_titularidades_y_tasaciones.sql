@@ -1,4 +1,4 @@
--- migracion: 20261201135406_eliminacion_logica_titularidades_y_tasaciones
+-- migracion: 20261202012257_eliminacion_logica_titularidades_y_tasaciones
 -- Eliminación lógica de titularidades y tasaciones, sin relleno: hasta acá quitar un titular o una tasación borraba la
 -- fila, así que no hay nada eliminado que marcar. Ninguna fila nace con marca de eliminación, no se pierde ni se
 -- duplica ninguna (las tres titularidades y las tres tasaciones sembradas siguen),

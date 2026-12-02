@@ -1653,7 +1653,7 @@ ORDER BY 1, 3;
 
 ### Eliminación lógica de titularidades y tasaciones
 
-La migración `20261201135406_eliminacion_logica_titularidades_y_tasaciones` agrega `deletedAt` y `deletedById` a
+La migración `20261202012257_eliminacion_logica_titularidades_y_tasaciones` agrega `deletedAt` y `deletedById` a
 `property_ownerships` y `property_valuations`. No transforma datos ni rellena nada: hasta acá quitar un titular o una
 tasación borraba la fila, así que no hay nada eliminado que marcar (verificación 69). No hace falta revisar nada antes.
 
