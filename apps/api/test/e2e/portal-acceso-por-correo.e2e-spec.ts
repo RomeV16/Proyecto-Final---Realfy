@@ -845,7 +845,7 @@ describe('Acceso al portal por correo (e2e)', () => {
       expect(inv.body.link).toBeUndefined();
       const queued = await db().messageOutbox.findFirstOrThrow({ where: { relatedId: inv.body.id } });
       expect(queued).toMatchObject({ relatedType: 'AccessLink', templateKey: 'portal_invitation', personId: p, to: 'vera@salida.test' });
-      expect((view(a.token, p) && (await view(a.token, p).expect(200)).body.invitation.delivery)).toBe('sending');
+      expect((await view(a.token, p).expect(200)).body.invitation.delivery).toBe('sending');
 
       expect((await runNow(a.token)).body).toMatchObject({ sent: 1 });
       expect(email.sent).toHaveLength(1);
