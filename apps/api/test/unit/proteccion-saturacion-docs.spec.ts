@@ -29,8 +29,8 @@ describe('CP-4124 — grupo de hilos, pool de Prisma y costo de bcrypt', () => {
   });
 
   it('el costo de bcrypt del código es el documentado', () => {
-    for (const file of ['modules/auth/auth.service.ts', 'modules/users/users.service.ts', 'modules/auth/password-reset.service.ts']) {
-      expect(readFileSync(join(ROOT, 'apps/api/src', file), 'utf8')).toMatch(/bcryptRounds = 12;/);
+    for (const file of ['modules/auth/auth.service.ts', 'common/access/access-links.service.ts', 'modules/auth/password-reset.service.ts']) {
+      expect(readFileSync(join(ROOT, 'apps/api/src', file), 'utf8')).toMatch(/(?:bcryptRounds|BCRYPT_ROUNDS) = 12;/);
     }
   });
 });
