@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, PayloadTooLargeException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, ServiceUnavailableException, BadRequestException, PayloadTooLargeException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { AllExceptionsFilter, ErrorResponseBody } from './all-exceptions.filter';
 import { TenantIsolationError } from '../tenant/tenant-isolation.error';
 
@@ -38,6 +38,15 @@ describe('AllExceptionsFilter', () => {
 
   beforeEach(() => {
     filter = new AllExceptionsFilter();
+  });
+
+  it('CP-4097 — un 503 con retryAfterSeconds lo informa en Retry-After y conserva el código del dominio', () => {
+    const { host, status, json, setHeader } = buildHost('POST', '/api/liquidaciones/x/payments');
+    filter.catch(new ServiceUnavailableException({ error: 'PAYMENT_BUSY', retryAfterSeconds: 2, message: 'busy' }), host);
+
+    expect(status).toHaveBeenCalledWith(503);
+    expect(setHeader).toHaveBeenCalledWith('Retry-After', '2');
+    expect(json.mock.calls[0][0]).toMatchObject({ error: 'PAYMENT_BUSY', errorCode: 'PAYMENT_BUSY', retryAfterSeconds: 2 });
   });
 
   it('maps NotFoundException → 404 with errorCode NOT_FOUND and correlationId shape', () => {

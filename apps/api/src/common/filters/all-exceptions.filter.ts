@@ -137,6 +137,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       exception instanceof Error ? exception.stack : String(exception),
     );
 
+    // Un 503 con espera sugerida (`retryAfterSeconds`) la informa también en el encabezado estándar.
+    const retryAfter = (body as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+    if (statusCode === 503 && typeof retryAfter === 'number') res.setHeader('Retry-After', String(retryAfter));
+
     res.status(statusCode).json(body);
   }
 

@@ -7,8 +7,11 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { isLockConflict } from '../../common/errors/lock-errors';
+import { generationConcurrency } from './generation-concurrency';
 import { byCode } from '../../common/compare';
 import { OLD_LATE_CHARGE_MONTH } from '../charges/old-rent-charge';
 import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
@@ -278,6 +281,27 @@ const CLEARED_CONFIRMATION = {
 
 /** Serie de numeración de las liquidaciones (una por inmobiliaria); el nombre `RECIBO_...` es histórico, no numera recibos. */
 const RECEIPT_SERIES = 'RECIBO_LIQUIDACION';
+
+/** Segundos que se sugiere esperar antes de reintentar un cobro que no entró por saturación. */
+const PAYMENT_RETRY_AFTER_SECONDS = 2;
+
+/**
+ * El cobro no entró por saturación: la transacción venció (P2028), no hubo conexión libre en el pool (P2024) o la
+ * base cortó la espera de un cerrojo. Reutiliza `isLockConflict`; a diferencia del resto de la API, un cobro responde
+ * 503 `PAYMENT_BUSY` y no 409 `LOCK_CONFLICT`: no se registró nada y reintentar con la misma clave es seguro.
+ */
+function isPaymentBusy(error: unknown): boolean {
+  const e = error as { code?: string; meta?: { code?: string } };
+  return isLockConflict(error) || e.code === 'P2028' || e.code === 'P2024' || e.meta?.code === '40001';
+}
+
+function paymentBusy(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    error: 'PAYMENT_BUSY',
+    retryAfterSeconds: PAYMENT_RETRY_AFTER_SECONDS,
+    message: 'El sistema está registrando muchos cobros: no se registró este, reintentá en unos segundos.',
+  });
+}
 
 export interface GenerationResult {
   contractId: string;
@@ -596,27 +620,47 @@ export class LiquidacionesService implements OnModuleInit {
     const contracts = await this.prisma.client.contract.findMany({
       where: generatedContracts(period, monthEnd),
       include: GENERATION_INCLUDE,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
-    const results: GenerationResult[] = [];
+    // Los que ya tienen su liquidación del mes se saltean con una sola consulta, sin leer nada más.
+    const existingRows = await this.prisma.client.liquidacion.findMany({
+      where: { period, contractId: { in: contracts.map((c: any) => c.id) } },
+      select: { id: true, contractId: true },
+    });
+    const existingByContract = new Map<string, string>(existingRows.map((r: any) => [r.contractId, r.id]));
 
-    for (const contract of contracts) {
-      try {
-        results.push(await this.generateForContract(tenantId, contract, period, defaults));
-      } catch (error) {
-        results.push({
-          contractId: contract.id,
-          property: contract.property?.title ?? null,
-          status: 'failed',
-          reason: (error as Error).message,
-        });
-        this.logger.error('Liquidación generation failed for contract', {
-          tenantId,
-          contractId: contract.id,
-          error: (error as Error).message,
-        });
+    // Cada contrato se liquida en su transacción y con su cerrojo: se procesan de a pocos a la vez y el
+    // resultado conserva el orden de los contratos.
+    const results: GenerationResult[] = new Array(contracts.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < contracts.length) {
+        const index = next++;
+        const contract = contracts[index];
+        const existingId = existingByContract.get(contract.id);
+        if (existingId) {
+          results[index] = { contractId: contract.id, status: 'skipped', reason: 'EXISTS', liquidacionId: existingId };
+          continue;
+        }
+        try {
+          results[index] = await this.generateForContract(tenantId, contract, period, defaults);
+        } catch (error) {
+          results[index] = {
+            contractId: contract.id,
+            property: contract.property?.title ?? null,
+            status: 'failed',
+            reason: (error as Error).message,
+          };
+          this.logger.error('Liquidación generation failed for contract', {
+            tenantId,
+            contractId: contract.id,
+            error: (error as Error).message,
+          });
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(generationConcurrency(), contracts.length) }, worker));
 
     const adjustmentPending = await this.attachWarnings(results);
     const withWarnings = results.filter((r) => r.warningDetails?.length).length;
@@ -1589,6 +1633,16 @@ export class LiquidacionesService implements OnModuleInit {
 
   // ─── Payments ───────────────────────────────────────
 
+  private async loadPenaltyContext(tenantId: string, liquidacionId: string, validated: any, paidDay: Date) {
+    const head = await this.prisma.client.liquidacion.findFirst({
+      where: { id: liquidacionId },
+      select: { contractId: true, dueDate: true },
+    });
+    return head && (validated.settlePenalties || paidDay.getTime() > head.dueDate.getTime())
+      ? this.penalties.loadContext(tenantId, head.contractId, paidDay)
+      : null;
+  }
+
   async registerPayment(liquidacionId: string, data: unknown) {
     const validated: any = parseOrThrow(CreatePaymentSchema, data, 'Invalid payment data');
     const tenantId = this.tenantContext.getTenantId()!;
@@ -1597,14 +1651,13 @@ export class LiquidacionesService implements OnModuleInit {
 
     // La regla de punitorios se resuelve antes de bloquear la fila: pago tardío o cobro con punitorios.
     const paidDay = parseDay(new Date(validated.paidAt).toISOString().slice(0, 10));
-    const head = await this.prisma.client.liquidacion.findFirst({
-      where: { id: liquidacionId },
-      select: { contractId: true, dueDate: true },
-    });
-    const penaltyCtx =
-      head && (validated.settlePenalties || paidDay.getTime() > head.dueDate.getTime())
-        ? await this.penalties.loadContext(tenantId, head.contractId, paidDay)
-        : null;
+    // Con el pool sin conexión libre (P2024) estas lecturas fallan antes de registrar nada: 503, no 500.
+    const penaltyCtx = await this.loadPenaltyContext(tenantId, liquidacionId, validated, paidDay).catch(
+      (error: unknown) => {
+        if (isPaymentBusy(error)) throw paymentBusy();
+        throw error;
+      },
+    );
 
     // Validar el saldo, crear el pago y pasar a Pagada es una sola unidad: la
     // fila de la liquidación se bloquea (SELECT ... FOR UPDATE) hasta el commit,
@@ -1619,6 +1672,12 @@ export class LiquidacionesService implements OnModuleInit {
         if ((error as { code?: string }).code === 'P2002' && validated.clientRequestId) {
           const replay = await this.replayPayment(this.prisma.client, liquidacionId, validated);
           if (replay) return replay;
+        }
+        // Con la base saturada la transacción vence o la base corta la espera: nunca un 500, el
+        // cobro no se registró y reintentar es seguro (la clave del formulario evita duplicarlo).
+        if (isPaymentBusy(error)) {
+          this.logger.warn('Payment transaction busy', { liquidacionId, code: (error as { code?: string }).code });
+          throw paymentBusy();
         }
         throw error;
       });

@@ -443,11 +443,17 @@ export class CashService {
       return account;
     }
     const kind = ctx.method === PaymentMethod.Efectivo ? FinancialAccountKind.Caja : FinancialAccountKind.Banco;
+    const lookup = () =>
+      tx.financialAccount.findFirst({
+        where: { kind, currency: ctx.currency, ownerPersonId: null, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    // La cuenta ya existe casi siempre: se usa sin cerrojo. El cerrojo de la inmobiliaria solo se toma
+    // para crearla, y ahí se vuelve a mirar (dos cobros simultáneos no crean dos cajas).
+    const found = await lookup();
+    if (found) return found;
     await this.lockKey(tx, `${tenantId}:${kind}:${ctx.currency}`);
-    const existing = await tx.financialAccount.findFirst({
-      where: { kind, currency: ctx.currency, ownerPersonId: null, isActive: true },
-      orderBy: { createdAt: 'asc' },
-    });
+    const existing = await lookup();
     if (existing) return existing;
     return tx.financialAccount.create({
       data: { tenantId, kind, currency: ctx.currency, name: `${kind} ${ctx.currency}` },
@@ -456,10 +462,13 @@ export class CashService {
 
   /** Cuenta de custodia de un locador en una moneda; se crea la primera vez. */
   async ensureCustodyAccount(tx: Db, tenantId: string, ownerPersonId: string, currency: string) {
+    const lookup = () =>
+      tx.financialAccount.findFirst({ where: { kind: FinancialAccountKind.Custodia, ownerPersonId, currency } });
+    // Una custodia abierta y activa se usa sin cerrojo; el cerrojo solo ordena abrirla o reactivarla.
+    const open = await lookup();
+    if (open?.isActive) return open;
     await this.lockKey(tx, `${tenantId}:Custodia:${ownerPersonId}:${currency}`);
-    const existing = await tx.financialAccount.findFirst({
-      where: { kind: FinancialAccountKind.Custodia, ownerPersonId, currency },
-    });
+    const existing = await lookup();
     if (existing) {
       if (!existing.isActive) {
         return tx.financialAccount.update({ where: { id: existing.id }, data: { isActive: true } });

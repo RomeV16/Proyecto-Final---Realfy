@@ -117,6 +117,22 @@ y recrear el servicio de base de datos, o correr `prisma migrate reset` contra
 `DATABASE_URL`. Esto vale solo para `production`: en `piloto` está prohibido
 (ver «Reglas para el ambiente piloto»).
 
+### Pool de conexiones y generación de liquidaciones
+
+Cada réplica de la API abre un pool de conexiones a la base. Se fija en la propia `DATABASE_URL`, con los mismos
+valores que usa la protección contra la saturación:
+
+```
+postgresql://…/realfy?connection_limit=15&pool_timeout=10
+```
+
+La generación de liquidaciones lee ese `connection_limit` para saber cuántos contratos procesa a la vez:
+`max(1, min(4, parte entera de connection_limit / 4))`, es decir 3 con 15 conexiones. Cada contrato mantiene una
+transacción abierta y hace lecturas aparte, así que con menos conexiones corre de a menos contratos y los cobros
+siempre encuentran una conexión libre mientras se genera. Sin `connection_limit` se toma el valor por defecto de Prisma
+(`2 × núcleos + 1`), que depende del contenedor: conviene fijarlo. Si un cobro no consigue conexión (`P2024`), la API
+responde 503 `PAYMENT_BUSY` con `Retry-After`: no se registró nada y reintentar con la misma clave es seguro.
+
 ## Servicio de API
 
 El servidor escucha en el puerto que indica `PORT`, y usa 3001 si no está

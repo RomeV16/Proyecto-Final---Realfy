@@ -199,6 +199,15 @@ describe('PaymentForm: quién recibió el cobro', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
     expect(await screen.findByText('Ya hay un pago con esa referencia externa.')).toBeInTheDocument();
   });
+
+  it('CP-4095 — con el sistema saturado (PAYMENT_BUSY) avisa que no se guardó y que se reintente', async () => {
+    const { user } = setup(() => {
+      throw new ApiRequestError(503, 'PAYMENT_BUSY', 'busy');
+    });
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    expect(await screen.findByText(/este no se guardó: reintentá en unos segundos/)).toBeInTheDocument();
+  });
 });
 
 describe('PaymentForm: importe exacto, fecha local y reintentos (DEF-254, DEF-261, DEF-270)', () => {
