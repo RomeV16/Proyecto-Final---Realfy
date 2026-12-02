@@ -273,6 +273,22 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     secretVars: ['link'],
     delivery: 'transactional',
   },
+  // Cambio de correo de una cuenta del equipo: el enlace va a la dirección NUEVA; el aviso, a la vieja y sin enlace.
+  email_change_confirm: {
+    key: 'email_change_confirm',
+    channels: [MessageChannel.Email],
+    audience: 'staff',
+    vars: ['link'],
+    secretVars: ['link'],
+    delivery: 'transactional',
+  },
+  email_change_notice: {
+    key: 'email_change_notice',
+    channels: [MessageChannel.Email],
+    audience: 'staff',
+    vars: ['newEmail'],
+    delivery: 'transactional',
+  },
   // A una persona de la cartera (inquilino o titular): el consentimiento SÍ se respeta (una baja explícita del correo la
   // frena y el administrador copia el enlace a mano), pero no el modo del ambiente, la lista permitida ni el horario.
   portal_invitation: {
@@ -290,20 +306,6 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     vars: ['link', 'agency'],
     secretVars: ['link'],
     delivery: 'transactional',
-  },
-  // Cambio de correo de una cuenta del equipo: el enlace va a la dirección NUEVA; el aviso, a la vieja y sin enlace.
-  email_change_confirm: {
-    key: 'email_change_confirm',
-    channels: [MessageChannel.Email],
-    audience: 'staff',
-    vars: ['link'],
-    secretVars: ['link'],
-  },
-  email_change_notice: {
-    key: 'email_change_notice',
-    channels: [MessageChannel.Email],
-    audience: 'staff',
-    vars: ['newEmail'],
   },
   staff_alert: {
     key: 'staff_alert',

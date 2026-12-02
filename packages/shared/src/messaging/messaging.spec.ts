@@ -170,5 +170,4 @@ describe('plantillas transaccionales (CP-3654)', () => {
     expect(MESSAGE_TEMPLATES.portal_password_reset.vars).toEqual(['link', 'agency']);
   });
 });
-});
 
