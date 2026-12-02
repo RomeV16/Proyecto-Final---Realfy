@@ -63,7 +63,6 @@ const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
 
 /** `FileInterceptor` sin `limits.fileSize`. */
 const PENDING_UNLIMITED_UPLOADS: Record<string, string> = {
-  'modules/import-export/import-export.controller.ts': 'H5: límite de 25 MB en la importación',
 };
 
 const SDK_NAMES = /\b(getObjectUrl|getPresignedUrl|GetObjectCommand|PutObjectCommand|S3Client)\b/;

@@ -119,6 +119,7 @@ export class ContractTemplatesController {
     res.status(200).set({
       'Content-Type': result.contentType,
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': result.buffer.length,
     });
 

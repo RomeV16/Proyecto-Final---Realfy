@@ -256,8 +256,8 @@ export class InvoicesController {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${fileName}"`,
-      'Content-Length': buffer.length,
       'Cache-Control': 'no-store',
+      'Content-Length': buffer.length,
       'X-Content-Type-Options': 'nosniff',
     });
     res.end(buffer);
@@ -526,6 +526,7 @@ export class InvoicesController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
 

@@ -551,6 +551,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-713 | Un comentario del portal con una foto ilegible sobre un reclamo ajeno daba 400 y no el 404 de un reclamo ajeno | Baja | seguridad | CP-3910 | — | Corregido (1 dic, antes de integrar) |
 | DEF-714 | La foto del portal se servía con caché privada de una hora: el inquilino la seguía viendo después de que el reclamo pasara a interno | Media | seguridad | CP-3904, CP-3930 | — | Corregido (1 dic, antes de integrar) |
 | DEF-715 | La ruta del portal podía abrir cualquier propósito compartido y, ante un pedido de otro sitio, respondía 403 solo si el archivo existía | Media | seguridad | CP-3931, CP-3932 | — | Corregido (1 dic, antes de integrar) |
+| DEF-685 | Los registros del servidor escriben datos personales: correo de los envíos, CUIT de emisores y del padrón, nombre del archivo importado | Media | privacidad | CP-3790 a CP-3796 | — | Corregido (1 dic) |
+| DEF-686 | La importación por archivo no limita el tamaño: un CSV enorme se carga entero en memoria | Media | seguridad | CP-3797, CP-3798 | — | Corregido (1 dic) |
+| DEF-687 | Los documentos y exportaciones generados al vuelo no llevan `Cache-Control: no-store`: un proxy o el navegador compartido puede guardar un PDF con nombres, CUIT y CBU | Media | privacidad | CP-3799, CP-3800, CP-3801 | — | Corregido (1 dic) |
 
 ---
 
@@ -7732,3 +7735,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** un archivo que no era foto de reclamo, pero estaba compartido con el inquilino, se decidía solo por la regla general sin la fila de negocio ni el tope de volumen. Además, un pedido de otro sitio recibía 403 si el id existía y 404 si no.
 - **Corrección:** el portal abre únicamente `TicketPhoto` (lista cerrada); la pertenencia se decide antes del origen y de la clave maestra, así que quien no es dueño siempre recibe el mismo 404.
 - **Prueba de regresión:** CP-3931, CP-3932.
+## DEF-685 — Los registros del servidor escriben datos personales
+
+- **Requisito afectado:** privacidad de datos personales (Ley 25.326).
+- **Origen:** revisión de seguridad de documentos y registros.
+- **Casos que lo detectan:** CP-3790 a CP-3796.
+- **Severidad:** media.
+- **Resultado obtenido:** los registros escribían la dirección de correo de cada envío (enviado, retenido o fallido), el CUIT de los emisores al crearlos, reactivarlos o consultar el padrón, y el nombre del archivo de la importación.
+- **Causa raíz:** no había un auxiliar común y cada servicio escribía el valor tal cual.
+- **Corrección:** `common/logger/redact.ts` (`maskEmail`, `maskCuit`, `maskDni`, `maskCbu`, `maskPhone`, `redactText`) y se enmascaran o se quitan esos valores. Un test recorre `src/` y falla si una llamada a `logger.*` nombra un dato personal sin enmascararlo.
+- **Prueba de regresión:** CP-3790 a CP-3796.
+- **Evidencia rojo/verde:** rojo al correr el recorrido contra el código anterior (encontró los valores); verde en local (1 dic).
+
+## DEF-686 — La importación por archivo no limita el tamaño
+
+- **Requisito afectado:** seguridad (disponibilidad).
+- **Origen:** revisión de seguridad de documentos.
+- **Casos que lo detectan:** CP-3797, CP-3798.
+- **Severidad:** media.
+- **Resultado obtenido:** `POST /import/upload` aceptaba un archivo de cualquier tamaño y lo guardaba en memoria.
+- **Causa raíz:** el interceptor de archivos no definía `limits`.
+- **Corrección:** límite de 25 MB, igual al del cuerpo JSON; un archivo mayor responde 413.
+- **Prueba de regresión:** CP-3797 y CP-3798.
+- **Evidencia rojo/verde:** verde en local (1 dic).
+
+## DEF-687 — Los documentos generados al vuelo no llevan `Cache-Control: no-store`
+
+- **Requisito afectado:** privacidad de datos personales.
+- **Origen:** revisión de seguridad de documentos.
+- **Casos que lo detectan:** CP-3799, CP-3800, CP-3801.
+- **Severidad:** media.
+- **Resultado obtenido:** las liquidaciones, rendiciones, recibos, depósitos, estados de cuenta, cartas de cobranza, reportes, contratos por plantilla, comprobantes y las exportaciones de personas y propiedades salían sin la cabecera.
+- **Causa raíz:** solo el Libro IVA y la descarga de archivos la mandaban.
+- **Corrección:** todas las respuestas con `Content-Disposition` mandan `Cache-Control: no-store`.
+- **Prueba de regresión:** CP-3799 a CP-3801.
+- **Evidencia rojo/verde:** verde en local (1 dic).

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
 import { normalizeEmail } from '@realfy/shared';
 import { MessagingConfigService } from '../messaging/messaging-config.service';
+import { maskEmail } from '../logger/redact';
 
 export interface EmailParams {
   to: string;
@@ -87,14 +88,14 @@ export class CommonEmailService {
       const address = normalizeEmail(params.to) ?? params.to;
       if (!this.messaging.allowsAddress(address)) {
         const reason = this.messaging.mode === 'off' ? 'MESSAGING_OFF' : 'NOT_IN_ALLOWLIST';
-        this.logger.warn('Email held by MESSAGING_MODE', { to: params.to, subject: params.subject, reason });
+        this.logger.warn('Email held by MESSAGING_MODE', { to: maskEmail(params.to), subject: params.subject, reason });
         return { status: 'skipped', reason };
       }
     }
 
     if (!this.resend) {
       this.logger.warn('Email skipped — Resend not configured', {
-        to: params.to,
+        to: maskEmail(params.to),
         subject: params.subject,
       });
       return { status: 'skipped' };
@@ -112,12 +113,12 @@ export class CommonEmailService {
       // El SDK no lanza cuando la API rechaza el envío: devuelve `error` (DEF-65).
       if (result.error || !result.data?.id) {
         const error = result.error ? `${result.error.name}: ${result.error.message}` : 'Resend did not return an id';
-        this.logger.error('Email rejected by Resend', { to: params.to, subject: params.subject, error });
+        this.logger.error('Email rejected by Resend', { to: maskEmail(params.to), subject: params.subject, error });
         return { status: 'failed', error };
       }
 
       this.logger.log('Email sent successfully', {
-        to: params.to,
+        to: maskEmail(params.to),
         subject: params.subject,
         resendId: result.data.id,
       });
@@ -126,7 +127,7 @@ export class CommonEmailService {
     } catch (error) {
       const message = (error as Error).message;
       this.logger.error('Email delivery failed', {
-        to: params.to,
+        to: maskEmail(params.to),
         subject: params.subject,
         error: message,
       });

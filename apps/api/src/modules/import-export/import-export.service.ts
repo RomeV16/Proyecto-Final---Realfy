@@ -72,7 +72,7 @@ export class ImportExportService {
     });
 
     this.logger.log(
-      `CSV uploaded: fileId=${fileId} fileName=${fileName} headers=${parsed.headers.length} rows=${parsed.rows.length}`,
+      `CSV uploaded: fileId=${fileId} headers=${parsed.headers.length} rows=${parsed.rows.length}`,
     );
 
     return {

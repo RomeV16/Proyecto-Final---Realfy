@@ -19,6 +19,7 @@ import type { ComprobanteLetra } from '@realfy/shared';
 import type { ArcaEnvironmentName } from './arca-environment';
 import type { WsfevAuthorizedVoucher } from './wsfev1-client';
 import Decimal from 'decimal.js';
+import { maskCuit } from '../../../common/logger/redact';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -183,7 +184,7 @@ export class ArcaService {
       this.logger.warn('Issuer delegation is Pending — proceeding but may fail', {
         tenantId,
         issuerId,
-        cuit: issuer.cuit,
+        cuit: maskCuit(issuer.cuit),
       });
     }
 

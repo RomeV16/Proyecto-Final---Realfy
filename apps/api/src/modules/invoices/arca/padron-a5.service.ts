@@ -14,6 +14,7 @@ import * as http from 'http';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { WsaaService, TokenAuthorization } from './wsaa/wsaa.service';
+import { maskCuit } from '../../../common/logger/redact';
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
@@ -169,7 +170,7 @@ export class PadronA5Service {
 
     const envelope = buildGetPersonaEnvelope(ta.token, ta.sign, issuerCuitClean, cuitClean);
 
-    this.logger.debug('Calling Padrón A5', { tenantId, issuerId, cuit: cuitClean });
+    this.logger.debug('Calling Padrón A5', { tenantId, issuerId, cuit: maskCuit(cuitClean) });
 
     let response: string;
     try {
@@ -197,7 +198,7 @@ export class PadronA5Service {
     const personaBlock = extractTag(response, 'personaReturn') || extractTag(response, 'return');
 
     if (!personaBlock) {
-      this.logger.warn('Padrón A5: empty personaReturn', { cuit });
+      this.logger.warn('Padrón A5: empty personaReturn', { cuit: maskCuit(cuit) });
       return null;
     }
 

@@ -12,6 +12,7 @@ import { libroIvaScreenPath } from './libro-iva.paths';
 import { AR_TIME_ZONE, monthStartUTC, periodKey, todayInAR } from '@realfy/shared';
 import { findStaff } from '../../common/auth/find-staff';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { maskCuit } from '../../common/logger/redact';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -305,7 +306,7 @@ export class FiscalScheduler extends CronBaseService implements OnApplicationBoo
             if (updated?.delegationStatus === 'Revoked') {
               revoked++;
               this.logger.warn(
-                `Delegation revoked for issuerId=${issuer.id} tenantId=${tenantId} cuit=${issuer.cuit}`,
+                `Delegation revoked for issuerId=${issuer.id} tenantId=${tenantId} cuit=${maskCuit(issuer.cuit)}`,
               );
 
               // Notify tenant admins

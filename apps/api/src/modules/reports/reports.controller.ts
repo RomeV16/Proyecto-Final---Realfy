@@ -49,6 +49,7 @@ export class ReportsController {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);
@@ -72,6 +73,7 @@ export class ReportsController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
       'Content-Length': buffer.length,
     });
     res.end(buffer);

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ArcaClientFactory } from './arca-client.factory';
+import { maskCuit } from '../../../common/logger/redact';
 
 /**
  * Available param types that can be fetched from AFIP.
@@ -97,7 +98,7 @@ export class ArcaParamCacheService {
     }
 
     this.store.set(key, { data, fetchedAt: now });
-    this.logger.debug('Param cache refreshed', { type, tenantId, issuerCuit });
+    this.logger.debug('Param cache refreshed', { type, tenantId, issuerCuit: maskCuit(issuerCuit) });
 
     return data as T;
   }
