@@ -1,4 +1,4 @@
--- migracion: 20261202013045_adjuntos_de_reclamos_cifrados
+-- migracion: 20261202073500_adjuntos_de_reclamos_cifrados
 -- Adjuntos de reclamos en el almacén cifrado: la dirección anterior pasa a ser opcional y aparecen `fileId` y
 -- `thumbFileId`, únicos, sin tocar ningún adjunto existente (todos conservan su dirección y quedan sin archivo cifrado).
 -- Devuelve filas SOLO si algo salió mal.
