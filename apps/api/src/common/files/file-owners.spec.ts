@@ -16,7 +16,7 @@ describe('FileOwners.linked', () => {
 
   it('CP-3916 los propósitos que todavía no tienen fila de negocio en el almacén no se comprueban', async () => {
     const { owners, findFirst } = build(null);
-    expect(await owners.linked({ id: 'f2', purpose: 'BillPdf', ownerId: 'b1' })).toBe(true);
+    expect(await owners.linked({ id: 'f2', purpose: 'ContractDocument', ownerId: 'c1' })).toBe(true);
     expect(findFirst).not.toHaveBeenCalled();
   });
 });

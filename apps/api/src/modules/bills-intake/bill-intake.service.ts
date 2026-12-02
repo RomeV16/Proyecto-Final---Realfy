@@ -109,16 +109,18 @@ export class BillIntakeService {
     // no se guarda ni se le extrae el texto, y el documento queda en revisión con el motivo.
     const rejection = await this.storeFile(document.id, input, existing !== null);
     if (rejection) {
+      // Un PDF que se descomprime a más del tope conserva su motivo propio (el que ya tenía al leerlo).
+      const reason: BillReviewReason = rejection === 'FILE_TOO_LARGE_UNCOMPRESSED' ? rejection : 'FILE_REJECTED';
       await this.prisma.client.billDocument.update({
         where: { id: document.id },
         data: {
           status: BillDocumentStatus.RequiereRevision,
-          reason: 'FILE_REJECTED' satisfies BillReviewReason,
+          reason,
           data: { warnings: [rejection] } as Prisma.InputJsonValue,
         },
       });
       this.logger.warn(`Bill document file rejected: documentId=${document.id} cause=${rejection}`);
-      return this.result({ ...document, status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', bills: [] }, false);
+      return this.result({ ...document, status: BillDocumentStatus.RequiereRevision, reason, bills: [] }, false);
     }
     return this.process(document, input.content, now);
   }

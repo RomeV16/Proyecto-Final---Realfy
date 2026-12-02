@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import type { FilePurpose } from '../file-crypto/envelope';
 import type { FileCryptoService } from '../file-crypto/file-crypto.service';
 import type { MediaService } from '../media/media.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -141,10 +142,10 @@ describe('CP-3914 — el rechazo temprano de una foto de reclamo mide el conteni
     }
   });
 
-  it('una foto de más de 10 MB y un propósito que todavía no guarda nada se rechazan', async () => {
+  it('una foto de más de 10 MB y un propósito desconocido se rechazan', async () => {
     const { files } = service();
     const big = Buffer.concat([JPEG, Buffer.alloc(10 * MB)]);
     expect(await rejected(() => files.validate('TicketPhoto', big))).toMatchObject({ status: 413, error: 'FILE_TOO_LARGE' });
-    expect(await rejected(() => files.validate('LibroIva', JPEG))).toMatchObject({ status: 400, error: 'FILE_PURPOSE_NOT_ENABLED' });
+    expect(await rejected(() => files.validate('Otro' as FilePurpose, JPEG))).toMatchObject({ status: 400, error: 'FILE_PURPOSE_NOT_ENABLED' });
   });
 });
