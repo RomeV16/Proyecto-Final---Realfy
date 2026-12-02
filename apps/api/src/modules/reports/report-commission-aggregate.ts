@@ -57,6 +57,7 @@ const dec = (value: Prisma.Decimal | null | undefined) => new Decimal(value?.toS
  */
 export async function aggregateCommissions(db: RawQueryClient, slice: CommissionSlice): Promise<CommissionAggregate[]> {
   const rows = await db.$queryRaw<CommissionRaw[]>(Prisma.sql`
+    -- incluye eliminados: el renglón de la cuenta corriente sigue nombrando a la persona y a la propiedad aunque se hayan eliminado.
     WITH e AS (
       SELECT o.id, o."sourceType", o."sourceId", o.type::text AS type, o.period, o."contractId", o."personId", o."propertyId",
              o.currency::text AS currency, o.amount,
