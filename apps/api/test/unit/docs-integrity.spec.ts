@@ -41,4 +41,19 @@ describe('integridad de la documentación', () => {
     });
     expect(duplicated).toEqual([]);
   });
+
+  it('el registro de defectos no repite ningún identificador DEF, ni en el índice ni en las fichas', () => {
+    const text = readFileSync(join(DOCS, 'calidad/06-registro-de-defectos.md'), 'utf8');
+    const duplicated: string[] = [];
+    for (const pattern of [/^\| (DEF-\d+) \|/, /^## (DEF-\d+) /]) {
+      const seen = new Map<string, number>();
+      text.split('\n').forEach((line, i) => {
+        const id = pattern.exec(line)?.[1];
+        if (!id) return;
+        if (seen.has(id)) duplicated.push(`${id} (líneas ${seen.get(id)} y ${i + 1})`);
+        else seen.set(id, i + 1);
+      });
+    }
+    expect(duplicated).toEqual([]);
+  });
 });
