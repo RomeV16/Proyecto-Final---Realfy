@@ -136,6 +136,9 @@ interface Ctx {
 interface Guard {
   code: string;
   message: string;
+  /** Los datos del error original, para que la pantalla lo traduzca igual que la baja normal. */
+  params?: Record<string, unknown>;
+  detail?: unknown;
 }
 
 interface Contact {
@@ -572,8 +575,8 @@ export class ErasePersonService {
         await assertPersonRemovable(tx, id);
       } catch (err) {
         if (!(err instanceof HttpException)) throw err;
-        const body = err.getResponse() as { error?: string; message?: string };
-        out.set(id, { code: body.error ?? 'PERSON_NOT_REMOVABLE', message: body.message ?? err.message });
+        const body = err.getResponse() as { error?: string; message?: string; params?: Record<string, unknown>; detail?: unknown };
+        out.set(id, { code: body.error ?? 'PERSON_NOT_REMOVABLE', message: body.message ?? err.message, params: body.params, detail: body.detail });
       }
     }
     return out;
