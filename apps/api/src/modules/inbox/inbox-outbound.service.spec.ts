@@ -12,6 +12,7 @@ interface Opts {
 
 function build(opts: Opts = {}) {
   const client = {
+    $queryRaw: jest.fn(async () => []),
     person: { findFirst: jest.fn().mockResolvedValue(opts.person ?? null) },
     inboundMessage: {
       findFirst: jest.fn(async ({ where }: any) =>
@@ -22,8 +23,8 @@ function build(opts: Opts = {}) {
     },
     contactConsent: {
       findFirst: jest.fn(async ({ where }: any) => {
-        const key = `${where.channel}:${where.address ?? where.personId}`;
-        const status = opts.consents?.[key];
+        const addresses: string[] = where.address ? (where.address.in ?? [where.address]) : [where.personId];
+        const status = addresses.map((a) => opts.consents?.[`${where.channel}:${a}`]).find(Boolean);
         return status ? { id: 'c', status, at: new Date('2026-11-01T00:00:00Z') } : null;
       }),
     },

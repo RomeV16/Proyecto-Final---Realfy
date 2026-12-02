@@ -49,6 +49,7 @@ function build(
   const consents = opts.consents ?? [];
   const statements: Row[] = [{ id: 's-1', status: 'Emitido', sentAt: null }];
   const client: any = {
+    $queryRaw: jest.fn(async () => []),
     person: { findMany: jest.fn(async () => (opts.deletedPeople ?? []).map((id) => ({ id }))) },
     messageOutbox: {
       findMany: jest.fn(async ({ where }: any = {}) =>
@@ -82,7 +83,7 @@ function build(
     contactConsent: {
       findFirst: jest.fn(async ({ where }: any) =>
         consents
-          .filter((c) => c.channel === where.channel && (where.personId ? c.personId === where.personId : c.address === where.address))
+          .filter((c) => c.channel === where.channel && (where.personId ? c.personId === where.personId : (where.address.in ?? [where.address]).includes(c.address)))
           .sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null,
       ),
     },
