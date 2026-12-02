@@ -127,14 +127,32 @@ export class S3Service implements OnModuleInit {
   /**
    * Lee un objeto del bucket anterior: `null` si no existe y error ante cualquier otro fallo. Lo usa la migración
    * de los archivos anteriores al almacén cifrado (`ops:migrate-files`); se retira junto con este servicio (S9).
+   * Con `maxBytes` mira el tamaño declarado antes de leer y corta la lectura si el cuerpo lo supera: un objeto
+   * enorme del bucket anterior nunca se carga entero en memoria (`LEGACY_TOO_LARGE`).
    */
-  async readLegacy(key: string): Promise<Buffer | null> {
+  async readLegacy(key: string, maxBytes: number = Number.POSITIVE_INFINITY): Promise<Buffer | null> {
+    const tooLarge = () => new HttpException({ error: 'LEGACY_TOO_LARGE', message: 'Legacy object exceeds the size limit' }, HttpStatus.PAYLOAD_TOO_LARGE);
     try {
       const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
-      const bytes = await res.Body?.transformToByteArray();
-      if (!bytes) throw new Error('empty body');
-      return Buffer.from(bytes);
+      const body = res.Body as (AsyncIterable<Uint8Array> & { destroy?: () => void }) | undefined;
+      if (!body) throw new Error('empty body');
+      if (typeof res.ContentLength === 'number' && res.ContentLength > maxBytes) {
+        body.destroy?.();
+        throw tooLarge();
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of body) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          body.destroy?.();
+          throw tooLarge();
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks);
     } catch (err) {
+      if (err instanceof HttpException) throw err;
       const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
       if (e.name === 'NoSuchKey' || e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) return null;
       this.logger.error(`S3 legacy read failed: bucket=${this.bucket} key=${key} error=${e.name ?? 'unknown'}`);

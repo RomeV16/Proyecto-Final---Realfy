@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Module, type INestApplicationContext } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -29,13 +30,17 @@ boletas). Corre dentro del contenedor de la API: usa DATABASE_URL, el almacenami
 Modos (uno solo):
   --env-check        muestra la base, los buckets y la versión de clave del ambiente y no toca nada
   --dry-run          cuenta y valida lo pendiente sin escribir
-  --apply            cifra y enlaza cada fila (conserva el objeto anterior); pide --base <nombre de la base>
-  --delete-legacy    borra los objetos en claro de las filas ya migradas, solo si el archivo cifrado se verifica;
-                     pide --base y --operator; con --dry-run solo verifica
+  --apply            cifra y enlaza cada fila (conserva el objeto anterior); pide --base y --huella-base
+  --delete-legacy    borra los objetos en claro de las filas ya migradas, solo si el archivo cifrado se verifica y
+                     tiene al menos --min-age días; pide --base, --huella-base, --operator y --confirm <cantidad>;
+                     con --dry-run solo verifica y no escribe nada
 
 Opciones:
   --env-check        junto con --dry-run, --apply o --delete-legacy: muestra el ambiente y sigue solo si está listo
   --base <nombre>    el nombre de la base conectada (confirma que se corre donde se cree)
+  --huella-base <h>  la huella de la base (la muestra --env-check): en Railway todas las bases se llaman igual
+  --confirm <n>      con --delete-legacy: la cantidad de filas verificadas que dio el --dry-run del borrado
+  --min-age <días>   con --delete-legacy: no borra el original de un archivo cifrado hace menos de estos días (7)
   --operator <quién> quién corre el borrado: queda en el registro de accesos
   --tenant <slug>    una sola inmobiliaria
   --kind <clase>     ${MIGRATION_KINDS.join(' | ')} (se puede repetir o separar con comas)
@@ -66,7 +71,8 @@ Herramienta de recuperación: descifra un archivo del almacén a un archivo loca
 Solo dentro del contenedor, con dos personas presentes. Queda una fila Operator en el registro de accesos.
 
   --file <id>        el archivo (su id)
-  --out <ruta>       destino: no puede existir; se crea con permiso 0600
+  --out <ruta>       destino: ruta absoluta dentro del directorio de recuperación (FILES_RECOVERY_DIR, por defecto
+                     /tmp/realfy-recuperacion, 0700); no puede existir; se crea con permiso 0600
   --confirm <id>     repetir el id del archivo, a propósito
   --operator <quién> quién lo pide (queda en el registro)
   --ayuda            esta ayuda
@@ -115,6 +121,9 @@ export interface MigrateArgs {
   envCheck: boolean;
   dryRun: boolean;
   base: string | null;
+  huellaBase: string | null;
+  confirm: number | null;
+  minAge: number | null;
   operator: string | null;
   tenant: string | null;
   kinds: MigrationKind[];
@@ -124,7 +133,7 @@ export interface MigrateArgs {
 }
 
 export function parseMigrateArgs(argv: string[]): MigrateArgs {
-  const raw = scan(argv, ['--env-check', '--dry-run', '--apply', '--delete-legacy', '--json', '--ayuda'], ['--base', '--operator', '--tenant', '--kind', '--batch']);
+  const raw = scan(argv, ['--env-check', '--dry-run', '--apply', '--delete-legacy', '--json', '--ayuda'], ['--base', '--huella-base', '--confirm', '--min-age', '--operator', '--tenant', '--kind', '--batch']);
   const kinds = (raw.values.get('--kind') ?? []).flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
   for (const kind of kinds) if (!(MIGRATION_KINDS as readonly string[]).includes(kind)) throw new UsageError(`--kind no admite "${kind}"`);
   const has = (f: string) => raw.flags.has(f);
@@ -139,6 +148,9 @@ export function parseMigrateArgs(argv: string[]): MigrateArgs {
     envCheck: has('--env-check'),
     dryRun: has('--dry-run') || (mode === 'env-check'),
     base: one(raw, '--base') ?? null,
+    huellaBase: one(raw, '--huella-base') ?? null,
+    confirm: integer(raw, '--confirm', 0, 100_000_000) ?? null,
+    minAge: integer(raw, '--min-age', 0, 3650) ?? null,
     operator: one(raw, '--operator') ?? null,
     tenant: one(raw, '--tenant') ?? null,
     kinds: kinds as MigrationKind[],
@@ -205,6 +217,9 @@ class FilesOpsCliModule {}
 
 interface Environment {
   base: string;
+  /** Resumen de las inmobiliarias de la base: distingue dos bases que se llaman igual (en Railway, `railway`). */
+  huellaBase: string;
+  ambiente: string | null;
   host: string;
   bucketAnterior: string;
   bucketPrivado: string;
@@ -219,6 +234,8 @@ interface Environment {
 async function environment(app: INestApplicationContext): Promise<Environment> {
   const config = app.get(ConfigService);
   const [row] = await app.get(PrismaService).baseClient.$queryRaw<Array<{ db: string }>>`SELECT current_database() AS db`;
+  const tenants = await app.get(PrismaService).baseClient.tenant.findMany({ select: { id: true, slug: true }, orderBy: { id: 'asc' }, take: 10000 });
+  const huellaBase = createHash('sha256').update(`${tenants.length}|${tenants.map((t) => `${t.id}:${t.slug ?? ''}`).join(',')}`).digest('hex').slice(0, 12);
   const keyring = app.get(KeyringService);
   const state = await keyring.verify();
   let host = 'desconocido';
@@ -231,6 +248,8 @@ async function environment(app: INestApplicationContext): Promise<Environment> {
   const ready = state === 'ready' && !!endpoint;
   return {
     base: row?.db ?? 'desconocida',
+    huellaBase,
+    ambiente: process.env.RAILWAY_ENVIRONMENT_NAME?.trim() || null,
     host,
     bucketAnterior: config.get<string>('S3_BUCKET', 'realfy-media'),
     bucketPrivado: config.get<string>('S3_PRIVATE_BUCKET', 'realfy-files'),
@@ -244,7 +263,7 @@ async function environment(app: INestApplicationContext): Promise<Environment> {
 }
 
 const environmentLines = (e: Environment): string[] => [
-  `Base: ${e.base} en ${e.host}`,
+  `Base: ${e.base} en ${e.host}${e.ambiente ? ` (ambiente ${e.ambiente})` : ''}, huella ${e.huellaBase}`,
   `Buckets: anterior ${e.bucketAnterior}, privado ${e.bucketPrivado}, público ${e.bucketPublico}`,
   `Clave maestra: activa V${e.claveActiva}, versiones ${e.versionesDeClave.map((v) => `V${v}`).join(', ') || 'ninguna'}, huella ${e.huellaActiva ?? '-'}`,
   e.listo ? 'Ambiente listo.' : `Ambiente NO listo: ${e.motivo}.`,
@@ -254,7 +273,8 @@ function formatMigration(report: Awaited<ReturnType<FilesMigrationService['migra
   const lines = [report.dryRun ? 'Migración en seco (no se escribió nada):' : 'Migración de archivos:'];
   for (const k of report.kinds) {
     lines.push(
-      `  ${k.kind}: pendientes ${k.pendientes}, migradas ${k.migradas}, ya migradas ${k.yaMigradas}, sin dueño ${k.sinDueno}, con error ${k.errores}`,
+      `  ${k.kind}: pendientes ${k.pendientes}, migradas ${k.migradas}, ya migradas ${k.yaMigradas}, sin dueño ${k.sinDueno}, con dueño eliminado ${k.conDuenoEliminado.length}, con error ${k.errores}`,
+      ...k.conDuenoEliminado.slice(0, 50).map((id) => `    ${id} OWNER_DELETED (migrada)`),
       ...k.detalle.slice(0, 50).map((d) => `    ${d.id} ${d.codigo}`),
       ...(k.detalle.length > 50 ? [`    ... y ${k.detalle.length - 50} más`] : []),
     );
@@ -267,7 +287,7 @@ function formatDeleteLegacy(report: Awaited<ReturnType<FilesMigrationService['de
   const lines = [report.dryRun ? 'Borrado de objetos anteriores, en seco (no se borró nada):' : 'Borrado de objetos anteriores:'];
   for (const k of report.kinds) {
     lines.push(
-      `  ${k.kind}: verificadas ${k.verificadas}, objetos ${report.dryRun ? 'a borrar' : 'borrados'} ${k.objetosBorrados}, ya borradas ${k.yaBorradas}, con error ${k.errores}`,
+      `  ${k.kind}: verificadas ${k.verificadas}, objetos ${report.dryRun ? 'a borrar' : 'borrados'} ${k.objetosBorrados}, ya borradas ${k.yaBorradas}, recientes ${k.recientes}, con error ${k.errores}`,
       ...k.detalle.slice(0, 50).map((d) => `    ${d.id} ${d.codigo}`),
     );
   }
@@ -301,25 +321,43 @@ export async function runMigrateCommand(app: INestApplicationContext, argv: stri
   }
   const writes = args.mode === 'apply' || (args.mode === 'delete-legacy' && !args.dryRun);
   if (writes) {
-    if (args.base !== env.base) {
-      write(`Para ${args.mode === 'apply' ? 'aplicar' : 'borrar'} hay que indicar --base ${env.base} (el nombre de la base conectada). No se hizo nada.\n`);
+    // No se imprime lo esperado: se copia de `--env-check`, a propósito.
+    if (args.base !== env.base || args.huellaBase !== env.huellaBase) {
+      write('--base y --huella-base no coinciden con la base conectada (los muestra --env-check). No se hizo nada.\n');
       return 2;
     }
     if (args.mode === 'delete-legacy' && !args.operator?.trim()) {
       write('El borrado pide --operator <quién>: queda en el registro de accesos. No se hizo nada.\n');
       return 2;
     }
+    if (args.mode === 'delete-legacy' && args.confirm === null) {
+      write('El borrado pide --confirm <cantidad de filas verificadas del --delete-legacy --dry-run>. No se hizo nada.\n');
+      return 2;
+    }
   }
-  const options = { dryRun: !writes, tenantSlug: args.tenant, kinds: args.kinds, batch: args.batch ?? undefined, operator: args.operator?.trim() ?? null };
+  const options = {
+    dryRun: !writes, tenantSlug: args.tenant, kinds: args.kinds, batch: args.batch ?? undefined,
+    operator: args.operator?.trim() ?? null, minAgeDays: args.minAge ?? undefined,
+  };
   try {
     if (args.mode === 'delete-legacy') {
-      const report = await app.get(FilesMigrationService).deleteLegacy(options);
+      const service = app.get(FilesMigrationService);
+      if (writes) {
+        // La cantidad a confirmar sale de una pasada en seco con los mismos filtros: quien borra vio lo que se borra.
+        const seco = await service.deleteLegacy({ ...options, dryRun: true });
+        if (seco.kinds.reduce((n, k) => n + k.verificadas, 0) !== args.confirm) {
+          write('--confirm no coincide con las filas verificadas por el --delete-legacy --dry-run actual. No se hizo nada.\n');
+          return 2;
+        }
+      }
+      const report = await service.deleteLegacy(options);
       write(args.json ? `${JSON.stringify(report, null, 2)}\n` : formatDeleteLegacy(report));
       return report.kinds.some((k) => k.errores > 0) ? 1 : 0;
     }
     const report = await app.get(FilesMigrationService).migrate(options);
     write(args.json ? `${JSON.stringify(report, null, 2)}\n` : formatMigration(report));
-    return report.kinds.some((k) => k.errores > 0) ? 1 : 0;
+    // Algo sin migrar (error o dueño inexistente) deja la salida en 1: no se puede dar por terminada.
+    return report.kinds.some((k) => k.errores > 0 || k.sinDueno > 0) ? 1 : 0;
   } catch (err) {
     write(`${errorCode(err)}\n`);
     return 2;
@@ -395,7 +433,7 @@ export async function runDecryptCommand(app: INestApplicationContext, argv: stri
   } catch (err) {
     const code = errorCode(err);
     write(`${code}\n`);
-    return ['CONFIRMATION_REQUIRED', 'OPERATOR_REQUIRED', 'FILE_ID_INVALID', 'OUTPUT_NOT_WRITABLE'].includes(code) ? 2 : 1;
+    return ['CONFIRMATION_REQUIRED', 'OPERATOR_REQUIRED', 'FILE_ID_INVALID', 'OUTPUT_NOT_WRITABLE', 'OUTPUT_OUTSIDE_RECOVERY_DIR'].includes(code) ? 2 : 1;
   }
 }
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { type FileHandle, open as openFile, rm } from 'node:fs/promises';
+import { type FileHandle, lstat, mkdir, open as openFile, rm } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { FileCryptoService, type FileRef } from '../common/file-crypto/file-crypto.service';
 import type { AccessReason } from '../common/files/access-log.service';
@@ -9,6 +10,10 @@ import { includeDeleted } from '../common/prisma/soft-delete';
 import { OBJECT_STORAGE, ObjectMissingError, type ObjectStorage, StorageUnavailableError } from '../common/storage/object-storage';
 import { FileIntegrityError, FileKeyUnavailableError } from '../common/file-crypto/errors';
 import { MigrationRowError } from './files-migration.service';
+
+/** Directorio de recuperación: lo único donde `ops:decrypt-file` escribe. Se crea con 0700 si no existe. */
+export const DEFAULT_RECOVERY_DIR = '/tmp/realfy-recuperacion';
+const SAFE_NAME = /^[A-Za-z0-9._-]{1,120}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -49,6 +54,8 @@ export class FileRecoveryService {
     if (!UUID.test(options.fileId)) throw new MigrationRowError('FILE_ID_INVALID');
     if (options.confirm !== options.fileId) throw new MigrationRowError('CONFIRMATION_REQUIRED');
 
+    const out = await this.safeOutput(options.out);
+
     const file = await this.prisma.baseClient.storedFile.findFirst({ where: { id: options.fileId, ...includeDeleted() } });
     if (!file || file.status !== 'Listo') throw new MigrationRowError('FILE_NOT_FOUND');
     const actor = { type: 'Operator' as const, id: operator, role: null };
@@ -59,7 +66,7 @@ export class FileRecoveryService {
     // El destino se crea primero y sin pisar nada (`wx`, 0600): si no se puede, no se descifra ni se registra un acceso.
     let handle: FileHandle | null;
     try {
-      handle = await openFile(options.out, 'wx', 0o600);
+      handle = await openFile(out, 'wx', 0o600);
     } catch {
       throw new MigrationRowError('OUTPUT_NOT_WRITABLE');
     }
@@ -83,11 +90,32 @@ export class FileRecoveryService {
     } catch (err) {
       await handle.close().catch(() => undefined);
       handle = null;
-      await rm(options.out, { force: true });
+      await rm(out, { force: true });
       throw err;
     } finally {
       plain?.fill(0);
       await handle?.close().catch(() => undefined);
     }
+  }
+
+  /**
+   * El destino tiene que ser una ruta absoluta que cuelgue directamente del directorio de recuperación (nada de
+   * `..` ni subcarpetas ni enlaces): el contenido descifrado no se escribe en cualquier lugar del contenedor.
+   */
+  private async safeOutput(requested: string): Promise<string> {
+    const dir = resolve(process.env.FILES_RECOVERY_DIR?.trim() || DEFAULT_RECOVERY_DIR);
+    if (!isAbsolute(requested)) throw new MigrationRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
+    const out = resolve(requested);
+    if (dirname(out) !== dir || out !== requested || !SAFE_NAME.test(out.slice(dir.length + 1))) {
+      throw new MigrationRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
+    }
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const info = await lstat(dir);
+      if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) throw new Error('unsafe directory');
+    } catch {
+      throw new MigrationRowError('OUTPUT_NOT_WRITABLE');
+    }
+    return out;
   }
 }

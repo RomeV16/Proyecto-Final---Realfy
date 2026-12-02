@@ -521,6 +521,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-805 | Una revisión del acceso al portal que se reabría dentro de las 24 horas no avisaba al equipo (el corte de duplicados de las notificaciones la descartaba) | Media | Acceso al portal (revisión tras el contrato) | CP-4586 | — | Corregido (2 dic) |
 | DEF-806 | El cambio de correo del Admin con el enlace devuelto y la unión de personas dejaban cuentas verificadas con una dirección que nadie probó | Alta | Verificación de correo | CP-4580, CP-4584 | — | Corregido (2 dic) |
 | DEF-807 | El registro público activaba cuentas con un correo sin probar y reservaba la dirección sin límite; el reenvío rotaba el enlace antes de reservar el cupo; «Quitar acceso» no era atómico; la migración daba por verificadas cuentas dadas de baja | Media | Verificación de correo | CP-4572, CP-4575, CP-4576, CP-4587, CP-4589 | — | Corregido (2 dic) |
+| DEF-816 | La migración de archivos dejaba sin migrar ni informar filas (dueño eliminado, claves antiguas con otra extensión o mayúsculas, copia pública fallida) y la miniatura de un documento de persona quedaba en claro | Media | seguridad | CP-4682, CP-4686, CP-4688, CP-4689 | — | Corregido (2 dic) |
+| DEF-817 | El borrado de los originales en claro podía quitar el objeto que otra fila todavía usaba, no tenía confirmación ni edad mínima, escribía en el seco y registraba el `Purge` después de borrar | Media | seguridad | CP-4689, CP-4690, CP-4692 | — | Corregido (2 dic) |
+| DEF-818 | La lectura del bucket anterior cargaba el objeto entero, `--base` no distinguía dos bases con el mismo nombre y `ops:decrypt-file` escribía en cualquier ruta | Baja | seguridad | CP-4683, CP-4694 | — | Corregido (2 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -8079,4 +8082,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** el registro quedó fuera de la regla; el cupo se reservaba después de rotar el token y en otra transacción; los pasos de «Quitar acceso» y del proceso diario no eran atómicos.
 - **Corrección:** el registro crea la cuenta pendiente, manda la verificación y no abre sesión (un registro sin verificar de más de 7 días no reserva la dirección); el cupo se reserva en la misma transacción que rota el token (sin cupo, no cambia nada); completar exige la entrega por correo; la migración marca verificadas solo las cuentas activas y reactivar una nunca verificada la deja pendiente; «Quitar acceso» reclama la revisión y desactiva el acceso en una transacción; la revisión y sus avisos se escriben juntos.
 - **Prueba de regresión:** CP-4572, CP-4575, CP-4576, CP-4587 y CP-4589.
+## DEF-816 — La migración de archivos dejaba filas sin migrar y sin informar
+
+- **Requisito afectado:** almacén cifrado de documentos (ADR-0024), migración de los archivos anteriores.
+- **Origen:** revisión del PR de migración de archivos (M1, M2, M3 y M5).
+- **Casos que lo detectan:** CP-4682, CP-4686, CP-4688, CP-4689.
+- **Severidad:** media.
+- **Resultado obtenido:** las filas de una persona o propiedad dada de baja salían como «sin dueño» sin id y la corrida terminaba en 0; una clave anterior con extensión en mayúsculas, sin extensión o larga nunca se migraba; una copia pública que fallaba contaba como sincronizada y se hacía al final de todo; la miniatura `thumb.jpg` de un documento de persona que era imagen no tenía columna y quedaba en claro cuando se borraba el original.
+- **Causa raíz:** el dueño se comprobaba con el cliente que oculta lo eliminado; la clave anterior se validaba con la forma de las subidas nuevas; el resultado de `syncProperty` se ignoraba; la miniatura implícita no se modelaba.
+- **Corrección:** el dueño eliminado (restaurable) también se migra y sus ids se listan; solo un dueño inexistente cuenta como pendiente y la salida es 1; la clave se valida por contenido (sin segmentos vacíos ni `..`, de la inmobiliaria de la fila); `failed > 0` es un error con el id de la propiedad y la copia se sincroniza al terminar cada lote; la miniatura hermana se borra junto con el original.
+- **Prueba de regresión:** CP-4682, CP-4686, CP-4688, CP-4689 y pruebas unitarias de claves.
+- **Estado:** corregido (2 dic).
+
+## DEF-817 — El borrado de originales en claro sin salvaguardas
+
+- **Requisito afectado:** almacén cifrado de documentos (ADR-0024), borrado de los objetos en claro.
+- **Origen:** revisión del PR de migración de archivos (M4, L2, L3 y L4).
+- **Casos que lo detectan:** CP-4689, CP-4690, CP-4692.
+- **Severidad:** media.
+- **Resultado obtenido:** borrar el original de una fila dejaba sin archivo a otra fila sin migrar que apuntaba al mismo objeto; el seco sincronizaba copias públicas; la fila `Purge` se escribía después de borrar y una por fila de negocio; bastaba `--base` y `--operator` justo después de migrar.
+- **Causa raíz:** las direcciones no son únicas en el esquema y el borrado no las contaba; el seco reutilizaba la comprobación que escribe; el registro iba al final.
+- **Corrección:** antes de borrar cada clave se cuentan las filas sin migrar que la usan (`LEGACY_OBJECT_SHARED`); el seco solo mira; el `Purge` de intención se escribe antes de borrar y, si el borrado falla, queda otro rechazado; `--confirm <cantidad>` igual a las filas verificadas del seco y edad mínima de 7 días (`--min-age`).
+- **Prueba de regresión:** CP-4689, CP-4690, CP-4692.
+- **Estado:** corregido (2 dic).
+
+## DEF-818 — Lectura sin tope, base ambigua y recuperación a cualquier ruta
+
+- **Requisito afectado:** operación del piloto (ADR-0024).
+- **Origen:** revisión del PR de migración de archivos (M6, L5 y L6).
+- **Casos que lo detectan:** CP-4683, CP-4694 y pruebas unitarias de `readLegacy`.
+- **Severidad:** baja.
+- **Resultado obtenido:** un objeto grande del bucket anterior se cargaba entero en la memoria del contenedor que atiende el tráfico; `--base` comparaba solo el nombre (en Railway todas se llaman `railway`) y el error lo imprimía; `ops:decrypt-file` escribía el contenido descifrado donde se le pidiera.
+- **Causa raíz:** `readLegacy` leía todo el cuerpo antes de validar; no había otra señal de la base; el destino no se restringía.
+- **Corrección:** se mira `ContentLength` y se corta la lectura al superar el tope (`LEGACY_TOO_LARGE`); `--base` se acompaña de `--huella-base` (resumen de las inmobiliarias de la base) y el error no imprime lo esperado; el destino tiene que ser un archivo directo de `FILES_RECOVERY_DIR` (por defecto `/tmp/realfy-recuperacion`, 0700).
+- **Prueba de regresión:** CP-4683, CP-4694 y `s3.service.read-legacy.spec.ts`.
 - **Estado:** corregido (2 dic).

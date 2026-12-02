@@ -1,3 +1,4 @@
+import { assertLegacyKey, implicitThumbKey } from './files-migration.service';
 import { parseDecryptArgs, parseMigrateArgs, parseRewrapArgs } from './files-ops.cli';
 
 describe('comandos de archivos: argumentos', () => {
@@ -30,6 +31,15 @@ describe('comandos de archivos: argumentos', () => {
       expect(() => parseMigrateArgs(['--dry-run', '--base', 'a', '--base', 'b'])).toThrow('más de una vez');
     });
 
+    it('lee la huella de la base, la cantidad confirmada y la edad mínima', () => {
+      expect(parseMigrateArgs(['--delete-legacy', '--base', 'r', '--huella-base', 'abc', '--confirm', '12', '--min-age', '0', '--operator', 'q'])).toMatchObject({
+        huellaBase: 'abc', confirm: 12, minAge: 0, operator: 'q',
+      });
+      expect(parseMigrateArgs(['--dry-run'])).toMatchObject({ huellaBase: null, confirm: null, minAge: null });
+      expect(() => parseMigrateArgs(['--delete-legacy', '--confirm', 'doce'])).toThrow('--confirm');
+      expect(() => parseMigrateArgs(['--delete-legacy', '--min-age', '-1'])).toThrow('--min-age');
+    });
+
     it('la ayuda no exige modo', () => {
       expect(parseMigrateArgs(['--ayuda']).help).toBe(true);
       expect(parseMigrateArgs(['-h']).help).toBe(true);
@@ -51,6 +61,29 @@ describe('comandos de archivos: argumentos', () => {
       expect(parseDecryptArgs(['--file', 'a', '--out', '/tmp/x', '--confirm', 'a', '--operator', 'q'])).toEqual({
         file: 'a', out: '/tmp/x', confirm: 'a', operator: 'q', help: false,
       });
+    });
+  });
+
+  describe('claves del bucket anterior', () => {
+    const t = 'tenant-1';
+    it('acepta cualquier extensión, mayúsculas o ninguna, de la inmobiliaria de la fila', () => {
+      for (const key of [`${t}/persons/p/d.PDF`, `${t}/persons/p/d`, `${t}/persons/p/d.escaneado`, `bill-documents/${t}/abc.pdf`, `fiscal/${t}/2026-01.xlsx`]) {
+        expect(() => assertLegacyKey(key, t)).not.toThrow();
+      }
+    });
+
+    it('rechaza segmentos vacíos o con puntos, caracteres de control y otra inmobiliaria', () => {
+      for (const key of [`${t}//x.pdf`, `${t}/../x.pdf`, `${t}/./x.pdf`, `${t}/x\\y.pdf`, `${t}/x\n.pdf`, 'solo.pdf', '']) {
+        expect(() => assertLegacyKey(key, t)).toThrow('LEGACY_KEY_UNEXPECTED');
+      }
+      expect(() => assertLegacyKey('otra/persons/p/d.pdf', t)).toThrow('LEGACY_KEY_FOREIGN_TENANT');
+    });
+
+    it('la miniatura implícita de un documento de persona es la hermana thumb.jpg del original', () => {
+      expect(implicitThumbKey('t/persons/p/d/original.jpg')).toBe('t/persons/p/d/thumb.jpg');
+      expect(implicitThumbKey('t/persons/p/d/original.PNG')).toBe('t/persons/p/d/thumb.jpg');
+      expect(implicitThumbKey('t/persons/p/d.pdf')).toBeNull();
+      expect(implicitThumbKey(null)).toBeNull();
     });
   });
 });

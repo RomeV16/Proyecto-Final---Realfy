@@ -245,29 +245,51 @@ códigos. Con `--json` el informe es un solo documento.
 1. **Antes**: la copia previa (ver «Copia previa y ensayo de migraciones»), la clave maestra cargada y sus huellas
    comparadas con las de la custodia, y el despliegue con los flujos nuevos (S3, S5, S6 y S7) ya funcionando: desde ahí
    todo lo que se sube va al almacén y deja `url` en `null`.
-2. **Ambiente**: `ops:migrate-files --env-check`. Muestra la base conectada, los tres buckets y la versión activa de
-   la clave. Si algo no es lo esperado, se corta ahí.
+2. **Ambiente**: `ops:migrate-files --env-check`. Muestra la base conectada con su **huella** (un resumen de las
+   inmobiliarias que tiene: en Railway todas las bases se llaman `railway`, así que el nombre solo no distingue el
+   piloto de la demo), el ambiente, los tres buckets y la versión activa de la clave. Si algo no es lo esperado, se
+   corta ahí.
 3. **En seco**: `ops:migrate-files --dry-run`. Cuenta lo pendiente por clase y valida cada objeto como una subida (tipo
-   por contenido y tope). Tiene que dar cero errores; un error se resuelve antes de aplicar (un objeto perdido, un
-   contenido que no es un tipo admitido, una dirección que no es del bucket anterior).
-4. **Aplicar**: `ops:migrate-files --apply --base <nombre de la base>`. Una transacción por fila, por lotes de 50;
+   por contenido y tope, revisión del PDF y recodificación de la imagen, y comprueba al dueño, sin escribir nada).
+   Tiene que dar cero errores y cero «sin dueño»; un error se resuelve antes de aplicar (un objeto perdido, mayor que
+   el tope, un contenido que no es un tipo admitido, una dirección que no es del bucket anterior o es de otra
+   inmobiliaria). Las filas de una persona o propiedad dada de baja se migran igual (el archivo es de la fila y la
+   baja es restaurable) y el informe las lista por id.
+4. **Aplicar**: `ops:migrate-files --apply --base <nombre> --huella-base <huella>` (los dos valores se copian de
+   `--env-check`; si no coinciden con la base conectada no se hace nada y no se imprime el valor esperado). Una transacción por fila, por lotes de 50;
    se puede cortar y volver a correr. Cifra, guarda, enlaza la fila (`fileId`) y **conserva** la dirección y el objeto
-   anterior. Las fotos de propiedades publicadas reciben su copia pública. Sale con 1 si alguna fila falló: el
-   informe lista su id y su código. `--tenant <slug>` y `--kind persons|photos|tickets|libro-iva|bills` acotan la corrida.
+   anterior. Las fotos de propiedades publicadas reciben su copia pública al terminar cada lote; si una copia no se
+   pudo sincronizar se informa con el id de la propiedad (`PUBLIC_COPY_SYNC_FAILED`). Sale con 1 si alguna fila falló,
+   si una copia pública falló o si quedó una fila sin dueño: el informe lista su id y su código. `--tenant <slug>` y `--kind persons|photos|tickets|libro-iva|bills` acotan la corrida.
 5. **Verificar**: una segunda corrida de `--dry-run` tiene que dar «pendientes 0»; abrir por la aplicación un documento,
    una foto y una boleta; ver una propiedad publicada en su micrositio. El ensayo de migraciones corre la verificación
    `88_archivos_anteriores_y_migrados.sql` (nada a medias, cada fila enlazada apunta a un archivo listo de su
    inmobiliaria).
-6. **Borrar los originales en claro, más adelante**: después de un ciclo sin incidentes,
-   `ops:migrate-files --delete-legacy --dry-run` y luego `--delete-legacy --base <base> --operator <quién>`. Por cada
-   fila, antes de borrar, se verifica el archivo cifrado en ese momento (existe, su hash es el guardado, se descifra,
-   tiene el tamaño guardado y, si no es una imagen recodificada, es idéntico byte por byte al objeto anterior; en una
-   foto publicada, además, la copia pública existe). Lo que no verifica no se borra y se informa. Cada objeto borrado
-   deja una fila `Purge` del operador en el registro de accesos. Es repetible. Recién con esto hecho en los dos
+6. **Borrar los originales en claro, más adelante**: después de **7 días sin incidentes** desde la migración (el
+   comando se niega a tocar un archivo cifrado de menos de `--min-age` días, 7 por defecto),
+   `ops:migrate-files --delete-legacy --dry-run` y luego
+   `--delete-legacy --base <base> --huella-base <huella> --operator <quién> --confirm <n>`, con `<n>` igual a las filas
+   «verificadas» que dio el seco (el comando lo vuelve a calcular y, si no coincide, no hace nada). El seco no escribe
+   nada. Por cada fila, antes de borrar, se verifica el archivo cifrado en ese momento (existe, su hash es el
+   guardado, se descifra, tiene el tamaño guardado y, si no es una imagen recodificada, es idéntico byte por byte al
+   objeto anterior; en una foto publicada, además, la copia pública existe) y se comprueba que ninguna otra fila sin
+   migrar use el mismo objeto (`LEGACY_OBJECT_SHARED`). Lo que no verifica no se borra y se informa. Cada fila migrada
+   deja una fila `Purge` del operador en el registro de accesos **antes** de borrar (la intención; cubre el original y
+   su miniatura) y, si el borrado falla, otra `Purge` rechazada. Los documentos de persona que eran imagen tienen una
+   miniatura `thumb.jpg` junto al original (`.../original.<ext>`) que ninguna columna referencia: el borrado la quita
+   con el original, y la purga de S9 tiene que quitar la hermana `thumb.jpg` de toda clave `.../original.*` que figure
+   en `stored_files.legacyObjectKey` de un documento de persona. Es repetible. Recién con esto hecho en los dos
    ambientes y un ciclo en `piloto` se puede ejecutar S9 (retirar las columnas) y borrar el bucket anterior.
 
 En `piloto` el almacén cifrado está en uso desde antes de que la inmobiliaria suba nada, así que `--dry-run` debería dar
 cero pendientes: si da otra cosa, hay archivos subidos antes y se aplican los pasos 4 a 6.
+
+**Permisos y orden con el almacén.** Mientras dura la migración, el usuario de la API (`realfy-api`) necesita
+`GetObject` y `DeleteObject` sobre el bucket anterior (`realfy-media`) además del almacén nuevo: el comando comparte
+`S3_ENDPOINT` y credenciales con él. **Migrar antes de pasar a R2**: la dirección guardada en cada fila se resuelve
+contra el `S3_ENDPOINT` actual, así que si el endpoint cambia antes de migrar, ninguna dirección se reconoce, la
+corrida falla cerrada y no migra nada. El comando lee cada objeto anterior con un tope de tamaño (15 MB): uno mayor se
+informa (`LEGACY_TOO_LARGE`) y se deja como está.
 
 ### Nueva envoltura de las claves de datos (rotación de la clave maestra)
 
@@ -292,11 +314,13 @@ Solo cuando la aplicación no puede abrir un archivo, a pedido escrito de la inm
 personas presentes:
 
 ```
-ops:decrypt-file --file <id> --out /tmp/recuperado.pdf --confirm <id> --operator <quién>
+ops:decrypt-file --file <id> --out /tmp/realfy-recuperacion/recuperado.pdf --confirm <id> --operator <quién>
 ```
 
 - `--confirm` tiene que repetir el id del archivo: sin eso, o sin `--operator`, no hace nada.
-- El destino no puede existir (nunca pisa nada) y se crea con permiso 0600.
+- El destino tiene que ser un archivo directo del directorio de recuperación (`FILES_RECOVERY_DIR`, por defecto
+  `/tmp/realfy-recuperacion`, que se crea con permiso 0700): no admite rutas relativas, `..` ni subcarpetas. No puede
+  existir (nunca pisa nada) y se crea con permiso 0600.
 - Deja una fila `Operator` `Download` en el registro de accesos (concedida, o rechazada con el motivo si el objeto no
   verifica), antes de entregar el contenido; si el registro no se puede escribir, no entrega nada.
 - Terminado el trabajo se borra el archivo descifrado del contenedor y se anota en la bitácora de incidentes.

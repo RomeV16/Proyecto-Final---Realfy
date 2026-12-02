@@ -6,6 +6,8 @@ import { INestApplication } from '@nestjs/common';
 import sharp from 'sharp';
 import request from 'supertest';
 import { PropertyOperationType, PropertyState, PropertyType } from '@realfy/shared';
+import { AccessLogService } from '../../src/common/files/access-log.service';
+import { PublicMediaService } from '../../src/common/files/public-media.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { S3Service } from '../../src/common/media/s3.service';
 import { buildLibroIvaExcel } from '../../src/modules/invoices/libro-iva.builder';
@@ -56,6 +58,17 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     return { code, out };
   }
   const report = (out: string) => JSON.parse(out);
+  /** `--base` y `--huella-base` de la base conectada, como los copia quien opera desde `--env-check`. */
+  async function guard(): Promise<string[]> {
+    const env = report((await migrate('--env-check', '--json')).out);
+    return ['--base', env.base, '--huella-base', env.huellaBase];
+  }
+  /** El borrado como lo corre quien opera: primero en seco para saber cuántas filas, después con `--confirm`. */
+  async function purge(...extra: string[]) {
+    const dry = await migrate('--delete-legacy', '--dry-run', '--min-age', '0', ...extra, '--json');
+    const n = report(dry.out).kinds.reduce((a: number, k: any) => a + k.verificadas, 0);
+    return migrate('--delete-legacy', ...(await guard()), '--operator', 'operadora', '--min-age', '0', '--confirm', String(n), ...extra, '--json');
+  }
 
   const put = (key: string, body: Buffer) => {
     legacy.set(key, body);
@@ -80,6 +93,7 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     pdf = plainPdf();
     xlsx = await buildLibroIvaExcel([], '2026-01', { environment: 'produccion' });
     tmp = mkdtempSync(join(tmpdir(), 'realfy-s8-'));
+    process.env.FILES_RECOVERY_DIR = tmp;
   }, 120000);
 
   afterAll(async () => {
@@ -87,6 +101,7 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     rmSync(tmp, { recursive: true, force: true });
     await cleanDatabase(prisma);
     delete process.env.S3_ENDPOINT;
+    delete process.env.FILES_RECOVERY_DIR;
     await teardownTestApp();
   });
 
@@ -188,6 +203,7 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     expect(res.code).toBe(0);
     const env = report(res.out);
     expect(env).toMatchObject({ base: BASE, bucketAnterior: 'realfy-media', bucketPrivado: 'realfy-files', bucketPublico: 'realfy-public', claveActiva: 1, listo: true });
+    expect(env.huellaBase).toMatch(/^[0-9a-f]{12}$/);
     expect(env.huellaActiva).toMatch(/^[0-9a-f]{16}$/);
     expect(await files()).toHaveLength(0);
     expect(testObjectStorage.objects.size).toBe(0);
@@ -223,15 +239,21 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
   it('CP-4683 — --apply sin la base correcta no hace nada', async () => {
     await seedLegacy();
     expect((await migrate('--apply')).code).toBe(2);
-    const wrong = await migrate('--apply', '--base', 'otra_base');
+    const env = report((await migrate('--env-check', '--json')).out);
+    const wrong = await migrate('--apply', '--base', 'otra_base', '--huella-base', env.huellaBase);
     expect(wrong.code).toBe(2);
-    expect(wrong.out).toContain(`--base ${BASE}`);
+    // Ni el nombre ni la huella esperados se imprimen: se copian de --env-check.
+    expect(wrong.out).not.toContain(BASE);
+    expect(wrong.out).not.toContain(env.huellaBase);
+    // El nombre solo no alcanza: en Railway todas las bases se llaman igual.
+    expect((await migrate('--apply', '--base', env.base, '--huella-base', '000000000000')).code).toBe(2);
+    expect((await migrate('--apply', '--base', env.base)).code).toBe(2);
     expect(await files()).toHaveLength(0);
   });
 
   it('CP-4684 — --apply cifra cada clase, enlaza la fila, conserva la dirección anterior y la descarga da los mismos bytes', async () => {
     const rows = await seedLegacy();
-    const res = await migrate('--apply', '--base', BASE, '--json');
+    const res = await migrate('--apply', ...(await guard()), '--json');
     expect(res.code).toBe(0);
     const out = report(res.out);
     expect(Object.fromEntries(out.kinds.map((k: any) => [k.kind, k.migradas]))).toEqual({ persons: 1, photos: 2, tickets: 1, 'libro-iva': 1, bills: 1 });
@@ -266,10 +288,10 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
 
   it('CP-4685 — una segunda corrida no cambia nada y las ya migradas se cuentan como tales', async () => {
     await seedLegacy();
-    await migrate('--apply', '--base', BASE);
+    await migrate('--apply', ...(await guard()));
     const before = await files();
     const objects = testObjectStorage.objects.size;
-    const second = await migrate('--apply', '--base', BASE, '--json');
+    const second = await migrate('--apply', ...(await guard()), '--json');
     expect(second.code).toBe(0);
     for (const k of report(second.out).kinds) expect(k).toMatchObject({ pendientes: 0, migradas: 0, errores: 0 });
     expect(report(second.out).kinds.map((k: any) => k.yaMigradas)).toEqual([1, 2, 1, 1, 1]);
@@ -286,7 +308,7 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     const html = await rawPrisma().personDocument.create({
       data: { personId, tenantId, fileName: 'x.pdf', url: put(`${tenantId}/documents/p9/x.pdf`, Buffer.from('<html>no</html>')), mimeType: 'application/pdf' },
     });
-    const res = await migrate('--apply', '--base', BASE, '--json');
+    const res = await migrate('--apply', ...(await guard()), '--json');
     expect(res.code).toBe(1);
     const out = report(res.out);
     const byKind = Object.fromEntries(out.kinds.map((k: any) => [k.kind, k]));
@@ -303,7 +325,7 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     // Se restituye el objeto perdido y la próxima corrida lo migra sin tocar lo ya hecho.
     put(`${tenantId}/properties/${propertyId}/f9/original.jpg`, jpeg);
     await rawPrisma().propertyMedia.update({ where: { id: lost.id }, data: { thumbnailUrl: null } });
-    const again = await migrate('--apply', '--base', BASE, '--kind', 'photos', '--json');
+    const again = await migrate('--apply', ...(await guard()), '--kind', 'photos', '--json');
     expect(report(again.out).kinds[0]).toMatchObject({ migradas: 1, errores: 0, yaMigradas: 2 });
   });
 
@@ -311,19 +333,19 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     await seedLegacy();
     const other = await registerUser(app, { email: 'admin@otra-migracion.test', password: PASSWORD, firstName: 'Otra', lastName: 'Inmo' });
     await rawPrisma().tenant.update({ where: { id: other.user.tenantId }, data: { slug: 'otra-migracion' } });
-    const res = await migrate('--apply', '--base', BASE, '--tenant', 'otra-migracion', '--json');
+    const res = await migrate('--apply', ...(await guard()), '--tenant', 'otra-migracion', '--json');
     expect(res.code).toBe(0);
     for (const k of report(res.out).kinds) expect(k).toMatchObject({ pendientes: 0, migradas: 0 });
     expect(await files()).toHaveLength(0);
-    const only = await migrate('--apply', '--base', BASE, '--tenant', 'inmo-migracion', '--kind', 'bills,libro-iva', '--json');
+    const only = await migrate('--apply', ...(await guard()), '--tenant', 'inmo-migracion', '--kind', 'bills,libro-iva', '--json');
     expect(report(only.out).kinds.map((k: any) => [k.kind, k.migradas])).toEqual([['bills', 1], ['libro-iva', 1]]);
     expect(await rawPrisma().personDocument.count({ where: { fileId: { not: null } } })).toBe(0);
-    expect((await migrate('--apply', '--base', BASE, '--tenant', 'no-existe')).code).toBe(2);
+    expect((await migrate('--apply', ...(await guard()), '--tenant', 'no-existe')).code).toBe(2);
   });
 
   it('CP-4688 — la foto de una propiedad publicada tiene su copia pública después de migrar', async () => {
     const rows = await seedLegacy();
-    const res = await migrate('--apply', '--base', BASE, '--json');
+    const res = await migrate('--apply', ...(await guard()), '--json');
     expect(report(res.out).propiedadesSincronizadas).toBe(2);
     const fileId = (await fileIdOf('published', rows.published))!;
     const stored = await rawPrisma().storedFile.findFirstOrThrow({ where: { id: fileId } });
@@ -334,21 +356,110 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
     expect(unpublished.publicKey).toBeNull();
   });
 
+  it('CP-4682 — la clave anterior se valida por contenido y por inmobiliaria, no por la forma de las subidas nuevas', async () => {
+    const db = rawPrisma();
+    const doc = (name: string, url: string) => db.personDocument.create({ data: { personId, tenantId, fileName: name, url, mimeType: 'application/pdf' } });
+    // Mayúsculas, sin extensión y extensión larga: todo eso existió y se migra.
+    const ok = [
+      await doc('a', put(`${tenantId}/persons/${personId}/d1.PDF`, pdf)),
+      await doc('b', put(`${tenantId}/persons/${personId}/d2`, pdf)),
+      await doc('c', put(`${tenantId}/persons/${personId}/d3.escaneado`, pdf)),
+    ];
+    // De otra inmobiliaria o con segmentos peligrosos: se informan y no se copian.
+    const foreign = await doc('d', put('otra-inmobiliaria/persons/p/d4.pdf', pdf));
+    const dots = await doc('e', put(`${tenantId}/persons/../x/d5.pdf`, pdf));
+    const res = await migrate('--dry-run', '--kind', 'persons', '--json');
+    expect(res.code).toBe(1);
+    expect(report(res.out).kinds[0].detalle.sort((a: any, b: any) => a.id.localeCompare(b.id))).toEqual(
+      [{ id: foreign.id, codigo: 'LEGACY_KEY_FOREIGN_TENANT' }, { id: dots.id, codigo: 'LEGACY_KEY_UNEXPECTED' }].sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    const applied = await migrate('--apply', ...(await guard()), '--kind', 'persons', '--json');
+    expect(report(applied.out).kinds[0].migradas).toBe(ok.length);
+    expect(legacy.has('otra-inmobiliaria/persons/p/d4.pdf')).toBe(true);
+  });
+
+  it('CP-4682 — el dry-run revisa lo mismo que --apply: una imagen que no se puede recodificar falla en seco', async () => {
+    await rawPrisma().propertyMedia.create({
+      data: { propertyId, tenantId, mimeType: 'image/jpeg', sortOrder: 0, url: put(`${tenantId}/properties/${propertyId}/f7/original.jpg`, jpeg.subarray(0, jpeg.length - 4000)) },
+    });
+    const res = await migrate('--dry-run', '--kind', 'photos', '--json');
+    expect(res.code).toBe(1);
+    expect(report(res.out).kinds[0].errores).toBe(1);
+  });
+
+  it('CP-4686 — las filas de un dueño eliminado también se migran y se listan por id; la segunda corrida da pendientes 0', async () => {
+    const rows = await seedLegacy();
+    await rawPrisma().person.update({ where: { id: personId }, data: { deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: publishedId }, data: { deletedAt: new Date() } });
+    const res = await migrate('--apply', ...(await guard()), '--json');
+    expect(res.code).toBe(0);
+    const byKind = Object.fromEntries(report(res.out).kinds.map((k: any) => [k.kind, k]));
+    expect(byKind.persons).toMatchObject({ migradas: 1, sinDueno: 0, conDuenoEliminado: [rows.persons] });
+    expect(byKind.photos).toMatchObject({ migradas: 2, conDuenoEliminado: [rows.published] });
+    const again = await migrate('--dry-run', '--json');
+    expect(again.code).toBe(0);
+    for (const k of report(again.out).kinds) expect(k.pendientes).toBe(0);
+    // Si se restaura la persona, su documento sigue ahí.
+    await rawPrisma().person.update({ where: { id: personId }, data: { deletedAt: null } });
+    expect((await download((await fileIdOf('persons', rows.persons))!).expect(200)).body.equals(pdf)).toBe(true);
+  });
+
+  it('CP-4688 — una copia pública que falla se informa con el id de la propiedad y la corrida sale con 1', async () => {
+    const rows = await seedLegacy();
+    const media = app.get(PublicMediaService);
+    const spy = jest.spyOn(media, 'syncProperty').mockResolvedValue({ published: 0, removed: 0, failed: 1 });
+    try {
+      const res = await migrate('--apply', ...(await guard()), '--kind', 'photos', '--json');
+      expect(res.code).toBe(1);
+      const photos = report(res.out).kinds[0];
+      expect(photos.detalle).toEqual(expect.arrayContaining([{ id: publishedId, codigo: 'PUBLIC_COPY_SYNC_FAILED' }]));
+      expect(report(res.out).propiedadesSincronizadas).toBe(0);
+      expect(await fileIdOf('published', rows.published)).not.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('CP-4688 — la copia pública se sincroniza al terminar cada lote, no al final', async () => {
+    await seedLegacy();
+    const media = app.get(PublicMediaService);
+    const order: string[] = [];
+    const real = media.syncProperty.bind(media);
+    const spy = jest.spyOn(media, 'syncProperty').mockImplementation(async (id, opts) => {
+      order.push(`sync:${id}:${await rawPrisma().propertyMedia.count({ where: { fileId: { not: null } } })}`);
+      return real(id, opts);
+    });
+    try {
+      await migrate('--apply', ...(await guard()), '--kind', 'photos', '--batch', '1', '--json');
+    } finally {
+      spy.mockRestore();
+    }
+    // Con lotes de una fila, la primera propiedad se sincroniza cuando solo hay una foto enlazada.
+    expect(order[0].endsWith(':1')).toBe(true);
+    expect(order).toHaveLength(2);
+  });
+
   describe('--delete-legacy', () => {
     it('CP-4689 — solo toca lo migrado y verificado: lo pendiente conserva su objeto, y en seco no se borra nada', async () => {
       const rows = await seedLegacy();
-      await migrate('--apply', '--base', BASE, '--kind', 'persons,photos');
+      await migrate('--apply', ...(await guard()), '--kind', 'persons,photos');
       const pending = rows.bills;
-      const dry = await migrate('--delete-legacy', '--dry-run', '--json');
+      const dry = await migrate('--delete-legacy', '--dry-run', '--min-age', '0', '--json');
       expect(dry.code).toBe(0);
       expect(Object.fromEntries(report(dry.out).kinds.map((k: any) => [k.kind, k.verificadas]))).toEqual({ persons: 1, photos: 2, tickets: 0, 'libro-iva': 0, bills: 0 });
       expect(legacy.size).toBe(9);
       // Sin --base ni --operator no borra.
       expect((await migrate('--delete-legacy')).code).toBe(2);
-      expect((await migrate('--delete-legacy', '--base', BASE)).code).toBe(2);
+      expect((await migrate('--delete-legacy', ...(await guard()))).code).toBe(2);
+      // Con base y operador pero sin la cantidad confirmada, o con una que no coincide, tampoco.
+      const withOperator = ['--delete-legacy', ...(await guard()), '--operator', 'operadora', '--min-age', '0'];
+      expect((await migrate(...withOperator)).code).toBe(2);
+      expect((await migrate(...withOperator, '--confirm', '2')).code).toBe(2);
       expect(legacy.size).toBe(9);
+      // El seco no escribe nada: ni filas del registro ni copias públicas.
+      expect(await rawPrisma().sensitiveAccessLog.count({ where: { tenantId, action: 'Purge' } })).toBe(0);
 
-      const res = await migrate('--delete-legacy', '--base', BASE, '--operator', 'operadora', '--json');
+      const res = await purge();
       expect(res.code).toBe(0);
       const out = report(res.out);
       expect(out.kinds.find((k: any) => k.kind === 'photos')).toMatchObject({ verificadas: 2, objetosBorrados: 4 });
@@ -368,13 +479,13 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
 
     it('CP-4690 — un archivo cifrado que no verifica no deja borrar su original, y los demás sí', async () => {
       const rows = await seedLegacy();
-      await migrate('--apply', '--base', BASE, '--kind', 'persons,bills');
+      await migrate('--apply', ...(await guard()), '--kind', 'persons,bills');
       const bad = await rawPrisma().storedFile.findFirstOrThrow({ where: { id: (await fileIdOf('bills', rows.bills))! } });
       const stolen = testObjectStorage.raw('private', bad.objectKey)!;
       const tampered = Buffer.from(stolen);
       tampered[tampered.length - 1] ^= 0xff;
       testObjectStorage.replace('private', bad.objectKey, tampered);
-      const res = await migrate('--delete-legacy', '--base', BASE, '--operator', 'operadora', '--json');
+      const res = await purge();
       expect(res.code).toBe(1);
       const byKind = Object.fromEntries(report(res.out).kinds.map((k: any) => [k.kind, k]));
       expect(byKind.bills).toMatchObject({ verificadas: 0, objetosBorrados: 0, errores: 1 });
@@ -386,10 +497,10 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
 
     it('CP-4691 — el contenido cifrado de un PDF tiene que ser idéntico al anterior: si difiere no se borra', async () => {
       const rows = await seedLegacy();
-      await migrate('--apply', '--base', BASE, '--kind', 'persons');
+      await migrate('--apply', ...(await guard()), '--kind', 'persons');
       // El objeto anterior cambió después de migrar (alguien lo reemplazó): el cifrado ya no lo representa.
       legacy.set(`${tenantId}/documents/p1/dni.pdf`, Buffer.concat([pdf, Buffer.from('\n% cambio')]));
-      const res = await migrate('--delete-legacy', '--base', BASE, '--operator', 'operadora', '--kind', 'persons', '--json');
+      const res = await purge('--kind', 'persons');
       expect(res.code).toBe(1);
       expect(report(res.out).kinds[0].detalle).toEqual([{ id: rows.persons, codigo: 'CONTENT_DIFFERS' }]);
       expect(legacy.has(`${tenantId}/documents/p1/dni.pdf`)).toBe(true);
@@ -397,11 +508,11 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
 
     it('CP-4692 — una segunda corrida del borrado es inofensiva y cuenta lo ya borrado; la copia pública de una publicada ya existe', async () => {
       const rows = await seedLegacy();
-      await migrate('--apply', '--base', BASE);
-      const first = await migrate('--delete-legacy', '--base', BASE, '--operator', 'operadora', '--json');
+      await migrate('--apply', ...(await guard()));
+      const first = await purge();
       expect(first.code).toBe(0);
       expect(legacy.size).toBe(0);
-      const second = await migrate('--delete-legacy', '--base', BASE, '--operator', 'operadora', '--json');
+      const second = await purge();
       expect(second.code).toBe(0);
       for (const k of report(second.out).kinds) expect(k).toMatchObject({ verificadas: 0, objetosBorrados: 0, errores: 0 });
       expect(report(second.out).kinds.map((k: any) => k.yaBorradas)).toEqual([1, 2, 1, 1, 1]);
@@ -409,12 +520,94 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
       const published = await rawPrisma().storedFile.findFirstOrThrow({ where: { id: (await fileIdOf('published', rows.published))! } });
       expect(published.publicKey).not.toBeNull();
     });
+
+    it('CP-4689 — la miniatura de un documento de persona que era imagen se borra con el original', async () => {
+      const db = rawPrisma();
+      const base = `${tenantId}/persons/${personId}/d1`;
+      const row = await db.personDocument.create({
+        data: { personId, tenantId, fileName: 'dni.jpg', url: put(`${base}/original.jpg`, jpeg), mimeType: 'image/jpeg' },
+      });
+      put(`${base}/thumb.jpg`, await sharp(jpeg).resize(100).jpeg().toBuffer());
+      await migrate('--apply', ...(await guard()), '--kind', 'persons');
+      const dry = await migrate('--delete-legacy', '--dry-run', '--min-age', '0', '--kind', 'persons', '--json');
+      expect(report(dry.out).kinds[0]).toMatchObject({ verificadas: 1, objetosBorrados: 2 });
+      expect(legacy.size).toBe(2);
+      const res = await purge('--kind', 'persons');
+      expect(res.code).toBe(0);
+      expect(report(res.out).kinds[0]).toMatchObject({ verificadas: 1, objetosBorrados: 2 });
+      expect(legacy.size).toBe(0);
+      expect(await fileIdOf('persons', row.id)).not.toBeNull();
+    });
+
+    it('CP-4690 — un objeto que otra fila sin migrar sigue usando no se borra', async () => {
+      const rows = await seedLegacy();
+      await migrate('--apply', ...(await guard()), '--kind', 'persons');
+      // Otra fila (por ejemplo de una importación) con la misma dirección y todavía sin archivo cifrado.
+      const twin = await rawPrisma().personDocument.create({
+        data: { personId, tenantId, fileName: 'copia.pdf', url: s3.getObjectUrl(`${tenantId}/documents/p1/dni.pdf`), mimeType: 'application/pdf' },
+      });
+      const res = await purge('--kind', 'persons');
+      expect(res.code).toBe(1);
+      expect(report(res.out).kinds[0].detalle).toEqual([{ id: rows.persons, codigo: 'LEGACY_OBJECT_SHARED' }]);
+      expect(legacy.has(`${tenantId}/documents/p1/dni.pdf`)).toBe(true);
+      expect(await rawPrisma().sensitiveAccessLog.count({ where: { tenantId, action: 'Purge' } })).toBe(0);
+      // La otra fila no se puede migrar (la clave de origen es única) y sigue sin archivo: informar es lo correcto.
+      expect(report((await migrate('--apply', ...(await guard()), '--kind', 'persons', '--json')).out).kinds[0].errores).toBe(1);
+      expect(await fileIdOf('persons', twin.id)).toBeNull();
+      // Resuelta la fila gemela, el objeto se puede borrar.
+      await rawPrisma().personDocument.delete({ where: { id: twin.id } });
+      expect((await purge('--kind', 'persons')).code).toBe(0);
+      expect(legacy.has(`${tenantId}/documents/p1/dni.pdf`)).toBe(false);
+    });
+
+    it('CP-4692 — la edad mínima y la confirmación frenan el borrado apurado', async () => {
+      await seedLegacy();
+      await migrate('--apply', ...(await guard()));
+      // Por defecto: 7 días desde que se cifró. Todo es reciente, nada se verifica ni se borra.
+      const dry = await migrate('--delete-legacy', '--dry-run', '--json');
+      for (const k of report(dry.out).kinds) expect(k.verificadas).toBe(0);
+      expect(report(dry.out).kinds.reduce((a: number, k: any) => a + k.recientes, 0)).toBe(6);
+      const early = await migrate('--delete-legacy', ...(await guard()), '--operator', 'operadora', '--confirm', '0', '--json');
+      expect(early.code).toBe(0);
+      expect(report(early.out).kinds.reduce((a: number, k: any) => a + k.objetosBorrados, 0)).toBe(0);
+      expect(legacy.size).toBe(9);
+      // Con la edad cumplida (se envejecen los archivos) sí se borra.
+      await rawPrisma().storedFile.updateMany({ data: { createdAt: new Date(Date.now() - 8 * 24 * 3600 * 1000) } });
+      const dryAged = await migrate('--delete-legacy', '--dry-run', '--json');
+      expect(report(dryAged.out).kinds.reduce((a: number, k: any) => a + k.verificadas, 0)).toBe(6);
+      const done = await migrate('--delete-legacy', ...(await guard()), '--operator', 'operadora', '--confirm', '6', '--json');
+      expect(done.code).toBe(0);
+      expect(legacy.size).toBe(0);
+    });
+
+    it('CP-4692 — una fila Purge de intención queda antes de borrar, y si el borrado falla queda además la rechazada', async () => {
+      await seedLegacy();
+      await migrate('--apply', ...(await guard()), '--kind', 'persons');
+      const failing = jest.spyOn(s3, 'deleteStrict').mockRejectedValue(new Error('boom'));
+      try {
+        const res = await purge('--kind', 'persons');
+        expect(res.code).toBe(1);
+        const rows = await rawPrisma().sensitiveAccessLog.findMany({ where: { tenantId, action: 'Purge' }, orderBy: { createdAt: 'asc' } });
+        expect(rows.map((r) => [r.outcome, r.reason])).toEqual([['Granted', null], ['Denied', 'STORAGE']]);
+      } finally {
+        failing.mockRestore();
+      }
+      expect(legacy.has(`${tenantId}/documents/p1/dni.pdf`)).toBe(true);
+      // Si no se puede registrar la intención, no se borra.
+      const noLog = jest.spyOn(app.get(AccessLogService), 'record').mockRejectedValue(new Error('sin registro'));
+      try {
+        expect((await purge('--kind', 'persons')).code).toBe(1);
+      } finally {
+        noLog.mockRestore();
+      }
+      expect(legacy.has(`${tenantId}/documents/p1/dni.pdf`)).toBe(true);
+    });
   });
 
   describe('ops:decrypt-file', () => {
     async function migratedFile() {
       const rows = await seedLegacy();
-      await migrate('--apply', '--base', BASE, '--kind', 'persons');
+      await migrate('--apply', ...(await guard()), '--kind', 'persons');
       return (await fileIdOf('persons', rows.persons))!;
     }
     async function decrypt(...args: string[]) {
@@ -464,6 +657,16 @@ describe('Migración de los archivos anteriores al almacén cifrado (e2e)', () =
       const rows = await rawPrisma().sensitiveAccessLog.findMany({ where: { subjectId: fileId, actorType: 'Operator' } });
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ outcome: 'Denied', reason: 'DECRYPT_FAILED' });
+    });
+
+    it('CP-4694 — el destino solo puede ser un archivo directo del directorio de recuperación', async () => {
+      const fileId = await migratedFile();
+      const base = ['--file', fileId, '--confirm', fileId, '--operator', 'operadora'];
+      for (const out of ['relativo.pdf', '/etc/realfy-recuperado.pdf', join(tmp, 'sub', 'x.pdf'), `${tmp}/../escape.pdf`, `${tmp}/./raro.pdf`]) {
+        expect((await decrypt('--out', out, ...base)).code).toBe(2);
+      }
+      expect(existsSync(join(tmp, 'sub'))).toBe(false);
+      expect(await rawPrisma().sensitiveAccessLog.count({ where: { tenantId, actorType: 'Operator' } })).toBe(0);
     });
   });
 });
