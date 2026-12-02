@@ -514,7 +514,6 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-725 | Generar liquidaciones era secuencial por contrato (27 s para 110 contratos en la prueba de estrés) | Alta | — | CP-4090, CP-4091, CP-4098 | — | Corregido con residuo (2 dic) |
 | DEF-726 | Registrar un cobro serializaba por inmobiliaria y respondía 500 bajo carga | Alta | — | CP-4092 a CP-4102 | — | Corregido (1 dic) |
 | DEF-727 | No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae | Alta | RNF de desempeño | CP-4110 a CP-4122 | — | Corregido (1 dic) |
-| DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
 | DEF-802 | Los tokens de renovación del personal y del portal se guardaban en claro: una copia de la base abría sesiones | Alta | seguridad | CP-4554, CP-4555, CP-4565, CP-4567 | — | Corregido (2 dic) |
 | DEF-803 | La sesión del portal vivía en `localStorage` y en una cookie sin `HttpOnly`: un XSS en el portal se llevaba la sesión | Alta | seguridad | CP-4550, CP-4561, CP-4563, CP-4564 | — | Corregido (2 dic) |
 | DEF-804 | La gracia de la renovación del portal se medía desde otro token, no tenía tope y una escritura con cookie sin `Origin` ni `Sec-Fetch-Site` pasaba | Baja | seguridad | CP-4557, CP-4569 | — | Corregido (2 dic) |
