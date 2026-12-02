@@ -49,6 +49,7 @@ export async function setupTestApp(): Promise<{
   // `PiiService` rompe la prueba (ADR-0027).
   process.env.PII_STRICT_WRITES ??= '1';
 
+  // El almacén de archivos privados es el falso en memoria: ninguna prueba toca un bucket.
   const moduleFixture: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
   })

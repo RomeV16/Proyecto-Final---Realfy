@@ -397,6 +397,15 @@ Las fotos de propiedades son el primer flujo del usuario que guarda en el almac�
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK
   fuera del almacén; se achica en cada mudanza y queda vacía cuando se retiren las direcciones.
 
+## Objetos sin fila (registro para S8)
+
+Si `storage.delete` falla al deshacer una subida, o el proceso muere entre escribir el objeto y confirmar la
+transacción, queda un objeto cifrado sin fila `StoredFile`. Nadie puede llegar a él (la clave es opaca y no hay
+dirección pública) y no es una fuga, pero cuenta como retención para la supresión de datos. La limpieza falla con
+una línea `OBJETO_HUERFANO bucket=private clave=...` en el registro de la API. El barrido (listar `v1/<inmobiliaria>/`,
+comparar con las filas y borrar lo que tenga más de un día) necesita una operación de listado que `ObjectStorage`
+todavía no tiene: queda para la migración de S8.
+
 ## Adenda del 1 de diciembre de 2026: PDF de documentos de persona
 
 Las inmobiliarias suben los DNI escaneados como PDF; apagar la subida sería una regresión funcional. Por eso los PDF de

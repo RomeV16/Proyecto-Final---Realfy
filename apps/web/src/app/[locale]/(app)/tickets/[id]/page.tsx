@@ -13,6 +13,7 @@ import { Reveal } from '@/components/ui/reveal';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { attachmentLinks } from '@/lib/file-url';
 import { RepairSection } from '@/components/tickets/repair-section';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import type { RepairTicket } from '@/lib/ticket-repairs';
@@ -33,8 +34,11 @@ interface Party {
 
 interface Attachment {
   id: string;
-  url: string;
-  thumbnailUrl?: string;
+  /** Los adjuntos nuevos van cifrados (`fileId`) y no tienen dirección; los anteriores todavía la conservan. */
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  fileId?: string | null;
+  thumbFileId?: string | null;
 }
 
 interface TicketComment {
@@ -745,16 +749,20 @@ export default function TicketDetailPage() {
                     <p className="text-sm text-[var(--color-text)] mt-0.5 whitespace-pre-wrap">{c.content}</p>
                     {c.attachments && c.attachments.length > 0 && (
                       <div className="flex flex-wrap gap-2 mt-2">
-                        {c.attachments.map((a) => (
-                          <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={a.thumbnailUrl || a.url}
-                              alt={t('timeline.photo')}
-                              className="w-20 h-20 object-cover rounded-lg border border-[var(--color-border)]"
-                            />
-                          </a>
-                        ))}
+                        {c.attachments.map((a) => {
+                          const { thumbSrc, openHref } = attachmentLinks(a);
+                          if (!thumbSrc) return null;
+                          return (
+                            <a key={a.id} href={openHref ?? thumbSrc} target="_blank" rel="noopener noreferrer">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={thumbSrc}
+                                alt={t('timeline.photo')}
+                                className="w-20 h-20 object-cover rounded-lg border border-[var(--color-border)]"
+                              />
+                            </a>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

@@ -162,46 +162,45 @@ describe('TicketsService.addComment: imagen adjunta', () => {
       ticket: { findUnique: jest.fn().mockResolvedValue({ id: TICKET_ID, tenantId: 't1', title: 'T', assignedToUserId: null, createdByPersonId: null }) },
       $transaction: jest.fn((fn: any) => fn(tx)),
     };
-    const media: any = {
-      processAndUpload: jest.fn(async () => {
-        if (opts.upload === 'fail') throw new Error('s3');
-        return { url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 };
+    const ids = { id: 'file-1', thumbnailId: 'file-2' };
+    const discard = jest.fn();
+    const files: any = {
+      prepare: jest.fn(async () => {
+        if (opts.upload === 'fail') throw new Error('sellado');
+        return { ids, discard, objects: [{ mimeType: 'image/jpeg', body: Buffer.alloc(7), width: 3, height: 2 }] };
       }),
-      deleteMedia: jest.fn().mockResolvedValue(undefined),
+      commit: jest.fn(async (_prepared: any, hook: any) => {
+        await client.$transaction((t: any) => hook(t, ids));
+        return ids;
+      }),
     };
     const tenant: any = { getTenantId: () => 't1', getUserId: () => 'u1' };
-    const service = new TicketsService({ client } as any, tenant, media, {} as any);
-    return { service, client, media, tx };
+    const service = new TicketsService({ client } as any, tenant, files, {} as any);
+    return { service, client, files, tx, discard };
   }
 
-  it('CP-1549 si la imagen no se sube no se crea el comentario', async () => {
+  it('CP-1549 si la imagen no se puede guardar no se crea el comentario', async () => {
     const m = make({ upload: 'fail' });
-    await expect(m.service.addComment(TICKET_ID, { content: 'hola' }, FILE)).rejects.toThrow('s3');
+    await expect(m.service.addComment(TICKET_ID, { content: 'hola' }, FILE)).rejects.toThrow('sellado');
     expect(m.client.$transaction).not.toHaveBeenCalled();
     expect(m.tx.ticketComment.create).not.toHaveBeenCalled();
   });
 
-  it('crea comentario y adjunto en una transacción, con la imagen ya subida', async () => {
+  it('CP-3900 crea comentario y adjunto en la transacción del archivo cifrado, con su fileId y sin dirección', async () => {
     const m = make();
     const res: any = await m.service.addComment(TICKET_ID, { content: 'hola' }, FILE);
-    const key = m.media.processAndUpload.mock.calls[0][1];
-    expect(key).toContain(`/comments/${res.id}`);
-    expect(m.tx.ticketAttachment.create).toHaveBeenCalledWith({ data: expect.objectContaining({ commentId: res.id }) });
+    expect(m.files.prepare).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'TicketPhoto', ownerId: TICKET_ID, originalName: 'a.png' }));
+    const data = m.tx.ticketAttachment.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ commentId: res.id, fileId: 'file-1', thumbFileId: 'file-2', mimeType: 'image/jpeg', sizeBytes: 7, width: 3, height: 2 });
+    expect(data).not.toHaveProperty('url');
+    expect(data).not.toHaveProperty('thumbnailUrl');
     expect(res.attachments).toHaveLength(1);
   });
 
-  it('si la base falla después de subir, retira la imagen huérfana', async () => {
+  it('CP-3901 si la base falla al guardar, el archivo se descarta y el error sigue', async () => {
     const m = make({ db: 'fail' });
     await expect(m.service.addComment(TICKET_ID, { content: 'hola' }, FILE)).rejects.toThrow('db');
-    expect(m.media.deleteMedia).toHaveBeenCalledTimes(1);
-  });
-
-  it('rechaza un tipo de imagen que el servidor no procesa (HEIC)', async () => {
-    const m = make();
-    await expect(
-      m.service.addComment(TICKET_ID, { content: 'hola' }, { ...FILE, mimetype: 'image/heic' }),
-    ).rejects.toMatchObject({ response: { error: 'UNSUPPORTED_IMAGE_TYPE' } });
-    expect(m.media.processAndUpload).not.toHaveBeenCalled();
+    expect(m.discard).toHaveBeenCalledTimes(1);
   });
 
   it('las fotos del alta heredan la visibilidad del ticket y no avisan al inquilino', async () => {

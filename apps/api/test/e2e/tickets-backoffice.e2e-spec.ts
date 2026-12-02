@@ -10,7 +10,7 @@ import {
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole, PropertyType } from '@realfy/shared';
-import { MediaService } from '../../src/common/media/media.service';
+import sharp from 'sharp';
 import { TicketNotificationService } from '../../src/modules/tickets/ticket-notification.service';
 
 const PASSWORD = 'Password123!';
@@ -330,32 +330,27 @@ describe('Tickets backoffice (e2e)', () => {
       expect(comments.body).toHaveLength(0);
     });
 
-    /** Un ticket abierto por el personal para un inquilino (con persona creadora) y el almacenamiento y los avisos simulados. */
+    /** Un ticket abierto por el personal para un inquilino (con persona creadora) y los avisos simulados. */
     async function withTenantTicket(tag: string, visibleToTenant: boolean) {
       const ctx = await agency(tag);
       const admin = ctx.tokens[UserRole.Admin];
       const person = (await post(admin, '/persons', { firstName: 'Ines', lastName: 'Sintética' }).expect(201)).body.id as string;
       const ticket = await newTicket(admin, ctx.property, { visibleToTenant });
       await prisma.baseClient.ticket.update({ where: { id: ticket.id }, data: { createdByPersonId: person } });
-      jest.spyOn(app.get(MediaService), 'processAndUpload').mockResolvedValue({
-        originalKey: 'k/original.jpg',
-        thumbnailKey: 'k/thumb.jpg',
-        url: 'https://almacen.test/k/original.jpg',
-        thumbnailUrl: 'https://almacen.test/k/thumb.jpg',
-        width: 10,
-        height: 10,
-        sizeBytes: 5,
-      });
       const notify = jest.spyOn(app.get(TicketNotificationService), 'notifyOnComment').mockResolvedValue(undefined);
       return { admin, ticket, notify };
     }
+    let png: Buffer;
+    beforeAll(async () => {
+      png = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#336699' } }).png().toBuffer();
+    });
     const comment = (admin: string, id: string, internalNote: 'true' | 'false') =>
       http()
         .post(`/api/tickets/${id}/comments`)
         .set(auth(admin))
         .field('content', 'Mirá la foto')
         .field('internalNote', internalNote)
-        .attach('file', Buffer.from('png'), { filename: 'a.png', contentType: 'image/png' });
+        .attach('file', png, { filename: 'a.png', contentType: 'image/png' });
 
     afterEach(() => jest.restoreAllMocks());
 
@@ -364,6 +359,7 @@ describe('Tickets backoffice (e2e)', () => {
       const res = await comment(admin, ticket.id, 'false').expect(201);
       expect(res.body.internalNote).toBe(false);
       expect(res.body.attachments).toHaveLength(1);
+      expect(res.body.attachments[0]).toMatchObject({ url: null, thumbnailUrl: null, fileId: expect.any(String), thumbFileId: expect.any(String) });
       expect(notify).toHaveBeenCalledTimes(1);
     });
 
@@ -384,7 +380,7 @@ describe('Tickets backoffice (e2e)', () => {
         http()
           .post(`/api/tickets/${id}/photos`)
           .set(auth(admin))
-          .attach('file', Buffer.from('png'), { filename: 'a.png', contentType: 'image/png' });
+          .attach('file', png, { filename: 'a.png', contentType: 'image/png' });
 
       const visible = await withTenantTicket('adj-alta-v', true);
       const a = await photo(visible.admin, visible.ticket.id).expect(201);

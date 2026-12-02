@@ -5417,8 +5417,8 @@
    "contractAuto": "Automático (el único vigente de la propiedad)",
    "contractHint": "Es el contrato al que se imputa el gasto de una reparación.",
    "photos": "Fotos",
-   "photosHint": "Hasta {max} imágenes (JPEG, PNG, WebP, GIF, AVIF o TIFF) de 10 MB cada una.",
-   "photosType": "{name} no es una imagen que se pueda subir (JPEG, PNG, WebP, GIF, AVIF o TIFF; una foto HEIC hay que convertirla antes).",
+   "photosHint": "Hasta {max} imágenes (JPEG, PNG o WebP) de 10 MB cada una.",
+   "photosType": "{name} no es una imagen que se pueda subir (JPEG, PNG o WebP; una foto HEIC hay que convertirla antes).",
    "photosSize": "{name} pesa más de 10 MB.",
    "photosMax": "Se pueden adjuntar hasta {max} fotos.",
    "photoRemove": "Quitar la foto {name}"
@@ -5464,7 +5464,7 @@
     "USER_NOT_FOUND": "No se encontró al usuario elegido.",
     "USER_INACTIVE": "El usuario elegido está dado de baja.",
     "USER_CANNOT_MANAGE_TICKETS": "El usuario elegido no puede gestionar tickets.",
-    "UNSUPPORTED_IMAGE_TYPE": "Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF."
+    "UNSUPPORTED_IMAGE_TYPE": "Solo se aceptan imágenes JPEG, PNG o WebP."
    }
   },
   "timeline": {
@@ -5489,7 +5489,7 @@
    "visibleDisabled": "El ticket es interno: marcalo como visible para el inquilino si querés comentarle.",
    "removePhoto": "Quitar la foto",
    "photoPreview": "Vista previa de la foto a adjuntar",
-   "photoTypeError": "Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF (una foto HEIC hay que convertirla antes).",
+   "photoTypeError": "Solo se aceptan imágenes JPEG, PNG o WebP (una foto HEIC hay que convertirla antes).",
    "photoSizeError": "La imagen supera los 10 MB.",
    "photoOnlyComment": "Foto adjunta"
   },

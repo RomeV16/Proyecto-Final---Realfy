@@ -56,6 +56,13 @@ export class FileOwners {
             select: { id: true },
           })) !== null
         );
+      case 'TicketPhoto':
+        return (
+          (await this.prisma.client.ticketAttachment.findFirst({
+            where: { fileId: file.id, comment: { ticketId: file.ownerId } },
+            select: { id: true },
+          })) !== null
+        );
       default:
         return true;
     }

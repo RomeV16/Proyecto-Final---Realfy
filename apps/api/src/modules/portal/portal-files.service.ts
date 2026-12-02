@@ -1,0 +1,46 @@
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import type { StoredFile } from '@prisma/client';
+import { FileAccessService, type OpenedFile, type OpenRequest } from '../../common/files/file-access.service';
+import type { PortalFacts } from '../../common/files/file-access.policy';
+import { PrismaService } from '../../common/prisma/prisma.service';
+import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { PortalTicketsService } from './portal-tickets.service';
+
+/**
+ * Apertura de archivos privados por el portal (`GET /portal/files/:id`, ADR-0024). La regla de quién abre qué es la de
+ * `FileAccessPolicy`; acá se resuelven los hechos del negocio que necesita: de un adjunto de reclamo, si el reclamo le
+ * es visible al inquilino (el que creó o el de su contrato que el personal abrió) y si el comentario es una nota
+ * interna. Cualquier otro caso sale como un archivo que no existe.
+ */
+@Injectable()
+export class PortalFilesService {
+  constructor(
+    private readonly access: FileAccessService,
+    private readonly prisma: PrismaService,
+    private readonly tenantContext: TenantContextService,
+    private readonly tickets: PortalTicketsService,
+  ) {}
+
+  open(request: OpenRequest): Promise<OpenedFile> {
+    const personId = this.tenantContext.getPersonId();
+    if (!personId) {
+      throw new ForbiddenException({ error: 'PORTAL_NO_PERSON', message: 'No person context found for portal request' });
+    }
+    return this.access.openForPortal(request, { personId, audience: 'Inquilino' }, (file) => this.factsFor(file));
+  }
+
+  private async factsFor(file: StoredFile): Promise<PortalFacts> {
+    if (file.purpose !== 'TicketPhoto') return {};
+    const attachment = await this.prisma.client.ticketAttachment.findFirst({
+      where: { fileId: file.id, comment: { ticketId: file.ownerId } },
+      select: { comment: { select: { internalNote: true } } },
+    });
+    if (!attachment) return { ticket: { visible: false, internalNote: true } };
+    return {
+      ticket: {
+        visible: await this.tickets.isVisibleToCurrentPerson(file.ownerId),
+        internalNote: attachment.comment.internalNote,
+      },
+    };
+  }
+}

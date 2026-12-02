@@ -35,8 +35,8 @@ const ALLOWED_URL_FIELDS: Record<string, string> = {
 /** Columnas que todavía guardan una dirección del almacenamiento, con el cambio que las deja de escribir o quita. */
 const PENDING_URL_FIELDS: Record<string, string> = {
   'PersonDocument.url': 'S9: solo las filas anteriores al almacén (S8 las migra); desde S3 no se escribe',
-  'TicketAttachment.url': 'S5: fotos de reclamos cifradas',
-  'TicketAttachment.thumbnailUrl': 'S5: fotos de reclamos cifradas',
+  'TicketAttachment.url': 'S9: ya no se escribe (S5); los adjuntos anteriores la conservan hasta migrarlos (S8)',
+  'TicketAttachment.thumbnailUrl': 'S9: ya no se escribe (S5); los adjuntos anteriores la conservan hasta migrarlos (S8)',
   'PropertyMedia.url': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
   'PropertyMedia.thumbnailUrl': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
   'LibroIvaExport.s3Key': 'S7: Libro IVA sobre StoredFile',
@@ -57,8 +57,6 @@ const PENDING_SDK_FILES: Record<string, string> = {
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
 const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
-  'modules/tickets/tickets.controller.ts': 'S5: fotos de reclamos',
-  'modules/portal/portal.controller.ts': 'S5: fotos de reclamos desde el portal',
   'modules/bills-intake/bills-intake.controller.ts': 'S7: boletas',
   'modules/import-export/import-export.controller.ts': 'no guarda el archivo: lo lee en memoria y lo descarta',
 };

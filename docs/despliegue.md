@@ -83,6 +83,13 @@ Una cuenta en el proveedor con su línea de comandos instalada (los despliegues 
 hacen con `railway up`, ver «Despliegue controlado») y una base PostgreSQL 16. La
 API no necesita ningún servicio de cola ni de caché.
 
+Antes de desplegar una versión que guarda fotos de reclamos en el almacén cifrado, el
+ambiente tiene que tener el bucket privado (`S3_PRIVATE_BUCKET`, creado y sin política
+anónima) y la clave maestra de datos configurados en la API. Sin ese par, todo alta de
+reclamo o comentario con foto, del personal o del portal, falla (503 o 500), cuando antes
+funcionaba. Se comprueba con `/health` (la clave maestra lista) y con una foto de prueba
+en el ambiente antes de abrirlo a los usuarios.
+
 ## Base de datos y migraciones
 
 La base se provisiona como servicio administrado y expone su cadena de conexión,

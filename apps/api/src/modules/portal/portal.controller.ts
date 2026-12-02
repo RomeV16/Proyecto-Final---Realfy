@@ -6,17 +6,24 @@ import {
   Query,
   Body,
   Res,
+  Headers,
   UseGuards,
   UseInterceptors,
   UploadedFile,
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
 import { PortalAccess } from '../../common/auth/portal-access.guard';
+import { FileService } from '../../common/files/file.service';
+import type { OpenedFile } from '../../common/files/file-access.service';
+import { FilesBusyError } from '../../common/files/semaphore';
+import { sendOpenedFile } from '../files/send-opened-file';
 import { PortalService } from './portal.service';
+import { PortalFilesService } from './portal-files.service';
 import { PortalTicketsService } from './portal-tickets.service';
 
 @Public()
@@ -25,6 +32,8 @@ export class PortalController {
   constructor(
     private readonly portalService: PortalService,
     private readonly portalTicketsService: PortalTicketsService,
+    private readonly portalFiles: PortalFilesService,
+    private readonly files: FileService,
   ) {}
 
   /**
@@ -124,6 +133,8 @@ export class PortalController {
     @Body() body: Record<string, any>,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    // El tipo y el tamaño por contenido, antes de buscar nada: un archivo que no sirve se rechaza sin tocar la base.
+    if (file) this.files.validate('TicketPhoto', file.buffer);
     return this.portalTicketsService.createTicket(body, file);
   }
 
@@ -158,6 +169,40 @@ export class PortalController {
     @Body() body: Record<string, any>,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    // Sin validar acá: primero va la pertenencia del reclamo (404 para uno ajeno), después el contenido.
     return this.portalTicketsService.addComment(id, body, file);
+  }
+
+  /**
+   * GET /portal/files/:id — Un archivo privado del inquilino (hoy, los adjuntos de sus reclamos), descifrado. Solo
+   * si `FileAccessPolicy` lo permite; todo rechazo es el mismo 404 de un archivo que no existe.
+   */
+  @UseGuards(PortalAuthGuard)
+  @Throttle({ default: { ttl: 60000, limit: 120 } })
+  @Get('files/:id')
+  async getFile(
+    @Param('id') id: string,
+    @Query('variant') variant: string | undefined,
+    @Query('disposition') disposition: string | undefined,
+    @Headers('user-agent') userAgent: string | undefined,
+    @Headers('sec-fetch-site') fetchSite: string | undefined,
+    @Headers('referer') referer: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    let opened: OpenedFile;
+    try {
+      opened = await this.portalFiles.open({
+        fileId: id,
+        variant: variant === 'thumb' ? 'thumb' : 'original',
+        disposition: disposition === 'inline' ? 'inline' : 'attachment',
+        userAgent: userAgent ?? null,
+        fetchSite: fetchSite ?? null,
+        referer: referer ?? null,
+      });
+    } catch (err) {
+      if (err instanceof FilesBusyError) res.set('Retry-After', String(err.retryAfterSeconds));
+      throw err;
+    }
+    return sendOpenedFile(res, opened);
   }
 }
