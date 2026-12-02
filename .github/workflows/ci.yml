@@ -94,7 +94,9 @@ jobs:
   unit:
     name: Unit Tests & Coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Las pruebas de la web con cobertura ya tardan 10 a 12 minutos; 15 dejaba sin margen
+    # cuando los ejecutores de GitHub andan lentos.
+    timeout-minutes: 25
 
     # Jest también fija la zona en su globalSetup; acá queda explícita para
     # cualquier comando que corra en este trabajo.
