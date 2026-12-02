@@ -167,5 +167,5 @@ PDF) son de solo lectura y llevan `@PortalAccess('titular')`.
 - **Rendiciones**: solo las enviadas o depositadas; las aprobadas sin enviar se ven cuando la inmobiliaria las envía. El PDF
   no lleva las notas internas.
 - **Sin migración**: todo sale de datos existentes.
-- **Pendiente**: los documentos compartidos del titular se suman cuando se integre `GET /portal/documents` (la protección de
-  documentos).
+- **Documentos**: la página `/portal/titular/documentos` lista lo compartido con la audiencia `Propietario` (`GET /portal/documents`)
+  y se baja con `GET /portal/files/:id`.
