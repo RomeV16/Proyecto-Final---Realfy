@@ -116,7 +116,7 @@ function handle(request: NextRequest): NextResponse {
 
   // Portal: la sesión son cookies `HttpOnly`. La de acceso vive 15 minutos y la de renovación 7 días: con cualquiera de las
   // dos se deja pasar y el cliente renueva en su primer pedido (un 401 dispara `/portal/auth/refresh`). `portalSession` es
-  // la marca de la versión anterior: se acepta hasta que el cliente la canjee por las cookies y la borre.
+  // la marca de la versión anterior: se acepta hasta que el cliente la canjee por las cookies y la borre; se retira el 2027-03-01.
   if (isPortalPath(pathname)) {
     const hasPortalSession = Boolean(
       request.cookies.get('portal_access_token')?.value ||

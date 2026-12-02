@@ -435,7 +435,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       // El token nuevo sirve de punta a punta.
       await http().get('/api/portal/contract').set(as(nuevo.accessToken)).expect(200);
       // Pasada la ventana de gracia, la reutilización del anterior corta toda la sesión.
-      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.inquilino.id, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.inquilino.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 60_000) } });
       await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);
       await http().post('/api/portal/auth/refresh').send({ refreshToken: nuevo.refreshToken }).expect(401);
     });
@@ -815,7 +815,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const segunda = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
       expect(portalSessionTokens(segunda).refreshToken).not.toBe(portalSessionTokens(primera).refreshToken);
 
-      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.personId, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.personId, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 60_000) } });
       const reuso = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);
       expect(reuso.body.error).toBe('TOKEN_REVOKED');
       expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: s.personId, isRevoked: false } })).toBe(0);

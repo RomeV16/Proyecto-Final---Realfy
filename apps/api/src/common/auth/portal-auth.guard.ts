@@ -26,7 +26,7 @@ export class PortalAuthGuard extends AuthGuard('portal-jwt') {
     // en el encabezado no hace falta: el navegador no lo manda solo.
     const req = context.switchToHttp().getRequest();
     if (portalCookie(req, PORTAL_ACCESS_COOKIE) && !SAFE_METHODS.has(String(req.method).toUpperCase())) {
-      assertSameSite(req);
+      assertSameSite(req, process.env.CORS_ORIGINS, true);
     }
     return super.canActivate(context);
   }

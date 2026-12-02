@@ -25,10 +25,19 @@ function headerOf(req: HeaderRequest, name: string): string | undefined {
 /**
  * Solo la parte de origen: para los pedidos con la sesión en una cookie (también multipart), donde exigir JSON no
  * alcanza. Rechaza el que el navegador marca de otro sitio o que viene de un origen fuera de `CORS_ORIGINS`.
+ * Con `requireSignal` (escrituras con la sesión en una cookie) también rechaza el pedido que no trae `Origin` ni
+ * `Sec-Fetch-Site`: un navegador moderno manda al menos uno en toda escritura, así que su ausencia no es de un navegador.
  */
-export function assertSameSite(req: HeaderRequest, corsOrigins: string | undefined = process.env.CORS_ORIGINS): void {
+export function assertSameSite(
+  req: HeaderRequest,
+  corsOrigins: string | undefined = process.env.CORS_ORIGINS,
+  requireSignal = false,
+): void {
   const header = (name: string) => headerOf(req, name);
   const origin = header('origin');
+  if (requireSignal && !origin && !header('sec-fetch-site')) {
+    throw new ForbiddenException({ error: 'CROSS_SITE_REQUEST', message: 'This request does not say where it comes from' });
+  }
   const allowed = corsOrigins ? corsOrigins.split(',').map((o) => o.trim()) : ['http://localhost:3000'];
   if (header('sec-fetch-site') === 'cross-site' || (origin && !allowed.includes(origin))) {
     throw new ForbiddenException({ error: 'CROSS_SITE_REQUEST', message: 'This request comes from another site' });

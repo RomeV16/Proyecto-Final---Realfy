@@ -3,12 +3,15 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { assertSafeCookieDomain } from './modules/auth/cookie-domain';
 import { trustProxyHops } from './common/tenant/trust-proxy';
 import { RENT_MAINTENANCE_COMMAND } from './operations/rent-maintenance';
 import { rentMaintenanceCli } from './operations/rent-maintenance.cli';
 import { PII_BACKFILL_COMMAND, piiBackfillCli } from './operations/pii-backfill.cli';
 
 async function bootstrap() {
+  assertSafeCookieDomain();
+
   // rawBody: los webhooks verifican la firma sobre el cuerpo tal como llegó.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
 

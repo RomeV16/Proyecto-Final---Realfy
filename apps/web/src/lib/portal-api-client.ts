@@ -7,7 +7,7 @@ import { ApiRequestError, createApiClient, type BlobResult } from './create-api-
  */
 const PORTAL_PERSON_KEY = 'portalPerson';
 
-/** Lo que dejaba la versión anterior, que guardaba los tokens en el navegador: se borra y se migra una vez. */
+/** Lo que dejaba la versión anterior, que guardaba los tokens en el navegador: se borra y se migra una vez. Se retira el 2027-03-01. */
 const LEGACY_REFRESH_KEY = 'portalRefreshToken';
 const LEGACY_KEYS = ['portalAccessToken', LEGACY_REFRESH_KEY];
 const LEGACY_COOKIES = ['portalSession', 'portalAccessToken'];

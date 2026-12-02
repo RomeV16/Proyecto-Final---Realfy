@@ -126,6 +126,11 @@ describe('Sesiones en cookies HttpOnly y tokens de renovación hasheados (e2e)',
 
       // Desde el propio sitio sí pasa.
       await http().patch('/api/portal/auth/locale').set('Cookie', cookie).set({ 'Sec-Fetch-Site': 'same-origin', Origin: 'http://localhost:3000' }).send({ locale: 'en' }).expect(200);
+      // CP-4569: sin Origin ni Sec-Fetch-Site no es un navegador: se rechaza; con uno de los dos pasa. El Bearer no lo necesita.
+      expect((await http().patch('/api/portal/auth/locale').set('Cookie', cookie).send({ locale: 'en' }).expect(403)).body.error).toBe('CROSS_SITE_REQUEST');
+      await http().patch('/api/portal/auth/locale').set('Cookie', cookie).set({ Origin: 'http://localhost:3000' }).send({ locale: 'en' }).expect(200);
+      await http().patch('/api/portal/auth/locale').set('Cookie', cookie).set({ 'Sec-Fetch-Site': 'same-origin' }).send({ locale: 'es' }).expect(200);
+      await http().patch('/api/portal/auth/locale').set('Authorization', `Bearer ${t.accessToken}`).send({ locale: 'es' }).expect(200);
       // Las lecturas no se someten al control.
       await http().get('/api/portal/me').set('Cookie', cookie).set(otroSitio).expect(200);
       // Un token Bearer sin cookie no lo necesita: el navegador no lo manda solo.
@@ -181,13 +186,37 @@ describe('Sesiones en cookies HttpOnly y tokens de renovación hasheados (e2e)',
       const u = await portalUser('reuso');
       const t = portalSessionTokens(await login(u.email).expect(200));
       const nuevo = portalSessionTokens(await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(t)).send({}).expect(200));
-      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: u.person.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: u.person.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 60_000) } });
 
       const reuso = await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(t)).send({}).expect(401);
       expect(reuso.body.error).toBe('TOKEN_REVOKED');
       // La renovación rechazada borra las cookies del navegador.
       expect(setCookies(reuso)['portal_refresh_token']).toMatch(/Expires=Thu, 01 Jan 1970/);
       expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: u.person.id, isRevoked: false } })).toBe(0);
+      await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(nuevo)).send({}).expect(401);
+    });
+
+    it('CP-4557 — la gracia se mide desde la rotación de ese token y se concede una sola vez: la tercera presentación revoca todo', async () => {
+      const u = await portalUser('gracia-una-vez');
+      const t = portalSessionTokens(await login(u.email).expect(200));
+      const refresh = (tok: { accessToken: string; refreshToken: string }) => http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(tok)).send({});
+      await refresh(t).expect(200); // rota
+      const hash = hashRefreshToken(t.refreshToken);
+      expect((await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: hash } })).rotatedAt).not.toBeNull();
+      const segunda = portalSessionTokens(await refresh(t).expect(200)); // la otra pestaña, dentro de la ventana: una vez
+      expect((await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: hash } })).graceUsedAt).not.toBeNull();
+      const tercera = await refresh(t).expect(401); // la misma presentación otra vez: reutilización
+      expect(tercera.body.error).toBe('TOKEN_REVOKED');
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: u.person.id, isRevoked: false } })).toBe(0);
+      await refresh(segunda).expect(401);
+    });
+
+    it('CP-4557 — un token rotado hace más de la ventana no tiene gracia aunque no se haya usado, y una rotación vieja no da gracia al token nuevo', async () => {
+      const u = await portalUser('gracia-vencida');
+      const t = portalSessionTokens(await login(u.email).expect(200));
+      const nuevo = portalSessionTokens(await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(t)).send({}).expect(200));
+      await prisma.baseClient.portalRefreshToken.update({ where: { token: hashRefreshToken(t.refreshToken) }, data: { rotatedAt: new Date(Date.now() - 11_000) } });
+      expect((await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(t)).send({}).expect(401)).body.error).toBe('TOKEN_REVOKED');
       await http().post('/api/portal/auth/refresh').set('Cookie', cookieHeader(nuevo)).send({}).expect(401);
     });
 
@@ -223,7 +252,7 @@ describe('Sesiones en cookies HttpOnly y tokens de renovación hasheados (e2e)',
     it('CP-4566 — salir revoca las sesiones de la persona y borra las dos cookies', async () => {
       const u = await portalUser('salir');
       const t = portalSessionTokens(await login(u.email).expect(200));
-      const res = await http().post('/api/portal/auth/logout').set('Cookie', cookieHeader(t)).expect(200);
+      const res = await http().post('/api/portal/auth/logout').set('Cookie', cookieHeader(t)).set({ 'Sec-Fetch-Site': 'same-origin' }).expect(200);
       const cookies = setCookies(res);
       expect(cookies['portal_access_token']).toMatch(/Expires=Thu, 01 Jan 1970/);
       expect(cookies['portal_refresh_token']).toMatch(/Expires=Thu, 01 Jan 1970/);

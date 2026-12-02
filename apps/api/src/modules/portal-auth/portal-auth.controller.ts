@@ -84,6 +84,7 @@ export class PortalAuthController {
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     assertSameSiteJson(req);
     // La cookie `HttpOnly` primero; el cuerpo, para quien aún guarda el token (la web anterior, otros clientes).
+    // Transición: el canje del token del cuerpo se retira el 2027-03-01 (pasados 7 días del despliegue ya no queda ninguno vivo).
     const body = req.body as { refreshToken?: unknown } | undefined;
     const token = portalCookie(req, PORTAL_REFRESH_COOKIE) ?? (typeof body?.refreshToken === 'string' ? body.refreshToken : undefined);
     if (!token) {

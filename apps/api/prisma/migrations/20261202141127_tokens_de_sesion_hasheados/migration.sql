@@ -16,3 +16,9 @@ WHERE "token" !~ '^[0-9a-f]{64}$';
 UPDATE "portal_refresh_tokens"
 SET "token" = encode(sha256(convert_to("token", 'UTF8')), 'hex')
 WHERE "token" !~ '^[0-9a-f]{64}$';
+
+-- La gracia de la renovación (10 s para una segunda pestaña) se mide desde que se rotó ese mismo token y se concede una
+-- sola vez: `rotatedAt` lo marca la rotación y `graceUsedAt` el uso de la gracia. Nulas en las filas existentes: un token
+-- ya rotado antes del despliegue no tiene gracia (una reutilización suya revoca la familia, que es lo seguro).
+ALTER TABLE "portal_refresh_tokens" ADD COLUMN IF NOT EXISTS "rotatedAt" TIMESTAMP(3);
+ALTER TABLE "portal_refresh_tokens" ADD COLUMN IF NOT EXISTS "graceUsedAt" TIMESTAMP(3);

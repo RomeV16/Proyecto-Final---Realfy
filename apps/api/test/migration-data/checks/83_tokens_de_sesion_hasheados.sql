@@ -2,6 +2,7 @@
 -- Los tokens de renovación del personal y del portal quedan guardados como su SHA-256 en hexadecimal, hasheados en el lugar:
 -- ninguno conserva el valor en claro, el hash es el del token que tenía la semilla (así la sesión abierta sigue sirviendo,
 -- porque la aplicación hashea el valor que recibe) y ninguna fila cambia de estado, de vencimiento ni de dueño.
+-- La migración agrega además `rotatedAt` y `graceUsedAt` (nulas) al token del portal.
 -- Devuelve filas SOLO si algo salió mal.
 
 SELECT 'token del personal sin hashear' AS problema, "id" AS detalle
@@ -52,6 +53,20 @@ WHERE (t."id" = 'rt-pt-vigente'  AND (t."isRevoked" OR t."expiresAt" <> '2099-01
    OR (t."id" = 'rt-pt-vencido'  AND (t."isRevoked" OR t."expiresAt" <> '2020-01-01 00:00:00'))
    -- rt-12 es de una persona eliminada: otra migración (la baja en cascada) la revoca, y no es de esta; rt-13 no cambia.
    OR (t."id" = 'rt-13' AND (t."isRevoked" OR t."expiresAt" <> '2027-01-01 00:00:00'))
+
+UNION ALL
+-- Las columnas de la gracia existen y quedan nulas en las filas anteriores: ningún token ya rotado gana una gracia.
+SELECT 'columnas de la gracia ausentes', c.col
+FROM (VALUES ('rotatedAt'), ('graceUsedAt')) AS c(col)
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns i
+  WHERE i.table_name = 'portal_refresh_tokens' AND i.column_name = c.col
+)
+
+UNION ALL
+SELECT 'token del portal con gracia sin haberse rotado', t."id"
+FROM "portal_refresh_tokens" t
+WHERE t."id" LIKE 'rt-%' AND (to_jsonb(t) ->> 'rotatedAt' IS NOT NULL OR to_jsonb(t) ->> 'graceUsedAt' IS NOT NULL)
 
 UNION ALL
 -- No se perdió ni se agregó ninguna sesión: 3 del personal y 5 del portal.
