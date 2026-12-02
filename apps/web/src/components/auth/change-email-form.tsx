@@ -16,6 +16,9 @@ const INITIAL = { newEmail: '', currentPassword: '' };
 export function ChangeEmailForm() {
   const t = useTranslations('perfil.emailChange');
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<unknown>(null);
+  const [cancelling, setCancelling] = useState(false);
   const { values, set, setValues, errors, formError, submitting, submit } = useZodForm({
     schema: StartOwnEmailChangeSchema,
     initialValues: INITIAL,
@@ -24,6 +27,7 @@ export function ChangeEmailForm() {
 
   const handleSubmit = submit(async (data) => {
     setSentTo(null);
+    setNotice(null);
     const request = await apiClient<{ newEmail: string }>('/users/me/email-change', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -31,6 +35,21 @@ export function ChangeEmailForm() {
     setValues(INITIAL);
     setSentTo(request?.newEmail ?? data.newEmail);
   });
+
+  async function cancelPending() {
+    setSentTo(null);
+    setNotice(null);
+    setCancelError(null);
+    setCancelling(true);
+    try {
+      const result = await apiClient<{ revoked: number }>('/users/me/email-change/revoke', { method: 'POST' });
+      setNotice(result?.revoked ? t('cancelled') : t('nothingPending'));
+    } catch (err) {
+      setCancelError(err);
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
@@ -72,9 +91,20 @@ export function ChangeEmailForm() {
             {t('sent', { email: sentTo })}
           </p>
         )}
-        <Button type="submit" disabled={submitting}>
-          {submitting ? t('sending') : t('submit')}
-        </Button>
+        {cancelError != null && <ErrorNotice error={cancelError} fallback={t('error')} />}
+        {notice && (
+          <p role="status" className="text-sm text-emerald-600">
+            {notice}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={submitting || cancelling}>
+            {submitting ? t('sending') : t('submit')}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => void cancelPending()} disabled={submitting || cancelling}>
+            {t('cancel')}
+          </Button>
+        </div>
       </form>
     </div>
   );

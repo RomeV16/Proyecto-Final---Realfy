@@ -26,6 +26,7 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AccessLinksService, type IssuedAccessLink } from '../../common/access/access-links.service';
+import { cancelEmailChangeMessages, revokeOpenEmailChangesTx } from '../../common/access/email-change-revocation';
 import { AuditService } from '../../common/audit/audit.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
@@ -219,7 +220,19 @@ export class UsersService {
         message: 'To change your own email use POST /users/me/email-change, which asks for your password',
       });
     }
-    const { newEmail } = parseOrThrow(StartEmailChangeSchema, data, 'Invalid email');
+    const { newEmail, currentPassword } = parseOrThrow(StartEmailChangeSchema, data, 'Invalid email');
+    // Cambiarle el correo a otro Admin lo deja sin recupero: se pide la contraseña de quien lo hace, como para el propio.
+    const target = await this.findUserOrThrow(userId);
+    if ((target.roles as UserRole[]).includes(UserRole.Admin)) {
+      const me = await this.prisma.baseClient.user.findUnique({ where: { id: actorId }, select: { passwordHash: true } });
+      const valid = me && currentPassword ? await bcrypt.compare(currentPassword, me.passwordHash) : false;
+      if (!valid) {
+        throw new ForbiddenException({
+          error: 'ADMIN_PASSWORD_REQUIRED',
+          message: 'Changing the email of an Admin requires your own current password',
+        });
+      }
+    }
     return this.requestEmailChange({ tenantId, actorId, userId, newEmail, byAdmin: true });
   }
 
@@ -271,6 +284,7 @@ export class UsersService {
       actorId: input.actorId,
       userId: input.userId,
       newEmail,
+      selfService: !input.byAdmin,
     });
     const emailQueued = await this.access.sendEmailChange(issued, input.actorId, user.email);
     if (!emailQueued && !input.byAdmin) {
@@ -286,7 +300,8 @@ export class UsersService {
       entityId: input.userId,
       before: { email: user.email },
       after: { pendingEmail: newEmail },
-      metadata: { operation: 'email-change-request', byAdmin: input.byAdmin },
+      // `linkReturned`: el enlace se le entregó al Admin en la respuesta (el correo no pudo salir); el token no se guarda.
+      metadata: { operation: 'email-change-request', byAdmin: input.byAdmin, emailQueued, linkReturned: input.byAdmin && !emailQueued },
       ipAddress: this.tenantContext.getIpAddress(),
       tenantId: input.tenantId,
       userId: input.actorId,
@@ -320,6 +335,28 @@ export class UsersService {
     return { id: userId, revoked };
   }
 
+  /** `POST /users/me/email-change/revoke`: quien lo pide cancela su propio cambio de correo pendiente (no pide contraseña: cancelar no es peligroso). */
+  async cancelOwnEmailChange(): Promise<{ revoked: number }> {
+    const tenantId = this.tenantContext.getTenantId();
+    const userId = this.tenantContext.getUserId();
+    if (!tenantId || !userId) {
+      throw new ForbiddenException({ error: 'USER_CONTEXT_REQUIRED', message: 'No authenticated user in context' });
+    }
+    const revoked = await this.access.revokeEmailChanges(userId, userId);
+    if (revoked > 0) {
+      await this.audit.record(this.prisma.client, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: userId,
+        metadata: { operation: 'email-change-cancel', bySelf: true },
+        ipAddress: this.tenantContext.getIpAddress(),
+        tenantId,
+        userId,
+      });
+    }
+    return { revoked };
+  }
+
   /**
    * `POST /users/:id/sessions/revoke`: el Admin cierra todas las sesiones de un usuario de su inmobiliaria (los tokens de
    * renovación; el de acceso ya emitido vence solo, a los 15 minutos). Queda auditado.
@@ -327,15 +364,17 @@ export class UsersService {
   async revokeSessions(userId: string): Promise<{ id: string; revoked: number }> {
     const { tenantId, userId: actorId } = this.requireAdminContext();
     await this.findUserOrThrow(userId);
-    const { count } = await this.prisma.baseClient.refreshToken.updateMany({
-      where: { userId, isRevoked: false },
-      data: { isRevoked: true },
+    // Responder a un incidente también cancela el cambio de correo que alguien haya dejado abierto.
+    const { count, links } = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      const updated = await tx.refreshToken.updateMany({ where: { userId, isRevoked: false }, data: { isRevoked: true } });
+      return { count: updated.count as number, links: await revokeOpenEmailChangesTx(tx, userId, actorId) };
     });
+    await cancelEmailChangeMessages(this.prisma.baseClient, links);
     await this.audit.record(this.prisma.client, {
       action: 'UPDATE',
       entity: 'User',
       entityId: userId,
-      metadata: { operation: 'sessions-revoke', revoked: count },
+      metadata: { operation: 'sessions-revoke', revoked: count, emailChangesRevoked: links.length },
       ipAddress: this.tenantContext.getIpAddress(),
       tenantId,
       userId: actorId,

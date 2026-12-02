@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { StartEmailChangeSchema, UpdateUserProfileSchema, type EmailChangeRequest, type TeamMember } from '@realfy/shared';
+import { StartEmailChangeSchema, UpdateUserProfileSchema, UserRole, type EmailChangeRequest, type TeamMember } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { useSchemaMessages } from '@/hooks/use-zod-form';
@@ -32,6 +32,7 @@ export function MemberEditDialog({ member, onClose, onChanged, onEmailChange }: 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -41,6 +42,7 @@ export function MemberEditDialog({ member, onClose, onChanged, onEmailChange }: 
     setFirstName(member?.firstName ?? '');
     setLastName(member?.lastName ?? '');
     setNewEmail('');
+    setAdminPassword('');
     setErrors({});
     setError(null);
     // Solo al abrir otro usuario: las recargas de la lista no pisan lo que se está escribiendo.
@@ -81,9 +83,17 @@ export function MemberEditDialog({ member, onClose, onChanged, onEmailChange }: 
   async function sendEmail(e: React.FormEvent) {
     e.preventDefault();
     if (!member) return;
-    const parsed = StartEmailChangeSchema.safeParse({ newEmail: newEmail.trim() });
+    const targetIsAdmin = member.roles?.includes(UserRole.Admin) ?? false;
+    const parsed = StartEmailChangeSchema.safeParse({
+      newEmail: newEmail.trim(),
+      ...(targetIsAdmin ? { currentPassword: adminPassword } : {}),
+    });
     if (!parsed.success) {
       setErrors({ newEmail: translate(parsed.error.issues[0].message) });
+      return;
+    }
+    if (targetIsAdmin && !adminPassword) {
+      setErrors({ adminPassword: translate('validation.required') });
       return;
     }
     setErrors({});
@@ -93,6 +103,7 @@ export function MemberEditDialog({ member, onClose, onChanged, onEmailChange }: 
         body: JSON.stringify(parsed.data),
       });
       setNewEmail('');
+      setAdminPassword('');
       onChanged();
       if (request.link) onEmailChange(request);
       else toast.success(t('emailSent', { email: request.newEmail }));
@@ -158,6 +169,20 @@ export function MemberEditDialog({ member, onClose, onChanged, onEmailChange }: 
               <Input {...c} type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} autoComplete="off" disabled={busy} />
             )}
           </FormField>
+          {member?.roles?.includes(UserRole.Admin) && (
+            <FormField label={t('adminPassword')} error={errors.adminPassword} hint={t('adminPasswordHint')} required>
+              {(c) => (
+                <Input
+                  {...c}
+                  type="password"
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  autoComplete="current-password"
+                  disabled={busy}
+                />
+              )}
+            </FormField>
+          )}
           <Button type="submit" size="sm" variant="secondary" disabled={busy}>
             {t('sendConfirmation')}
           </Button>

@@ -107,7 +107,7 @@ const EMAIL: Record<MessageTemplateKey, (vars: MessageVars) => RenderedEmail> = 
     subject: 'Pidieron cambiar el correo de tu cuenta en Realfy',
     html:
       `<p>Pidieron cambiar el correo de ingreso de tu cuenta en Realfy a <strong>${v(x, 'newEmail')}</strong>.</p>` +
-      `<p>Hasta que se confirme desde esa dirección, seguís entrando con este correo. Si no lo pediste vos, avisale a quien administra tu inmobiliaria.</p>`,
+      `<p>Hasta que se confirme desde esa dirección, seguís entrando con este correo. Si no lo pediste vos, cambiá tu contraseña o cancelalo desde Mi perfil, y avisale a quien administra tu inmobiliaria.</p>`,
   }),
   // Mismo texto que mandaban los avisos al personal antes de la bandeja de salida.
   staff_alert: (x) => ({

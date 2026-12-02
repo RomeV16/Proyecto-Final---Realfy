@@ -124,7 +124,7 @@ describe('Usuarios completos (e2e)', () => {
 
     const inspected = await http().post('/api/access/inspect').send({ token }).expect(200);
     expect(inspected.body).toMatchObject({ purpose: 'StaffEmailChange', needsName: false, emailMasked: 'n***@correo.test' });
-    const done = await http().post('/api/access/complete').send({ token }).expect(200);
+    const done = await http().post('/api/access/complete').set('User-Agent', 'e2e-browser').send({ token }).expect(200);
     expect(done.body).toEqual({ purpose: 'StaffEmailChange', emailChanged: true });
     expect(done.headers['set-cookie']).toBeUndefined();
 
@@ -144,6 +144,11 @@ describe('Usuarios completos (e2e)', () => {
     const applied = logs.find((l) => (l.changes as any)?.operation === 'email-change-confirm')!;
     expect(applied.changes).toMatchObject({ before: { email: 'viejo@correo.test' }, after: { email: 'nuevo@correo.test' } });
     expect(JSON.stringify(logs)).not.toContain(token);
+    // La confirmación guarda desde dónde se hizo; el pedido, si el enlace se le entregó al Admin (nunca el enlace).
+    expect(applied).toMatchObject({ userAgent: 'e2e-browser' });
+    expect(applied.ipAddress).toEqual(expect.any(String));
+    const requested = logs.find((l) => (l.changes as any)?.operation === 'email-change-request')!;
+    expect(requested.changes).toMatchObject({ byAdmin: true, emailQueued: true, linkReturned: false });
     // Cada pedido reserva dos envíos (enlace y aviso) contra el tope diario: pasado el tope, 429 y no queda un enlace abierto.
     process.env.ACCESS_LINK_NEW_AGENCY_DAILY_CAP = '2';
     const capped = await http().post(`/api/users/${m.id}/email-change`).set(auth(a.accessToken)).send({ newEmail: 'tope@correo.test' }).expect(429);
@@ -257,12 +262,137 @@ describe('Usuarios completos (e2e)', () => {
     const m = await member(a.accessToken, 'otro@sesiones.test');
     const b = await admin('sesiones-b');
     await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(m.accessToken)).expect(403);
-    await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(b.accessToken)).expect(404);
-    const closed = await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(a.accessToken)).expect(200);
+    await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(b.accessToken)).send({}).expect(404);
+    const closed = await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(a.accessToken)).send({}).expect(200);
     expect(closed.body.revoked).toBeGreaterThanOrEqual(1);
     expect((await prisma.baseClient.refreshToken.findMany({ where: { userId: m.id } })).every((t) => t.isRevoked)).toBe(true);
     // El único Admin también puede cerrar la sesión de otro Admin sin dejar a la inmobiliaria sin ninguno.
-    await http().post(`/api/users/${a.user.id}/sessions/revoke`).set(auth(a.accessToken)).expect(200);
+    await http().post(`/api/users/${a.user.id}/sessions/revoke`).set(auth(a.accessToken)).send({}).expect(200);
     expect(await prisma.baseClient.user.count({ where: { tenantId: a.user.tenantId, isActive: true, roles: { has: 'Admin' } } })).toBe(1);
+  });
+
+  /** Un atacante con la contraseña de la víctima deja un cambio de correo abierto: devuelve el token del correo nuevo. */
+  async function openAttack(victim: { id: string; accessToken: string }, address: string, password = PASSWORD) {
+    await http().post('/api/users/me/email-change').set(auth(victim.accessToken)).send({ newEmail: address, currentPassword: password }).expect(202);
+    const queued = (await prisma.baseClient.messageOutbox.findFirstOrThrow({ where: { templateKey: 'email_change_confirm', to: address } })).vars as any;
+    return tokenOf(queued.link);
+  }
+
+  it('CP-4432 — un cambio de correo abierto no sobrevive al cambio de contraseña, al restablecimiento ni al cierre de sesiones (propio o del Admin)', async () => {
+    const a = await admin('ataque');
+    const m = await member(a.accessToken, 'victima@ataque.test');
+
+    // 1) la víctima cambia la contraseña.
+    let token = await openAttack(m, 'atacante1@ataque.test');
+    await http().post('/api/auth/change-password').set(auth(m.accessToken)).send({ currentPassword: PASSWORD, newPassword: 'Nueva12345!' }).expect(204);
+    expect((await http().post('/api/access/complete').send({ token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    expect(await prisma.baseClient.messageOutbox.count({ where: { templateKey: 'email_change_confirm', status: 'Cancelled' } })).toBe(1);
+    const second = await login('victima@ataque.test', 'Nueva12345!').expect(200);
+    const victim = { id: m.id, accessToken: second.body.tokens.accessToken as string, refreshToken: second.body.tokens.refreshToken as string };
+
+    // 2) el restablecimiento por enlace.
+    token = await openAttack(victim, 'atacante2@ataque.test', 'Nueva12345!');
+    const reset = await http().post(`/api/users/${m.id}/password-reset-link`).set(auth(a.accessToken)).expect(201);
+    await http().post('/api/auth/password-reset/confirm').send({ token: reset.body.token, newPassword: 'Otra123456!' }).expect(204);
+    expect((await http().post('/api/access/complete').send({ token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    const third = await login('victima@ataque.test', 'Otra123456!').expect(200);
+    const victim3 = { id: m.id, accessToken: third.body.tokens.accessToken as string, refreshToken: third.body.tokens.refreshToken as string };
+
+    // 3) el Admin cierra todas las sesiones.
+    token = await openAttack(victim3, 'atacante3@ataque.test', 'Otra123456!');
+    const closed = await http().post(`/api/users/${m.id}/sessions/revoke`).set(auth(a.accessToken)).send({}).expect(200);
+    expect(closed.body.revoked).toBeGreaterThanOrEqual(1);
+    expect((await http().post('/api/access/complete').send({ token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    const audited = await prisma.baseClient.auditLog.findMany({ where: { entityId: m.id } });
+    expect(audited.some((l) => (l.changes as any)?.operation === 'sessions-revoke' && (l.changes as any)?.emailChangesRevoked === 1)).toBe(true);
+
+    // 4) la víctima cierra las demás sesiones (los pedidos anteriores ya no cuentan para el tope diario).
+    await prisma.baseClient.accessLink.updateMany({ where: { userId: m.id }, data: { createdAt: new Date(Date.now() - 2 * 86_400_000) } });
+    const fourth = await login('victima@ataque.test', 'Otra123456!').expect(200);
+    const attacker = { id: m.id, accessToken: fourth.body.tokens.accessToken as string };
+    token = await openAttack(attacker, 'atacante4@ataque.test', 'Otra123456!');
+    await http().post('/api/auth/sessions/revoke-others').set(auth(attacker.accessToken)).send({ refreshToken: fourth.body.tokens.refreshToken }).expect(200);
+    expect((await http().post('/api/access/complete').send({ token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    expect((await prisma.baseClient.user.findUniqueOrThrow({ where: { id: m.id } })).email).toBe('victima@ataque.test');
+  });
+
+  it('CP-4433 — el usuario cancela su propio cambio de correo pendiente sin contraseña; solo el suyo y queda auditado', async () => {
+    const a = await admin('cancelar');
+    const m = await member(a.accessToken, 'yo@cancelar.test');
+    const other = await member(a.accessToken, 'otro@cancelar.test');
+    const token = await openAttack(m, 'nuevo@cancelar.test');
+    const otherToken = await openAttack(other, 'nuevo2@cancelar.test');
+    const res = await http().post('/api/users/me/email-change/revoke').set(auth(m.accessToken)).send({}).expect(200);
+    expect(res.body).toEqual({ revoked: 1 });
+    expect((await http().post('/api/access/complete').send({ token }).expect(400)).body.error).toBe('ACCESS_LINK_INVALID');
+    // El del otro sigue vivo.
+    expect((await http().post('/api/access/inspect').send({ token: otherToken }).expect(200)).body.purpose).toBe('StaffEmailChange');
+    expect((await http().post('/api/users/me/email-change/revoke').set(auth(m.accessToken)).send({}).expect(200)).body).toEqual({ revoked: 0 });
+    const logs = await prisma.baseClient.auditLog.findMany({ where: { entityId: m.id } });
+    expect(logs.some((l) => (l.changes as any)?.operation === 'email-change-cancel' && (l.changes as any)?.bySelf === true)).toBe(true);
+  });
+
+  it('CP-4435 — confirmar el correo nuevo deja sin servir los enlaces de restablecimiento pendientes', async () => {
+    const a = await admin('reset');
+    const m = await member(a.accessToken, 'viejo@reset.test');
+    const reset = await http().post(`/api/users/${m.id}/password-reset-link`).set(auth(a.accessToken)).expect(201);
+    const req = await http().post(`/api/users/${m.id}/email-change`).set(auth(a.accessToken)).send({ newEmail: 'nuevo@reset.test' }).expect(202);
+    expect(req.body.emailQueued).toBe(true);
+    const queued = (await prisma.baseClient.messageOutbox.findFirstOrThrow({ where: { templateKey: 'email_change_confirm' } })).vars as any;
+    await http().post('/api/access/complete').send({ token: tokenOf(queued.link) }).expect(200);
+    const used = await http().post('/api/auth/password-reset/confirm').send({ token: reset.body.token, newPassword: 'Otra123456!' }).expect(400);
+    expect(used.body.error).toBe('PASSWORD_RESET_USED');
+    await login('nuevo@reset.test').expect(200);
+  });
+
+  it('CP-4437 — cambiarle el correo a otro Admin pide la contraseña actual de quien lo hace; a quien no es Admin, no', async () => {
+    const a = await admin('reauth');
+    const other = await member(a.accessToken, 'otro-admin@reauth.test', [UserRole.Admin]);
+    const plain = await member(a.accessToken, 'ventas@reauth.test');
+    const url = `/api/users/${other.id}/email-change`;
+    expect((await http().post(url).set(auth(a.accessToken)).send({ newEmail: 'x@reauth.test' }).expect(403)).body.error).toBe('ADMIN_PASSWORD_REQUIRED');
+    expect((await http().post(url).set(auth(a.accessToken)).send({ newEmail: 'x@reauth.test', currentPassword: 'mala' }).expect(403)).body.error).toBe('ADMIN_PASSWORD_REQUIRED');
+    expect(await prisma.baseClient.accessLink.count({ where: { userId: other.id, purpose: 'StaffEmailChange' } })).toBe(0);
+    // Sin proveedor de correo, el enlace de reserva tampoco sale sin la contraseña.
+    mailConfigured = false;
+    expect((await http().post(url).set(auth(a.accessToken)).send({ newEmail: 'x@reauth.test' }).expect(403)).body.link).toBeUndefined();
+    const ok = await http().post(url).set(auth(a.accessToken)).send({ newEmail: 'x@reauth.test', currentPassword: PASSWORD }).expect(202);
+    expect(ok.body.link).toEqual(expect.any(String));
+    mailConfigured = true;
+    await http().post(`/api/users/${plain.id}/email-change`).set(auth(a.accessToken)).send({ newEmail: 'y@reauth.test' }).expect(202);
+  });
+
+  it('CP-4439 — los pedidos con cookie que cambian cuentas rechazan un formulario de otro sitio', async () => {
+    const a = await admin('csrf');
+    const m = await member(a.accessToken, 'yo@csrf.test');
+    const cookie = `access_token=${a.accessToken}`;
+    const form = (path: string, body: string) =>
+      http().post(path).set(auth(a.accessToken)).set('Cookie', cookie).set('Content-Type', 'application/x-www-form-urlencoded').send(body);
+    expect((await form(`/api/users/${m.id}/email-change`, 'newEmail=atacante@csrf.test')).status).toBe(415);
+    expect((await form(`/api/users/${m.id}/email-change/revoke`, '')).status).toBe(415);
+    expect((await form(`/api/users/${m.id}/sessions/revoke`, '')).status).toBe(415);
+    expect((await form('/api/users/me/email-change', 'newEmail=a@csrf.test&currentPassword=x')).status).toBe(415);
+    expect((await form('/api/users/me/email-change/revoke', '')).status).toBe(415);
+    expect((await form('/api/auth/sessions/revoke-others', '')).status).toBe(415);
+    const cross = await http()
+      .patch(`/api/users/${m.id}/profile`)
+      .set(auth(a.accessToken))
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ firstName: 'X', lastName: 'Y' });
+    expect(cross.status).toBe(403);
+    expect(cross.body.error).toBe('CROSS_SITE_REQUEST');
+    expect(await prisma.baseClient.accessLink.count({ where: { purpose: 'StaffEmailChange' } })).toBe(0);
+  });
+
+  it('CP-4443 — quien pide cambiar su propio correo tiene un tope de 3 por día, antes del tope de la inmobiliaria', async () => {
+    const a = await admin('tope');
+    const m = await member(a.accessToken, 'yo@tope.test');
+    for (const n of [1, 2, 3]) await openAttack(m, `nuevo${n}@tope.test`);
+    const sendsBefore = await prisma.baseClient.accessLinkSend.count();
+    const res = await http().post('/api/users/me/email-change').set(auth(m.accessToken)).send({ newEmail: 'nuevo4@tope.test', currentPassword: PASSWORD }).expect(429);
+    expect(res.body.error).toBe('EMAIL_CHANGE_USER_LIMIT');
+    expect(await prisma.baseClient.accessLinkSend.count()).toBe(sendsBefore);
+    // El Admin sigue pudiendo pedirlo para esa persona: el tope es del autoservicio.
+    await http().post(`/api/users/${m.id}/email-change`).set(auth(a.accessToken)).send({ newEmail: 'otro@tope.test' }).expect(202);
   });
 });

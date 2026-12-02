@@ -6,7 +6,10 @@ import {
   Param,
   Body,
   HttpCode,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { Throttle } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { PasswordResetService } from '../auth/password-reset.service';
@@ -73,14 +76,24 @@ export class UsersController {
   @Throttle(CREDENTIALS_THROTTLE)
   @Post('me/email-change')
   @HttpCode(202)
-  async startOwnEmailChange(@Body() body: Record<string, unknown>) {
+  async startOwnEmailChange(@Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
     return this.usersService.startOwnEmailChange(body);
+  }
+
+  /** POST /users/me/email-change/revoke — quien lo pidió cancela su cambio de correo pendiente, sin contraseña. */
+  @Post('me/email-change/revoke')
+  @HttpCode(200)
+  async cancelOwnEmailChange(@Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.cancelOwnEmailChange();
   }
 
   /** PATCH /users/:id/profile — el Admin corrige el nombre de otro usuario. La fila de auditoría la escribe el servicio. */
   @Roles(...ADMIN_ONLY)
   @Patch(':id/profile')
-  async updateProfile(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async updateProfile(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
     return this.usersService.updateProfile(id, body);
   }
 
@@ -89,7 +102,8 @@ export class UsersController {
   @Throttle(INVITE_THROTTLE)
   @Post(':id/email-change')
   @HttpCode(202)
-  async startEmailChange(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async startEmailChange(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
     return this.usersService.startEmailChange(id, body);
   }
 
@@ -97,7 +111,8 @@ export class UsersController {
   @Roles(...ADMIN_ONLY)
   @Post(':id/email-change/revoke')
   @HttpCode(200)
-  async cancelEmailChange(@Param('id') id: string) {
+  async cancelEmailChange(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
     return this.usersService.cancelEmailChange(id);
   }
 
@@ -105,7 +120,8 @@ export class UsersController {
   @Roles(...ADMIN_ONLY)
   @Post(':id/sessions/revoke')
   @HttpCode(200)
-  async revokeSessions(@Param('id') id: string) {
+  async revokeSessions(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
     return this.usersService.revokeSessions(id);
   }
 

@@ -56,6 +56,9 @@ const GLOBAL_SEND_LOCK = 'realfy:access-link-send:global';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Pedidos de cambio del propio correo por usuario y por día. */
+const MAX_OWN_EMAIL_CHANGES_PER_DAY = 3;
+
 const tooMany = (error: string, message: string) =>
   new HttpException({ error, message }, HttpStatus.TOO_MANY_REQUESTS);
 
@@ -368,8 +371,16 @@ export class AccessLinksService {
    * por usuario: pedir otra revoca la anterior (y cancela lo que quedó en cola de ella). Dos pedidos a la vez para el
    * mismo usuario se turnan con un cerrojo por usuario. Reserva el envío contra los topes (el del enlace y el del aviso).
    */
-  async issueEmailChange(input: { tenantId: string; actorId: string; userId: string; newEmail: string }): Promise<IssuedAccessLink> {
+  async issueEmailChange(input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    newEmail: string;
+    selfService?: boolean;
+  }): Promise<IssuedAccessLink> {
     const newEmail = normalizeLoginEmail(input.newEmail);
+    // Quien pide el cambio de su propio correo tiene un tope propio: no puede gastar el de toda la inmobiliaria.
+    if (input.selfService) await this.assertUnderOwnEmailChangeCap(input.userId);
     // Dos correos salen por pedido (el enlace y el aviso): los dos cuentan contra los topes diarios.
     await this.assertCanSend(input.tenantId);
     await this.assertCanSend(input.tenantId);
@@ -405,6 +416,15 @@ export class AccessLinksService {
     });
     for (const id of replaced) await this.cancelPendingMessages(id, 'INVITATION_REVOKED');
     return { link: row as AccessLinkRow, token, url: this.buildUrl(token) };
+  }
+
+  private async assertUnderOwnEmailChangeCap(userId: string): Promise<void> {
+    const recent = await this.prisma.baseClient.accessLink.count({
+      where: { purpose: 'StaffEmailChange', userId, createdById: userId, createdAt: { gte: new Date(Date.now() - DAY_MS) } },
+    });
+    if (recent >= MAX_OWN_EMAIL_CHANGES_PER_DAY) {
+      throw tooMany('EMAIL_CHANGE_USER_LIMIT', 'You asked to change your email too many times today: try again tomorrow');
+    }
   }
 
   /** Revoca los cambios de correo abiertos de un usuario (se dio de baja, o lo pidió el Admin). Devuelve cuántos. */
@@ -465,7 +485,10 @@ export class AccessLinksService {
    * libre en TODAS las inmobiliarias (`EMAIL_IN_USE`, que solo ve quien tiene el enlace), cambia el correo, cierra
    * todas las sesiones del usuario y deja la fila de auditoría con el correo antes y después. No abre sesión.
    */
-  async completeEmailChange(token: unknown): Promise<{ userId: string; tenantId: string }> {
+  async completeEmailChange(
+    token: unknown,
+    origin: { ipAddress?: string | null; userAgent?: string | null } = {},
+  ): Promise<{ userId: string; tenantId: string }> {
     const link = await this.findByToken(token);
     if (link.purpose !== 'StaffEmailChange' || !link.userId || !link.newEmail) throw invalid();
     this.assertUsable(link);
@@ -501,11 +524,15 @@ export class AccessLinksService {
           data: { revokedAt: now },
         });
         await tx.refreshToken.updateMany({ where: { userId }, data: { isRevoked: true } });
+        // Los enlaces de recupero pedidos antes (a la casilla vieja, o sin gastar) dejan de servir con el correo.
+        await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
         await this.audit.record(tx, {
           action: 'UPDATE',
           entity: 'User',
           entityId: userId,
           userId: null,
+          ipAddress: origin.ipAddress ?? null,
+          userAgent: origin.userAgent ?? null,
           tenantId: link.tenantId,
           before: { email: user.email },
           after: { email: newEmail },

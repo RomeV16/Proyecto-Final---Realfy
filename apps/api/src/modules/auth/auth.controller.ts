@@ -43,6 +43,7 @@ class LoginDto {
 }
 
 import { COOKIE_DOMAIN, COOKIE_OPTS_ACCESS, COOKIE_OPTS_REFRESH } from './auth-cookies';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 
 @Controller('auth')
 export class AuthController {
@@ -125,6 +126,7 @@ export class AuthController {
   @Post('sessions/revoke-others')
   @HttpCode(HttpStatus.OK)
   async revokeOtherSessions(@Req() req: Request) {
+    assertSameSiteJson(req);
     const user = req.user as { userId: string };
     const keep =
       (req.cookies as Record<string, string> | undefined)?.refresh_token ||

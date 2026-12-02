@@ -42,7 +42,11 @@ export class AccessController {
     assertSameSiteJson(req);
     // Confirmar un correo nuevo no abre sesión: las del usuario se cerraron y entra con el correo nuevo.
     if (await this.access.isEmailChange(body?.token)) {
-      await this.access.completeEmailChange(body?.token);
+      const userAgent = req.headers['user-agent'];
+      await this.access.completeEmailChange(body?.token, {
+        ipAddress: req.ip ?? null,
+        userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 500) : null,
+      });
       return { purpose: 'StaffEmailChange', emailChanged: true };
     }
     const user = await this.access.completeStaff(body);

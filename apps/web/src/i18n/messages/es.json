@@ -909,6 +909,8 @@
    "USE_OWN_EMAIL_CHANGE": "Para cambiar tu propio correo usá tu perfil: ahí se pide la contraseña actual.",
    "EMAIL_UNCHANGED": "El correo nuevo es igual al actual.",
    "EMAIL_CHANGE_UNAVAILABLE": "Por ahora no se puede cambiar el correo: el envío de correos no está disponible. Probá más tarde.",
+   "ADMIN_PASSWORD_REQUIRED": "Para cambiarle el correo a otro Admin tenés que escribir tu contraseña actual, y tiene que ser correcta.",
+   "EMAIL_CHANGE_USER_LIMIT": "Ya pediste cambiar tu correo 3 veces en las últimas 24 horas. Probá de nuevo mañana.",
    "CURRENT_SESSION_REQUIRED": "No se pudo identificar tu sesión actual: volvé a iniciar sesión e intentá de nuevo."
   },
   "segment": {
@@ -1295,6 +1297,8 @@
    "emailTitle": "Correo de ingreso",
    "newEmail": "Correo nuevo",
    "newEmailHint": "Le mandamos un enlace de confirmación a esa dirección; hasta que lo abra, sigue entrando con el correo actual.",
+   "adminPassword": "Tu contraseña actual",
+   "adminPasswordHint": "Esta persona es Admin: para cambiarle el correo hay que confirmar tu contraseña.",
    "sendConfirmation": "Enviar enlace de confirmación",
    "emailSent": "Enviamos el enlace de confirmación a {email}",
    "pending": "Cambio de correo pendiente a {email}",
@@ -6595,6 +6599,9 @@
    "currentPassword": "Tu contraseña actual",
    "submit": "Cambiar correo",
    "sending": "Enviando…",
+   "cancel": "Cancelar un cambio pendiente",
+   "cancelled": "Listo: el cambio de correo pendiente quedó cancelado.",
+   "nothingPending": "No había ningún cambio de correo pendiente.",
    "sent": "Te mandamos un enlace a {email}; hasta confirmarlo seguís entrando con el actual.",
    "error": "No se pudo pedir el cambio de correo"
   }

@@ -1855,6 +1855,7 @@
   "src/modules/users/users.controller.ts#UsersController.cancelEmailChange": [
     "Admin"
   ],
+  "src/modules/users/users.controller.ts#UsersController.cancelOwnEmailChange": null,
   "src/modules/users/users.controller.ts#UsersController.revokeSessions": [
     "Admin"
   ],

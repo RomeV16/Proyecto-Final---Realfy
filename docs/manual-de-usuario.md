@@ -2823,13 +2823,16 @@ nuevo y la contraseña actual. Te mandamos un enlace a la dirección nueva y un 
 entrando con el correo de siempre. Al abrirlo se confirma el correo nuevo, se cierran
 todas tus sesiones y tenés que ingresar de nuevo con el correo nuevo. Si el correo
 nuevo ya tiene una cuenta, la pantalla lo dice y el enlace queda gastado. Si el
-servicio de correo no está disponible, el cambio no se puede pedir.
+servicio de correo no está disponible, el cambio no se puede pedir. Se pueden pedir hasta
+3 cambios por día. Si no lo pediste vos, cambiá tu contraseña (eso cancela el pedido) o
+usá *Cancelar un cambio pendiente* en la misma pantalla.
 
 **Editar a otra persona del equipo (Admin).** En *Usuarios*, *Editar* abre un cuadro con
 tres cosas. *Nombre*: se corrige y queda en la auditoría con el valor anterior.
 *Correo de ingreso*: se escribe el correo nuevo y *Enviar enlace de confirmación*; la
 persona confirma desde esa casilla y hasta entonces sigue entrando con el correo
-viejo (la fila muestra *Pendiente* y se puede *Cancelar cambio*). Si el correo no
+viejo (la fila muestra *Pendiente* y se puede *Cancelar cambio*). Si la persona es
+Admin, el cuadro pide tu contraseña actual. Si el correo no
 puede salir, el cuadro muestra el enlace una sola vez para compartirlo. *Sesiones*:
 *Cerrar sesiones de este usuario* obliga a la persona a volver a ingresar.
 

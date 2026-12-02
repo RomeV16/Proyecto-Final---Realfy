@@ -146,4 +146,16 @@ describe('MemberEditDialog', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Cerrar' }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('si la persona es Admin pide la contraseña propia y la manda', async () => {
+    apiClient.mockResolvedValue({ newEmail: 'nuevo@example.test', expiresAt: 'x', emailQueued: true });
+    const { user, dialog } = open({ ...(MEMBER as object), roles: ['Admin'] });
+    await user.type(within(dialog()).getByLabelText(/^Correo nuevo/), 'nuevo@example.test');
+    await user.click(within(dialog()).getByRole('button', { name: 'Enviar enlace de confirmación' }));
+    expect(apiClient).not.toHaveBeenCalled();
+    await user.type(within(dialog()).getByLabelText(/^Tu contraseña actual/), 'Actual12345');
+    await user.click(within(dialog()).getByRole('button', { name: 'Enviar enlace de confirmación' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    expect(JSON.parse(apiClient.mock.calls[0][1].body)).toEqual({ newEmail: 'nuevo@example.test', currentPassword: 'Actual12345' });
+  });
 });

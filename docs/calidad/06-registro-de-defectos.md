@@ -7456,3 +7456,39 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** `PersonQuickCreateDialog` (alta con los roles obligatorios, aviso de duplicados y *Usar esta persona* que agrega el rol faltante) abierto desde `PersonPicker` con `onCreateNew`; el formulario completo y el diálogo comparten `PersonFields` y `usePersonDuplicates`.
 - **Prueba de regresión:** CP-4360 a CP-4374.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic), con `next build` sin errores de prerender.
+
+## DEF-784 — Un cambio de correo pendiente sobrevivía al cambio de contraseña, al restablecimiento y al cierre de sesiones
+
+- **Requisito afectado:** control de la cuenta por su dueño.
+- **Origen:** revisión de seguridad del paso U4.
+- **Casos que lo detectan:** CP-4432, CP-4433.
+- **Severidad:** alta.
+- **Resultado obtenido:** quien tenía la contraseña de una cuenta pedía un cambio de correo a una dirección suya; el dueño cambiaba o restablecía la contraseña y el pedido seguía vivo 24 horas, así que el atacante lo confirmaba, cerraba las sesiones del dueño y se quedaba con la cuenta. El dueño tampoco podía cancelarlo.
+- **Causa raíz:** el cambio y el restablecimiento de contraseña y el cierre de sesiones solo tocaban los tokens de renovación, no los enlaces `StaffEmailChange`.
+- **Corrección:** las cuatro operaciones revocan los cambios abiertos en la misma transacción y cancelan el correo en cola; nueva ruta `POST /users/me/email-change/revoke` y botón en *Perfil*.
+- **Prueba de regresión:** CP-4432, CP-4433.
+- **Evidencia rojo/verde:** antes del cambio, el paso de confirmar después de cada operación respondía 200. Ejecutado en local (2 dic).
+
+## DEF-785 — Confirmar el correo nuevo dejaba servir los enlaces de restablecimiento pendientes
+
+- **Requisito afectado:** control de la cuenta por su dueño.
+- **Origen:** revisión de seguridad del paso U4.
+- **Casos que lo detectan:** CP-4435.
+- **Severidad:** media.
+- **Resultado obtenido:** un enlace de restablecimiento pedido desde la casilla vieja (o entregado por el Admin y sin usar) seguía sirviendo hasta una hora después de confirmar el correo nuevo.
+- **Causa raíz:** la confirmación revocaba los tokens de renovación y los demás cambios de correo, pero no los tokens de restablecimiento.
+- **Corrección:** la confirmación marca como usados los restablecimientos pendientes del usuario en la misma transacción.
+- **Prueba de regresión:** CP-4435.
+- **Evidencia rojo/verde:** antes del cambio, el restablecimiento posterior respondía 204. Ejecutado en local (2 dic).
+
+## DEF-786 — Un Admin podía cambiarle el correo a otro Admin sin reautenticarse, y los pedidos con cookie no rechazaban un formulario de otro sitio
+
+- **Requisito afectado:** control de la cuenta de los Admin; defensa contra pedidos forzados desde otro sitio.
+- **Origen:** revisión de seguridad del paso U4.
+- **Casos que lo detectan:** CP-4437, CP-4439, CP-4443.
+- **Severidad:** media.
+- **Resultado obtenido:** con una sesión de Admin robada se podía mudar la cuenta de otro Admin; un formulario del mismo sitio (otro subdominio) podía disparar los pedidos nuevos; cualquier usuario podía gastar el tope diario de envíos de su inmobiliaria con pedidos de cambio del propio correo.
+- **Causa raíz:** el pedido del Admin no pedía contraseña, los pedidos nuevos no usaban `assertSameSiteJson` y el autoservicio no tenía tope propio.
+- **Corrección:** cambiarle el correo a quien tiene rol Admin pide la contraseña actual de quien lo hace (403 `ADMIN_PASSWORD_REQUIRED`); `assertSameSiteJson` en los pedidos nuevos; tope de 3 pedidos por usuario cada 24 horas (429 `EMAIL_CHANGE_USER_LIMIT`). La auditoría guarda si el enlace se entregó al Admin y la IP y el agente de quien confirma.
+- **Prueba de regresión:** CP-4437, CP-4439, CP-4443.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).

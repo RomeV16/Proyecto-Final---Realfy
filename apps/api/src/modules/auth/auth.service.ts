@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
+import { cancelEmailChangeMessages, revokeOpenEmailChangesTx } from '../../common/access/email-change-revocation';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ChangePasswordSchema, UserRole, primaryUserRole, sortUserRoles } from '@realfy/shared';
@@ -380,10 +381,15 @@ export class AuthService {
         message: 'The current session could not be identified: sign in again',
       });
     }
-    const { count } = await this.prisma.baseClient.refreshToken.updateMany({
-      where: { userId, isRevoked: false, id: { not: current.id } },
-      data: { isRevoked: true },
+    // Quien cierra las demás sesiones sospecha de ellas: un cambio de correo que alguien dejó abierto desde una también cae.
+    const { count, links } = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      const updated = await tx.refreshToken.updateMany({
+        where: { userId, isRevoked: false, id: { not: current.id } },
+        data: { isRevoked: true },
+      });
+      return { count: updated.count as number, links: await revokeOpenEmailChangesTx(tx, userId, userId) };
     });
+    await cancelEmailChangeMessages(this.prisma.baseClient, links);
     await this.audit.record(this.prisma.baseClient, {
       action: 'UPDATE',
       entity: 'User',
@@ -424,19 +430,19 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(newPassword, this.bcryptRounds);
-    await this.prisma.baseClient.$transaction([
-      this.prisma.baseClient.user.update({
-        where: { id: userId },
-        data: { passwordHash },
-      }),
-      this.prisma.baseClient.refreshToken.updateMany({
+    // Un cambio de correo abierto se cae con la contraseña: quien lo pidió con una sesión ajena no puede confirmarlo después.
+    const links = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.refreshToken.updateMany({
         where: {
           userId,
           ...(keepRefreshToken ? { token: { not: keepRefreshToken } } : {}),
         },
         data: { isRevoked: true },
-      }),
-    ]);
+      });
+      return revokeOpenEmailChangesTx(tx, userId, userId);
+    });
+    await cancelEmailChangeMessages(this.prisma.baseClient, links);
 
     this.logger.log(`Password changed: userId=${userId}`);
   }

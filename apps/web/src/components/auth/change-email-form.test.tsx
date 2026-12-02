@@ -60,4 +60,19 @@ describe('ChangeEmailForm', () => {
     await user.type(screen.getByLabelText(/^Correo nuevo/), 'x');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
+
+  it('cancela un cambio pendiente y avisa si no había', async () => {
+    apiClient.mockResolvedValueOnce({ revoked: 1 });
+    const user = userEvent.setup();
+    renderEs(<ChangeEmailForm />);
+    await user.click(screen.getByRole('button', { name: 'Cancelar un cambio pendiente' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('el cambio de correo pendiente quedó cancelado');
+    expect(apiClient.mock.calls[0][0]).toBe('/users/me/email-change/revoke');
+    apiClient.mockResolvedValueOnce({ revoked: 0 });
+    await user.click(screen.getByRole('button', { name: 'Cancelar un cambio pendiente' }));
+    expect(await screen.findByText('No había ningún cambio de correo pendiente.')).toBeInTheDocument();
+    apiClient.mockRejectedValueOnce(new ApiRequestError(500, 'X', 'x'));
+    await user.click(screen.getByRole('button', { name: 'Cancelar un cambio pendiente' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
 });

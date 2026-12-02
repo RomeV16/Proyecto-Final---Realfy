@@ -909,6 +909,8 @@
    "USE_OWN_EMAIL_CHANGE": "To change your own email use your profile: it asks for your current password.",
    "EMAIL_UNCHANGED": "The new email is the same as the current one.",
    "EMAIL_CHANGE_UNAVAILABLE": "The email cannot be changed right now: email sending is unavailable. Try again later.",
+   "ADMIN_PASSWORD_REQUIRED": "To change another Admin's email you must enter your own current password, and it must be correct.",
+   "EMAIL_CHANGE_USER_LIMIT": "You already asked to change your email 3 times in the last 24 hours. Try again tomorrow.",
    "CURRENT_SESSION_REQUIRED": "Your current session could not be identified: sign in again and retry."
   },
   "segment": {
@@ -1295,6 +1297,8 @@
    "emailTitle": "Sign-in email",
    "newEmail": "New email",
    "newEmailHint": "We send a confirmation link to that address; until they open it, they keep signing in with the current email.",
+   "adminPassword": "Your current password",
+   "adminPasswordHint": "This person is an Admin: changing their email requires confirming your password.",
    "sendConfirmation": "Send confirmation link",
    "emailSent": "We sent the confirmation link to {email}",
    "pending": "Email change pending to {email}",
@@ -6595,6 +6599,9 @@
    "currentPassword": "Your current password",
    "submit": "Change email",
    "sending": "Sending…",
+   "cancel": "Cancel a pending change",
+   "cancelled": "Done: the pending email change was cancelled.",
+   "nothingPending": "There was no pending email change.",
    "sent": "We sent a link to {email}; until you confirm it you keep signing in with the current one.",
    "error": "The email change could not be requested"
   }

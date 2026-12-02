@@ -71,10 +71,13 @@ const personName = required.max(100);
 export const UpdateUserProfileSchema = z.object({ firstName: personName, lastName: personName }).strict();
 
 /** `POST /users/:id/email-change` (Admin): el correo nuevo, que se confirma desde un enlace que va a esa dirección. */
-export const StartEmailChangeSchema = z.object({ newEmail: email.max(254) }).strict();
+export const StartEmailChangeSchema = z
+  .object({ newEmail: email.max(254), currentPassword: z.string().min(1).optional() })
+  .strict();
 
 /** `POST /users/me/email-change`: lo mismo, con la contraseña actual como verificación. */
-export const StartOwnEmailChangeSchema = StartEmailChangeSchema.extend({
+export const StartOwnEmailChangeSchema = z.object({
+  newEmail: email.max(254),
   currentPassword: z.string().min(1, { message: 'validation.required' }),
 }).strict();
 

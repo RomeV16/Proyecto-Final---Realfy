@@ -16,6 +16,7 @@ function build(opts: { mailConfigured?: boolean; userId?: string | undefined } =
     user: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     passwordResetToken: resetModel,
     $transaction: jest.fn().mockResolvedValue([]),
+    messageOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };
   const prisma: any = { client, baseClient: base };
   const tenantContext: any = {
@@ -130,9 +131,12 @@ describe('PasswordResetService', () => {
         passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         user: { update: jest.fn() },
         refreshToken: { updateMany: jest.fn() },
+        accessLink: { findMany: jest.fn().mockResolvedValue([{ id: 'al1' }]), updateMany: jest.fn() },
       };
       base.$transaction.mockImplementation((fn: any) => fn(tx));
       await service.confirm(body);
+      expect(tx.accessLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revokedAt: expect.any(Date) }) }));
+      expect(base.messageOutbox.updateMany).toHaveBeenCalled();
       expect(tx.user.update.mock.calls[0][0].data.passwordHash).not.toBe(body.newPassword);
       expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'u' }, data: { isRevoked: true } });
     });

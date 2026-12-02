@@ -12,6 +12,7 @@ import {
   PasswordResetRequestSchema,
   type ShareableLink,
 } from '@realfy/shared';
+import { cancelEmailChangeMessages, revokeOpenEmailChangesTx } from '../../common/access/email-change-revocation';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
@@ -185,7 +186,7 @@ export class PasswordResetService {
 
     const passwordHash = await bcrypt.hash(newPassword, this.bcryptRounds);
 
-    await this.prisma.baseClient.$transaction(async (tx: any) => {
+    const links = await this.prisma.baseClient.$transaction(async (tx: any) => {
       // El updateMany condicionado a usedAt: null es el que garantiza el
       // uso único aunque lleguen dos pedidos a la vez.
       const now = new Date();
@@ -209,7 +210,10 @@ export class PasswordResetService {
         where: { userId: row.userId },
         data: { isRevoked: true },
       });
+      // Un cambio de correo abierto se cae con el restablecimiento: el dueño recupera la cuenta sin que nadie la pueda mudar.
+      return revokeOpenEmailChangesTx(tx, row.userId, null);
     });
+    await cancelEmailChangeMessages(this.prisma.baseClient, links);
 
     this.logger.log(`Password reset completed: userId=${row.userId}`);
   }
