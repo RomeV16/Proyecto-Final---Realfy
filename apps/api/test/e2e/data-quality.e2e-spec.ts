@@ -9,6 +9,8 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
+import { PiiService } from '../../src/common/pii/pii.service';
+import { seedBankAccount, seedPerson } from '../../src/common/pii/pii.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
@@ -61,7 +63,7 @@ describe('Panel de calidad de datos (e2e)', () => {
   }
 
   const person = (tenantId: string, firstName: string, lastName: string, extra: Record<string, unknown> = {}) =>
-    db().person.create({ data: { tenantId, firstName, lastName, ...extra } });
+    seedPerson(db(), app.get(PiiService), { tenantId, firstName, lastName, ...extra });
 
   async function activeContract(token: string, tenantId: string, title: string) {
     const prop = await http()
@@ -208,9 +210,7 @@ describe('Panel de calidad de datos (e2e)', () => {
     const dup = await person(tenantId, 'ANA', 'Perez', { cuit: '20-12345678-6', email: 'ana@ejemplo.test', payoutMethod: 'Transferencia' });
     await db().personRoleAssignment.create({ data: { tenantId, personId: keep.id, role: PersonRole.Propietario } });
     const dupRole = await db().personRoleAssignment.create({ data: { tenantId, personId: dup.id, role: PersonRole.Propietario } });
-    await db().personBankAccount.create({
-      data: { tenantId, personId: dup.id, currency: 'ARS', cbu: '0170000040000000123456', isDefault: true },
-    });
+    await seedBankAccount(db(), app.get(PiiService), { tenantId, personId: dup.id, currency: 'ARS', cbu: '0170000040000000123456', isDefault: true });
     const contract = await activeContract(token, tenantId, 'Unidad Unida');
     await db().contractLessor.updateMany({ where: { contractId: contract.contractId }, data: { personId: dup.id } });
     await db().propertyOwnership.create({ data: { tenantId, propertyId: contract.propertyId, personId: dup.id } });
@@ -270,8 +270,8 @@ describe('Panel de calidad de datos (e2e)', () => {
     const keep = await person(tenantId, 'Ana', 'Cuenta');
     const dup = await person(tenantId, 'ANA', 'Cuenta');
     const cbu = '0170000040000000654321';
-    const keepAccount = await db().personBankAccount.create({ data: { tenantId, personId: keep.id, currency: 'ARS', cbu, isDefault: true } });
-    const dupAccount = await db().personBankAccount.create({ data: { tenantId, personId: dup.id, currency: 'ARS', cbu, alias: 'ana.repetida' } });
+    const keepAccount = await seedBankAccount(db(), app.get(PiiService), { tenantId, personId: keep.id, currency: 'ARS', cbu, isDefault: true });
+    const dupAccount = await seedBankAccount(db(), app.get(PiiService), { tenantId, personId: dup.id, currency: 'ARS', cbu, alias: 'ana.repetida' });
 
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
 

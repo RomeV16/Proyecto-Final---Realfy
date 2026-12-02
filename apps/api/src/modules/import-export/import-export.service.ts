@@ -1,4 +1,6 @@
 import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -35,6 +37,7 @@ export class ImportExportService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly csvParser: CsvParserService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   // ─── Upload ─────────────────────────────────────────
@@ -194,11 +197,15 @@ export class ImportExportService {
           const rest = pickPersonFields(body);
           await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
           await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, rest.dni);
+          const personId = randomUUID();
+          const identity = await this.pii.withIdentity(this.prisma.baseClient, tenantId, personId, null, rest);
           await this.prisma.client.person.create({
             data: {
-              ...rest,
+              ...identity,
+              id: personId,
               tenantId,
-              bankAccounts: defaultAccountForCreate(
+              bankAccounts: await defaultAccountForCreate(
+                this.pii,
                 tenantId,
                 bank,
                 personName(rest as { firstName: string; lastName: string }),

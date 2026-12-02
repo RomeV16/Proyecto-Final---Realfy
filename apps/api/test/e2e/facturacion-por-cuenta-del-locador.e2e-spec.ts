@@ -82,7 +82,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
   async function contractWithLessors(token: string) {
     const person = async (firstName: string, lastName: string, cuit: string) => {
       const id = (await post(token, '/persons', { firstName, lastName }).expect(201)).body.id as string;
-      await prisma.baseClient.person.update({ where: { id }, data: { cuit, fiscalCondition: FiscalCondition.Monotributista } });
+      await rawPrisma().person.update({ where: { id }, data: { cuit, fiscalCondition: FiscalCondition.Monotributista } });
       return id;
     };
     const a = await person('Ana', 'Locadora', CUIT_ANA);

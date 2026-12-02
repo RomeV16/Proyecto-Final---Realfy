@@ -10,6 +10,8 @@ import {
 import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -120,6 +122,7 @@ export class PersonsService {
     private readonly audit: AuditService,
     private readonly files: FileService,
     @Optional() private readonly readPolicy?: ReadPolicyService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   /** Si el rol del usuario puede leer los documentos (DNI y CUIT) según la política de lectura de la inmobiliaria. */
@@ -287,11 +290,16 @@ export class PersonsService {
     try {
       // La persona y sus roles en la misma transacción: si el alta falla, no queda ningún rol suelto.
       person = await this.prisma.client.$transaction(async (tx: any) => {
+        // El id se define antes: va en los datos asociados del cifrado (CUIT, DNI y cuenta).
+        const id = randomUUID();
+        const identity = await this.pii.withIdentity(tx, tenantId, id, null, rest);
         const created = await tx.person.create({
           data: {
-            ...rest,
+            ...identity,
+            id,
             tenantId,
-            bankAccounts: defaultAccountForCreate(
+            bankAccounts: await defaultAccountForCreate(
+              this.pii,
               tenantId,
               bank,
               personName(rest as { firstName: string; lastName: string }),
@@ -394,13 +402,18 @@ export class PersonsService {
 
     let updated;
     try {
-      updated = await this.prisma.client.person.update({
-        where: { id },
-        data: rest,
-        include: {
-          roles: true,
-          documents: true,
-        },
+      updated = await this.prisma.client.$transaction(async (tx: any) => {
+        // Lo que la edición no trae (el CUIT o el tipo al cambiar solo el DNI) se toma de la ficha actual.
+        const current = await this.pii.lockedIdentity(tx, id, existing, rest);
+        const data = await this.pii.withIdentity(tx, existing.tenantId, id, current, rest);
+        return tx.person.update({
+          where: { id },
+          data,
+          include: {
+            roles: true,
+            documents: true,
+          },
+        });
       });
     } catch (err) {
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');

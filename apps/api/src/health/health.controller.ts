@@ -1,9 +1,10 @@
-import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Optional, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Public } from '../common/auth/public.decorator';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { KeyringService } from '../common/file-crypto/keyring.service';
 import { PdfInspector } from '../common/files/pdf-inspector';
+import { PiiBackfillService } from '../common/pii/pii-backfill.service';
 
 /**
  * Public health check endpoint — no auth required.
@@ -20,6 +21,11 @@ import { PdfInspector } from '../common/files/pdf-inspector';
  * `pdf` dice si arranca el hilo que revisa los PDF (ADR-0024): si falta el
  * trabajador del build o `unpdf`, todo PDF se rechazaría como no verificable.
  * Mismo criterio: 503 mientras no esté disponible.
+ *
+ * `pii` dice si quedan filas de personas o cuentas con datos personales sin cifrar (ADR-0027): `pending` o `ok` (el relleno
+ * de la API las va bajando a 0). Es informativo: no cambia el estado ni el código de respuesta. `null` si no se pudo contar.
+ * El número no se publica (esta ruta no pide sesión y el total sería un dato de la plataforma): lo da `cifrar-datos-personales
+ * --verificar`.
  */
 @Controller('health')
 export class HealthController {
@@ -27,6 +33,7 @@ export class HealthController {
     private readonly prisma: PrismaService,
     private readonly keyring: KeyringService,
     private readonly pdfInspector: PdfInspector,
+    @Optional() private readonly backfill?: PiiBackfillService,
   ) {}
 
   @Public()
@@ -41,6 +48,7 @@ export class HealthController {
     }
     // Sin verificar todavía, cada consulta reintenta; una vez lista, la base caída no la cambia.
     const [keyState, pdfState] = await Promise.all([this.keyring.verify(), this.pdfInspector.check()]);
+    const pending = db === 'connected' ? ((await this.backfill?.pendingForHealth()) ?? null) : null;
     const filesReady = keyState === 'ready';
     const pdfReady = pdfState === 'ready';
     if (!filesReady || !pdfReady) res.status(HttpStatus.SERVICE_UNAVAILABLE);
@@ -49,6 +57,7 @@ export class HealthController {
       db,
       files: filesReady ? 'ready' : 'unavailable',
       pdf: pdfReady ? 'ready' : 'unavailable',
+      pii: pending ? (pending.persons + pending.bankAccounts > 0 ? 'pending' : 'ok') : null,
       timestamp: new Date().toISOString(),
     };
   }

@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication, InternalServerErrorException } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
@@ -364,7 +365,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
 
   it('CP-2511 — facturación por cuenta del locador detenida en ARCA: la anulación responde 409 y el trabajo termina emitido', async () => {
     const { payment, voidIt, token, lessor } = await setupPayment('locador');
-    await prisma.baseClient.person.update({ where: { id: lessor }, data: { cuit: '20-12345678-6', fiscalCondition: FiscalCondition.Monotributista } });
+    await rawPrisma().person.update({ where: { id: lessor }, data: { cuit: '20-12345678-6', fiscalCondition: FiscalCondition.Monotributista } });
     const issuer = (await post(token, `/persons/${lessor}/invoicing-issuer`).expect(201)).body;
     await post(token, `/invoices/issuers/${issuer.id}/pdv`, { number: 1 }).expect(201);
     await prisma.baseClient.arcaIssuer.update({ where: { id: issuer.id }, data: { delegationStatus: 'Active' } });

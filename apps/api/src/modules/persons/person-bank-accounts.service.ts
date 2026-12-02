@@ -1,5 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
@@ -32,6 +34,7 @@ export class PersonBankAccountsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly pii: PiiService = new PiiService(),
     @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
@@ -92,15 +95,20 @@ export class PersonBankAccountsService {
     // La primera cuenta de una moneda es la predeterminada; si no, solo si se pide.
     const isDefault = sameCurrency === 0 ? true : validated.isDefault === true;
 
+    // El id se define antes: va en los datos asociados del cifrado.
+    const id = randomUUID();
     const create = this.prisma.client.personBankAccount.create({
       data: {
+        id,
         tenantId,
         personId,
         currency: validated.currency,
         bankName: validated.bankName ?? null,
-        cbu: validated.cbu ?? null,
-        alias: validated.alias ?? null,
-        holder: validated.holder ?? personName(person),
+        ...(await this.pii.bankAccountData(tenantId, id, {
+          cbu: validated.cbu ?? null,
+          alias: validated.alias ?? null,
+          holder: validated.holder ?? personName(person),
+        })),
         isDefault,
       },
     });
@@ -130,10 +138,14 @@ export class PersonBankAccountsService {
       throw this.defaultRequired(account.currency);
     }
 
-    const { isDefault, ...fields } = validated;
+    const { isDefault, cbu, alias, holder, ...fields } = validated;
     const update = this.prisma.client.personBankAccount.update({
       where: { id: accountId },
-      data: { ...fields, ...(isDefault === true ? { isDefault: true } : {}) },
+      data: {
+        ...fields,
+        ...(await this.pii.bankAccountData(account.tenantId, accountId, { cbu, alias, holder })),
+        ...(isDefault === true ? { isDefault: true } : {}),
+      },
     });
 
     if (isDefault === true && !account.isDefault) {

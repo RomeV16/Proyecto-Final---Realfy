@@ -29,7 +29,7 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
       const body = await health.check(res);
       expect(res.status).toHaveBeenCalledWith(503);
       expect(body).toMatchObject({ status: 'degraded', db: 'connected', files: 'unavailable' });
-      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'pdf', 'status', 'timestamp']);
+      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'pdf', 'pii', 'status', 'timestamp']);
       expect(JSON.stringify(body)).not.toContain(state);
     },
   );
@@ -61,5 +61,27 @@ describe('HealthController — CP-3412: la revisión de PDF está disponible (N4
     const { health, res } = controller(true, 'ready', 'unavailable');
     expect(await health.check(res)).toMatchObject({ status: 'degraded', files: 'ready', pdf: 'unavailable' });
     expect(res.status).toHaveBeenCalledWith(503);
+  });
+});
+
+describe('HealthController — CP-4148: pendientes de cifrar, sin números', () => {
+  const withBackfill = (pending: { persons: number; bankAccounts: number } | null) => {
+    const { health, res } = controller(true, 'ready');
+    const backfill = { pendingForHealth: jest.fn().mockResolvedValue(pending) };
+    const prisma = (health as any).prisma;
+    return { health: new HealthController(prisma, (health as any).keyring, (health as any).pdfInspector, backfill as any), res };
+  };
+
+  it.each([
+    [{ persons: 0, bankAccounts: 0 }, 'ok'],
+    [{ persons: 3, bankAccounts: 0 }, 'pending'],
+    [{ persons: 0, bankAccounts: 7 }, 'pending'],
+    [null, null],
+  ])('con %j informa pii=%s y nunca el total', async (pending, expected) => {
+    const { health, res } = withBackfill(pending);
+    const body = await health.check(res);
+    expect(body.pii).toBe(expected);
+    expect(body).not.toHaveProperty('piiPending');
+    expect(JSON.stringify(body)).not.toMatch(/"(persons|bankAccounts)"/);
   });
 });

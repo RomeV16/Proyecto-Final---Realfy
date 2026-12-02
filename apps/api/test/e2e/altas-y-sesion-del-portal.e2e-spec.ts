@@ -158,7 +158,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1654: el alta compara contra lo ya guardado en cualquier forma, y entre persona y proveedor', async () => {
       const a = await admin();
       // Dato anterior a la normalización: guardado sin guiones y con un guion mal puesto.
-      await prisma.baseClient.person.create({ data: { tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' } });
+      await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' } });
 
       const persona = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Nueva', lastName: 'Carga', cuit: CUIT }).expect(409);
       expect(persona.body.error).toBe('PERSON_CUIT_EXISTS');
@@ -529,7 +529,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       await prisma.baseClient.liquidacion.update({ where: { id: liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date(), notes: 'TESTIGO-LIQ', pdfUrl: 'TESTIGO-PDF' } });
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { notes: 'TESTIGO-CONTRATO' } });
       await prisma.baseClient.property.update({ where: { id: s.property.id }, data: { description: 'TESTIGO-PROPIEDAD' } });
-      await prisma.baseClient.person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
+      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
 
       const auth = as(s.tokens.accessToken);
       const respuestas = [
@@ -724,8 +724,8 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1674: las dos fichas históricas se pueden editar en otros campos aunque el formulario mande el CUIT', async () => {
       const a = await admin();
       const t = a.user.tenantId as string;
-      const una = await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
-      const otra = await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT } });
+      const una = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      const otra = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT } });
 
       for (const [p, mandado] of [[una, CUIT], [otra, CUIT_SIN_GUIONES]] as const) {
         const res = await http().patch(`/api/persons/${p.id}`).set(as(a.accessToken)).send({ firstName: 'Editada', cuit: mandado }).expect(200);
@@ -742,7 +742,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       const t = a.user.tenantId as string;
       const prov = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Gas'], coverageZones: ['CABA'], cuit: CUIT }).expect(201);
-      await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
       const res = await http().patch(`/api/providers/${prov.body.id}`).set(as(a.accessToken)).send({ lastName: 'Nuevo', cuit: CUIT_SIN_GUIONES }).expect(200);
       expect(res.body.lastName).toBe('Nuevo');
     });
@@ -751,7 +751,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
   describe('Importaciones: CUIT repetido por fila', () => {
     it('CP-1675: el CSV antiguo informa el repetido con un mensaje propio', async () => {
       const a = await admin();
-      await prisma.baseClient.person.create({ data: { tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES } });
+      await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES } });
       const csv = 'nombre,apellido,cuit\nCris,Repetida,20-12345678-6\n';
       const upload = await http().post('/api/import/upload').set(as(a.accessToken)).attach('file', Buffer.from(csv), 'personas.csv').expect(201);
       const res = await http()

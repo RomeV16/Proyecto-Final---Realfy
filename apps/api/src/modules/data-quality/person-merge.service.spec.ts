@@ -1,3 +1,4 @@
+import { testPii } from '../../common/pii/pii.testing';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 import { MERGE_RULES } from './person-merge.config';
@@ -82,6 +83,7 @@ const person = (id: string, extra: Row = {}): Row => ({
   lastName: 'Sintética',
   isActive: true,
   deletedAt: null,
+  tenantId: 't1',
   cuit: null,
   email: null,
   phone: null,
@@ -92,7 +94,10 @@ const person = (id: string, extra: Row = {}): Row => ({
 function setup(seed: Record<string, Row[]>, files: Record<string, unknown> = {}) {
   const db = fakeDb({ person: [person(KEEP), person(A), person(B)], ...seed });
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any, files as any);
+  // La versión de índice de la inmobiliaria la lee `PiiService`; el control de CUIT repetido sigue sin encontrar dueño.
+  const raw = db.$queryRaw;
+  db.$queryRaw = async (q: any, ...rest: any[]) => ((Array.isArray(q) ? q.join('') : '').includes('piiIndexKeyVersion') ? [{ v: 1 }] : raw(q, ...rest));
+  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1', getTenantId: () => 't-1' } as any, files as any, testPii());
   return { db, audit, service, files };
 }
 

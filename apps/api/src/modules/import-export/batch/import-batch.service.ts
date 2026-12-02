@@ -10,6 +10,7 @@ import {
 } from '@realfy/shared';
 import type { ImportBatchCounts, ImportRowErrorDetail } from '@realfy/shared';
 import type { ZodError } from 'zod';
+import { PiiService } from '../../../common/pii/pii.service';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { TenantContextService } from '../../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../../common/validation/zod';
@@ -158,6 +159,7 @@ export class ImportBatchService {
     private readonly operationalDefaults: OperationalDefaultsService,
     private readonly bills: ServiceBillsService,
     private readonly audit: AuditService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   private tenantId(): string {
@@ -187,6 +189,7 @@ export class ImportBatchService {
       batchId: batch.id,
       dryRun: request.dryRun,
       audit: this.audit,
+      pii: this.pii,
       defaults,
       reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),
     };

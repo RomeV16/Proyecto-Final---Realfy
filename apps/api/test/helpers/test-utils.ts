@@ -16,6 +16,19 @@ let app: INestApplication;
 let prisma: PrismaService;
 
 /**
+ * Centinela de datos personales cifrados (ADR-0027): ninguna respuesta de ningún e2e puede llevar una columna cifrada ni un
+ * índice ciego, ni en JSON ni en una exportación. Una respuesta que los trae falla (500) y queda registrada: el cierre de
+ * la app lo informa aunque la prueba no mirara esa respuesta.
+ */
+const PII_LEAK = /(?:cuit|dni|cbu|alias|holder)Enc\b|(?:cuit|dni|cuilDni)Bidx\b|piiIndexKeyVersion/;
+export const piiLeakIn = (body: unknown): boolean => {
+  const text = typeof body === 'string' ? body : Buffer.isBuffer(body) ? body.toString('utf8') : '';
+  return PII_LEAK.test(text);
+};
+const piiLeaks: string[] = [];
+export const piiLeakHits = (): readonly string[] => piiLeaks;
+
+/**
  * Bootstrap the NestJS test app once.
  * Reuses the same app instance across tests in a file.
  */
@@ -27,6 +40,10 @@ export async function setupTestApp(): Promise<{
     return { app, prisma };
   }
 
+  // La guarda de escritura de datos personales falla (en lugar de avisar) en todos los e2e: un escritor que se salte
+  // `PiiService` rompe la prueba (ADR-0027).
+  process.env.PII_STRICT_WRITES ??= '1';
+
   const moduleFixture: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -34,6 +51,17 @@ export async function setupTestApp(): Promise<{
   // rawBody como en main.ts: los webhooks verifican la firma sobre el cuerpo crudo.
   app = moduleFixture.createNestApplication({ rawBody: true });
   app.setGlobalPrefix('api');
+  app.use((req: any, res: any, next: () => void) => {
+    const send = res.send.bind(res);
+    res.send = (body: unknown) => {
+      if (piiLeakIn(body)) {
+        piiLeaks.push(`${req.method} ${req.originalUrl}`);
+        throw new Error('Centinela: la respuesta lleva columnas cifradas o índices ciegos');
+      }
+      return send(body);
+    };
+    next();
+  });
   await app.init();
 
   prisma = moduleFixture.get(PrismaService);
@@ -237,6 +265,10 @@ export async function teardownTestApp(): Promise<void> {
     await app.close();
     app = undefined as any;
     prisma = undefined as any;
+  }
+  if (piiLeaks.length > 0) {
+    const hits = piiLeaks.splice(0).join(', ');
+    throw new Error(`Centinela de datos cifrados: respuestas con columnas cifradas o índices (${hits})`);
   }
 }
 
