@@ -6108,6 +6108,8 @@
     "cutoff": "Movimientos hasta el cierre del {date}.",
     "currency": "Moneda",
     "closing": "Saldo al cierre",
+    "afterLast": "Después del último estado de cuenta",
+    "afterLastHint": "Movimientos asentados después de emitir el último estado: todavía no están en ninguno.",
     "balance": "Saldo {amount}",
     "empty": "Todavía no hay movimientos para mostrar",
     "emptySubtitle": "Se muestran cuando la inmobiliaria emite tu primer estado de cuenta.",

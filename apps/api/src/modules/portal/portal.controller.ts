@@ -77,6 +77,7 @@ export class PortalController {
    * Ownership check ensures inquilino can only access their own.
    */
   @PortalAccess('inquilino')
+  @Throttle({ default: { ttl: 60000, limit: 30 } })
   @Get('liquidaciones/:id/pdf')
   async getLiquidacionPdf(@Param('id') id: string, @Res() res: Response) {
     const pdfBuffer = await this.portalService.getLiquidacionPdf(id);

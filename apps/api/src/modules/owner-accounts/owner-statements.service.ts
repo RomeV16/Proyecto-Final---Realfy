@@ -30,6 +30,8 @@ import { byLedgerOrder } from './ledger-posting';
 import type { LessorChargePosting } from './lessor-charges';
 import { enqueueCreditNotes } from '../invoices/lessor-invoice-queue';
 import { PROPERTY_LABEL } from './owner-ledger.service';
+import { ownerFacingDescription } from './owner-audience';
+import type { StatementAudience } from './owner-audience';
 import { OwnerStatementPdfService } from './owner-statement-pdf.service';
 import { withParams } from '../../common/errors/error-params';
 
@@ -270,8 +272,25 @@ export class OwnerStatementsService {
     return this.pdf(id, await unreadableForCurrentUser(this.readPolicy, this.tenantContext));
   }
 
-  async pdf(id: string, hidden: readonly ReadResource[] = []): Promise<{ buffer: Buffer; filename: string }> {
-    const detail = maskResources(await this.findOne(id), hidden);
+  /**
+   * Con `audience: 'owner'` (el que baja el titular o se adjunta al mensaje) los textos de los asientos salen sin datos
+   * ajenos: el otro cotitular de una compensación, la cuenta de la inmobiliaria y la nota de un pago.
+   */
+  async pdf(
+    id: string,
+    hidden: readonly ReadResource[] = [],
+    options: { audience?: StatementAudience } = {},
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    let detail = maskResources(await this.findOne(id), hidden);
+    if (options.audience === 'owner') {
+      detail = {
+        ...detail,
+        groups: detail.groups.map((g: any) => ({
+          ...g,
+          entries: g.entries.map((e: any) => ({ ...e, description: ownerFacingDescription(e.type, e.description) })),
+        })),
+      };
+    }
     const tenant: any = await this.prisma.client.tenant.findFirst({ where: { id: this.tenantContext.getTenantId()! } });
     const buffer = await this.pdfs.render(detail, tenant);
     const period = detail.period.toISOString().slice(0, 7);

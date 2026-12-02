@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAccess } from '../../common/auth/portal-access.guard';
@@ -42,6 +43,7 @@ export class PortalOwnerController {
   }
 
   /** GET /portal/titular/estados-de-cuenta/:id/pdf */
+  @Throttle({ default: { ttl: 60000, limit: 30 } })
   @Get('estados-de-cuenta/:id/pdf')
   async statementPdf(@Param('id') id: string, @Res() res: Response) {
     const { buffer, filename } = await this.owner.statementPdf(id);
@@ -55,6 +57,7 @@ export class PortalOwnerController {
   }
 
   /** GET /portal/titular/rendiciones/:id/pdf */
+  @Throttle({ default: { ttl: 60000, limit: 30 } })
   @Get('rendiciones/:id/pdf')
   async renditionPdf(@Param('id') id: string, @Res() res: Response) {
     const buffer = await this.owner.renditionPdf(id);

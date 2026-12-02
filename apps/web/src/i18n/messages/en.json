@@ -6108,6 +6108,8 @@
     "cutoff": "Movements up to the close on {date}.",
     "currency": "Currency",
     "closing": "Closing balance",
+    "afterLast": "After the last statement",
+    "afterLastHint": "Movements posted after the last statement was issued: they are not in any statement yet.",
     "balance": "Balance {amount}",
     "empty": "There are no movements to show yet",
     "emptySubtitle": "They appear once the agency issues your first statement.",

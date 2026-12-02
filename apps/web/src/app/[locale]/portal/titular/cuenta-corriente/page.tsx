@@ -11,8 +11,8 @@ import { useOwnerLedger } from '@/components/portal/portal-owner-data';
 import { formatDate, formatMoney } from '@/lib/format';
 
 /**
- * Cuenta corriente del titular, hasta el cierre del último estado de cuenta emitido: lo posterior todavía no pasó por
- * la inmobiliaria y no se muestra. El saldo es el de ese cierre.
+ * Cuenta corriente del titular al cierre del último estado de cuenta emitido (el saldo es el del estado). Lo asentado
+ * después va en su propia sección, como en la pantalla del personal.
  */
 export default function OwnerLedgerPage() {
   const t = useTranslations();
@@ -81,6 +81,30 @@ export default function OwnerLedgerPage() {
           empty={<EmptyState iconName="wallet" title={t('portal.owner.ledger.empty')} subtitle={t('portal.owner.ledger.emptySubtitle')} />}
         />
       </div>
+
+      {data && data.afterLastStatement.items.length > 0 && (
+        <section aria-label={t('portal.owner.ledger.afterLast')} className="mt-6">
+          <h2 className="text-base font-semibold text-[var(--color-text)]">{t('portal.owner.ledger.afterLast')}</h2>
+          <p className="mb-3 mt-1 text-sm text-[var(--color-muted)]">{t('portal.owner.ledger.afterLastHint')}</p>
+          <RowList
+            items={data.afterLastStatement.items}
+            loading={false}
+            skeletonCount={1}
+            keyOf={(e) => e.id}
+            renderItem={(e) => (
+              <EntityRow
+                label={e.description}
+                leading={<Plate icon="wallet" tone={Number(e.amount) < 0 ? 'warning' : 'success'} size="md" />}
+                title={t(`ownerAccounts.types.${e.type}` as Parameters<typeof t>[0])}
+                subtitle={[formatDate(e.date), e.property].filter(Boolean).join(' · ')}
+                meta={<span className="text-xs text-[var(--color-muted)]">{e.description}</span>}
+                trailing={<EntityRow.Amount value={formatMoney(e.amount, data.currency)} tone={Number(e.amount) < 0 ? 'danger' : 'default'} />}
+              />
+            )}
+            empty={null}
+          />
+        </section>
+      )}
 
       {data && data.totalPages > 1 && (
         <div className="mt-5 flex items-center justify-center gap-3">

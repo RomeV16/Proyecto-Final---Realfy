@@ -29,7 +29,7 @@ export class PortalAccessService {
         where: {
           tenantId,
           personId,
-          OR: [{ until: null }, { until: { gt: at } }],
+          AND: [{ OR: [{ since: null }, { since: { lte: at } }] }, { OR: [{ until: null }, { until: { gt: at } }] }],
           // La propiedad es una relación a-uno, que la eliminación lógica no filtra.
           property: { deletedAt: null },
         },

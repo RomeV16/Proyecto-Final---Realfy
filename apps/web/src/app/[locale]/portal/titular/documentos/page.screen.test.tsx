@@ -13,7 +13,7 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info:
 import OwnerDocumentsPage from './page';
 
 describe('documentos del titular', () => {
-  it('CP-4613 — lista lo compartido con el titular desde GET /portal/documents', async () => {
+  it('CP-4630 — lista lo compartido con el titular desde GET /portal/documents', async () => {
     portalApiClient.mockResolvedValue([
       { id: 'f1', kind: 'Dni', mimeType: 'application/pdf', sizeBytes: 2048, uploadedAt: '2026-11-15T00:00:00.000Z' },
     ]);

@@ -14,11 +14,11 @@ describe('OwnerScopeService', () => {
     expect(() => scopeFor().sessionPersonId()).toThrow(ForbiddenException);
   });
 
-  it('las titularidades vigentes son las sin fin o con fin futuro, de una propiedad no eliminada', () => {
+  it('las titularidades vigentes son las ya empezadas y sin fin o con fin futuro, de una propiedad no eliminada', () => {
     const at = new Date('2026-06-01');
     expect(scopeFor('p1').ownershipWhere(at)).toEqual({
       personId: { in: ['p1'] },
-      OR: [{ until: null }, { until: { gt: at } }],
+      AND: [{ OR: [{ since: null }, { since: { lte: at } }] }, { OR: [{ until: null }, { until: { gt: at } }] }],
       property: { deletedAt: null },
     });
   });

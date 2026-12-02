@@ -25,11 +25,11 @@ export class OwnerScopeService {
     return personId;
   }
 
-  /** Titularidades vigentes hoy (la baja lógica la filtra el cliente); la propiedad eliminada tampoco cuenta. */
+  /** Titularidades vigentes hoy (ya empezadas y no vencidas; la baja lógica la filtra el cliente); la propiedad eliminada tampoco cuenta. */
   ownershipWhere(at: Date = new Date()): Prisma.PropertyOwnershipWhereInput {
     return {
       personId: { in: this.personIds() },
-      OR: [{ until: null }, { until: { gt: at } }],
+      AND: [{ OR: [{ since: null }, { since: { lte: at } }] }, { OR: [{ until: null }, { until: { gt: at } }] }],
       property: { deletedAt: null },
     };
   }

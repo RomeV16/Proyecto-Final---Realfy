@@ -1,8 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   OwnerLedgerFilterSchema,
   OwnerStatementStatus,
-  OwnerLedgerEntryType,
   RendicionStatus,
   propertyLabel,
   statementPeriodRange,
@@ -11,7 +10,9 @@ import Decimal from 'decimal.js';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { OwnerLedgerService } from '../owner-accounts/owner-ledger.service';
+import { PROPERTY_LABEL } from '../owner-accounts/owner-ledger.service';
+import { byLedgerOrder } from '../owner-accounts/ledger-posting';
+import { ownerFacingDescription } from '../owner-accounts/owner-audience';
 import { OwnerStatementsService } from '../owner-accounts/owner-statements.service';
 import { RenditionsService } from '../renditions/renditions.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -74,6 +75,9 @@ const PORTAL_OWNER_RENDITION_SELECT = {
   contract: { select: { id: true, property: { select: PROPERTY_FIELDS } } },
 } as const;
 
+const AFTER_LAST_LIMIT = 100;
+/** Una rendición se ve cuando la inmobiliaria la entregó: aprobada y sin enviar todavía no. */
+const SENT_RENDITIONS = [RendicionStatus.Enviada, RendicionStatus.Depositada];
 const ISSUED = [OwnerStatementStatus.Emitido, OwnerStatementStatus.Enviado];
 const money = (v: unknown) => new Decimal(String(v)).toFixed(2);
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -93,11 +97,12 @@ const notFound = (error: string, message: string) => new NotFoundException({ err
  */
 @Injectable()
 export class PortalOwnerService {
+  private readonly logger = new Logger(PortalOwnerService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly scope: OwnerScopeService,
-    private readonly ledgers: OwnerLedgerService,
     private readonly statements: OwnerStatementsService,
     private readonly renditions: RenditionsService,
     private readonly defaults: OperationalDefaultsService,
@@ -118,7 +123,7 @@ export class PortalOwnerService {
           where: {
             propertyId: { in: rows.map((r) => r.propertyId) },
             personId: { notIn: mine },
-            OR: [{ until: null }, { until: { gt: now } }],
+            AND: [{ OR: [{ since: null }, { since: { lte: now } }] }, { OR: [{ until: null }, { until: { gt: now } }] }],
           },
           _count: { _all: true },
         })
@@ -157,8 +162,9 @@ export class PortalOwnerService {
   }
 
   /**
-   * Cuenta corriente hasta el cierre del último estado emitido en la moneda: lo posterior todavía no lo vio la
-   * inmobiliaria, así que el portal no lo muestra. Sin estado emitido, vacía.
+   * Cuenta corriente al cierre del último estado emitido en la moneda: los asientos bloqueados en los estados emitidos,
+   * con el saldo del propio estado. Lo asentado después (sin estado, aunque tenga fecha dentro del período cerrado)
+   * va aparte en `afterLastStatement`, igual que la pantalla del personal. Sin estado emitido, vacía.
    */
   async ledger(query: Record<string, unknown>) {
     const filters = parseOrThrow(OwnerLedgerFilterSchema, { currency: query.currency, page: query.page, limit: query.limit }, 'Invalid filter parameters');
@@ -168,36 +174,51 @@ export class PortalOwnerService {
     const last = await this.prisma.client.ownerStatement.findFirst({
       where: { personId, currency: filters.currency, status: { in: ISSUED } },
       orderBy: { period: 'desc' },
-      select: { id: true, period: true },
+      select: { id: true, period: true, closing: true },
     });
+    const page = { page: filters.page, limit: filters.limit };
     if (!last) {
-      return { currency: filters.currency, currencies, cutoff: null, lastStatement: null, closing: '0.00', items: [], total: 0, page: filters.page, limit: filters.limit, totalPages: 1 };
+      return { currency: filters.currency, currencies, cutoff: null, lastStatement: null, closing: '0.00', items: [], afterLastStatement: { total: 0, items: [] }, total: 0, ...page, totalPages: 1 };
     }
     const { ownerAccounts } = await this.defaults.get(tenantId);
     const cutoff = day(statementPeriodRange(last.period, ownerAccounts.statementCloseDay).to);
-    const result: any = await this.ledgers.ledger(personId, { currency: filters.currency, to: cutoff, page: filters.page, limit: filters.limit });
+    const include = { property: { select: PROPERTY_LABEL }, statement: { select: { id: true, period: true } } };
+    const base = { personId, currency: filters.currency };
+    const locked: any[] = await this.prisma.client.ownerLedgerEntry.findMany({ where: { ...base, statement: { status: { in: ISSUED } } }, include });
+    const pending: any[] = await this.prisma.client.ownerLedgerEntry.findMany({ where: { ...base, statementId: null }, include });
+    locked.sort(byLedgerOrder);
+    pending.sort(byLedgerOrder);
+    const closing = new Decimal(String(last.closing));
+    const view = (rows: any[], from: Decimal) => {
+      let running = from;
+      return rows.map((e) => {
+        running = running.plus(String(e.amount));
+        return {
+          id: e.id,
+          date: e.date,
+          period: e.period,
+          type: e.type,
+          amount: money(e.amount),
+          balance: running.toFixed(2),
+          description: ownerFacingDescription(e.type, e.description),
+          property: e.property ? propertyLabel(e.property) : null,
+          statement: e.statement ? { id: e.statement.id, period: e.statement.period } : null,
+        };
+      });
+    };
+    const all = view(locked, new Decimal(0));
+    const start = (filters.page - 1) * filters.limit;
     return {
-      currency: result.currency,
+      currency: filters.currency,
       currencies,
       cutoff,
       lastStatement: { id: last.id, period: last.period },
-      closing: result.closing,
-      items: result.items.map((e: any) => ({
-        id: e.id,
-        date: e.date,
-        period: e.period,
-        type: e.type,
-        amount: e.amount,
-        balance: e.balance,
-        // La compensación nombra al otro titular en el texto del asiento: acá va genérica.
-        description: e.type === OwnerLedgerEntryType.Compensacion ? 'Compensación entre titulares' : e.description,
-        property: e.property,
-        statement: e.statement && ISSUED.includes(e.statement.status) ? { id: e.statement.id, period: e.statement.period } : null,
-      })),
-      total: result.total,
-      page: result.page,
-      limit: result.limit,
-      totalPages: result.totalPages,
+      closing: closing.toFixed(2),
+      items: all.slice(start, start + filters.limit),
+      afterLastStatement: { total: pending.length, items: view(pending, closing).slice(0, AFTER_LAST_LIMIT) },
+      total: all.length,
+      ...page,
+      totalPages: Math.max(1, Math.ceil(all.length / filters.limit)),
     };
   }
 
@@ -236,17 +257,19 @@ export class PortalOwnerService {
   }
 
   async statementPdf(id: string): Promise<{ buffer: Buffer; filename: string }> {
+    const personId = this.scope.sessionPersonId();
     const mine = await this.prisma.client.ownerStatement.findFirst({
-      where: { id, personId: this.scope.sessionPersonId(), status: { in: ISSUED } },
+      where: { id, personId, status: { in: ISSUED } },
       select: { id: true },
     });
     if (!mine) throw notFound('STATEMENT_NOT_FOUND', 'Owner statement not found');
-    return this.statements.pdf(mine.id);
+    this.logger.log(`Portal PDF download: personId=${personId}, estadoDeCuentaId=${mine.id}`);
+    return this.statements.pdf(mine.id, [], { audience: 'owner' });
   }
 
   async renditionList(query: { page?: string; limit?: string }) {
     const { page, limit, skip } = paging(query);
-    const where = { tenantId: this.tenantContext.getTenantId()!, ownerId: this.scope.sessionPersonId(), status: { not: RendicionStatus.Borrador } };
+    const where = { tenantId: this.tenantContext.getTenantId()!, ownerId: this.scope.sessionPersonId(), status: { in: SENT_RENDITIONS } };
     const [rows, total] = await Promise.all([
       this.prisma.client.ownerRendicion.findMany({
         where,
@@ -280,12 +303,14 @@ export class PortalOwnerService {
   }
 
   async renditionPdf(id: string): Promise<Buffer> {
+    const personId = this.scope.sessionPersonId();
     const mine = await this.prisma.client.ownerRendicion.findFirst({
-      where: { id, tenantId: this.tenantContext.getTenantId()!, ownerId: this.scope.sessionPersonId(), status: { not: RendicionStatus.Borrador } },
+      where: { id, tenantId: this.tenantContext.getTenantId()!, ownerId: personId, status: { in: SENT_RENDITIONS } },
       select: { id: true },
     });
     if (!mine) throw notFound('RENDICION_NOT_FOUND', 'Rendición not found');
-    return this.renditions.generatePdf(mine.id);
+    this.logger.log(`Portal PDF download: personId=${personId}, rendicionId=${mine.id}`);
+    return this.renditions.generatePdf(mine.id, { audience: 'owner' });
   }
 
   private contractSelect(now: Date) {

@@ -158,11 +158,14 @@ PDF) son de solo lectura y llevan `@PortalAccess('titular')`.
   (`sourceType`, `sourceId`), `pdfUrl` ni datos de contacto del inquilino. De una propiedad compartida se dice solo la parte
   propia. Los PDF sí reusan los generadores (`OwnerStatementsService.pdf`, `RenditionsService.generatePdf`), después de comprobar
   que el documento es de la persona de la sesión.
-- **La cuenta corriente llega hasta el cierre del último estado emitido** en la moneda, no en vivo; sin estado emitido está
-  vacía. La compensación entre cotitulares se muestra con una descripción genérica, porque la del asiento nombra al otro titular.
+- **La cuenta corriente es la del último estado emitido** en la moneda: los asientos bloqueados en los estados emitidos y el
+  cierre del propio estado, no un corte por fecha. Lo asentado después de emitir va aparte, como en la pantalla del personal;
+  sin estado emitido está vacía. Para el titular (pantalla y PDF, también el que se adjunta al correo), la compensación entre
+  cotitulares es genérica porque la del asiento nombra al otro titular, y los pagos al locador no dicen la cuenta de la
+  inmobiliaria ni la nota del personal.
 - **Contratos en curso**: locador vigente hoy, contrato ni en borrador ni terminado. Los terminados quedan fuera.
-- **Rendiciones**: se excluyen las que están en borrador.
+- **Rendiciones**: solo las enviadas o depositadas; las aprobadas sin enviar se ven cuando la inmobiliaria las envía. El PDF
+  no lleva las notas internas.
 - **Sin migración**: todo sale de datos existentes.
 - **Pendiente**: los documentos compartidos del titular se suman cuando se integre `GET /portal/documents` (la protección de
-  documentos). Queda abierto que el PDF del estado de cuenta del personal (el mismo que se manda por correo) conserva en el
-  texto de la compensación el nombre del otro titular.
+  documentos).

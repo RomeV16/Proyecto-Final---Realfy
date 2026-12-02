@@ -31,6 +31,7 @@ export class RenditionPdfService {
   async generateRenditionPdf(
     rendicion: any,
     tenant: PdfTenant,
+    options: { includeNotes?: boolean } = {},
   ): Promise<Buffer> {
     const ownerName = personName(rendicion.owner) || '—';
     const propertyAddress = propertyLabel(rendicion.contract?.property) || '—';
@@ -144,7 +145,7 @@ export class RenditionPdfService {
         },
 
         // Notes (if any)
-        ...(rendicion.notes
+        ...(rendicion.notes && options.includeNotes !== false
           ? [
               {
                 text: 'Notas',

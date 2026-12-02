@@ -68,6 +68,8 @@ export interface OwnerLedger {
   lastStatement: { id: string; period: string } | null;
   closing: string;
   items: OwnerLedgerItem[];
+  /** Asentado después del último estado emitido: todavía no está en ningún estado. */
+  afterLastStatement: { total: number; items: OwnerLedgerItem[] };
   total: number;
   page: number;
   limit: number;

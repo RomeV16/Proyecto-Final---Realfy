@@ -158,6 +158,7 @@ describe('Portal de titulares (pantallas)', () => {
   const ledger = (over: Record<string, unknown> = {}) => ({
     currency: 'ARS', currencies: ['ARS'], cutoff: '2026-04-30', lastStatement: { id: 's-1', period: '2026-04-01T00:00:00.000Z' }, closing: '115000.00',
     items: [entry('e-1'), entry('e-2', { type: 'Compensacion', amount: '-5000.00', balance: '55000.00', description: 'Compensación entre titulares' })],
+    afterLastStatement: { total: 0, items: [] },
     total: 2, page: 1, limit: 25, totalPages: 1, ...over,
   });
 
@@ -169,6 +170,13 @@ describe('Portal de titulares (pantallas)', () => {
     expect(text).toContain('Movimientos hasta el cierre del');
     expect(text).toContain('$ 115.000');
     expect(await screen.findByText('Compensación entre titulares')).toBeInTheDocument();
+  });
+
+  it('CP-4621 — lo asentado después del último estado va aparte, con su aviso', async () => {
+    routes({ '/cuenta-corriente': ledger({ afterLastStatement: { total: 1, items: [entry('e-9', { description: 'Cobro tardío', amount: '1000.00', balance: '116000.00' })] } }) });
+    renderEsWithQuery(<OwnerLedgerPage />);
+    expect(await screen.findByText('Después del último estado de cuenta')).toBeInTheDocument();
+    expect(screen.getAllByText('Cobro tardío').length).toBeGreaterThan(0);
   });
 
   it('CP-4617 — sin estado emitido la cuenta corriente está vacía y no muestra saldo', async () => {
