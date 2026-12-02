@@ -171,6 +171,9 @@ export class OutboxDispatcherService extends CronBaseService {
       where: { id: message.relatedId },
       select: { id: true, tokenHash: true, usedAt: true, revokedAt: true, expiresAt: true },
     });
+    // El aviso de un cambio de correo (a la dirección vieja) informa que se pidió: sale también si el enlace ya se usó o
+    // venció, y solo lo frena que se haya revocado (el pedido se canceló o lo reemplazó otro).
+    if (message.templateKey === 'email_change_notice') return !!link && !link.revokedAt;
     if (!link || link.usedAt || link.revokedAt) return false;
     if (new Date(link.expiresAt).getTime() <= now.getTime()) return false;
     return String(message.idempotencyKey ?? '').endsWith(`:${String(link.tokenHash).slice(0, 16)}`);

@@ -6,7 +6,10 @@ import {
   Param,
   Body,
   HttpCode,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { Throttle } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { PasswordResetService } from '../auth/password-reset.service';
@@ -64,6 +67,62 @@ export class UsersController {
     @Body() body: { firstName?: string; lastName?: string },
   ) {
     return this.usersService.updateMe(body);
+  }
+
+  /**
+   * POST /users/me/email-change — pide cambiar el propio correo (`{newEmail, currentPassword}`). El correo nuevo se
+   * confirma desde un enlace que va a esa dirección; hasta entonces se sigue entrando con el viejo.
+   */
+  @Throttle(CREDENTIALS_THROTTLE)
+  @Post('me/email-change')
+  @HttpCode(202)
+  async startOwnEmailChange(@Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.startOwnEmailChange(body);
+  }
+
+  /** POST /users/me/email-change/revoke — quien lo pidió cancela su cambio de correo pendiente, sin contraseña. */
+  @Post('me/email-change/revoke')
+  @HttpCode(200)
+  async cancelOwnEmailChange(@Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.cancelOwnEmailChange();
+  }
+
+  /** PATCH /users/:id/profile — el Admin corrige el nombre de otro usuario. La fila de auditoría la escribe el servicio. */
+  @Roles(...ADMIN_ONLY)
+  @Patch(':id/profile')
+  async updateProfile(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.updateProfile(id, body);
+  }
+
+  /** POST /users/:id/email-change — el Admin pide el cambio de correo de otro usuario (`{newEmail}`). */
+  @Roles(...ADMIN_ONLY)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/email-change')
+  @HttpCode(202)
+  async startEmailChange(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.startEmailChange(id, body);
+  }
+
+  /** POST /users/:id/email-change/revoke — cancela el cambio de correo pendiente. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @Post(':id/email-change/revoke')
+  @HttpCode(200)
+  async cancelEmailChange(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.cancelEmailChange(id);
+  }
+
+  /** POST /users/:id/sessions/revoke — cierra todas las sesiones de un usuario. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @Post(':id/sessions/revoke')
+  @HttpCode(200)
+  async revokeSessions(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.revokeSessions(id);
   }
 
   /** PATCH /users/:id — cambia el rol. Admin only. */

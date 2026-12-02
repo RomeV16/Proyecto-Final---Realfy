@@ -1,25 +1,32 @@
 import {
   Injectable,
   Logger,
+  ServiceUnavailableException,
   BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import {
   InviteUserSchema,
+  StartEmailChangeSchema,
+  StartOwnEmailChangeSchema,
+  UpdateUserProfileSchema,
   UpdateUserRolesSchema,
   UpdateUserSchema,
   UserRole,
   primaryUserRole,
   sortUserRoles,
+  type EmailChangeRequest,
   type InvitationLink,
   type TeamMember,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AccessLinksService, type IssuedAccessLink } from '../../common/access/access-links.service';
+import { cancelEmailChangeMessages, revokeOpenEmailChangesTx } from '../../common/access/email-change-revocation';
 import { AuditService } from '../../common/audit/audit.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
@@ -58,7 +65,7 @@ export class UsersService {
    * invitaciones que todavía no se aceptaron. Auto-filtrado por tenant.
    */
   async findAll(): Promise<TeamMember[]> {
-    const [users, invitations] = await Promise.all([
+    const [users, invitations, pendingEmails] = await Promise.all([
       this.prisma.client.user.findMany({
         select: {
           id: true,
@@ -72,6 +79,7 @@ export class UsersService {
         },
       }),
       this.access.listOpenStaff(),
+      this.access.listPendingEmailChanges(),
     ]);
 
     // Una invitación vencida porque su correo ya tiene cuenta lo dice. Solo se mira la propia inmobiliaria: quien invita
@@ -98,6 +106,7 @@ export class UsersService {
         createdAt: u.createdAt.toISOString(),
         invitationExpiresAt: null,
         invitationExpired: false,
+        pendingEmail: pendingEmails.get(u.id) ?? null,
       })),
       ...invitations.map((i: any) => ({
         id: i.id,
@@ -158,6 +167,220 @@ export class UsersService {
 
     this.logger.log(`User profile updated: id=${user.id}`);
     return { ...user, ...rolesView(user.roles) };
+  }
+
+  /**
+   * `PATCH /users/:id/profile {firstName, lastName}`: el Admin corrige el nombre de otro usuario de su inmobiliaria. No
+   * hace falta verificación: el nombre no es una credencial. Con el nombre ya igual no escribe ni audita; un cambio deja
+   * en la misma transacción una fila de auditoría con el nombre antes y después.
+   */
+  async updateProfile(userId: string, data: unknown) {
+    const { tenantId, userId: actorId } = this.requireAdminContext();
+    const clean = parseOrThrow(UpdateUserProfileSchema, data, 'Invalid profile data');
+    const result = await this.prisma.client.$transaction(async (tx: any) => {
+      const user = await this.findUserOrThrow(userId, tx);
+      if (user.firstName === clean.firstName && user.lastName === clean.lastName) {
+        this.tenantContext.noteServiceAudit();
+        return { user, changed: false };
+      }
+      const saved = await tx.user.update({ where: { id: userId }, data: clean });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: userId,
+        before: { firstName: user.firstName, lastName: user.lastName },
+        after: { firstName: saved.firstName, lastName: saved.lastName },
+        metadata: { operation: 'profile-update' },
+        ipAddress: this.tenantContext.getIpAddress(),
+        tenantId,
+        userId: actorId,
+      });
+      return { user: saved, changed: true };
+    });
+    if (result.changed) this.logger.log(`User profile updated by an Admin: userId=${userId}`);
+    return {
+      id: result.user.id,
+      email: result.user.email,
+      firstName: result.user.firstName,
+      lastName: result.user.lastName,
+      ...rolesView(result.user.roles),
+    };
+  }
+
+  /**
+   * `POST /users/:id/email-change {newEmail}` (Admin, para otro usuario). El correo nuevo se confirma desde un enlace de
+   * 24 horas que va a esa dirección; la vieja recibe un aviso sin enlace. El login sigue con el correo viejo hasta que
+   * se abra. Si el correo no puede salir, el enlace vuelve al Admin una sola vez.
+   */
+  async startEmailChange(userId: string, data: unknown): Promise<EmailChangeRequest> {
+    const { tenantId, userId: actorId } = this.requireAdminContext();
+    if (userId === actorId) {
+      throw new BadRequestException({
+        error: 'USE_OWN_EMAIL_CHANGE',
+        message: 'To change your own email use POST /users/me/email-change, which asks for your password',
+      });
+    }
+    const { newEmail, currentPassword } = parseOrThrow(StartEmailChangeSchema, data, 'Invalid email');
+    // Cambiarle el correo a otro Admin lo deja sin recupero: se pide la contraseña de quien lo hace, como para el propio.
+    const target = await this.findUserOrThrow(userId);
+    if ((target.roles as UserRole[]).includes(UserRole.Admin)) {
+      const me = await this.prisma.baseClient.user.findUnique({ where: { id: actorId }, select: { passwordHash: true } });
+      const valid = me && currentPassword ? await bcrypt.compare(currentPassword, me.passwordHash) : false;
+      if (!valid) {
+        throw new ForbiddenException({
+          error: 'ADMIN_PASSWORD_REQUIRED',
+          message: 'Changing the email of an Admin requires your own current password',
+        });
+      }
+    }
+    return this.requestEmailChange({ tenantId, actorId, userId, newEmail, byAdmin: true });
+  }
+
+  /** `POST /users/me/email-change {newEmail, currentPassword}`: lo mismo para el propio correo, con la contraseña actual. */
+  async startOwnEmailChange(data: unknown): Promise<EmailChangeRequest> {
+    const tenantId = this.tenantContext.getTenantId();
+    const userId = this.tenantContext.getUserId();
+    if (!tenantId || !userId) {
+      throw new ForbiddenException({ error: 'USER_CONTEXT_REQUIRED', message: 'No authenticated user in context' });
+    }
+    const { newEmail, currentPassword } = parseOrThrow(StartOwnEmailChangeSchema, data, 'Invalid email change data');
+    const me = await this.prisma.baseClient.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+    const valid = me ? await bcrypt.compare(currentPassword, me.passwordHash) : false;
+    if (!valid) {
+      throw new BadRequestException({ error: 'INVALID_CURRENT_PASSWORD', message: 'The current password is not correct' });
+    }
+    return this.requestEmailChange({ tenantId, actorId: userId, userId, newEmail, byAdmin: false });
+  }
+
+  private async requestEmailChange(input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    newEmail: string;
+    byAdmin: boolean;
+  }): Promise<EmailChangeRequest> {
+    const user = await this.findUserOrThrow(input.userId);
+    if (!user.isActive) {
+      throw new ConflictException({ error: 'USER_INACTIVE', message: 'The account is deactivated' });
+    }
+    const newEmail = normalizeLoginEmail(input.newEmail);
+    if (normalizeLoginEmail(user.email) === newEmail) {
+      throw new BadRequestException({ error: 'EMAIL_UNCHANGED', message: 'The new email is the same as the current one' });
+    }
+    // Dentro de la propia inmobiliaria sí se ve (el Admin ve su equipo); en otra, recién al confirmar.
+    const own = await this.prisma.client.user.findFirst({ where: { email: sameEmail(newEmail) }, select: { id: true } });
+    if (own) {
+      throw new ConflictException({ error: 'USER_ALREADY_EXISTS', message: 'A user with this email already exists' });
+    }
+    // Quien cambia el propio correo prueba la dirección nueva abriendo el enlace desde ahí: sin correo no hay cambio.
+    if (!input.byAdmin && !this.access.emailAvailable()) {
+      throw new ServiceUnavailableException({
+        error: 'EMAIL_CHANGE_UNAVAILABLE',
+        message: 'Email delivery is not available: the new address cannot be confirmed',
+      });
+    }
+    const issued = await this.access.issueEmailChange({
+      tenantId: input.tenantId,
+      actorId: input.actorId,
+      userId: input.userId,
+      newEmail,
+      selfService: !input.byAdmin,
+    });
+    const emailQueued = await this.access.sendEmailChange(issued, input.actorId, user.email);
+    if (!emailQueued && !input.byAdmin) {
+      await this.access.revokeEmailChanges(input.userId, input.actorId);
+      throw new ServiceUnavailableException({
+        error: 'EMAIL_CHANGE_UNAVAILABLE',
+        message: 'Email delivery is not available: the new address cannot be confirmed',
+      });
+    }
+    await this.audit.record(this.prisma.client, {
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: input.userId,
+      before: { email: user.email },
+      after: { pendingEmail: newEmail },
+      // `linkReturned`: el enlace se le entregó al Admin en la respuesta (el correo no pudo salir); el token no se guarda.
+      metadata: { operation: 'email-change-request', byAdmin: input.byAdmin, emailQueued, linkReturned: input.byAdmin && !emailQueued },
+      ipAddress: this.tenantContext.getIpAddress(),
+      tenantId: input.tenantId,
+      userId: input.actorId,
+    });
+    this.logger.log(`Email change requested: userId=${input.userId} byAdmin=${input.byAdmin}`);
+    return {
+      newEmail,
+      expiresAt: issued.link.expiresAt.toISOString(),
+      emailQueued,
+      ...(emailQueued || !input.byAdmin ? {} : { link: issued.url }),
+    };
+  }
+
+  /** `POST /users/:id/email-change/revoke`: el Admin cancela el cambio de correo pendiente de un usuario. */
+  async cancelEmailChange(userId: string): Promise<{ id: string; revoked: number }> {
+    const { userId: actorId, tenantId } = this.requireAdminContext();
+    const user = await this.findUserOrThrow(userId);
+    const revoked = await this.access.revokeEmailChanges(userId, actorId);
+    if (revoked > 0) {
+      await this.audit.record(this.prisma.client, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: userId,
+        before: { email: user.email },
+        metadata: { operation: 'email-change-cancel' },
+        ipAddress: this.tenantContext.getIpAddress(),
+        tenantId,
+        userId: actorId,
+      });
+    }
+    return { id: userId, revoked };
+  }
+
+  /** `POST /users/me/email-change/revoke`: quien lo pide cancela su propio cambio de correo pendiente (no pide contraseña: cancelar no es peligroso). */
+  async cancelOwnEmailChange(): Promise<{ revoked: number }> {
+    const tenantId = this.tenantContext.getTenantId();
+    const userId = this.tenantContext.getUserId();
+    if (!tenantId || !userId) {
+      throw new ForbiddenException({ error: 'USER_CONTEXT_REQUIRED', message: 'No authenticated user in context' });
+    }
+    const revoked = await this.access.revokeEmailChanges(userId, userId);
+    if (revoked > 0) {
+      await this.audit.record(this.prisma.client, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: userId,
+        metadata: { operation: 'email-change-cancel', bySelf: true },
+        ipAddress: this.tenantContext.getIpAddress(),
+        tenantId,
+        userId,
+      });
+    }
+    return { revoked };
+  }
+
+  /**
+   * `POST /users/:id/sessions/revoke`: el Admin cierra todas las sesiones de un usuario de su inmobiliaria (los tokens de
+   * renovación; el de acceso ya emitido vence solo, a los 15 minutos). Queda auditado.
+   */
+  async revokeSessions(userId: string): Promise<{ id: string; revoked: number }> {
+    const { tenantId, userId: actorId } = this.requireAdminContext();
+    await this.findUserOrThrow(userId);
+    // Responder a un incidente también cancela el cambio de correo que alguien haya dejado abierto.
+    const { count, links } = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      const updated = await tx.refreshToken.updateMany({ where: { userId, isRevoked: false }, data: { isRevoked: true } });
+      return { count: updated.count as number, links: await revokeOpenEmailChangesTx(tx, userId, actorId) };
+    });
+    await cancelEmailChangeMessages(this.prisma.baseClient, links);
+    await this.audit.record(this.prisma.client, {
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: userId,
+      metadata: { operation: 'sessions-revoke', revoked: count, emailChangesRevoked: links.length },
+      ipAddress: this.tenantContext.getIpAddress(),
+      tenantId,
+      userId: actorId,
+    });
+    this.logger.log(`User sessions closed by an Admin: userId=${userId} revoked=${count}`);
+    return { id: userId, revoked: count };
   }
 
   private requireAdminContext(): { tenantId: string; userId: string } {
@@ -414,6 +637,8 @@ export class UsersService {
     });
     // Lo que invitó sigue sin servir: las invitaciones abiertas que creó se revocan.
     await this.access.revokeOpenCreatedBy(userId, this.tenantContext.getUserId() ?? userId);
+    // Una cuenta dada de baja no cambia de correo: el pedido pendiente deja de servir.
+    await this.access.revokeEmailChanges(userId, this.tenantContext.getUserId() ?? userId);
 
     this.logger.log(`User deactivated: userId=${userId}`);
     return { id: updated.id, email: updated.email, isActive: updated.isActive };

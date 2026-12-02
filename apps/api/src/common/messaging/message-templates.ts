@@ -95,6 +95,20 @@ const EMAIL: Record<MessageTemplateKey, (vars: MessageVars) => RenderedEmail> = 
       `<p>Creá tu cuenta desde este enlace. Sirve una sola vez y vence en 7 días:</p>` +
       `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>`,
   }),
+  email_change_confirm: (x) => ({
+    subject: 'Confirmá tu correo nuevo en Realfy',
+    html:
+      `<p>Pidieron usar esta dirección como correo de ingreso a una cuenta de Realfy.</p>` +
+      `<p>Para confirmarlo, abrí este enlace. Sirve una sola vez y vence en 24 horas. Si no lo esperabas, ignorá este mensaje: no cambia nada.</p>` +
+      `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>`,
+  }),
+  // Va a la dirección vieja y no lleva enlace: solo avisa, para que quien no lo pidió lo sepa.
+  email_change_notice: (x) => ({
+    subject: 'Pidieron cambiar el correo de tu cuenta en Realfy',
+    html:
+      `<p>Pidieron cambiar el correo de ingreso de tu cuenta en Realfy a <strong>${v(x, 'newEmail')}</strong>.</p>` +
+      `<p>Hasta que se confirme desde esa dirección, seguís entrando con este correo. Si no lo pediste vos, cambiá tu contraseña o cancelalo desde Mi perfil, y avisale a quien administra tu inmobiliaria.</p>`,
+  }),
   // Mismo texto que mandaban los avisos al personal antes de la bandeja de salida.
   staff_alert: (x) => ({
     subject: x.subject ?? '',

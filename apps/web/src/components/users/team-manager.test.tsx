@@ -398,5 +398,36 @@ describe('TeamManager', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
     expect(apiClient.mock.calls.some(([p]) => p === '/users/invitations/i1/revoke')).toBe(false);
   });
-});
 
+  it('«Editar» abre el diálogo del usuario; con un cambio de correo pendiente lo muestra en la fila y en el diálogo', async () => {
+    team = [ME, member({ id: 'u2', email: 'beto@example.test', firstName: 'Beto', lastName: 'Ventas', pendingEmail: 'nuevo@example.test' }), INVITED];
+    mockApi();
+    const { user, table } = await setup();
+    const row = table().getByText('Beto Ventas').closest('tr')!;
+    expect(within(row).getByText('Pendiente: nuevo@example.test')).toBeInTheDocument();
+    expect(within(table().getByText('nuevo@example.test', { selector: 'td' }).closest('tr')!).queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Editar' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Cambio de correo pendiente a nuevo@example.test')).toBeInTheDocument();
+  });
+
+  it('si el correo del cambio no pudo salir, muestra el enlace para compartir', async () => {
+    mockApi({
+      'POST /users/u2/email-change': () => ({ newEmail: 'nuevo@example.test', expiresAt: '2026-12-31T15:00:00.000Z', emailQueued: false, link: 'https://app.example.test/activar#t=zz' }),
+    });
+    const { user, table } = await setup();
+    await user.click(within(table().getByText('Beto Ventas').closest('tr')!).getByRole('button', { name: 'Editar' }));
+    await user.type(within(screen.getByRole('dialog')).getByLabelText(/^Correo nuevo/), 'nuevo@example.test');
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace de confirmación' }));
+    const share = await screen.findByRole('dialog');
+    expect(await within(share).findByText('Enlace para confirmar el correo nuevo')).toBeInTheDocument();
+    expect(within(share).getByLabelText('Enlace')).toHaveValue('https://app.example.test/activar#t=zz');
+    expect(within(share).getByText(/Compartí este enlace con nuevo@example.test/)).toBeInTheDocument();
+  });
+
+  it('un usuario desactivado también se puede editar; sin permiso de gestión no hay botón', async () => {
+    const { user, table } = await setup();
+    await user.click(within(table().getByText('Carla Baja').closest('tr')!).getByRole('button', { name: 'Editar' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});

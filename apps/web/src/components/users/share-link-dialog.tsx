@@ -17,7 +17,7 @@ export interface SharedLinkData {
 }
 
 export interface SharedLink {
-  kind: 'invitation' | 'reset' | 'copy';
+  kind: 'invitation' | 'reset' | 'copy' | 'emailChange';
   data: SharedLinkData;
 }
 
@@ -44,13 +44,13 @@ export function ShareLinkDialog({ shared, onClose }: { shared: SharedLink | null
     <Dialog open={shared !== null} onClose={onClose} describedBy="share-link-note">
       <DialogHeader>
         <h2 className="text-base font-semibold text-[var(--color-text)]">
-          {shared?.kind === 'reset' ? t('resetTitle') : t('invitationTitle')}
+          {shared?.kind === 'reset' ? t('resetTitle') : shared?.kind === 'emailChange' ? t('emailChangeTitle') : t('invitationTitle')}
         </h2>
       </DialogHeader>
       <DialogBody className="space-y-4">
         {shared && (
           <>
-            <p className="text-sm text-[var(--color-text)]">{t('intro', { email: shared.data.email })}</p>
+            <p className="text-sm text-[var(--color-text)]">{shared.kind === 'emailChange' ? t('emailChangeIntro', { email: shared.data.email }) : t('intro', { email: shared.data.email })}</p>
             <FormField label={t('linkLabel')}>
               {(c) => (
                 <Input {...c} readOnly value={shared.data.link} onFocus={(e) => e.currentTarget.select()} />

@@ -65,6 +65,22 @@ export const UpdateUserSchema = z.object({
   role: z.nativeEnum(UserRole),
 });
 
+const personName = required.max(100);
+
+/** `PATCH /users/:id/profile`: el Admin corrige el nombre de otro usuario. El nombre no es una credencial. */
+export const UpdateUserProfileSchema = z.object({ firstName: personName, lastName: personName }).strict();
+
+/** `POST /users/:id/email-change` (Admin): el correo nuevo, que se confirma desde un enlace que va a esa dirección. */
+export const StartEmailChangeSchema = z
+  .object({ newEmail: email.max(254), currentPassword: z.string().min(1).optional() })
+  .strict();
+
+/** `POST /users/me/email-change`: lo mismo, con la contraseña actual como verificación. */
+export const StartOwnEmailChangeSchema = z.object({
+  newEmail: email.max(254),
+  currentPassword: z.string().min(1, { message: 'validation.required' }),
+}).strict();
+
 export const AcceptInvitationSchema = z.object({
   token: z.string().min(1),
   password: newPassword,
@@ -150,6 +166,19 @@ export interface TeamMember {
   invitationExpired: boolean;
   /** Por qué venció una invitación pendiente: `EMAIL_REGISTERED` si el correo ya tiene cuenta (aceptó otra invitación). */
   invitationExpiredReason?: 'EMAIL_REGISTERED' | null;
+  /** Correo nuevo que espera confirmación (cambio de correo pendiente de un usuario); el login sigue con `email`. */
+  pendingEmail?: string | null;
+}
+
+/**
+ * Respuesta de pedir un cambio de correo. El enlace (`link`) solo viaja al Admin que lo pide para otro y solo si el
+ * correo no pudo salir: quien cambia el propio nunca lo recibe, porque el correo nuevo se prueba abriéndolo desde allí.
+ */
+export interface EmailChangeRequest {
+  newEmail: string;
+  expiresAt: string;
+  emailQueued: boolean;
+  link?: string;
 }
 
 /** Respuesta de invitar, reenviar o generar un enlace de recupero (solo Admin). */

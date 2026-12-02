@@ -71,6 +71,10 @@ export function ActivateForm({ token }: { token: string | null }) {
     );
   }
 
+  if (inspection.data.purpose === 'StaffEmailChange') {
+    return <ConfirmEmailChange token={token} agency={inspection.data.agencyName} />;
+  }
+
   const handleSubmit = submit(async (data) => {
     const session = await apiClient<AuthResponse>('/access/complete', {
       method: 'POST',
@@ -127,6 +131,57 @@ export function ActivateForm({ token }: { token: string | null }) {
           {t('loginLink')}
         </Link>
       </p>
+    </div>
+  );
+}
+
+/**
+ * Confirmación de un cambio de correo del equipo: no pide contraseña ni abre sesión. Quien tiene el enlace (que llegó a la
+ * casilla nueva) lo confirma y después entra con el correo nuevo.
+ */
+function ConfirmEmailChange({ token, agency }: { token: string; agency: string }) {
+  const t = useTranslations('auth.activate.emailChange');
+  const [state, setState] = useState<{ status: 'idle' | 'working' | 'done' } | { status: 'failed'; error: unknown }>({ status: 'idle' });
+
+  async function confirm() {
+    setState({ status: 'working' });
+    try {
+      await apiClient('/access/complete', { method: 'POST', body: JSON.stringify({ token }) });
+      setState({ status: 'done' });
+    } catch (error) {
+      setState({ status: 'failed', error });
+    }
+  }
+
+  const loginLink = (
+    <Link href="/auth/login" className="link-underline font-medium text-[var(--color-text)]">
+      {t('loginLink')}
+    </Link>
+  );
+
+  if (state.status === 'done') {
+    return (
+      <div className="space-y-5">
+        <h1 className="h1">{t('doneTitle')}</h1>
+        <p role="status" className="lead text-base">
+          {t('done')}
+        </p>
+        <p className="text-sm">{loginLink}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="h1">{t('title')}</h1>
+        <p className="lead mt-3 text-base">{t('intro', { agency })}</p>
+      </div>
+      {state.status === 'failed' && <ErrorNotice error={state.error} fallback={t('error')} />}
+      <Button type="button" size="lg" className="w-full" disabled={state.status === 'working'} onClick={confirm}>
+        {state.status === 'working' && <Spinner className="w-4 h-4 text-white" />}
+        {state.status === 'working' ? t('confirming') : t('confirm')}
+      </Button>
     </div>
   );
 }

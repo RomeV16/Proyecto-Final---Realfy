@@ -175,6 +175,8 @@ export const MESSAGE_TEMPLATE_KEYS = [
   'payment_reminder_2',
   'payment_reminder_3',
   'user_invitation',
+  'email_change_confirm',
+  'email_change_notice',
   'staff_alert',
   'inbox_message',
 ] as const;
@@ -263,6 +265,20 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     vars: ['link'],
     secretVars: ['link'],
   },
+  // Cambio de correo de una cuenta del equipo: el enlace va a la dirección NUEVA; el aviso, a la vieja y sin enlace.
+  email_change_confirm: {
+    key: 'email_change_confirm',
+    channels: [MessageChannel.Email],
+    audience: 'staff',
+    vars: ['link'],
+    secretVars: ['link'],
+  },
+  email_change_notice: {
+    key: 'email_change_notice',
+    channels: [MessageChannel.Email],
+    audience: 'staff',
+    vars: ['newEmail'],
+  },
   staff_alert: {
     key: 'staff_alert',
     channels: [MessageChannel.Email],
@@ -297,7 +313,7 @@ export function redactMessageVars(
  * una lista cerrada: solo se encolan con `enqueueTransactional`, que exige el documento al que pertenecen, y nada más
  * puede saltarse el modo del ambiente.
  */
-export const TRANSACTIONAL_TEMPLATE_KEYS = ['user_invitation'] as const satisfies readonly MessageTemplateKey[];
+export const TRANSACTIONAL_TEMPLATE_KEYS = ['user_invitation', 'email_change_confirm', 'email_change_notice'] as const satisfies readonly MessageTemplateKey[];
 
 export function isTransactionalTemplate(key: string): boolean {
   return (TRANSACTIONAL_TEMPLATE_KEYS as readonly string[]).includes(key);

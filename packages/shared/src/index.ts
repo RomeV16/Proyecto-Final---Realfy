@@ -128,6 +128,9 @@ export {
   InviteUserFormSchema,
   UserRolesSchema,
   UpdateUserRolesSchema,
+  UpdateUserProfileSchema,
+  StartEmailChangeSchema,
+  StartOwnEmailChangeSchema,
   AcceptInvitationFormSchema,
   ChangePasswordFormSchema,
   PasswordResetFormSchema,
@@ -141,6 +144,7 @@ export type {
   ShareableLink,
   AccessInspection,
   InvitationLink,
+  EmailChangeRequest,
 } from './schemas/user.schema';
 
 // Roles del equipo: rol principal y unión de permisos

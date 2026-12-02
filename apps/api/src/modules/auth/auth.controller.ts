@@ -43,6 +43,7 @@ class LoginDto {
 }
 
 import { COOKIE_DOMAIN, COOKIE_OPTS_ACCESS, COOKIE_OPTS_REFRESH } from './auth-cookies';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 
 @Controller('auth')
 export class AuthController {
@@ -119,6 +120,18 @@ export class AuthController {
       (req.cookies as Record<string, string> | undefined)?.refresh_token ||
       (typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined);
     await this.authService.changePassword(user.userId, body, keep);
+  }
+
+  /** POST /auth/sessions/revoke-others — cierra las demás sesiones de la cuenta y conserva la actual. */
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.OK)
+  async revokeOtherSessions(@Req() req: Request) {
+    assertSameSiteJson(req);
+    const user = req.user as { userId: string };
+    const keep =
+      (req.cookies as Record<string, string> | undefined)?.refresh_token ||
+      (typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined);
+    return this.authService.revokeOtherSessions(user.userId, keep);
   }
 
   /**

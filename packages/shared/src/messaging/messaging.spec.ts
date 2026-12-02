@@ -142,13 +142,13 @@ describe('plantillas', () => {
 });
 
 describe('plantillas transaccionales (CP-3654)', () => {
-  it('CP-3654 — la lista es cerrada: hoy solo la invitación al equipo, por correo, sin adjunto y con el enlace como secreto', () => {
-    expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual(['user_invitation']);
+  it('CP-3654 — la lista es cerrada: la invitación al equipo y el cambio de correo, por correo, sin adjunto y con el enlace como secreto (el aviso, sin enlace)', () => {
+    expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual(['user_invitation', 'email_change_confirm', 'email_change_notice']);
     for (const key of TRANSACTIONAL_TEMPLATE_KEYS) {
       const info = MESSAGE_TEMPLATES[key];
       expect(info.channels).toEqual(['Email']);
       expect(info.attachment).toBeUndefined();
-      expect(info.secretVars).toEqual(['link']);
+      expect(info.secretVars).toEqual(key === 'email_change_notice' ? undefined : ['link']);
       expect(info.audience).toBe('staff');
     }
   });

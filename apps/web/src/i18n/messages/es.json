@@ -73,7 +73,17 @@
    "missingToken": "Falta el enlace de acceso. Pedile a la inmobiliaria que te lo vuelva a mandar.",
    "askNew": "Pedile a la inmobiliaria un enlace nuevo.",
    "error": "No se pudo activar la cuenta. Intentá nuevamente.",
-   "loginLink": "¿Ya tenés cuenta? Iniciar sesión"
+   "loginLink": "¿Ya tenés cuenta? Iniciar sesión",
+   "emailChange": {
+    "title": "Confirmá tu correo nuevo",
+    "intro": "Confirmá el correo nuevo de tu cuenta en {agency}.",
+    "confirm": "Confirmar el correo",
+    "confirming": "Confirmando…",
+    "doneTitle": "Correo confirmado",
+    "done": "Listo: desde ahora ingresás con tu correo nuevo.",
+    "loginLink": "Iniciar sesión",
+    "error": "No se pudo confirmar el correo. Pedile a la inmobiliaria un enlace nuevo."
+   }
   },
   "passwordReset": {
    "title": "Elegí una contraseña nueva",
@@ -895,7 +905,13 @@
    "PDF_ENCRYPTED": "El PDF está protegido con contraseña o cifrado. Quitale la protección (o imprimilo como PDF) y volvé a subirlo.",
    "PDF_UPLOAD_RATE_LIMITED": "Se subieron demasiados PDF en poco tiempo. Probá de nuevo en {seconds} s.",
    "FILE_STORAGE_ERROR": "El archivo no está disponible.",
-   "FILE_STORAGE_UNAVAILABLE": "El almacenamiento de archivos no respondió. Volvé a intentar."
+   "FILE_STORAGE_UNAVAILABLE": "El almacenamiento de archivos no respondió. Volvé a intentar.",
+   "USE_OWN_EMAIL_CHANGE": "Para cambiar tu propio correo usá tu perfil: ahí se pide la contraseña actual.",
+   "EMAIL_UNCHANGED": "El correo nuevo es igual al actual.",
+   "EMAIL_CHANGE_UNAVAILABLE": "Por ahora no se puede cambiar el correo: el envío de correos no está disponible. Probá más tarde.",
+   "ADMIN_PASSWORD_REQUIRED": "Para cambiarle el correo a otro Admin tenés que escribir tu contraseña actual, y tiene que ser correcta.",
+   "EMAIL_CHANGE_USER_LIMIT": "Ya pediste cambiar tu correo 3 veces en las últimas 24 horas. Probá de nuevo mañana.",
+   "CURRENT_SESSION_REQUIRED": "No se pudo identificar tu sesión actual: volvé a iniciar sesión e intentá de nuevo."
   },
   "segment": {
    "loading": "Cargando…",
@@ -1196,7 +1212,8 @@
    "resendInvitation": "Reenviar invitación",
    "revokeInvitation": "Revocar invitación",
    "copyInvitationLink": "Copiar enlace",
-   "resetLink": "Enlace para cambiar contraseña"
+   "resetLink": "Enlace para cambiar contraseña",
+   "edit": "Editar"
   },
   "readOnly": "Solo un administrador puede invitar o modificar usuarios.",
   "status": {
@@ -1263,9 +1280,41 @@
    "copy": "Copiar enlace",
    "copied": "Enlace copiado",
    "copyFailed": "No se pudo copiar: seleccioná el enlace y copialo a mano.",
-   "close": "Listo"
+   "close": "Listo",
+   "emailChangeTitle": "Enlace para confirmar el correo nuevo",
+   "emailChangeIntro": "Compartí este enlace con {email}: al abrirlo desde esa casilla queda confirmado el correo nuevo."
   },
-  "cardSubtitle": "Invitá al equipo, cambiá roles y recuperá accesos"
+  "cardSubtitle": "Invitá al equipo, cambiá roles y recuperá accesos",
+  "pendingEmail": "Pendiente: {email}",
+  "edit": {
+   "title": "Editar usuario",
+   "body": "{name} · {email}",
+   "nameTitle": "Nombre",
+   "firstName": "Nombre",
+   "lastName": "Apellido",
+   "saveName": "Guardar nombre",
+   "nameSaved": "Nombre actualizado",
+   "emailTitle": "Correo de ingreso",
+   "newEmail": "Correo nuevo",
+   "newEmailHint": "Le mandamos un enlace de confirmación a esa dirección; hasta que lo abra, sigue entrando con el correo actual.",
+   "adminPassword": "Tu contraseña actual",
+   "adminPasswordHint": "Esta persona es Admin: para cambiarle el correo hay que confirmar tu contraseña.",
+   "sendConfirmation": "Enviar enlace de confirmación",
+   "emailSent": "Enviamos el enlace de confirmación a {email}",
+   "pending": "Cambio de correo pendiente a {email}",
+   "cancelPending": "Cancelar cambio",
+   "pendingCancelled": "Cambio de correo cancelado",
+   "sessions": {
+    "title": "Sesiones",
+    "hint": "Cierra todas las sesiones abiertas del usuario: tiene que volver a ingresar.",
+    "action": "Cerrar sesiones de este usuario",
+    "confirmTitle": "Cerrar sesiones",
+    "confirmBody": "{name} va a tener que volver a ingresar en todos sus dispositivos.",
+    "confirm": "Cerrar sesiones",
+    "done": "{count, plural, =0 {No tenía sesiones abiertas} one {Se cerró 1 sesión} other {Se cerraron # sesiones}}"
+   },
+   "error": "No se pudo completar la acción"
+  }
  },
  "audit": {
   "title": "Registro de auditoría",
@@ -6534,6 +6583,27 @@
    "saving": "Guardando…",
    "saved": "Contraseña actualizada",
    "error": "No se pudo cambiar la contraseña"
+  },
+  "sessions": {
+   "title": "Sesiones",
+   "subtitle": "Cerrá la sesión en tus otros dispositivos; esta sigue abierta.",
+   "action": "Cerrar las demás sesiones",
+   "closing": "Cerrando…",
+   "done": "{count, plural, =0 {No había otras sesiones abiertas} one {Se cerró 1 sesión} other {Se cerraron # sesiones}}",
+   "error": "No se pudieron cerrar las demás sesiones"
+  },
+  "emailChange": {
+   "title": "Correo de ingreso",
+   "subtitle": "Te mandamos un enlace a la dirección nueva para confirmarla.",
+   "newEmail": "Correo nuevo",
+   "currentPassword": "Tu contraseña actual",
+   "submit": "Cambiar correo",
+   "sending": "Enviando…",
+   "cancel": "Cancelar un cambio pendiente",
+   "cancelled": "Listo: el cambio de correo pendiente quedó cancelado.",
+   "nothingPending": "No había ningún cambio de correo pendiente.",
+   "sent": "Te mandamos un enlace a {email}; hasta confirmarlo seguís entrando con el actual.",
+   "error": "No se pudo pedir el cambio de correo"
   }
  },
  "importBatches": {
@@ -9509,7 +9579,9 @@
    "payment_reminder_1": "Recordatorio de pago (amable)",
    "payment_reminder_2": "Recordatorio de pago (firme)",
    "payment_reminder_3": "Aviso de pago pendiente (último recordatorio)",
-   "inbox_message": "Respuesta a una consulta"
+   "inbox_message": "Respuesta a una consulta",
+   "email_change_confirm": "Confirmación de correo nuevo",
+   "email_change_notice": "Aviso de cambio de correo"
   },
   "related": {
    "Receipt": "Recibo",
