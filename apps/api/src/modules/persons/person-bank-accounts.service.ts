@@ -13,6 +13,7 @@ import {
   Currency,
   canReadResource,
   personName,
+  UserRole,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { AccessLogService } from '../../common/files/access-log.service';
@@ -100,7 +101,7 @@ export class PersonBankAccountsService {
     try {
       unmasked = canReadResource(await this.readPolicy.getPolicy(tenantId), 'persons.bankAccounts', roles);
     } catch {
-      unmasked = roles.includes('Admin');
+      unmasked = roles.includes(UserRole.Admin);
     }
     if (!unmasked) return;
     await this.accessLog.record({
