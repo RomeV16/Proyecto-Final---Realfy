@@ -718,8 +718,13 @@ model PropertyListing {
 model PropertyMedia {
   id           String   @id @default(uuid())
   propertyId   String
-  url          String
+  /// Dirección directa de una foto anterior al almacén cifrado (ADR-0024). Las fotos nuevas no la llevan: apuntan a
+  /// `fileId` y se leen por `GET /files/:id`. Se elimina cuando se migren las existentes (S9).
+  url          String?
   thumbnailUrl String?
+  /// Original y miniatura en el almacén cifrado (`StoredFile`).
+  fileId       String?  @unique
+  thumbFileId  String?  @unique
   mimeType     String
   sizeBytes    Int?
   width        Int?
@@ -729,7 +734,9 @@ model PropertyMedia {
   tenantId     String
   createdAt    DateTime @default(now())
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  property  Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  file      StoredFile? @relation("PropertyMediaFile", fields: [fileId], references: [id], onDelete: Restrict)
+  thumbFile StoredFile? @relation("PropertyMediaThumb", fields: [thumbFileId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([propertyId, sortOrder])
@@ -4478,6 +4485,9 @@ model StoredFile {
   parent         StoredFile?     @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
   thumbnail      StoredFile?     @relation("StoredFileVariants")
   personDocument PersonDocument?
+  /// La foto de propiedad que lo usa como original o como miniatura.
+  mediaAsFile    PropertyMedia?  @relation("PropertyMediaFile")
+  mediaAsThumb   PropertyMedia?  @relation("PropertyMediaThumb")
 
   @@index([tenantId, ownerType, ownerId])
   @@index([tenantId, purpose])

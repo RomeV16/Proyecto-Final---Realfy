@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { byCode } from '../../src/common/compare';
 
 /**
@@ -37,8 +37,8 @@ const PENDING_URL_FIELDS: Record<string, string> = {
   'PersonDocument.url': 'S9: solo las filas anteriores al almacén (S8 las migra); desde S3 no se escribe',
   'TicketAttachment.url': 'S5: fotos de reclamos cifradas',
   'TicketAttachment.thumbnailUrl': 'S5: fotos de reclamos cifradas',
-  'PropertyMedia.url': 'S6: fotos privadas y copia pública',
-  'PropertyMedia.thumbnailUrl': 'S6: fotos privadas y copia pública',
+  'PropertyMedia.url': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
+  'PropertyMedia.thumbnailUrl': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
   'LibroIvaExport.s3Key': 'S7: Libro IVA sobre StoredFile',
   'LibroIvaExport.fileUrl': 'S7: Libro IVA sobre StoredFile',
   'BillDocument.storageKey': 'S7: boletas sobre StoredFile',
@@ -51,16 +51,14 @@ const PENDING_URL_FIELDS: Record<string, string> = {
 /** Archivos de `src/` que todavía usan el SDK o las direcciones del almacenamiento fuera de `common/storage/`. */
 const PENDING_SDK_FILES: Record<string, string> = {
   'common/media/s3.service.ts': 'S9: se retiran getObjectUrl y getPresignedUrl',
-  'common/media/media.service.ts': 'S6: las fotos pasan por el almacén',
+  'common/media/media.service.ts': 'S5: las fotos de reclamos todavía suben por uploadProcessed',
   'modules/bills-intake/bill-document-storage.service.ts': 'S7: boletas',
 };
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
 const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
-  'modules/persons/persons.controller.ts': 'S3: documentos de persona',
   'modules/tickets/tickets.controller.ts': 'S5: fotos de reclamos',
   'modules/portal/portal.controller.ts': 'S5: fotos de reclamos desde el portal',
-  'modules/properties/properties.controller.ts': 'S6: fotos de propiedades',
   'modules/bills-intake/bills-intake.controller.ts': 'S7: boletas',
   'modules/import-export/import-export.controller.ts': 'no guarda el archivo: lo lee en memoria y lo descarta',
 };
@@ -145,8 +143,13 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       .map(rel)
       .sort(byCode);
     expect(unlimited).toEqual(keys(PENDING_UNLIMITED_UPLOADS));
+    // Un controlador pasa por el almacén si él o un servicio de su carpeta usa `FileService`.
+    const usesStore = (controller: string): boolean =>
+      [controller, ...files.filter((f) => f.startsWith(dirname(controller)) && f.endsWith('.service.ts'))].some((f) =>
+        /\bFileService\b/.test(readFileSync(f, 'utf8')),
+      );
     const bypassing = uploading
-      .filter((f) => !/\bFileService\b/.test(readFileSync(f, 'utf8')))
+      .filter((f) => !usesStore(f))
       .map(rel)
       .sort(byCode);
     expect(bypassing).toEqual(keys(PENDING_UPLOAD_CONTROLLERS));
@@ -157,6 +160,12 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       .filter((f) => !rel(f).startsWith('common/storage/') && /\bOBJECT_STORAGE\b/.test(readFileSync(f, 'utf8')))
       .map(rel)
       .sort(byCode);
-    expect(users).toEqual(['common/files/file-access.service.ts', 'common/files/file.service.ts', 'common/files/files.module.ts']);
+    // `PublicMediaService` es el único otro lector: copia al bucket público las fotos de propiedades publicadas.
+    expect(users).toEqual([
+      'common/files/file-access.service.ts',
+      'common/files/file.service.ts',
+      'common/files/files.module.ts',
+      'common/files/public-media.service.ts',
+    ]);
   });
 });

@@ -372,6 +372,10 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
     it('CP-3371 — miniatura de clase B: se sirve con caché privada y sin fila; el original deja fila; un documento A no tiene miniatura', async () => {
       const property = await rawPrisma().property.create({ data: { tenantId: tenantA, title: 'Casa', type: 'Casa' } as never });
       const { id, thumbnailId } = await store({ purpose: 'PropertyPhoto', ownerId: property.id, content: jpeg });
+      // La foto se abre solo mientras una fila de la galería apunta a ella.
+      await rawPrisma().propertyMedia.create({
+        data: { tenantId: tenantA, propertyId: property.id, fileId: id, thumbFileId: thumbnailId, mimeType: 'image/jpeg', sizeBytes: 1, sortOrder: 0, isPrimary: true } as never,
+      });
       const thumb = await download(tokens[UserRole.Marketing], id, '?variant=thumb').expect(200);
       expect((await sharp(thumb.body as Buffer).metadata()).width).toBe(400);
       expect(thumb.headers['cache-control']).toBe('private, max-age=3600, immutable');

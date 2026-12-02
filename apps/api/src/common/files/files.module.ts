@@ -6,6 +6,7 @@ import { FileAccessService } from './file-access.service';
 import { FileOwners } from './file-owners';
 import { FileService } from './file.service';
 import { PdfInspector } from './pdf-inspector';
+import { PublicMediaService } from './public-media.service';
 import { PdfUploadLimiter } from './upload-limiter';
 
 /**
@@ -24,7 +25,8 @@ import { PdfUploadLimiter } from './upload-limiter';
     PdfUploadLimiter,
     FileService,
     FileAccessService,
+    PublicMediaService,
   ],
-  exports: [OBJECT_STORAGE, AccessLogService, FileService, FileAccessService, PdfInspector],
+  exports: [OBJECT_STORAGE, AccessLogService, FileService, FileAccessService, PdfInspector, PublicMediaService],
 })
 export class FilesModule {}

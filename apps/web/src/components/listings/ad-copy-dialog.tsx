@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
+import { downloadFile } from '@/lib/download';
+import { photoFilePath } from '@/lib/property-photo';
 import { copyText, type AdCopy, type PortalEntry } from '@/lib/listings';
 import { toast } from '@/lib/toast';
+import { PhotoImage } from '@/components/properties/photo-image';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -45,6 +48,17 @@ export function AdCopyDialog({ propertyId, operationType, portals, initialPortal
       cancelled = true;
     };
   }, [propertyId, operationType, portal]);
+
+  /** Solo las fotos con copia pública tienen un enlace que se pueda pegar en un portal. */
+  const publicLinks = (ad?.photos ?? []).flatMap((p) => (p.url ? [p.url] : []));
+
+  async function downloadPrivatePhoto(fileId: string, position: number) {
+    try {
+      await downloadFile(photoFilePath(fileId, 'full').replace('disposition=inline', 'disposition=attachment'), `foto-${position}.jpg`);
+    } catch {
+      toast.error(t('downloadFailed'));
+    }
+  }
 
   async function copy(text: string) {
     if (await copyText(text)) toast.success(t('copied'));
@@ -128,24 +142,43 @@ export function AdCopyDialog({ propertyId, operationType, portals, initialPortal
                 <ol className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {ad.photos.map((p) => (
                     <li key={p.id} className="relative overflow-hidden rounded-lg border border-[var(--color-border)]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={p.url} alt={t('photoAlt', { position: p.position })} className="aspect-square w-full object-cover" />
+                      <div className="relative aspect-square w-full">
+                        <PhotoImage
+                          photo={{ url: p.url, thumbnailUrl: p.url, fileId: p.url ? null : p.fileId }}
+                          variant="thumb"
+                          alt={t('photoAlt', { position: p.position })}
+                        />
+                      </div>
                       <span className="absolute left-1 top-1 rounded bg-[var(--color-surface)] px-1.5 text-xs font-semibold tabular-nums">
                         {p.position}
                       </span>
+                      {!p.url && p.fileId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="w-full rounded-none"
+                          onClick={() => void downloadPrivatePhoto(p.fileId as string, p.position)}
+                        >
+                          {t('downloadPhoto', { position: p.position })}
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ol>
               )}
-              {ad.photos.length > 0 && (
+              {publicLinks.length > 0 && (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onClick={() => void copy(ad.photos.map((p) => p.url).join('\n'))}
+                  onClick={() => void copy(publicLinks.join('\n'))}
                 >
                   {t('copyPhotoLinks')}
                 </Button>
+              )}
+              {ad.photos.some((p) => !p.url) && (
+                <p className="text-xs text-[var(--color-muted)]">{t('privatePhotosNote')}</p>
               )}
             </section>
 

@@ -6,7 +6,7 @@ import { useState, useRef, useCallback, type DragEvent } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { useErrorText } from '@/lib/use-error-text';
 import { cn } from '@/lib/cn';
-import { SmartImage } from '@/components/ui/entity-cover';
+import { PhotoImage } from '@/components/properties/photo-image';
 import { Badge } from '@/components/ui/badge';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
@@ -16,8 +16,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 
 interface MediaItem {
   id: string;
-  url: string;
-  thumbnailUrl?: string;
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }
@@ -343,8 +344,9 @@ export function PropertyMediaUpload({
                   dragSourceId === m.id && 'opacity-40',
                 )}
               >
-                <SmartImage
-                  src={m.thumbnailUrl || m.url}
+                <PhotoImage
+                  photo={m}
+                  variant="thumb"
                   alt=""
                   fallback={
                     <div className="flex h-full w-full items-center justify-center bg-[var(--color-bg)] text-[var(--color-muted)]">

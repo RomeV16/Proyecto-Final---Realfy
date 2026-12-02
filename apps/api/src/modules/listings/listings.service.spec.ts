@@ -67,8 +67,12 @@ function build(opts: { tenantId?: string | null; publication?: Record<string, un
     getUserId: () => 'u1',
   };
   const baseClient = { tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'mi-inmo' }) } };
-  const service = new ListingsService({ client, baseClient } as never, ctx as never, defaults as never);
-  return { service, client, tx, defaults, property };
+  const publicMedia = {
+    publicUrl: jest.fn((_key: string | null | undefined): string | null => null),
+    syncPropertyQuietly: jest.fn(async (_id: string): Promise<void> => undefined),
+  };
+  const service = new ListingsService({ client, baseClient } as never, ctx as never, defaults as never, publicMedia as never);
+  return { service, client, tx, defaults, property, publicMedia };
 }
 
 describe('ListingsService', () => {
@@ -178,6 +182,14 @@ describe('ListingsService', () => {
       });
     });
 
+    it('CP-4385 — al guardar los avisos se sincronizan las copias públicas de las fotos de la propiedad', async () => {
+      const { service, publicMedia } = build();
+      await service.upsertForProperty(PROPERTY_ID, {
+        listings: [{ operationType: 'Alquiler', portal: 'micrositio', status: 'Publicado' }],
+      });
+      expect(publicMedia.syncPropertyQuietly).toHaveBeenCalledWith(PROPERTY_ID);
+    });
+
     it('actualiza uno existente conservando lo que no se manda', async () => {
       const { service, tx } = build();
       tx.propertyListing.findFirst.mockResolvedValue({
@@ -270,6 +282,22 @@ describe('ListingsService', () => {
       expect(ad.photos.map((p) => p.id)).toEqual(['m1', 'm2']);
     });
 
+    it('CP-4385 — una foto privada sale sin dirección y con su archivo; una con copia pública, con la dirección pública; una anterior al almacén, con la suya', async () => {
+      const { service, client, publicMedia } = build();
+      publicMedia.publicUrl.mockImplementation((key: string | null | undefined) => (key ? `https://media.test/${key}` : null));
+      client.propertyMedia.findMany.mockResolvedValue([
+        { id: 'priv', url: null, fileId: 'f-priv', sortOrder: 0, isPrimary: true, file: { publicKey: null } },
+        { id: 'pub', url: null, fileId: 'f-pub', sortOrder: 1, isPrimary: false, file: { publicKey: 'm/x.jpg' } },
+        { id: 'old', url: 'https://viejo.test/o.jpg', fileId: null, sortOrder: 2, isPrimary: false, file: null },
+      ]);
+      const ad = await service.adCopy(PROPERTY_ID, { portal: 'zonaprop' });
+      expect(ad.photos).toEqual([
+        { id: 'priv', url: null, fileId: 'f-priv', position: 1 },
+        { id: 'pub', url: 'https://media.test/m/x.jpg', fileId: 'f-pub', position: 2 },
+        { id: 'old', url: 'https://viejo.test/o.jpg', fileId: null, position: 3 },
+      ]);
+    });
+
     it('muestra la dirección sólo si la inmobiliaria lo permite', async () => {
       const { service } = build({ publication: { hideExactAddress: false } });
       const ad = await service.adCopy(PROPERTY_ID, { portal: 'micrositio', operation: 'Alquiler' });
@@ -355,6 +383,14 @@ describe('ListingsService', () => {
       expect(result).toEqual({ paused: 2 });
       const where = h.client.propertyListing.updateMany.mock.calls[0][0].where;
       expect(where.id.in.sort((a: string, b: string) => a.localeCompare(b))).toEqual(['alquilado', 'baja']);
+    });
+
+    it('CP-4385 — al pausar se sincronizan las copias públicas de cada propiedad afectada, una vez', async () => {
+      const h = build();
+      arrange(h);
+      h.client.propertyListing.updateMany.mockResolvedValue({ count: 2 });
+      await h.service.pauseUnavailable();
+      expect(h.publicMedia.syncPropertyQuietly.mock.calls.map((c) => c[0]).sort()).toEqual(['p-alquilado', 'p-baja']);
     });
 
     it('sin nada que pausar no escribe', async () => {

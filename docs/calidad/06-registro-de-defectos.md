@@ -526,6 +526,12 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-739 | El disparador de transición decidía todo o nada: un cambio parcial dejaba el cifrado de una columna describiendo el valor viejo, sin pendiente | Media | — | CP-4069 | — | Corregido (1 dic) |
 | DEF-740 | Una edición parcial de la identidad leía la ficha fuera de la transacción y podía pisar un CUIT o un DNI corregido al mismo tiempo | Baja | — | CP-4145 | — | Corregido (1 dic) |
 | DEF-741 | `/api/health`, público, informaba cuántas personas y cuentas tiene toda la plataforma pendientes de cifrar | Baja | — | CP-4148 | — | Corregido (1 dic) |
+| DEF-766 | Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo | Alta | — | CP-4141, CP-4142, CP-4143, CP-4144 | — | Corregido (1 dic) |
+
+| DEF-776 | Las fotos de propiedades que no estaban publicadas se podían leer con su dirección directa | Alta | — | CP-4386, CP-4387, CP-4391 | — | Corregido (1 dic) |
+| DEF-777 | Una foto de propiedad seguía abierta al despublicar el aviso, alquilar la propiedad, vencer el aviso o eliminarla | Alta | — | CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400 | — | Corregido (1 dic) |
+| DEF-778 | Una pausa concurrente, un fallo al reclamar la clave o una inmobiliaria dada de baja dejaban copias públicas de fotos no publicadas | Media | — | CP-4381, CP-4397 | — | Corregido (2 dic) |
+| DEF-779 | La baja de una foto no era atómica con su archivo y el archivo seguía abierto sin una foto viva que lo referenciara | Baja | — | CP-4398 | — | Corregido (2 dic) |
 
 ---
 
@@ -7154,7 +7160,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4125, CP-4126, CP-4127, CP-4136, CP-4137.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
 
-## DEF-738 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
+## DEF-766 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
 
 - **Requisito afectado:** reputación del dominio de correo y abuso por registro abierto.
 - **Origen:** segunda pasada de la revisión de seguridad del paso A1 (N1, N2 y N3).
@@ -7393,3 +7399,49 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la lectura sin máscara deja una fila `View` (`persons.bankAccounts`, la persona como sujeto). No se registra cada `GET /persons/:id`: la máscara por rol ya decide qué se ve.
 - **Prueba de regresión:** CP-4414, CP-4418.
 - **Evidencia rojo/verde:** antes del cambio, el registro quedaba vacío. Ejecutado en local (1 dic).
+
+## DEF-776 — Las fotos de propiedades sin publicar se podían leer con su dirección directa
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión de seguridad de documentos, fotos de propiedades.
+- **Casos que lo detectan:** CP-4386, CP-4387, CP-4391.
+- **Severidad:** alta.
+- **Resultado obtenido:** la política anónima del bucket dejaba leer todo `*/properties/*`: las fotos de interiores de una propiedad, publicada o no, alquilada o no, se leían con una dirección directa y permanente guardada en la base y entregada a cualquier rol.
+- **Causa raíz:** las fotos se guardaban en claro en un único bucket cuya política anónima no distinguía lo publicado.
+- **Corrección:** el original y la miniatura se guardan cifrados en el bucket privado y se leen solo por `GET /files/:id` con la sesión; el bucket público solo tiene la copia en claro, con una clave al azar, de las fotos de propiedades publicadas (`PublicMediaService`).
+- **Prueba de regresión:** CP-4386, CP-4387, CP-4391.
+- **Evidencia rojo/verde:** antes del cambio la respuesta de subida traía la dirección directa y no había forma de que una foto no publicada dejara de leerse. Ejecutado en local (1 dic).
+
+## DEF-777 — Una foto de propiedad seguía abierta después de dejar de estar publicada
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión de seguridad de documentos, fotos de propiedades.
+- **Casos que lo detectan:** CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400.
+- **Severidad:** alta.
+- **Resultado obtenido:** al pausar o vencer el aviso, alquilar o suspender la operación o eliminar la propiedad, las fotos seguían legibles con su dirección, porque la lectura nunca dependía del estado de la publicación.
+- **Causa raíz:** no existía el concepto de «publicada» para las fotos; solo lo evaluaba el micrositio al armar su listado.
+- **Corrección:** `listings/publication-state.ts` fija la regla (un aviso vigente de una operación disponible, de cualquier portal) y `PublicMediaService.syncProperty` retira las copias públicas al cambiar los avisos, el estado de la operación, las fotos o la propiedad, y una pasada cada 15 minutos cubre los vencimientos y los cambios que no pasan por la propiedad. Cada publicación nueva genera claves nuevas.
+- **Prueba de regresión:** CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
+
+## DEF-778 — Quedaban copias públicas de fotos no publicadas
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión del PR de fotos de propiedades (M1, M2, L1, L3).
+- **Casos que lo detectan:** CP-4381, CP-4397.
+- **Severidad:** media.
+- **Resultado obtenido:** una pausa o baja entre la subida y el reclamo de la clave dejaba la copia hasta la pasada siguiente; si el reclamo fallaba quedaba un objeto sin fila; una inmobiliaria dada de baja nunca perdía sus copias; pasadas largas se solapaban.
+- **Corrección:** tras reclamar se relee el estado y se retiran las copias sobrantes; el objeto subido se borra si el reclamo falla; la pasada recorre también las inmobiliarias dadas de baja, solo para retirar; por pedido se copian a lo sumo 30 fotos y un cerrojo de la base evita pasadas solapadas.
+- **Prueba de regresión:** CP-4381, CP-4397.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).
+
+## DEF-779 — La foto borrada podía seguir abierta
+
+- **Requisito afectado:** protección de datos de las viviendas (plan de seguridad de documentos, S6).
+- **Origen:** revisión del PR de fotos de propiedades (L2).
+- **Casos que lo detectan:** CP-4398.
+- **Severidad:** baja.
+- **Resultado obtenido:** si fallaba la baja del archivo después de borrar la fila de la foto, el archivo seguía vivo y se entregaba a cualquier rol del personal.
+- **Corrección:** la fila y el archivo se dan de baja en una sola transacción (`FileService.remove` acepta la transacción de quien llama) y `GET /files/:id` exige una foto viva que apunte al archivo.
+- **Prueba de regresión:** CP-4398.
+- **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (2 dic).

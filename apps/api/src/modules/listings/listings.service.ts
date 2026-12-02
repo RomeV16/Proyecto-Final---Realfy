@@ -18,6 +18,7 @@ import {
   type PortalConfig,
   type PublicationSettings,
 } from '@realfy/shared';
+import { PublicMediaService } from '../../common/files/public-media.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
@@ -64,6 +65,7 @@ export class ListingsService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly defaults: OperationalDefaultsService,
+    private readonly publicMedia: PublicMediaService,
   ) {}
 
   private tenantId(): string {
@@ -236,6 +238,8 @@ export class ListingsService {
       }
     });
 
+    // Publicar o bajar un aviso publica o retira las copias públicas de las fotos.
+    await this.publicMedia.syncPropertyQuietly(propertyId);
     this.logger.log(`Avisos actualizados: property=${propertyId} cantidad=${validated.listings.length}`);
     return this.findForProperty(propertyId);
   }
@@ -259,10 +263,19 @@ export class ListingsService {
         message: 'The property has no matching operation',
       });
     }
-    const media = await this.prisma.client.propertyMedia.findMany({
+    // Una foto con copia pública (propiedad publicada) se entrega con su dirección pública; una privada, sin dirección:
+    // el personal la descarga por `GET /files/:id` para subirla a mano al portal. Las anteriores al almacén traen la suya.
+    const rows = await this.prisma.client.propertyMedia.findMany({
       where: { propertyId },
-      select: { id: true, url: true, sortOrder: true, isPrimary: true },
+      select: { id: true, url: true, fileId: true, sortOrder: true, isPrimary: true, file: { select: { publicKey: true } } },
     });
+    const media = rows.map((m) => ({
+      id: m.id,
+      url: m.fileId ? this.publicMedia.publicUrl(m.file?.publicKey) : m.url,
+      fileId: m.fileId,
+      sortOrder: m.sortOrder,
+      isPrimary: m.isPrimary,
+    }));
     const copy = buildAdCopy(
       {
         type: property.type,
@@ -412,6 +425,9 @@ export class ListingsService {
       where: { id: { in: ids } },
       data: { status: ListingStatus.Pausado, updatedByUserId: this.tenantContext.getUserId() ?? null },
     });
+    for (const propertyId of new Set(overview.shouldPause.map((r) => r.propertyId))) {
+      await this.publicMedia.syncPropertyQuietly(propertyId);
+    }
     this.logger.log(`Avisos pausados por no estar disponibles: ${result.count}`);
     return { paused: result.count };
   }

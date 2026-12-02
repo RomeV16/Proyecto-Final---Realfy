@@ -4,11 +4,11 @@
 
 Aceptado. Entran el almacén (tabla `stored_files`, bucket privado, clave opaca), la descarga autenticada
 `GET /api/files/:id` con su registro de accesos de solo inserción, el recurso `persons.files` de la política de
-lectura y la detección de tipo por contenido. Los documentos de persona ya guardan en el almacén (ver «Adenda: documentos
-de persona»); los del contrato, las fotos de reclamos, las de propiedades (con su copia pública), el Libro IVA y las
-boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Los documentos de persona
-cargados antes del almacén se siguen leyendo con su dirección directa, solo para quien puede abrir los archivos,
-hasta que el procedimiento de migración los pase.** Las tres pasadas de la revisión de seguridad del pedido (#284)
+lectura y la detección de tipo por contenido. Los documentos de persona y las fotos de propiedades (con su copia pública) ya
+guardan en el almacén (ver las adendas «documentos de persona» y «fotos de propiedades»); los del contrato, las fotos de
+reclamos, el Libro IVA y las boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Los
+documentos de persona cargados antes del almacén se siguen leyendo con su dirección directa, solo para quien puede abrir
+los archivos, hasta que el procedimiento de migración los pase.** Las tres pasadas de la revisión de seguridad del pedido (#284)
 cambiaron la revisión de los PDF, la memoria y el envío de las descargas, el registro y varias restricciones; este
 texto describe el resultado.
 
@@ -342,6 +342,44 @@ Los documentos de persona (DNI, recibos, garantías) pasaron al almacén:
   dejaría correr lo que el archivo traiga en un visor que no controlamos.
 - **Un semáforo por cantidad de descifrados:** el búfer vive hasta que la respuesta termina de salir, así que contar
   descifrados no acota la memoria.
+
+## Adenda: fotos de propiedades (S6)
+
+Las fotos de propiedades son el primer flujo del usuario que guarda en el almacén y el único con una copia pública.
+
+- **Dos copias, dos clases.** El original y la miniatura de una foto se guardan cifrados en el bucket privado como
+  clase B (`PropertyPhoto`, dueño `Property`, filas propias con `parentId`) y `PropertyMedia` apunta a ellos con
+  `fileId` y `thumbFileId` (únicos, `RESTRICT`). La fila ya no lleva `url`: la columna queda opcional para las fotos
+  anteriores y se elimina cuando se migren (S9). Una restricción de la base exige que toda foto tenga su dirección
+  anterior o su archivo.
+- **Cuándo hay copia pública.** La propiedad está publicada (`listings/publication-state.ts`) si no está eliminada y
+  tiene al menos un aviso `Publicado`, sin vencer, de **cualquier** portal, cuya operación está `Disponible`. Los
+  portales externos descargan las fotos, así que cuentan igual que el micrositio, que usa la misma función.
+- **La copia.** `PublicMediaService` (único lector del bucket privado además del almacén: lo hace el sistema, solo
+  para fotos de propiedades publicadas) descifra y sube en claro `m/<uuid>.jpg` y `m/<uuid>-t.jpg`, con
+  `Cache-Control: public, max-age=3600` y una clave al azar que no lleva inmobiliaria ni propiedad. La clave y la fecha
+  van en `stored_files.publicKey` y `publishedAt` (una restricción exige que vayan juntas y solo en fotos de
+  propiedades). Cada publicación nueva genera claves nuevas, así un enlace viejo filtrado deja de servir al retirar la
+  foto. Un original publicado deja una fila `Share` en el registro de accesos y uno retirado, `Unshare`.
+- **Sincronización idempotente.** `syncProperty` calcula el estado deseado y lo compara con el real. Se llama al
+  guardar los avisos, al pausar lo no disponible, al cambiar el estado de una operación, al eliminar o restaurar la
+  propiedad y al subir o borrar una foto, y una pasada cada 15 minutos (`PublicMediaScheduler`) recorre las
+  inmobiliarias: cubre los vencimientos (`expiresAt` se evalúa al leer) y los cambios que no pasan por la propiedad
+  (un contrato activado, una venta cerrada). Retirar es primero el objeto y después la clave de la fila: si el
+  borrado falla, la clave se conserva y la próxima pasada lo reintenta.
+- **Micrositio y portal público.** Piden solo las fotos con copia pública (o anteriores al almacén) y arman la
+  dirección con `PUBLIC_MEDIA_BASE_URL`, o con el bucket público del almacenamiento si no está definida. La web
+  pública no cambia de forma (`url` y `thumbnailUrl`).
+- **El personal** ve las fotos por `GET /files/:id` con la sesión (`?variant=thumb` para la miniatura): la web las baja
+  como archivo y las muestra con una URL de objeto, porque la sesión viaja en un encabezado y no en una cookie.
+- **Aviso para los portales.** Con la propiedad publicada entrega la dirección pública; sin publicar, la foto no
+  tiene dirección y el personal la descarga para subirla a mano.
+- **Formatos.** El almacén admite JPEG, PNG y WebP; GIF, TIFF y AVIF, que el alta de fotos aceptaba antes, ya no.
+- **Convivencia.** Las fotos anteriores siguen leyéndose por su dirección directa (también en el micrositio) hasta
+  que `ops:migrate-files` las pase al almacén (S8). El borrado de una foto anterior sigue quitando su objeto en claro.
+- **Límite.** El retiro de una foto del bucket público es inmediato, pero el navegador o un CDN que ya la tienen la
+  siguen sirviendo hasta que vence la hora de caché. Al alquilarse una propiedad por un contrato, las copias se retiran
+  a más tardar en 15 minutos (la pasada), no en el mismo pedido.
 
 ## Consecuencias
 

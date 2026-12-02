@@ -63,8 +63,10 @@ interface PropertyOperation {
 
 interface PropertyMedia {
   id: string;
-  url: string;
-  thumbnailUrl?: string;
+  /** Dirección directa de una foto anterior al almacén cifrado; las nuevas traen solo `fileId`. */
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }

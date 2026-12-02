@@ -33,7 +33,8 @@ function build(opts: { publication?: Record<string, unknown>; published?: Array<
   };
   baseClient.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(baseClient));
   const inbox = { receive: jest.fn().mockResolvedValue({ conversationId: 'c-1', created: true, reopened: false }) };
-  const service = new PublicService({ baseClient } as never, inbox as never);
+  const publicMedia = { publicUrl: (key: string | null | undefined) => (key ? `https://media.test/${key}` : null) };
+  const service = new PublicService({ baseClient } as never, inbox as never, publicMedia as never);
   return { service, baseClient, inbox };
 }
 
@@ -132,6 +133,56 @@ describe('PublicService (micrositio)', () => {
       const detail = await service.findProperty(TENANT, PROP);
       expect(detail.location).toEqual({ lat: -31.42, lng: -64.189 });
       expect(JSON.stringify(detail)).not.toContain('-31.4201234');
+    });
+  });
+
+  describe('fotos (almacén cifrado y copia pública)', () => {
+    const row = (media: unknown[]) => ({
+      id: PROP,
+      title: 'Depto',
+      type: 'Departamento',
+      operations: [{ operationType: 'Alquiler', price: 10, currency: 'ARS' }],
+      media,
+      amenities: [],
+      description: null,
+      updatedAt: new Date('2026-11-01T00:00:00Z'),
+    });
+
+    it('CP-4384 — el listado y la ficha piden solo fotos con copia pública o anteriores al almacén, sin traer la clave privada', async () => {
+      const { service, baseClient } = build();
+      await service.findProperties(TENANT, {});
+      const media = baseClient.property.findMany.mock.calls[0][0].select.media;
+      expect(media.where).toEqual({ OR: [{ fileId: null }, { file: { is: { publicKey: { not: null } } } }] });
+      expect(media.select).toMatchObject({ file: { select: { publicKey: true } }, thumbFile: { select: { publicKey: true } } });
+      expect(JSON.stringify(media.select)).not.toContain('objectKey');
+      baseClient.property.findFirst.mockResolvedValueOnce(null);
+      await service.findProperty(TENANT, PROP).catch(() => undefined);
+      expect(baseClient.property.findFirst.mock.calls[0][0].select.media.where).toEqual(media.where);
+    });
+
+    it('CP-4384 — una foto del almacén sale con la dirección de su copia pública y la miniatura con la suya', async () => {
+      const { service, baseClient } = build();
+      baseClient.property.findFirst.mockResolvedValue(
+        row([
+          { fileId: 'f1', file: { publicKey: 'm/aaa.jpg' }, thumbFile: { publicKey: 'm/aaa-t.jpg' }, url: null, thumbnailUrl: null, sortOrder: 0, isPrimary: true },
+        ]),
+      );
+      const detail = await service.findProperty(TENANT, PROP);
+      expect(detail.media).toEqual([
+        { url: 'https://media.test/m/aaa.jpg', thumbnailUrl: 'https://media.test/m/aaa-t.jpg', sortOrder: 0, isPrimary: true },
+      ]);
+      expect(detail.coverUrl).toBe('https://media.test/m/aaa-t.jpg');
+      expect(detail.mediaCount).toBe(1);
+    });
+
+    it('CP-4384 — una foto anterior al almacén sale con la dirección que ya tenía', async () => {
+      const { service, baseClient } = build();
+      baseClient.property.findFirst.mockResolvedValue(
+        row([{ fileId: null, url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg', sortOrder: 0, isPrimary: true }]),
+      );
+      const detail = await service.findProperty(TENANT, PROP);
+      expect(detail.media[0]).toMatchObject({ url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg' });
+      expect(detail.coverUrl).toBe('https://viejo.test/t.jpg');
     });
   });
 

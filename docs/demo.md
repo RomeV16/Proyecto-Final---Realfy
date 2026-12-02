@@ -92,6 +92,11 @@ tiene que existir y ser distinta.
 Conviene también dejar la pestaña del micrositio público abierta de antemano y
 tener a mano el dominio de la API para el punto de salud.
 
+La demo necesita los dos buckets del almacén, `realfy-files` (privado) y `realfy-public`
+(copias públicas, con la política de `docs/despliegue.md`), y `PUBLIC_MEDIA_BASE_URL`
+en la API y en la web: sin ellos la subida de fotos en vivo falla. Las fotos nuevas
+son privadas; el micrositio solo muestra las de una propiedad con el aviso publicado.
+
 ## Recorrido
 
 ### 1. La puerta de entrada: el micrositio público

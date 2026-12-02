@@ -3,7 +3,8 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/cn';
-import { GeneratedCover, SmartImage } from '@/components/ui/entity-cover';
+import { GeneratedCover } from '@/components/ui/entity-cover';
+import { PhotoImage } from '@/components/properties/photo-image';
 import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
 
@@ -11,8 +12,10 @@ import { Icon } from '@/components/ui/icon';
 
 export interface GalleryPhoto {
   id: string;
-  url: string;
-  thumbnailUrl?: string;
+  /** Dirección directa de una foto anterior al almacén cifrado; las nuevas traen solo `fileId`. */
+  url?: string | null;
+  thumbnailUrl?: string | null;
+  fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }
@@ -109,8 +112,9 @@ export function PropertyGallery({
                   i === active ? 'opacity-100' : 'pointer-events-none opacity-0',
                 )}
               >
-                <SmartImage
-                  src={photo.url}
+                <PhotoImage
+                  photo={photo}
+                  variant="full"
                   alt={`${title} — ${i + 1}`}
                   fallback={art}
                   priority={i === 0}
@@ -174,8 +178,9 @@ export function PropertyGallery({
                   : 'border-transparent opacity-70 hover:opacity-100',
               )}
             >
-              <SmartImage
-                src={photo.thumbnailUrl || photo.url}
+              <PhotoImage
+                photo={photo}
+                variant="thumb"
                 alt=""
                 fallback={
                   <span className="flex h-full w-full items-center justify-center bg-[var(--color-bg)] text-[var(--color-muted)]">

@@ -134,9 +134,26 @@ describe('aviso optimizado', () => {
     }));
     const ad = buildAdCopy({ ...base, photos: many }, { portal: 'lavoz', hideExactAddress: true });
     expect(ad.photos).toHaveLength(20);
-    expect(ad.photos[0]).toEqual({ id: 'p00', url: 'https://cdn.example.com/0.jpg', position: 1 });
+    expect(ad.photos[0]).toEqual({ id: 'p00', url: 'https://cdn.example.com/0.jpg', fileId: null, position: 1 });
     expect(ad.omittedPhotos).toBe(5);
     expect(ad.warnings).toContain('photos_over_limit');
+  });
+
+  it('CP-4385 — una foto privada sale sin dirección y con su archivo, en su lugar de la lista', () => {
+    const ad = buildAdCopy(
+      {
+        ...base,
+        photos: [
+          { id: 'a', url: null, fileId: 'f-a', sortOrder: 0, isPrimary: true },
+          { id: 'b', url: 'https://cdn.example.com/b.jpg', sortOrder: 1, isPrimary: false },
+        ],
+      },
+      { portal: 'zonaprop', hideExactAddress: true },
+    );
+    expect(ad.photos).toEqual([
+      { id: 'a', url: null, fileId: 'f-a', position: 1 },
+      { id: 'b', url: 'https://cdn.example.com/b.jpg', fileId: null, position: 2 },
+    ]);
   });
 
   it('avisa si faltan fotos o precio', () => {

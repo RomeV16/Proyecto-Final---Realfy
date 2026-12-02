@@ -4,14 +4,16 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEsWithQuery as renderEs } from '../index-data/test-utils';
 
-const { apiClient, auth } = vi.hoisted(() => ({
+const { apiClient, apiBlob, auth } = vi.hoisted(() => ({
   apiClient: vi.fn(),
+  apiBlob: vi.fn(),
   auth: { role: 'Admin' },
 }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
   apiClient: (...args: unknown[]) => apiClient(...args),
+  apiBlob: (...args: unknown[]) => apiBlob(...args),
 }));
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: { id: 'u1', role: auth.role, firstName: 'Ana', lastName: 'Prueba' } }),
@@ -125,6 +127,23 @@ describe('PropertyList', () => {
     expect(screen.getByText('2 dorm.')).toBeInTheDocument();
     expect(screen.getByText('55 m²')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/properties?page=1&limit=12');
+  });
+
+  it('CP-4409 — la portada de una foto del almacén cifrado se baja con la sesión como miniatura', async () => {
+    apiBlob.mockResolvedValue({ blob: new Blob(['x']), filename: null });
+    URL.createObjectURL = vi.fn(() => 'blob:portada');
+    URL.revokeObjectURL = vi.fn();
+    apiClient.mockResolvedValue(
+      page({
+        items: [{ ...items[0], media: [{ id: 'm-9', url: null, thumbnailUrl: null, fileId: 'f-9', isPrimary: true, sortOrder: 0 }] }],
+        total: 1,
+      }),
+    );
+    renderEs(<PropertyList />);
+    await screen.findByText('Depto de prueba');
+    await waitFor(() => expect(apiBlob).toHaveBeenCalledWith('/files/f-9?disposition=inline&variant=thumb'));
+    // Con foto la tarjeta no pide cargar fotos.
+    expect(screen.queryByText('Agregá fotos para publicarla')).toBeNull();
   });
 
   it('los enlaces de las fichas llevan el prefijo de idioma', async () => {
