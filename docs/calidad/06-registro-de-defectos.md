@@ -7622,7 +7622,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Severidad:** media.
 - **Resultado obtenido:** `DELETE /liquidaciones/:id` borraba la fila y sus renglones; quedaba solo la auditoría.
 - **Causa raíz:** `Liquidacion` no estaba en la lista de eliminación lógica.
-- **Corrección:** `deletedAt` y `deletedById` (migración `20261201141452_eliminacion_logica_borradores_de_liquidacion`, sin relleno); el borrador y sus renglones quedan con la marca, bajo el bloqueo de la fila y con la auditoría de siempre; el estado se vuelve a comprobar bajo el bloqueo (409 `LIQUIDACION_NOT_DRAFT`).
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261202012837_eliminacion_logica_borradores_de_liquidacion`, sin relleno); el borrador y sus renglones quedan con la marca, bajo el bloqueo de la fila y con la auditoría de siempre; el estado se vuelve a comprobar bajo el bloqueo (409 `LIQUIDACION_NOT_DRAFT`).
 - **Prueba de regresión:** CP-3885 a CP-3895.
 - **Evidencia rojo/verde:** los casos e2e fallaron contra la rama anterior (la fila no tenía las columnas ni la marca) y pasan con la corrección. Ejecutado en local (1 dic).
 
