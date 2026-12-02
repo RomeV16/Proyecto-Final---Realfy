@@ -22,8 +22,9 @@ FROM "access_links" a
 WHERE a."id" IN ('inv-rol-aceptada', 'inv-enl-vieja', 'inv-enl-revocada')
 
 UNION ALL
-SELECT 'cantidad de enlaces', count(*)::text
+SELECT 'cantidad de enlaces del equipo', count(*)::text
 FROM "access_links"
+WHERE "purpose" = 'StaffInvitation'
 HAVING count(*) <> 3
 
 UNION ALL
