@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn';
 import { LanguageSwitcher } from '@/components/layout/language-switcher';
 import { portalApiClient } from '@/lib/portal-api-client';
 import { usePortalMe } from '@/components/portal/portal-me';
+import { portalSections } from '@/components/portal/portal-sections';
 
 function makeQueryClient() {
   return new QueryClient({
@@ -61,43 +62,57 @@ function PortalHeader() {
   );
 }
 
+type NavItem = { href: string; label: string; icon: IconName; exact: boolean };
+
 function PortalNav() {
   const t = useTranslations();
   const pathname = usePathname();
   const me = usePortalMe();
-  // Mientras no se sabe (o si falla la consulta) se muestra el menú de siempre; una persona sin portal de inquilino no lo ve.
+  const { showOwner, switcher } = portalSections(me.data?.access, pathname);
   const tenantSections = me.data?.access?.inquilino !== false;
 
-  const items: { href: string; label: string; icon: IconName; exact: boolean }[] = [
+  const tenantItems: NavItem[] = [
     { href: '/portal', label: t('portal.nav.home'), icon: 'dashboard', exact: true },
-    ...(tenantSections
-      ? [
-          {
-            // The route keeps the API's name; the label is the tenant's.
-            href: '/portal/liquidaciones',
-            label: t('portal.nav.invoices'),
-            icon: 'invoices' as const,
-            exact: false,
-          },
-          {
-            href: '/portal/tickets',
-            label: t('portal.nav.claims'),
-            icon: 'tickets' as const,
-            exact: false,
-          },
-          {
-            href: '/portal/documentos',
-            label: t('portal.nav.documents'),
-            icon: 'contracts' as const,
-            exact: false,
-          },
-        ]
-      : []),
+    // The route keeps the API's name; the label is the tenant's.
+    { href: '/portal/liquidaciones', label: t('portal.nav.invoices'), icon: 'invoices', exact: false },
+    { href: '/portal/tickets', label: t('portal.nav.claims'), icon: 'tickets', exact: false },
+    { href: '/portal/documentos', label: t('portal.nav.documents'), icon: 'contracts', exact: false },
   ];
+  const ownerItems: NavItem[] = [
+    { href: '/portal/titular', label: t('portal.owner.nav.home'), icon: 'dashboard', exact: true },
+    { href: '/portal/titular/propiedades', label: t('portal.owner.nav.properties'), icon: 'building', exact: false },
+    { href: '/portal/titular/contratos', label: t('portal.owner.nav.contracts'), icon: 'contracts', exact: false },
+    { href: '/portal/titular/cuenta-corriente', label: t('portal.owner.nav.ledger'), icon: 'wallet', exact: false },
+    { href: '/portal/titular/estados-de-cuenta', label: t('portal.owner.nav.statements'), icon: 'invoices', exact: false },
+    { href: '/portal/titular/rendiciones', label: t('portal.owner.nav.renditions'), icon: 'invoices', exact: false },
+    { href: '/portal/titular/documentos', label: t('portal.owner.nav.documents'), icon: 'contracts', exact: false },
+  ];
+  // Una persona sin portal de inquilino no ve sus secciones; sin secciones de titular, solo el inicio.
+  const items = showOwner ? ownerItems : tenantSections ? tenantItems : tenantItems.slice(0, 1);
 
   return (
     <nav className="px-2 sm:px-4" aria-label={t('portal.common.brand')}>
-      <div className="mx-auto flex max-w-4xl items-center gap-1">
+      {switcher && (
+        <div className="mx-auto flex max-w-4xl items-center gap-1 pt-2" role="group" aria-label={t('portal.owner.switch.label')}>
+          {[
+            { href: '/portal', label: t('portal.owner.switch.tenant'), active: !showOwner },
+            { href: '/portal/titular', label: t('portal.owner.switch.owner'), active: showOwner },
+          ].map((option) => (
+            <Link
+              key={option.href}
+              href={option.href}
+              aria-current={option.active ? 'true' : undefined}
+              className={cn(
+                'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                option.active ? 'bg-brand-500 text-white' : 'text-[var(--color-muted)] hover:text-[var(--color-text)]',
+              )}
+            >
+              {option.label}
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="mx-auto flex max-w-4xl items-center gap-1 overflow-x-auto">
         {items.map((item) => {
           const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
           return (
@@ -106,7 +121,7 @@ function PortalNav() {
               href={item.href}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative flex flex-1 items-center justify-center gap-1.5 px-2 py-3 text-sm font-medium transition-colors',
+                'relative flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 py-3 text-sm font-medium transition-colors',
                 active
                   ? 'text-brand-600'
                   : 'text-[var(--color-muted)] hover:text-[var(--color-text)]',

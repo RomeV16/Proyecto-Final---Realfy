@@ -212,7 +212,8 @@ export class RenditionsService {
 
   // ─── PDF Generation ─────────────────────────────────
 
-  async generatePdf(id: string): Promise<Buffer> {
+  /** Con `audience: 'owner'` el PDF no lleva las notas internas de la rendición. */
+  async generatePdf(id: string, options: { audience?: 'staff' | 'owner' } = {}): Promise<Buffer> {
     const rendicion = await this.findOne(id);
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -223,7 +224,7 @@ export class RenditionsService {
     const pdfBuffer = await this.pdfService.generateRenditionPdf(rendicion, {
       name: tenant?.name ?? 'Inmobiliaria',
       cuit: (tenant as any)?.cuit ?? null,
-    });
+    }, { includeNotes: options.audience !== 'owner' });
 
     this.logger.log('Rendition PDF generated', {
       rendicionId: id,

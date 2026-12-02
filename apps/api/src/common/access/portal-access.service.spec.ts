@@ -43,7 +43,7 @@ describe('PortalAccessService', () => {
     expect(baseClient.propertyOwnership.findFirst.mock.calls[0][0].where).toEqual({
       tenantId: 't',
       personId: 'p',
-      OR: [{ until: null }, { until: { gt: at } }],
+      AND: [{ OR: [{ since: null }, { since: { lte: at } }] }, { OR: [{ until: null }, { until: { gt: at } }] }],
       property: { deletedAt: null },
     });
     expect(baseClient.contractLessor.findFirst.mock.calls[0][0].where).toMatchObject({

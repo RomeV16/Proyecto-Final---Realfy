@@ -52,7 +52,14 @@ describe('RenditionsService (histórico de solo lectura)', () => {
     client.ownerRendicion.findFirst.mockResolvedValue({ id: 'r1', lineItems: [] });
     const buffer = await service.generatePdf('r1');
     expect(buffer.toString()).toBe('pdf');
-    expect(pdf.generateRenditionPdf).toHaveBeenCalledWith({ id: 'r1', lineItems: [] }, { name: 'Inmobiliaria', cuit: null });
+    expect(pdf.generateRenditionPdf).toHaveBeenCalledWith({ id: 'r1', lineItems: [] }, { name: 'Inmobiliaria', cuit: null }, { includeNotes: true });
+  });
+
+  it('para el titular el PDF sale sin las notas internas', async () => {
+    const { service, client, pdf } = build();
+    client.ownerRendicion.findFirst.mockResolvedValue({ id: 'r1', lineItems: [] });
+    await service.generatePdf('r1', { audience: 'owner' });
+    expect(pdf.generateRenditionPdf).toHaveBeenCalledWith(expect.anything(), expect.anything(), { includeNotes: false });
   });
 });
 

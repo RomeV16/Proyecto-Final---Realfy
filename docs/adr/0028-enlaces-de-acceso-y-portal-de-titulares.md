@@ -144,3 +144,28 @@ la base alcanzaba para abrir sesiones.
 
 **Residual.** Con la cookie de acceso a 15 minutos y la renovación a 7 días, un XSS todavía puede *usar* la sesión (hacer
 pedidos desde la página), pero ya no puede llevársela. La renovación mantiene su límite de 20 por minuto.
+
+## Addendum: portal de titulares
+
+Las rutas de `/portal/titular/*` (propiedades, contratos en curso, cuenta corriente, estados de cuenta y rendiciones, con sus
+PDF) son de solo lectura y llevan `@PortalAccess('titular')`.
+
+- **Una sola entrada de datos.** `OwnerScopeService` devuelve las personas cuyo portal ve la sesión (hoy, solo la propia) y
+  arma los filtros de titularidad y de locador vigentes. El `personId` sale del token, nunca de la ruta ni de la consulta, y
+  sumar apoderados más adelante no toca los endpoints.
+- **Lo ajeno y lo inexistente responden igual** (404 con el mismo código), también entre inmobiliarias y para borradores.
+- **No se reusan las lecturas del personal.** Cada ruta tiene su `select` cerrado: sin CUIT, DNI, notas, origen de los asientos
+  (`sourceType`, `sourceId`), `pdfUrl` ni datos de contacto del inquilino. De una propiedad compartida se dice solo la parte
+  propia. Los PDF sí reusan los generadores (`OwnerStatementsService.pdf`, `RenditionsService.generatePdf`), después de comprobar
+  que el documento es de la persona de la sesión.
+- **La cuenta corriente es la del último estado emitido** en la moneda: los asientos bloqueados en los estados emitidos y el
+  cierre del propio estado, no un corte por fecha. Lo asentado después de emitir va aparte, como en la pantalla del personal;
+  sin estado emitido está vacía. Para el titular (pantalla y PDF, también el que se adjunta al correo), la compensación entre
+  cotitulares es genérica porque la del asiento nombra al otro titular, y los pagos al locador no dicen la cuenta de la
+  inmobiliaria ni la nota del personal.
+- **Contratos en curso**: locador vigente hoy, contrato ni en borrador ni terminado. Los terminados quedan fuera.
+- **Rendiciones**: solo las enviadas o depositadas; las aprobadas sin enviar se ven cuando la inmobiliaria las envía. El PDF
+  no lleva las notas internas.
+- **Sin migración**: todo sale de datos existentes.
+- **Documentos**: la página `/portal/titular/documentos` lista lo compartido con la audiencia `Propietario` (`GET /portal/documents`)
+  y se baja con `GET /portal/files/:id`.

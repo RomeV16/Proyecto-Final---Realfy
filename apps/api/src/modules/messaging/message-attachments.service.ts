@@ -33,7 +33,7 @@ export class MessageAttachmentsService {
         return { filename, content: buffer, mimeType: PDF };
       }
       case 'OwnerStatement': {
-        const { buffer, filename } = await this.ownerStatements.pdf(id);
+        const { buffer, filename } = await this.ownerStatements.pdf(id, [], { audience: 'owner' });
         return { filename, content: buffer, mimeType: PDF };
       }
       case 'Liquidacion': {

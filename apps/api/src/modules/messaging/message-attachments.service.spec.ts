@@ -25,7 +25,7 @@ describe('MessageAttachmentsService', () => {
     expect((await service.resolve('OwnerStatement', 's-1')).filename).toBe('estado-de-cuenta-ana-2026-10-ARS.pdf');
     expect((await service.resolve('Liquidacion', 'l-1')).filename).toBe('liquidacion-l-1.pdf');
     expect(receipts.pdf).toHaveBeenCalledWith('r-1');
-    expect(statements.pdf).toHaveBeenCalledWith('s-1');
+    expect(statements.pdf).toHaveBeenCalledWith('s-1', [], { audience: 'owner' });
     expect(liquidaciones.generatePdf).toHaveBeenCalledWith('l-1');
   });
 });

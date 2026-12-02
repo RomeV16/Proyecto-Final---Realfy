@@ -550,6 +550,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-790 | Un mensaje con un enlace de un solo uso que el despacho bloqueaba (por ejemplo, por una baja del correo) conservaba el enlace en la bandeja | Baja | — | CP-4470 | — | Corregido (2 dic) |
 | DEF-791 | El pedido público de contraseña nueva del portal gastaba los topes de las invitaciones y el tope por enlace bloqueaba para siempre a la persona: con 5 pedidos anónimos se la dejaba sin restablecer y un cliente agotaba el cupo de invitaciones de la inmobiliaria | Media | — | CP-4472, CP-4473, CP-4474 | — | Corregido (2 dic) |
 | DEF-792 | El correo de acceso al portal no se liberaba al eliminar a una persona con el acceso ya desactivado, y la unión no lo pasaba junto con la contraseña: el correo quedaba tomado y la persona unida no podía entrar con el suyo | Media | — | CP-4477, CP-4478 | — | Corregido (2 dic) |
+| DEF-808 | La cuenta corriente del portal del titular cortaba por fecha y mostraba asientos que ningún estado emitido había visto, con un cierre distinto al del estado | Media | — | CP-4622 | — | Corregido (2 dic) |
+| DEF-809 | El PDF del estado de cuenta que bajaba el titular o se adjuntaba al correo nombraba al otro cotitular, la cuenta de la inmobiliaria y la nota del pago | Media | — | CP-4623, CP-4629 | — | Corregido (2 dic) |
+| DEF-810 | El PDF de la rendición que bajaba el titular imprimía las notas internas, y se veían rendiciones aprobadas sin enviar | Baja | — | CP-4624, CP-4628 | — | Corregido (2 dic) |
+| DEF-811 | Una titularidad con fecha de inicio futura contaba como vigente en el portal del titular | Baja | — | CP-4625, CP-4626, CP-4627 | — | Corregido (2 dic) |
 | DEF-718 | Los buscadores de personas, propiedades, interesados y proveedores distinguían acentos: «Gomez» no encontraba a «Gómez» | Media | — | CP-3950, CP-3953, CP-3954, CP-3955 | — | Corregido (1 dic) |
 | DEF-719 | Los buscadores de interesados y proveedores trataban `%` y `_` como comodines | Baja | — | CP-3956 | — | Corregido (1 dic) |
 | DEF-711 | La foto de un reclamo quedaba en el almacenamiento con una dirección que la abría sin sesión, y no se cifraba | Alta | seguridad | CP-3903, CP-3904 | — | Corregido (1 dic) |
@@ -7956,4 +7960,48 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** la fila rotada no guardaba cuándo se rotó ni si ya había usado la gracia; el control de origen aceptaba la ausencia de ambos encabezados.
 - **Corrección:** `rotatedAt` y `graceUsedAt` en el token del portal, con un reclamo atómico: la gracia dura 10 s desde la rotación de ese token y se concede una vez, la segunda presentación revoca la familia; la guarda del portal exige `Origin` o `Sec-Fetch-Site` en las escrituras con cookie; el arranque rechaza un `COOKIE_DOMAIN` que comparta cookies con los micrositios.
 - **Prueba de regresión:** CP-4557, CP-4569 y la verificación 83.
+- **Estado:** corregido (2 dic).
+
+## DEF-808 — La cuenta corriente del portal del titular cortaba por fecha y mostraba asientos que ningún estado emitido había visto, con un cierre distinto al del estado
+
+- **Requisito afectado:** el portal del titular muestra lo propio, sin datos ajenos ni internos (plan de personas, §6).
+- **Origen:** revisión del PR del portal de titulares.
+- **Casos que lo detectan:** CP-4622.
+- **Severidad:** media.
+- **Causa raíz:** El corte por fecha no coincide con el bloqueo de asientos de la emisión: un cobro cargado después de emitir con fecha dentro del período cerrado entraba al portal y el cierre dejaba de ser el del estado.
+- **Corrección:** Los asientos del portal son los bloqueados en estados emitidos, el cierre sale del estado y lo asentado después va aparte en `afterLastStatement`.
+- **Prueba de regresión:** CP-4622.
+- **Estado:** corregido (2 dic).
+
+## DEF-809 — El PDF del estado de cuenta que bajaba el titular o se adjuntaba al correo nombraba al otro cotitular, la cuenta de la inmobiliaria y la nota del pago
+
+- **Requisito afectado:** el portal del titular muestra lo propio, sin datos ajenos ni internos (plan de personas, §6).
+- **Origen:** revisión del PR del portal de titulares.
+- **Casos que lo detectan:** CP-4623, CP-4629.
+- **Severidad:** media.
+- **Causa raíz:** El PDF imprimía la descripción cruda de cada asiento (compensación con el nombre del cotitular, «Transferencia desde {cuenta} — {nota}»).
+- **Corrección:** `OwnerStatementsService.pdf` recibe `audience: 'owner'` y reemplaza esos textos; lo usan el portal y el adjunto del mensaje. El PDF del personal no cambia.
+- **Prueba de regresión:** CP-4623, CP-4629.
+- **Estado:** corregido (2 dic).
+
+## DEF-810 — El PDF de la rendición que bajaba el titular imprimía las notas internas, y se veían rendiciones aprobadas sin enviar
+
+- **Requisito afectado:** el portal del titular muestra lo propio, sin datos ajenos ni internos (plan de personas, §6).
+- **Origen:** revisión del PR del portal de titulares.
+- **Casos que lo detectan:** CP-4624, CP-4628.
+- **Severidad:** baja.
+- **Causa raíz:** El PDF imprimía `notes`, y el filtro dejaba pasar todo lo que no era borrador.
+- **Corrección:** El PDF del portal omite las notas y el portal solo muestra rendiciones enviadas o depositadas.
+- **Prueba de regresión:** CP-4624, CP-4628.
+- **Estado:** corregido (2 dic).
+
+## DEF-811 — Una titularidad con fecha de inicio futura contaba como vigente en el portal del titular
+
+- **Requisito afectado:** el portal del titular muestra lo propio, sin datos ajenos ni internos (plan de personas, §6).
+- **Origen:** revisión del PR del portal de titulares.
+- **Casos que lo detectan:** CP-4625, CP-4626, CP-4627.
+- **Severidad:** baja.
+- **Causa raíz:** Los filtros de titularidad vigente ignoraban `since`; además las descargas de PDF del titular no quedaban registradas y no tenían límite propio.
+- **Corrección:** Los tres filtros exigen `since` nulo o pasado; las descargas se registran con la persona y el id y tienen límite de 30 por minuto.
+- **Prueba de regresión:** CP-4625, CP-4626, CP-4627.
 - **Estado:** corregido (2 dic).
