@@ -579,6 +579,7 @@
    "CUSTODY_INSUFFICIENT": "The amount exceeds the cash held in custody: there is {balanceMoney}.",
    "CHARGE_NOT_AGENCY": "Only a charge borne by the agency can be recorded as an agency expense.",
    "PAYMENT_EXTERNAL_REF_EXISTS": "A payment with reference {ref} is already recorded.",
+   "PAYMENT_BUSY": "The system is recording many payments and this one was not saved: try again in a few seconds.",
    "COMPENSATION_EXCEEDS_PAYMENT": "The compensation exceeds that lessor's share of the payment.",
    "COMPENSATION_OUT_OF_SCOPE": "That compensation is not allowed: the lessor is not on the contract or the agency only allows compensations between lessors of the same contract.",
    "COMPENSATION_REQUIRES_LESSOR_RECEIPT": "Only a payment received by a lessor can be compensated.",
