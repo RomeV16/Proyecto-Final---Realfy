@@ -39,7 +39,7 @@ function paymentsCte(slice: PaymentSlice): Prisma.Sql {
     SELECT p.id, ROW_NUMBER() OVER (ORDER BY p."createdAt", p.id) AS rk, p.amount, p."paidAt", p.currency::text AS cur,
            c."propertyId" AS pid, cc.percentage, cc."fixedAmount", cc.currency::text AS ccur
     FROM payments p
-    JOIN liquidaciones l ON l.id = p."liquidacionId"
+    JOIN liquidaciones l ON l.id = p."liquidacionId" AND l."deletedAt" IS NULL
     JOIN contracts c ON c.id = l."contractId"
     LEFT JOIN contract_commissions cc ON cc."contractId" = c.id
     WHERE p."tenantId" = ${slice.tenantId} AND c."tenantId" = ${slice.tenantId} AND p."voidedAt" IS NULL
