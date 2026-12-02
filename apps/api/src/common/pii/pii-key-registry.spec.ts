@@ -5,6 +5,7 @@ import { MemoryKeyCheckStore, keyEnv, testMasterKey } from '../file-crypto/file-
 import { KEYRING_ENV, KEY_VERSIONS_IN_USE, KeyringService } from '../file-crypto/keyring.service';
 import { openField, sealField } from './field-cipher';
 import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
+import { testKeyring } from './pii.testing';
 
 const REF = { tenantId: 'tenant-a', table: 'person_bank_accounts', column: 'cbuEnc', rowId: 'cuenta-1' };
 const ENV = keyEnv({ 1: testMasterKey('registry-v1'), 2: testMasterKey('registry-v2') }, 2);
@@ -92,6 +93,25 @@ describe('registro de claves de campos', () => {
       const ring = service(ENV, registry, store);
       expect(await ring.verify()).toBe('unverified');
       expect(registry.ready).toBe(false);
+    });
+  });
+
+  describe('CP-4511 — espera de la verificación', () => {
+    it('ensureReady reintenta la verificación si el registro no está listo y no lanza si falla', async () => {
+      const registry = new PiiKeyRegistry();
+      const verify = jest.fn().mockImplementation(async () => registry.load(testKeyring()));
+      registry.setVerifier(verify);
+      await registry.ensureReady();
+      expect(registry.ready).toBe(true);
+      await registry.ensureReady();
+      expect(verify).toHaveBeenCalledTimes(1);
+
+      const broken = new PiiKeyRegistry();
+      broken.setVerifier(async () => {
+        throw new Error('base caída');
+      });
+      await expect(broken.ensureReady()).resolves.toBeUndefined();
+      expect(broken.ready).toBe(false);
     });
   });
 

@@ -72,3 +72,20 @@ export async function seedBankAccount(db: SeedDb, pii: PiiService, data: Record<
     data: { currency: 'ARS', ...rest, ...(await pii.bankAccountData(data.tenantId, id, { cbu: cbu ?? null, alias: alias ?? null, holder: holder ?? null })), id },
   });
 }
+
+/**
+ * Un cliente falso para las pruebas unitarias de las consultas por índice ciego: la lectura de la versión del índice de la
+ * inmobiliaria responde 1 y cualquier otra consulta devuelve las filas dadas. Las consultas quedan en `$queryRaw.mock.calls`.
+ */
+export function fakeIndexDb(rows: unknown[] = []) {
+  return {
+    $queryRaw: jest.fn(async (query: unknown) => {
+      const text = Array.isArray(query) ? query.join('') : '';
+      return text.includes('piiIndexKeyVersion') ? [{ v: 1 }] : rows;
+    }),
+  } as any;
+}
+
+/** Índice ciego de un valor ya normalizado para la inmobiliaria `tenantId` (versión 1) con las claves de prueba cargadas. */
+export const testIndex = (tenantId: string, domain: 'cuit' | 'dni', key: string, version = 1): string =>
+  testPii().index(tenantId, version, domain, key);

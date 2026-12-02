@@ -1,8 +1,13 @@
-import { testPii } from '../../common/pii/pii.testing';
+import { piiKeyRegistry } from '../../common/pii/pii-key-registry';
+import { testKeyring, testPii } from '../../common/pii/pii.testing';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 import { MERGE_RULES } from './person-merge.config';
 import { PersonMergeService } from './person-merge.service';
+
+// Los controles de documento repetido consultan por índice ciego con el registro del proceso.
+beforeAll(() => piiKeyRegistry.load(testKeyring()));
+afterAll(() => piiKeyRegistry.clear());
 
 const KEEP = '11111111-1111-4111-8111-111111111111';
 const A = '22222222-2222-4222-8222-222222222222';
@@ -59,11 +64,13 @@ function fakeDb(seed: Record<string, Row[]>) {
   }
   // El control de que un CUIT o DNI copiado no sea de otra persona es SQL directo: acá nadie más lo tiene.
   // El cerrojo de las cuentas de la unión devuelve las filas vivas que nombra; el resto no devuelve nada.
-  db.$queryRaw = async (q: { sql?: string; values?: unknown[] } = {}) =>
-    q.sql?.includes('person_bank_accounts')
+  db.$queryRaw = async (q: any = {}): Promise<any> =>
+    Array.isArray(q) && q.join('').includes('piiIndexKeyVersion')
+      ? [{ v: 1 }]
+      : q.sql?.includes('person_bank_accounts')
       ? (q.values ?? [])
-          .filter((v) => typeof v === 'string' && tables.personBankAccount.some((a) => a.id === v && !a.deletedAt))
-          .map((id) => ({ id }))
+          .filter((v: unknown) => typeof v === 'string' && tables.personBankAccount.some((a) => a.id === v && !a.deletedAt))
+          .map((id: unknown) => ({ id }))
       : [];
   db.$transaction = async (fn: (tx: any) => Promise<any>) => {
     const snapshot = JSON.stringify(tables);

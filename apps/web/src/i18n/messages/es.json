@@ -2081,7 +2081,7 @@
   "backToList": "Volver a personas",
   "filters": {
    "search": "Buscar",
-   "searchPlaceholder": "Buscar por nombre completo, DNI, CUIT, correo o teléfono",
+   "searchPlaceholder": "Buscar por nombre, DNI o CUIT completos, correo o teléfono",
    "role": "Roles",
    "rolePlaceholder": "Todos los roles",
    "clear": "Limpiar filtros",
@@ -6518,6 +6518,10 @@
     "duplicate-dni": {
       "title": "DNI repetido",
       "description": "Personas con el mismo DNI, también el que lleva el CUIL de una persona física."
+    },
+    "identity-conflict": {
+      "title": "Conflicto de identidad",
+      "description": "Fichas que repiten el CUIT o el DNI de otra de antes de que fueran únicos: quedan fuera del control de duplicados hasta unirlas."
     },
     "duplicate-cbu": {
       "title": "CBU repetido",

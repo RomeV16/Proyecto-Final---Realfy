@@ -1,6 +1,8 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { cuitDigits } from '@realfy/shared';
+import { cuitIndex, dniIndexes } from '../../common/pii/identity-index';
+import { dniKey } from '../../common/pii/identity-keys';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 
 /**
@@ -57,6 +59,17 @@ const cuitTaken = (existingPersonId: string | null) =>
     ...(existingPersonId ? { personId: existingPersonId } : {}),
   });
 
+const dniTaken = (existingPersonId: string | null) =>
+  new ConflictException({
+    error: 'PERSON_DNI_EXISTS',
+    message: 'Another person in your organization already has that DNI',
+    ...(existingPersonId ? { personId: existingPersonId } : {}),
+  });
+
+/** Nombres de los dos índices únicos parciales de identidad (migración `identidad_cifrada_unicos`). */
+const CUIT_UNIQUE_INDEX = 'persons_cuitBidx_unique';
+const DNI_UNIQUE_INDEX = 'persons_dniBidx_unique';
+
 /** True si el CUIT del pedido tiene otros dígitos que el guardado (con o sin guiones es el mismo). */
 export function cuitDigitsChanged(current: string | null | undefined, next: string | null | undefined): boolean {
   return (current ? cuitDigits(current) : '') !== (next ? cuitDigits(next) : '');
@@ -70,12 +83,11 @@ const cuitOfDeleted = (personId: string) =>
   });
 
 /**
- * Rechaza el CUIT que otra persona de la inmobiliaria ya tiene. Compara los 11
- * dígitos, así que alcanza al mismo número escrito con o sin guiones aunque lo
- * guardado todavía no esté en la forma única. Cuenta también a las personas
- * eliminadas (ADR-0020): el índice único `(tenantId, cuit)` las incluye y no se carga
- * un duplicado. Si el dueño está vivo responde `PERSON_CUIT_EXISTS`; si está eliminado,
- * `PERSON_CUIT_BELONGS_TO_DELETED` con su id, para ofrecer restaurarlo.
+ * Rechaza el CUIT que otra persona de la inmobiliaria ya tiene. Compara por el índice ciego del CUIT (los 11 dígitos), así
+ * que alcanza al mismo número escrito con o sin guiones aunque lo guardado esté en otra forma. Cuenta también a las
+ * personas eliminadas (ADR-0020): el único `(tenantId, cuitBidx)` las incluye y no se carga un duplicado. Si el dueño
+ * está vivo responde `PERSON_CUIT_EXISTS`; si está eliminado, `PERSON_CUIT_BELONGS_TO_DELETED` con su id, para ofrecer
+ * restaurarlo.
  */
 export async function assertCuitAvailable(
   db: RawClient,
@@ -87,15 +99,15 @@ export async function assertCuitAvailable(
   if (!cuit) return;
   // Una ficha con un CUIT repetido de antes se puede seguir editando: solo se controla si los dígitos cambian.
   if (exceptPersonId && !cuitDigitsChanged(currentCuit, cuit)) return;
-  const digits = cuitDigits(cuit);
+  const index = await cuitIndex(db as never, tenantId, cuit);
+  if (!index) return;
   const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null; erasedAt: Date | null }[]>(Prisma.sql`
     -- incluye eliminados: el CUIT es único también entre lo eliminado; el vivo tiene prioridad.
     SELECT id, "deletedAt", "erasedAt" FROM persons
     WHERE "tenantId" = ${tenantId}
-      AND cuit IS NOT NULL
-      AND regexp_replace(cuit, '[^0-9]', '', 'g') = ${digits}
+      AND "cuitBidx" = ${index}
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
-    ORDER BY ("deletedAt" IS NOT NULL), id
+    ORDER BY ("deletedAt" IS NOT NULL), "identityConflict", id
     LIMIT 1`);
   if (rows.length > 0 && rows[0].erasedAt) throw identityErased();
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
@@ -196,44 +208,35 @@ export function guardBlindDocumentWrites(
   return ignored;
 }
 
-/** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. Igual que la calidad de datos (7 a 8). */
-export const MIN_DNI_DIGITS = 7;
-
-/** Dígitos del DNI que se comparan, o '' si es de relleno (menos de {@link MIN_DNI_DIGITS}). */
-export function comparableDni(dni: string | null | undefined): string {
-  const digits = (dni ?? '').replace(/\D/g, '');
-  return digits.length >= MIN_DNI_DIGITS ? digits : '';
-}
-
 /**
- * Bloqueo de aviso, hasta el fin de la transacción, por inmobiliaria y dígitos de CUIT. Lo toma la restauración de una
- * persona antes de buscar otra viva con el mismo CUIT: dos restauraciones simultáneas de dos fichas eliminadas con
- * los mismos dígitos (datos viejos escritos distinto) se turnan y la segunda ve viva a la primera.
- *
- * El alta y el cambio de CUIT no lo necesitan: comparan contra todas las fichas, también las eliminadas
- * ({@link assertCuitAvailable}), así que siempre encuentran a la que se restaura; y dos altas a la vez escriben el CUIT
- * en la forma única, que el índice `(tenantId, cuit)` no deja repetir.
- */
-/**
- * Primera clave del bloqueo de aviso de dos claves de {@link lockCuitDigits}: propia de este uso. La caja y la emisión
+ * Primera clave del bloqueo de aviso de dos claves de {@link lockCuitIndex}: propia de este uso. La caja y la emisión
  * usan la forma de una clave (`pg_advisory_xact_lock(bigint)`), que Postgres guarda en otro espacio: no se pisan.
  */
 export const PERSON_CUIT_LOCK_CLASS = 20261130;
 
-export async function lockCuitDigits(tx: RawClient, tenantId: string, cuit: string | null | undefined): Promise<void> {
-  const digits = (cuit ?? '').replace(/\D/g, '');
-  if (!digits) return;
+/**
+ * Bloqueo de aviso, hasta el fin de la transacción, por inmobiliaria e índice ciego del CUIT. Lo toma la restauración de
+ * una persona antes de buscar otra viva con el mismo CUIT: dos restauraciones simultáneas de dos fichas eliminadas con el
+ * mismo CUIT se turnan y la segunda ve viva a la primera. La clave del bloqueo es el índice, no el número: el CUIT no viaja
+ * en los parámetros.
+ *
+ * El alta y el cambio de CUIT no lo necesitan: comparan contra todas las fichas, también las eliminadas
+ * ({@link assertCuitAvailable}), así que siempre encuentran a la que se restaura; y dos altas a la vez chocan con el
+ * único `(tenantId, cuitBidx)`.
+ */
+export async function lockCuitIndex(tx: RawClient, tenantId: string, cuitBidx: string | null | undefined): Promise<void> {
+  if (!cuitBidx) return;
   await tx.$queryRaw(
-    Prisma.sql`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || ${digits}))::text`,
+    Prisma.sql`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || ${cuitBidx}))::text`,
   );
 }
 
 /**
  * Rechaza el DNI de una persona eliminada de la inmobiliaria (ADR-0020, decisión del responsable de producto):
  * en lugar de cargar otra ficha de la misma persona, se ofrece restaurarla (409
- * `PERSON_DNI_BELONGS_TO_DELETED` con su id). El DNI no es único: si una persona viva ya lo tiene, el alta sigue
- * como antes (la calidad de datos avisa del duplicado). Las personas unidas con otra no cuentan, porque no se
- * restauran. Al editar solo se controla si los dígitos cambian.
+ * `PERSON_DNI_BELONGS_TO_DELETED` con su id). Compara por el índice ciego del DNI propio. Si una persona viva ya lo tiene,
+ * este control no dice nada (el alta lo decide con {@link assertDniAvailable}). Las personas unidas con otra no cuentan,
+ * porque no se restauran. Al editar solo se controla si la clave del DNI cambia.
  */
 export async function assertDniNotOfDeleted(
   db: RawClient,
@@ -242,15 +245,15 @@ export async function assertDniNotOfDeleted(
   exceptPersonId?: string,
   currentDni?: string | null,
 ): Promise<void> {
-  const digits = comparableDni(dni);
-  if (!digits) return;
-  if (exceptPersonId && (currentDni ?? '').replace(/\D/g, '') === digits) return;
+  const key = dniKey(dni);
+  if (!key) return;
+  if (exceptPersonId && dniKey(currentDni) === key) return;
+  const [index] = await dniIndexes(db as never, tenantId, [key]);
   const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null; erasedAt: Date | null }[]>(Prisma.sql`
     -- incluye eliminados: el DNI de una eliminada se ofrece restaurar; la viva tiene prioridad.
     SELECT id, "deletedAt", "erasedAt" FROM persons
     WHERE "tenantId" = ${tenantId}
-      AND dni IS NOT NULL
-      AND regexp_replace(dni, '[^0-9]', '', 'g') = ${digits}
+      AND ("dniBidx" = ${index} OR "cuilDniBidx" = ${index})
       AND ("deletedAt" IS NULL OR "mergedIntoId" IS NULL)
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
     ORDER BY ("deletedAt" IS NOT NULL), id
@@ -275,20 +278,35 @@ export function withoutUnchangedCuit<T extends { cuit?: string | null }>(data: T
   return rest as T;
 }
 
+const uniqueTargets = (err: unknown): string[] => {
+  const e = err as { code?: string; meta?: { target?: unknown; constraint?: unknown }; message?: string };
+  if (e?.code !== 'P2002') return [];
+  const target = e.meta?.target ?? e.meta?.constraint;
+  const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
+  // Un índice que Prisma no modela puede llegar solo en el texto del error.
+  if (typeof e.message === 'string') for (const name of [CUIT_UNIQUE_INDEX, DNI_UNIQUE_INDEX]) if (e.message.includes(name)) targets.push(name);
+  return targets;
+};
+
 /** True si el error es el de un CUIT que otra persona ya tiene (el control previo o el índice único). */
 export function isCuitConflict(err: unknown): boolean {
-  const e = err as { code?: string; meta?: { target?: unknown }; response?: { error?: string } };
+  const e = err as { response?: { error?: string } };
   if (e?.response?.error === 'PERSON_CUIT_EXISTS' || e?.response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED') return true;
-  const target = e?.meta?.target;
-  const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
-  return e?.code === 'P2002' && targets.some((t) => t.includes('cuit'));
+  return uniqueTargets(err).some((t) => t.includes('cuit'));
 }
 
-/** Traduce las violaciones de los índices únicos de la persona (CUIT, referencia externa) al 409 que corresponde. */
+/** True si el error es la violación de uno de los dos únicos parciales de identidad (por el nombre del índice o de sus columnas). */
+export const isIdentityIndexConflict = (err: unknown): boolean =>
+  uniqueTargets(err).some((t) => t.includes('cuitBidx') || t.includes('dniBidx'));
+
+/**
+ * Traduce las violaciones de los índices únicos de la persona (CUIT, DNI, referencia externa) al 409 que corresponde. Los
+ * dos únicos de identidad no dicen de quién es el valor: quien quiera el id vuelve a consultar con
+ * {@link assertCuitAvailable} y `assertDniAvailable` antes (ver `rethrowIdentityConflict`).
+ */
 export function rethrowPersonConflict(err: unknown, entity: string): never {
-  const e = err as { code?: string; meta?: { target?: unknown } };
-  const target = e?.meta?.target;
-  const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
-  if (e?.code === 'P2002' && targets.some((t) => t.includes('cuit'))) throw cuitTaken(null);
+  const targets = uniqueTargets(err);
+  if (targets.some((t) => t.includes('cuit'))) throw cuitTaken(null);
+  if (targets.some((t) => t.includes('dniBidx'))) throw dniTaken(null);
   return rethrowExternalRefConflict(err, entity);
 }

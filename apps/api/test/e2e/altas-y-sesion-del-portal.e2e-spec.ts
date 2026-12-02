@@ -13,6 +13,7 @@ import {
   portalSessionTokens,
 } from '../helpers/test-utils';
 import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
+import { PiiBackfillService } from '../../src/common/pii/pii-backfill.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
@@ -35,6 +36,9 @@ import {
  * código anterior.
  */
 describe('Altas validadas y sesión del portal (e2e)', () => {
+  /** Las fichas cargadas directo en la base (como las de antes) se indexan con el relleno, que es lo que hace la API al arrancar. */
+  const indexLegacy = () => app.get(PiiBackfillService).run();
+
   let app: INestApplication;
   let prisma: PrismaService;
 
@@ -161,11 +165,13 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       // Dato anterior a la normalización: guardado sin guiones y con un guion mal puesto.
       await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' } });
+      await indexLegacy();
 
       const persona = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Nueva', lastName: 'Carga', cuit: CUIT }).expect(409);
       expect(persona.body.error).toBe('PERSON_CUIT_EXISTS');
-      const proveedor = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Nuevo', lastName: 'Prov', cuit: CUIT_SIN_GUIONES, rubros: ['Gas'], coverageZones: ['CABA'] }).expect(409);
-      expect(proveedor.body.error).toBe('PERSON_CUIT_EXISTS');
+      // Un proveedor con el mismo CUIT (por su índice ciego, escrito como se escriba) reutiliza a la persona en lugar de duplicarla.
+      const proveedor = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Nuevo', lastName: 'Prov', cuit: CUIT_SIN_GUIONES, rubros: ['Gas'], coverageZones: ['CABA'] }).expect(201);
+      expect(proveedor.body.lastName).toBe('Carga');
       expect(await prisma.baseClient.person.count()).toBe(1);
     });
 
@@ -730,6 +736,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const t = a.user.tenantId as string;
       const una = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
       const otra = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT } });
+      await indexLegacy();
 
       for (const [p, mandado] of [[una, CUIT], [otra, CUIT_SIN_GUIONES]] as const) {
         const res = await http().patch(`/api/persons/${p.id}`).set(as(a.accessToken)).send({ firstName: 'Editada', cuit: mandado }).expect(200);
@@ -747,6 +754,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const t = a.user.tenantId as string;
       const prov = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Gas'], coverageZones: ['CABA'], cuit: CUIT }).expect(201);
       await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      await indexLegacy();
       const res = await http().patch(`/api/providers/${prov.body.id}`).set(as(a.accessToken)).send({ lastName: 'Nuevo', cuit: CUIT_SIN_GUIONES }).expect(200);
       expect(res.body.lastName).toBe('Nuevo');
     });
@@ -756,6 +764,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1675: el CSV antiguo informa el repetido con un mensaje propio', async () => {
       const a = await admin();
       await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES } });
+      await indexLegacy();
       const csv = 'nombre,apellido,cuit\nCris,Repetida,20-12345678-6\n';
       const upload = await http().post('/api/import/upload').set(as(a.accessToken)).attach('file', Buffer.from(csv), 'personas.csv').expect(201);
       const res = await http()

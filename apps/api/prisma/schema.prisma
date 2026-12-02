@@ -803,6 +803,11 @@ model Person {
   cuitBidx        String?
   dniBidx         String?
   cuilDniBidx     String?
+  /// Marcas de identidad (ADR-0027). `identityConflict`: la ficha repite el CUIT o el DNI de otra de antes del único y
+  /// queda fuera de los dos índices únicos parciales (se resuelve en Calidad de datos). `dniShared`: segunda persona de
+  /// un par con el mismo DNI y CUIL distintos (libreta de enrolamiento y cívica); queda fuera del único del DNI.
+  identityConflict Boolean         @default(false)
+  dniShared       Boolean          @default(false)
   address         String?
   maritalStatus   String?
   nationality     String?

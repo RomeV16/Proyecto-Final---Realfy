@@ -1,4 +1,3 @@
-import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
@@ -535,7 +534,7 @@ describe('Persons (e2e)', () => {
       expect(res.body.items[0].cuit).toBe('20-12345678-6');
     });
 
-    it('CP-3301 — quien puede leer documentos busca un CUIT o un DNI por sus dígitos: con o sin guiones, puntos o espacios, completo o en parte; a quien no puede, la búsqueda sigue sin mirarlos', async () => {
+    it('CP-3301 — quien puede leer documentos busca un CUIT o un DNI completos, con o sin guiones, puntos o espacios; un fragmento ya no encuentra por documento (DEF-793); a quien no puede, la búsqueda sigue sin mirarlos', async () => {
       const ids = async (token: string, search: string) =>
         (await request(app.getHttpServer()).get('/api/persons').query({ search }).set('Authorization', `Bearer ${token}`).expect(200)).body.items.map(
           (p: any) => `${p.firstName}`,
@@ -544,20 +543,20 @@ describe('Persons (e2e)', () => {
         request(app.getHttpServer()).post('/api/persons').set('Authorization', `Bearer ${authToken}`).send(body).expect(201);
       const legacy = (await create({ firstName: 'Legado', lastName: 'Sin guiones', cuit: '20-11111111-2', dni: '28.999.888' })).body;
       await create({ firstName: 'Simple', lastName: 'Con dígitos', dni: '30111222' });
-      // Un CUIT guardado sin guiones (de antes de la forma única) y un DNI con puntos, como los dejó una importación.
-      await rawPrisma().person.update({ where: { id: legacy.id }, data: { cuit: '20111111112' } });
 
-      // El CUIT de Juan se guardó con guiones: se encuentra escrito sin ellos, con espacios o con puntos.
-      for (const q of ['20123456786', '20-12345678-6', '20.12345678.6', '2012345', '678-6', '56786']) {
+      // El documento está cifrado: se busca por igualdad con su índice ciego, escrito como se escriba.
+      for (const q of ['20123456786', '20-12345678-6', '20.12345678.6']) {
         expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: ['Juan'] });
       }
-      // El guardado sin guiones se encuentra con ellos.
-      for (const q of ['20-11111111-2', '20111111112', '11111111-2']) {
+      for (const q of ['20-11111111-2', '20111111112']) {
         expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: ['Legado'] });
       }
-      // El DNI con puntos se encuentra sin ellos, y el sin puntos con ellos.
-      for (const [q, who] of [['28999888', 'Legado'], ['28.999.888', 'Legado'], ['999.888', 'Legado'], ['30.111.222', 'Simple'], ['111.222', 'Simple']]) {
+      for (const [q, who] of [['28999888', 'Legado'], ['28.999.888', 'Legado'], ['30111222', 'Simple'], ['30.111.222', 'Simple']]) {
         expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: [who] });
+      }
+      // Un fragmento ya no encuentra por documento (DEF-793): sigue encontrando por nombre, correo o teléfono.
+      for (const q of ['2012345', '678-6', '56786', '999.888', '111.222', '11111111-2']) {
+        expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: [] });
       }
       // Lo que no es un número de documento se busca como siempre.
       expect(await ids(authToken, 'Legado')).toEqual(['Legado']);

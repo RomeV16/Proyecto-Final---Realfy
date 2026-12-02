@@ -1,5 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { NotFoundException } from '@nestjs/common';
+import { piiKeyRegistry } from '../../common/pii/pii-key-registry';
+import { fakeIndexDb, testIndex, testKeyring } from '../../common/pii/pii.testing';
 import {
   assertCuitAvailable,
   dniTwinForReader,
@@ -39,7 +41,10 @@ describe('pickPersonFields (CP-1668)', () => {
 });
 
 describe('assertCuitAvailable (CP-1654)', () => {
-  const db = (rows: { id: string }[]) => ({ $queryRaw: jest.fn().mockResolvedValue(rows) });
+  beforeAll(() => piiKeyRegistry.load(testKeyring()));
+  afterAll(() => piiKeyRegistry.clear());
+  const db = (rows: { id: string }[]) => fakeIndexDb(rows);
+  const findQuery = (client: ReturnType<typeof db>) => client.$queryRaw.mock.calls.find((c: any[]) => c[0]?.sql)[0];
 
   it('no consulta nada si no hay CUIT', async () => {
     const client = db([]);
@@ -49,12 +54,13 @@ describe('assertCuitAvailable (CP-1654)', () => {
     expect(client.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it('compara los 11 dígitos dentro de la inmobiliaria y excluye a la propia persona', async () => {
+  it('compara el índice ciego de los 11 dígitos dentro de la inmobiliaria y excluye a la propia persona; el número no viaja', async () => {
     const client = db([]);
     await assertCuitAvailable(client, 't1', '20-12345678-6', 'p1');
-    const sql = client.$queryRaw.mock.calls[0][0];
-    expect(sql.values).toEqual(['t1', '20123456786', 'p1']);
-    expect(sql.sql).toContain("regexp_replace(cuit, '[^0-9]', '', 'g')");
+    const query = findQuery(client);
+    expect(query.values).toEqual(['t1', testIndex('t1', 'cuit', '20123456786'), 'p1']);
+    expect(query.sql).toContain('"cuitBidx"');
+    expect(query.sql).not.toMatch(/regexp_replace|\bcuit\b/);
   });
 
   it('409 PERSON_CUIT_EXISTS con el id de la persona que ya lo tiene', async () => {
@@ -68,16 +74,20 @@ describe('assertCuitAvailable (CP-1654)', () => {
     const err = await assertCuitAvailable(client, 't1', '20-12345678-6').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', personId: 'p-baja' });
     expect(isCuitConflict(err)).toBe(true);
-    const sql = client.$queryRaw.mock.calls[0][0].sql;
+    const sql = findQuery(client).sql;
     expect(sql).toContain('-- incluye eliminados:');
     // Con un dueño vivo y otro eliminado del mismo número, gana el vivo.
-    expect(sql).toContain('ORDER BY ("deletedAt" IS NOT NULL), id');
+    expect(sql).toContain('ORDER BY ("deletedAt" IS NOT NULL), "identityConflict", id');
   });
 });
 
 describe('rethrowPersonConflict', () => {
   it('traduce el índice único del CUIT y el de la referencia externa, y propaga lo demás', () => {
     const cuit = { code: 'P2002', meta: { target: ['tenantId', 'cuit'] } };
+    // Los dos únicos parciales de identidad (índices que Prisma no modela) se reconocen por su nombre o por sus columnas.
+    expect(() => rethrowPersonConflict({ code: 'P2002', meta: { target: 'persons_cuitBidx_unique' } }, 'person')).toThrow(ConflictException);
+    expect(() => rethrowPersonConflict({ code: 'P2002', meta: { target: ['tenantId', 'dniBidx'] } }, 'person')).toThrow(ConflictException);
+    expect(() => rethrowPersonConflict({ code: 'P2002', message: 'Unique constraint failed ... persons_dniBidx_unique' }, 'person')).toThrow(ConflictException);
     expect(() => rethrowPersonConflict(cuit, 'person')).toThrow(ConflictException);
     try {
       rethrowPersonConflict(cuit, 'person');

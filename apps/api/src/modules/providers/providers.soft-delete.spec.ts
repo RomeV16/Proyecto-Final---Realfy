@@ -1,4 +1,6 @@
 import { ConflictException } from '@nestjs/common';
+import { piiKeyRegistry } from '../../common/pii/pii-key-registry';
+import { testKeyring } from '../../common/pii/pii.testing';
 import { ProvidersService } from './providers.service';
 import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
@@ -157,6 +159,9 @@ describe('ProvidersService.softDelete', () => {
 
 describe('ProvidersService.create: volver a dar de alta a quien ya existe', () => {
   const profile = { rubros: ['Gas'], coverageZones: ['Norte'] };
+  // La persona se busca por el índice ciego del CUIT, con las claves del proceso.
+  beforeAll(() => piiKeyRegistry.load(testKeyring()));
+  afterAll(() => piiKeyRegistry.clear());
 
   function build(existing: any) {
     const client: any = {
@@ -166,6 +171,7 @@ describe('ProvidersService.create: volver a dar de alta a quien ya existe', () =
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'prof-2', ...data })),
       },
       personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([{ v: 1 }]),
       $transaction: jest.fn().mockImplementation((fn: any) => fn(client)),
     };
     const audit = { record: jest.fn().mockResolvedValue(undefined) };

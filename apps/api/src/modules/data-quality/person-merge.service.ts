@@ -16,7 +16,8 @@ import { cascadePersonRemoval } from '../persons/person-removal';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { Prisma } from '@prisma/client';
-import { comparableDni } from '../persons/person-write';
+import { cuitIndex, dniIndexes } from '../../common/pii/identity-index';
+import { dniKey } from '../../common/pii/identity-keys';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
 import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
 import { byCode } from '../../common/compare';
@@ -150,8 +151,8 @@ export class PersonMergeService {
         fill[field] = donor[field];
       }
 
-      // El CUIT es único por inmobiliaria, también entre lo eliminado: se libera en la unida
-      // antes de pasarlo (el original queda en el `before` de la auditoría).
+      // El CUIT y el DNI son únicos por inmobiliaria (índices ciegos): se liberan en la unida antes de pasarlos a la
+      // conservada (los originales quedan en el `before` de la auditoría).
       const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${todayIsoInAR()}`;
       const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
@@ -177,7 +178,13 @@ export class PersonMergeService {
       let after = keep;
       if (Object.keys(fill).length) {
         const current = await this.pii.lockedIdentity(tx, keepId, keep, fill);
-        after = await tx.person.update({ where: { id: keepId }, data: await this.pii.withIdentity(tx, keep.tenantId, keepId, current, fill) });
+        // Un DNI que otra persona viva ya tiene se copia (se informa en `fillShared`) y la ficha queda como conflicto de
+        // identidad: fuera de los únicos, para resolverla en Calidad de datos.
+        const sharedDni = fillShared.some((f) => f.field === 'dni');
+        after = await tx.person.update({
+          where: { id: keepId },
+          data: { ...(await this.pii.withIdentity(tx, keep.tenantId, keepId, current, fill)), ...(sharedDni ? { identityConflict: true } : {}) },
+        });
       }
 
       await this.audit.record(tx, {
@@ -214,8 +221,8 @@ export class PersonMergeService {
   }
 
   /**
-   * Otra persona de la inmobiliaria con los mismos dígitos de CUIT o DNI (un DNI de relleno no cuenta), fuera de las que
-   * se unen y de las ya unidas con otra (`mergedIntoId`: no son otra persona). Prefiere una viva; `deleted` dice si la
+   * Otra persona de la inmobiliaria con el mismo CUIT o DNI (por su índice ciego; un DNI de relleno no cuenta), fuera de las
+   * que se unen y de las ya unidas con otra (`mergedIntoId`: no son otra persona). Prefiere una viva; `deleted` dice si la
    * única que lo tiene está eliminada.
    */
   private async documentOwner(
@@ -225,17 +232,31 @@ export class PersonMergeService {
     value: unknown,
     exceptIds: string[],
   ): Promise<{ id: string; deleted: boolean } | null> {
-    const digits = field === 'dni' ? comparableDni(String(value)) : String(value).replace(/\D/g, '');
-    if (!digits) return null;
-    const column = field === 'cuit' ? Prisma.sql`cuit` : Prisma.sql`dni`;
+    if (field === 'cuit') {
+      const index = await cuitIndex(tx, tenantId, String(value));
+      if (!index) return null;
+      const rows: Array<{ id: string; deleted: boolean }> = await tx.$queryRaw(Prisma.sql`
+        -- incluye eliminados: el documento de una persona eliminada tampoco se repite en la conservada.
+        SELECT id, ("deletedAt" IS NOT NULL) AS deleted FROM persons
+        WHERE "tenantId" = ${tenantId}
+          AND id NOT IN (${Prisma.join(exceptIds)})
+          AND "mergedIntoId" IS NULL
+          AND "cuitBidx" = ${index}
+        ORDER BY ("deletedAt" IS NOT NULL), "identityConflict", id
+        LIMIT 1`);
+      return rows[0] ?? null;
+    }
+    const key = dniKey(String(value));
+    if (!key) return null;
+    const [index] = await dniIndexes(tx, tenantId, [key]);
     const rows: Array<{ id: string; deleted: boolean }> = await tx.$queryRaw(Prisma.sql`
       -- incluye eliminados: el documento de una persona eliminada tampoco se repite en la conservada.
       SELECT id, ("deletedAt" IS NOT NULL) AS deleted FROM persons
       WHERE "tenantId" = ${tenantId}
         AND id NOT IN (${Prisma.join(exceptIds)})
         AND "mergedIntoId" IS NULL
-        AND regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g') = ${digits}
-      ORDER BY ("deletedAt" IS NOT NULL), id
+        AND ("dniBidx" = ${index} OR "cuilDniBidx" = ${index})
+      ORDER BY ("deletedAt" IS NOT NULL), "identityConflict", id
       LIMIT 1`);
     return rows[0] ?? null;
   }

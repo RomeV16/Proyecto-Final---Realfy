@@ -4,7 +4,7 @@ import { PersonRole, personName } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { lockForRemoval } from '../../common/errors/assert-person-removable';
 import { includeDeleted, onlyDeleted, restoreData } from '../../common/prisma/soft-delete';
-import { comparableDni, lockCuitDigits } from './person-write';
+import { lockCuitIndex } from './person-write';
 import { lockLivePipeline } from '../pipelines/pipeline-lock';
 import { byCode } from '../../common/compare';
 
@@ -65,19 +65,19 @@ export function mergedIntoOf(person: { mergedIntoId?: string | null; notes?: str
 
 type TwinRow = { id: string; firstName: string; lastName: string };
 
-/** Otra persona viva de la inmobiliaria cuyo campo (`cuit` o `dni`) tiene esos dígitos, o `null`. */
-async function liveTwin(tx: any, tenantId: string, personId: string, field: 'cuit' | 'dni', digits: string): Promise<TwinRow | null> {
-  if (!digits) return null;
-  const column = field === 'cuit' ? Prisma.sql`cuit` : Prisma.sql`dni`;
-  const rows: TwinRow[] = await tx.$queryRaw(Prisma.sql`
-    SELECT id, "firstName", "lastName"
-    FROM persons
-    WHERE "tenantId" = ${tenantId}
-      AND id <> ${personId}
-      AND "deletedAt" IS NULL
-      AND regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g') = ${digits}
-    ORDER BY id
-    LIMIT 1`);
+/** Otra persona viva de la inmobiliaria con el mismo índice ciego de CUIT (`cuitBidx`) o de DNI (`dniBidx`), o `null`. */
+async function liveTwin(tx: any, tenantId: string, personId: string, field: 'cuit' | 'dni', index: string | null): Promise<TwinRow | null> {
+  if (!index) return null;
+  const rows: TwinRow[] =
+    field === 'cuit'
+      ? await tx.$queryRaw(Prisma.sql`
+          SELECT id, "firstName", "lastName" FROM persons
+          WHERE "tenantId" = ${tenantId} AND id <> ${personId} AND "deletedAt" IS NULL AND "cuitBidx" = ${index}
+          ORDER BY id LIMIT 1`)
+      : await tx.$queryRaw(Prisma.sql`
+          SELECT id, "firstName", "lastName" FROM persons
+          WHERE "tenantId" = ${tenantId} AND id <> ${personId} AND "deletedAt" IS NULL AND "dniBidx" = ${index}
+          ORDER BY id LIMIT 1`);
   return rows[0] ?? null;
 }
 
@@ -117,7 +117,7 @@ function cuitConflict(twin: TwinRow): ConflictException {
  * Bloquea primero la fila de la persona (FOR UPDATE, el mismo bloqueo y en el mismo orden que la baja): una baja,
  * otra restauración o un vínculo nuevo simultáneos esperan, y la lectura que sigue ya ve lo confirmado. Así dos
  * clics seguidos no restauran dos veces: el segundo ve a la persona viva y responde 409 `PERSON_NOT_DELETED`.
- * Después toma el bloqueo de aviso de los dígitos de su CUIT ({@link lockCuitDigits}) antes de buscar a otra viva con
+ * Después toma el bloqueo de aviso de los dígitos de su CUIT ({@link lockCuitIndex}) antes de buscar a otra viva con
  * él: dos restauraciones de dos fichas eliminadas con el mismo CUIT se turnan y la segunda responde 409. Antes de
  * tocar a los interesados toma vivo (FOR SHARE) cada embudo de los arrastrados, en orden de id: el orden persona →
  * embudos → interesados, el mismo de la restauración de un interesado; la baja de un embudo o de una etapa a la vez
@@ -163,10 +163,15 @@ export async function restorePersonInTx(
     });
   }
 
-  await lockCuitDigits(tx, ids.tenantId, person.cuit);
-  const cuitTwin = await liveTwin(tx, ids.tenantId, personId, 'cuit', (person.cuit ?? '').replace(/\D/g, ''));
+  // Los índices ciegos de la ficha (la lectura global los omite): el CUIT y el DNI no viajan en las consultas.
+  const [indexes]: Array<{ cuitBidx: string | null; dniBidx: string | null }> = await tx.$queryRaw(
+    Prisma.sql`-- incluye eliminados: la ficha que se restaura está eliminada.
+      SELECT "cuitBidx", "dniBidx" FROM persons WHERE id = ${personId}`,
+  );
+  await lockCuitIndex(tx, ids.tenantId, indexes?.cuitBidx);
+  const cuitTwin = await liveTwin(tx, ids.tenantId, personId, 'cuit', indexes?.cuitBidx ?? null);
   if (cuitTwin) throw cuitConflict(cuitTwin);
-  const dniTwin = await liveTwin(tx, ids.tenantId, personId, 'dni', comparableDni(person.dni));
+  const dniTwin = await liveTwin(tx, ids.tenantId, personId, 'dni', indexes?.dniBidx ?? null);
 
   try {
     await tx.person.update({ where: { id: personId, ...includeDeleted() }, data: { ...restoreData(), isActive: true } });

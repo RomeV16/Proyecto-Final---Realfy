@@ -398,7 +398,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     expect(found!.deletedAt).toBeInstanceOf(Date);
     // Una actualización por clave única de algo eliminado no lo toca (P2025).
     await expect(base.person.update({ where: { id: p.id }, data: { notes: 'no' } })).rejects.toMatchObject({ code: 'P2025' });
-    expect(await base.person.updateMany({ where: { id: p.id }, data: { notes: 'no' } })).toEqual({ count: 0 });
+    expect(await base.person.updateMany({ where: { id: p.id }, data: { notes: 'no' } })).toMatchObject({ count: 0 });
     // Lo vivo sigue respondiendo igual.
     expect((await base.property.findUnique({ where: { id: casa.id } }))!.id).toBe(casa.id);
     // Las filas siguen en la base.

@@ -65,19 +65,21 @@ describe('PiiService (escritura doble)', () => {
       expect(client.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it('con PII_WRITE_WITHOUT_KEY=fail, sin clave escribir un dato falla con 503 y no deja pasar el texto solo', async () => {
-      process.env.PII_WRITE_WITHOUT_KEY = 'fail';
-      try {
-        const empty = new PiiService(new PiiKeyRegistry());
-        await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
-        await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).rejects.toBeInstanceOf(DataKeyUnavailableError);
-      } finally {
-        delete process.env.PII_WRITE_WITHOUT_KEY;
-      }
+    it('por defecto, sin clave escribir un dato falla con 503 y no deja pasar el texto solo (los índices ciegos deciden los duplicados)', async () => {
+      const empty = new PiiService(new PiiKeyRegistry());
+      await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
+      await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).rejects.toBeInstanceOf(DataKeyUnavailableError);
     });
   });
 
-  describe('CP-4067 — sin clave la fila se guarda pendiente', () => {
+  describe('CP-4067 — sin clave la fila se guarda pendiente (PII_WRITE_WITHOUT_KEY=pending)', () => {
+    beforeEach(() => {
+      process.env.PII_WRITE_WITHOUT_KEY = 'pending';
+    });
+    afterEach(() => {
+      delete process.env.PII_WRITE_WITHOUT_KEY;
+    });
+
     it('guarda el texto en claro con el cifrado y los índices en null, sin tocar la base, y lo cuenta', async () => {
       const empty = new PiiService(new PiiKeyRegistry());
       const client = db();

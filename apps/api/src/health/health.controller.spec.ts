@@ -113,3 +113,26 @@ describe('HealthController — CP-4750: el commit desplegado sale en /api/health
     expect(await health.check(res)).toMatchObject({ status: 'degraded', buildSha: 'abc1234' });
   });
 });
+
+describe('HealthController — CP-4508: pendientes de cifrar frenan el arranque, no el servicio en marcha', () => {
+  const withStartup = (pending: { persons: number; bankAccounts: number }, startupFinished: boolean) => {
+    const { health, res } = controller(true, 'ready');
+    const backfill = { pendingForHealth: jest.fn().mockResolvedValue(pending), startupFinished };
+    const prisma = (health as any).prisma;
+    return { health: new HealthController(prisma, (health as any).keyring, (health as any).pdfInspector, backfill as any), res };
+  };
+
+  it('CP-4508 — con filas sin índice ciego y el relleno del arranque sin terminar responde 503 pending: Railway no pasa a un despliegue nuevo', async () => {
+    const { health, res } = withStartup({ persons: 2, bankAccounts: 0 }, false);
+    expect(await health.check(res)).toMatchObject({ status: 'degraded', pii: 'pending' });
+    expect(res.status).toHaveBeenCalledWith(503);
+  });
+
+  it('CP-4508 — terminado el relleno del arranque, pendiente es solo informativo (200); sin pendientes, ok', async () => {
+    const { health, res } = withStartup({ persons: 2, bankAccounts: 0 }, true);
+    expect(await health.check(res)).toMatchObject({ status: 'ok', pii: 'pending' });
+    expect(res.status).not.toHaveBeenCalledWith(503);
+    const clean = withStartup({ persons: 0, bankAccounts: 0 }, false);
+    expect(await clean.health.check(clean.res)).toMatchObject({ status: 'ok', pii: 'ok' });
+  });
+});

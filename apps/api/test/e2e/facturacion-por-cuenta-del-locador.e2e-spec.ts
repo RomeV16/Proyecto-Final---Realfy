@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { PiiService } from '../../src/common/pii/pii.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { MockAfip, resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
@@ -109,7 +110,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
         ],
       }).expect(201)
     ).body;
-    return { contract, a, b };
+    return { contract, a, b, tenantPerson: tenantPerson as string };
   }
 
   async function paidJanuary(token: string, contractId: string) {
@@ -189,6 +190,26 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     // Nunca a nombre de la inmobiliaria: ningún comprobante usa un emisor sin persona.
     const own = await prisma.baseClient.comprobante.count({ where: { issuer: { personId: null } } });
     expect(own).toBe(0);
+  });
+
+  it('CP-4507 — el documento del receptor sale de lo cifrado: con CUIT el comprobante lleva docTipo 80 y con solo DNI, 96', async () => {
+    for (const [tag, identity, expected] of [
+      ['fac-4a', { cuit: '20-12345678-6' }, { docTipo: 80, docNro: '20123456786' }],
+      ['fac-4b', { dni: '30.111.222' }, { docTipo: 96, docNro: '30111222' }],
+    ] as const) {
+      resetAfipMock();
+      const { token, tenantId } = await agency(tag);
+      const { contract, a, tenantPerson } = await contractWithLessors(token);
+      await delegatedIssuer(token, a);
+      // El inquilino queda con el documento solo cifrado: el texto en claro de la ficha está vacío.
+      const columns = await app.get(PiiService).identityData(prisma.baseClient, tenantId, tenantPerson, identity);
+      await rawPrisma().person.update({ where: { id: tenantPerson }, data: { ...columns, cuit: null, dni: null } });
+      const paymentId = await paidJanuary(token, contract.id);
+      const emitted = await post(token, `/payments/${paymentId}/invoices`);
+      expect([emitted.status, JSON.stringify(emitted.body)].join(' ')).toMatch(/^200 /);
+      const comprobante = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId } });
+      expect(comprobante).toMatchObject(expected);
+    }
   });
 
   it('CP-602 — un fallo de ARCA no rompe el cobro: queda pendiente y se emite al reintentar', async () => {

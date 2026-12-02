@@ -2081,7 +2081,7 @@
   "backToList": "Back to people",
   "filters": {
    "search": "Search",
-   "searchPlaceholder": "Search by full name, DNI, CUIT, email or phone",
+   "searchPlaceholder": "Search by name, full DNI or CUIT, email or phone",
    "role": "Roles",
    "rolePlaceholder": "All roles",
    "clear": "Clear filters",
@@ -6518,6 +6518,10 @@
     "duplicate-dni": {
       "title": "Duplicate DNI",
       "description": "People with the same DNI, including the one inside an individual's CUIL."
+    },
+    "identity-conflict": {
+      "title": "Identity conflict",
+      "description": "Records that repeat the CUIT or DNI of another one from before they became unique: they stay out of the duplicate check until they are merged."
     },
     "duplicate-cbu": {
       "title": "Duplicate CBU",

@@ -1,4 +1,5 @@
-import { testPii } from '../../../common/pii/pii.testing';
+import { piiKeyRegistry } from '../../../common/pii/pii-key-registry';
+import { testKeyring, testPii } from '../../../common/pii/pii.testing';
 import { ImportPersonSchema, ImportPropertySchema } from '@realfy/shared';
 import { accountKey, personFields, personImporter } from './person.importer';
 import { propertyFields, propertyImporter, propertyTitle } from './property.importer';
@@ -6,6 +7,10 @@ import { ImportContext, ImportRowError } from './import-types';
 
 const audit = { record: jest.fn().mockResolvedValue(undefined) };
 const ctx = { tenantId: 't1', defaults: {}, batchId: 'b1', audit, pii: testPii() } as unknown as ImportContext;
+
+// Los controles de DNI repetido consultan por índice ciego con el registro del proceso.
+beforeAll(() => piiKeyRegistry.load(testKeyring()));
+afterAll(() => piiKeyRegistry.clear());
 const CBU = '0000000000000000000001';
 
 const parsePerson = (raw: unknown) => ImportPersonSchema.parse(raw);

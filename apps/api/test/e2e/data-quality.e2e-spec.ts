@@ -104,7 +104,8 @@ describe('Panel de calidad de datos (e2e)', () => {
 
     // Duplicados sintéticos: mismo CUIT escrito distinto, mismo teléfono con otro prefijo, mismo correo.
     await person(tenantId, 'Ana', 'Duplicada', { cuit: '20-12345678-6', phone: '+54 9 11 5555-0101', email: 'ana@ejemplo.test' });
-    await person(tenantId, 'Ana', 'Duplicada', { cuit: '20123456786', phone: '011 15 5555 0101', email: 'ANA@ejemplo.test ' });
+    // El CUIT repetido queda fuera de los únicos (ficha de antes de los índices), con la marca de conflicto de identidad.
+    await person(tenantId, 'Ana', 'Duplicada', { cuit: '20123456786', phone: '011 15 5555 0101', email: 'ANA@ejemplo.test ', identityConflict: true });
     await person(tenantId, 'Otra', 'Persona', { cuit: '27-87654321-0' });
 
     // Locadores que no suman 100: un contrato activo al que se le rompe el reparto por fuera.

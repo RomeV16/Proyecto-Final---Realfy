@@ -333,21 +333,21 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     });
   });
 
-  it('CP-4068 — sin clave la alta da 201 con la fila pendiente; con la clave de vuelta el relleno la completa y se reintenta la verificación', async () => {
+  it('CP-4068 — sin clave la alta con documento da 503 DATA_KEY_UNAVAILABLE y no escribe nada; con la verificación pendiente la escritura la reintenta y sella; el relleno completa lo que quedó pendiente', async () => {
     const keyring = app.get(KeyringService) as any;
     const registry = (pii as any).keys;
     const loaded = keyring.keyring;
     try {
-      // Sin clave configurada (estado definitivo): se guarda el texto en claro y el cifrado queda pendiente.
+      // Sin clave configurada (estado definitivo): los índices ciegos deciden los duplicados, así que no se escribe nada.
       registry.clear();
       keyring.current = 'key-missing';
-      const pending = await create({ cuit: '20-12345678-6', dni: '12345678', cbu: CBU });
-      expect(pending.cuit).toBe('20-12345678-6');
-      expect([(await personRow(pending.id)).cuitEnc, (await personRow(pending.id)).dniEnc, (await personRow(pending.id)).cuitBidx]).toEqual([null, null, null]);
-      expect((await accountsOf(pending.id))[0]).toMatchObject({ cbu: CBU, cbuEnc: null, holderEnc: null });
-      expect(await backfill.countPending()).toEqual({ persons: 1, bankAccounts: 1 });
-      await http().patch(`/api/persons/${pending.id}`).set(auth()).send({ dni: '30111222' }).expect(200);
-      expect((await personRow(pending.id)).dniEnc).toBeNull();
+      const refused = await http().post('/api/persons').set(auth()).send({ firstName: 'Ana', lastName: 'Pérez', cuit: '20-12345678-6', dni: '12345678' });
+      expect(refused.status).toBe(503);
+      expect(refused.body.error).toBe('DATA_KEY_UNAVAILABLE');
+      expect(await raw().person.count({ where: { tenantId } })).toBe(0);
+      // Sin documento no hace falta la clave.
+      await create({ firstName: 'Sin', lastName: 'Documento' });
+      expect(await raw().person.count({ where: { tenantId } })).toBe(1);
 
       // La verificación todavía no se hizo (base lenta al arrancar): la escritura la reintenta y sella.
       registry.clear();
@@ -357,10 +357,11 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
       expectSealed(await personRow(sealed.id), { cuit: '27-22333444-5', dni: null });
       expect(keyring.current).toBe('ready');
 
-      // El relleno completa la fila que quedó pendiente.
+      // Una fila que quedó pendiente (la dejó un escritor anterior) la completa el relleno.
+      const pending = await raw().person.create({ data: { tenantId, firstName: 'Pen', lastName: 'Diente', cuit: '20-12345678-6', dni: '30111222' } });
+      expect(await backfill.countPending()).toEqual({ persons: 1, bankAccounts: 0 });
       await backfill.run();
       expectSealed(await personRow(pending.id), { cuit: '20-12345678-6', dni: '30111222' });
-      expectAccount((await accountsOf(pending.id))[0], { cbu: CBU, alias: null, holder: 'Ana Pérez' });
       expect((await backfill.verify()).mismatches).toEqual([]);
     } finally {
       keyring.keyring = loaded;

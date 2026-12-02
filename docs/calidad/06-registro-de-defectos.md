@@ -8170,3 +8170,47 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** `BUILD_SHA` como argumento de construcción y campo `buildSha` en la salud; flujo manual «Deploy» con `railway up`, confirmación para piloto y espera de la salud con el commit; control diario programado; alternativa con `aws` y `boto3` en `docs/despliegue.md`, y `connection_limit` documentado en `DATABASE_URL`.
 - **Prueba de regresión:** CP-4750 a CP-4757 y CP-4759.
 - **Evidencia:** ejecutado en local (3 dic).
+
+## DEF-793 — La búsqueda por un fragmento de documento deja de encontrar
+
+- **Requisito afectado:** búsqueda de personas; protección de datos personales (ADR-0027, decisión 12).
+- **Casos que lo detectan:** CP-3301, CP-3302, CP-4502.
+- **Severidad:** baja (decisión de diseño aceptada).
+- **Resultado obtenido:** buscar «5678» encontraba a la persona con ese DNI o CUIT.
+- **Causa raíz:** el documento está cifrado: buscar por parte de un dato cifrado exige guardar fragmentos que lo vuelven a abrir.
+- **Corrección:** la búsqueda por documento es por igualdad exacta con el índice ciego (DNI de 7 u 8 dígitos, CUIT o CUIL de 11, documento con letras completo); un fragmento sigue encontrando por nombre, correo o teléfono. Si se pide, se puede sumar un índice de los últimos 4 dígitos.
+- **Prueba de regresión:** CP-3301, CP-3302, CP-4502, CP-4519.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (2 dic).
+
+## DEF-794 — La persona unida conservaba su DNI
+
+- **Requisito afectado:** unión de personas; unicidad del DNI.
+- **Casos que lo detectan:** CP-4499, CP-4056.
+- **Severidad:** media (con los únicos del DNI, el valor de la unida impedía cargar o copiar ese DNI).
+- **Resultado obtenido:** la unida quedaba sin CUIT pero con su DNI y sus índices.
+- **Causa raíz:** la unión solo liberaba el CUIT.
+- **Corrección:** la unida pierde CUIT, DNI, cifrado e índices (los valores quedan en el `before` de la auditoría); la migración hace lo mismo con las unidas anteriores.
+- **Prueba de regresión:** CP-4499, CP-4056, CP-4509.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (2 dic).
+
+## DEF-795 — Dos altas simultáneas con el mismo DNI o con el mismo CUIT escrito distinto podían crear duplicados
+
+- **Requisito afectado:** duplicados de personas (ADR-0026).
+- **Casos que lo detectan:** CP-4494, CP-4495, CP-4496, CP-4514.
+- **Severidad:** media.
+- **Resultado obtenido:** el control previo no era atómico y el DNI no tenía único: dos pedidos a la vez creaban dos fichas; la importación aceptaba el DNI de otra persona viva.
+- **Causa raíz:** la identidad se comparaba al consultar, sin una restricción de la base que la respaldara.
+- **Corrección:** dos únicos parciales sobre los índices ciegos; el error de la base se traduce al mismo 409 del control previo (nunca 500) y la importación omite la fila con error de DNI.
+- **Prueba de regresión:** CP-4494, CP-4495, CP-4496, CP-4498, CP-4514.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (2 dic).
+
+## DEF-796 — Sin la clave maestra, el alta con documento quedaba pendiente y fuera de los controles de duplicados
+
+- **Requisito afectado:** escritura de datos personales cifrados (ADR-0027).
+- **Casos que lo detectan:** CP-4068, CP-4510.
+- **Severidad:** media.
+- **Resultado obtenido:** la ficha se guardaba con el texto en claro y sin índices: no entraba en los únicos ni en las coincidencias.
+- **Causa raíz:** en la etapa anterior fallar cerrado no protegía nada porque las lecturas usaban el texto en claro.
+- **Corrección:** `PII_WRITE_WITHOUT_KEY` pasa a `fail` por defecto: 503 `DATA_KEY_UNAVAILABLE` y no se escribe nada; `pending` queda como modo de emergencia.
+- **Prueba de regresión:** CP-4068, CP-4510.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (2 dic).

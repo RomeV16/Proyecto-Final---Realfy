@@ -22,6 +22,10 @@ export interface PersonRow {
   personType: string;
   payoutMethod: string | null;
   roles: string[];
+  /** Ficha que repite el CUIT o el DNI de otra de antes de los únicos (ADR-0027): fuera de los índices únicos. */
+  identityConflict?: boolean;
+  /** Segunda persona de un par con el mismo DNI y CUIL distintos (libreta de enrolamiento y cívica): es legítimo. */
+  dniShared?: boolean;
 }
 
 export interface BankAccountRow {
@@ -129,15 +133,55 @@ export function detectDuplicateCuit(persons: PersonRow[]): DataQualityFinding[] 
 }
 
 /** El DNI cargado, o el que lleva el CUIL de una persona física sin DNI. */
+const identityDni = (p: PersonRow): string | null => normalizeDni(p.dni) ?? (p.personType === 'Fisica' ? dniFromCuit(p.cuit) : null);
+
+/**
+ * DNI repetido. El segundo de un par de libreta de enrolamiento y cívica con CUIL distintos (`dniShared`) es legítimo y
+ * no se cuenta; el resto de las repeticiones sí.
+ */
 export function detectDuplicateDni(persons: PersonRow[]): DataQualityFinding[] {
   const map = new Map(persons.map((p) => [p.id, p]));
-  const groups = groupByKey(
-    persons.map((p) => ({
-      personId: p.id,
-      key: normalizeDni(p.dni) ?? (p.personType === 'Fisica' ? dniFromCuit(p.cuit) : null),
-    })),
-  );
+  const groups = groupByKey(persons.filter((p) => !p.dniShared).map((p) => ({ personId: p.id, key: identityDni(p) })));
   return duplicateFindings('duplicate-dni', 'dni', groups, map, 'error');
+}
+
+/**
+ * Fichas marcadas como conflicto de identidad (ADR-0027): repiten el CUIT o el DNI de otra de antes de los únicos y
+ * quedan fuera de ellos. Cada hallazgo trae la ficha marcada y las personas con las que comparte el documento, para unirlas
+ * desde la misma pantalla. El valor del documento no va en el hallazgo.
+ */
+export function detectIdentityConflict(persons: PersonRow[]): DataQualityFinding[] {
+  const byCuit = new Map<string, PersonRow[]>();
+  const byDni = new Map<string, PersonRow[]>();
+  for (const p of persons) {
+    const cuit = normalizeCuit(p.cuit);
+    const dni = identityDni(p);
+    if (cuit) byCuit.set(cuit, [...(byCuit.get(cuit) ?? []), p]);
+    if (dni) byDni.set(dni, [...(byDni.get(dni) ?? []), p]);
+  }
+  return persons
+    .filter((p) => p.identityConflict)
+    .map((p) => {
+      const cuit = normalizeCuit(p.cuit);
+      const dni = identityDni(p);
+      const sameCuit = cuit ? (byCuit.get(cuit) ?? []).filter((o) => o.id !== p.id) : [];
+      const sameDni = dni ? (byDni.get(dni) ?? []).filter((o) => o.id !== p.id) : [];
+      const others = [...new Map([...sameCuit, ...sameDni].map((o) => [o.id, o])).values()].sort((a, b) => a.id.localeCompare(b.id));
+      const members = [p, ...others].map((m) => ({ id: m.id, label: personLabel(m) }));
+      return {
+        id: `identity-conflict:${p.id}`,
+        check: 'identity-conflict' as const,
+        severity: 'error' as const,
+        entityType: 'Person' as const,
+        entityId: p.id,
+        label: members.map((m) => m.label).join(' / '),
+        fields: [...(sameCuit.length ? ['cuit'] : []), ...(sameDni.length ? ['dni'] : [])],
+        link: `/persons/${p.id}`,
+        members,
+        details: { count: members.length },
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function detectDuplicateCbu(accounts: BankAccountRow[], persons: PersonRow[]): DataQualityFinding[] {

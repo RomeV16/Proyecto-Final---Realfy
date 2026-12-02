@@ -193,7 +193,10 @@ export class ImportExportService {
           await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
           const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest, undefined, undefined, canRead);
           const warnings = [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))];
-          await createPersonWithRoles(this.prisma.client, this.pii, tenantId, rest, { bank });
+          await createPersonWithRoles(this.prisma.client, this.pii, tenantId, rest, {
+            bank,
+            extra: dniWarnings.length > 0 ? { dniShared: true } : undefined,
+          });
           for (const field of new Set(warnings.map((w) => w.field))) {
             errors.push({
               row: i + 1,
