@@ -526,6 +526,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-739 | El disparador de transición decidía todo o nada: un cambio parcial dejaba el cifrado de una columna describiendo el valor viejo, sin pendiente | Media | — | CP-4069 | — | Corregido (1 dic) |
 | DEF-740 | Una edición parcial de la identidad leía la ficha fuera de la transacción y podía pisar un CUIT o un DNI corregido al mismo tiempo | Baja | — | CP-4145 | — | Corregido (1 dic) |
 | DEF-741 | `/api/health`, público, informaba cuántas personas y cuentas tiene toda la plataforma pendientes de cifrar | Baja | — | CP-4148 | — | Corregido (1 dic) |
+| DEF-766 | Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo | Alta | — | CP-4141, CP-4142, CP-4143, CP-4144 | — | Corregido (1 dic) |
 
 | DEF-776 | Las fotos de propiedades que no estaban publicadas se podían leer con su dirección directa | Alta | — | CP-4386, CP-4387, CP-4391 | — | Corregido (1 dic) |
 | DEF-777 | Una foto de propiedad seguía abierta al despublicar el aviso, alquilar la propiedad, vencer el aviso o eliminarla | Alta | — | CP-4393, CP-4395, CP-4396, CP-4397, CP-4399, CP-4400 | — | Corregido (1 dic) |
@@ -7159,7 +7160,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4125, CP-4126, CP-4127, CP-4136, CP-4137.
 - **Evidencia rojo/verde:** las pruebas no existían antes. Ejecutado en local (1 dic).
 
-## DEF-738 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
+## DEF-766 — Los topes de invitaciones por correo se multiplicaban con el registro público y se podían superar en paralelo
 
 - **Requisito afectado:** reputación del dominio de correo y abuso por registro abierto.
 - **Origen:** segunda pasada de la revisión de seguridad del paso A1 (N1, N2 y N3).
