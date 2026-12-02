@@ -103,7 +103,7 @@ describe('PersonDocuments (S3)', () => {
     const user = userEvent.setup();
     const { onChange } = setup([]);
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'Garantia');
-    await user.click(screen.getByLabelText('Compartir con el propietario'));
+    await user.click(screen.getByLabelText('Compartir con el titular'));
     const input = document.getElementById('doc-upload') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['x'], 'g.jpg', { type: 'image/jpeg' })] } });
     await waitFor(() => expect(onChange).toHaveBeenCalledWith([created]));
@@ -138,7 +138,7 @@ describe('PersonDocuments (S3)', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ id: 'd-1', kind: 'Pasaporte' })]));
     expect(apiClient).toHaveBeenCalledWith('/persons/pe-1/documents/d-1', { method: 'PATCH', body: JSON.stringify({ kind: 'Pasaporte' }) });
     apiClient.mockClear();
-    await user.click(within(row).getByLabelText('Compartir con el propietario'));
+    await user.click(within(row).getByLabelText('Compartir con el titular'));
     expect(apiClient).toHaveBeenCalledWith('/persons/pe-1/documents/d-1', {
       method: 'PATCH',
       body: JSON.stringify({ sharedWith: ['Inquilino', 'Propietario'] }),
