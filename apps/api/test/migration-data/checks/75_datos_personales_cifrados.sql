@@ -97,7 +97,7 @@ WHERE NOT EXISTS (
 UNION ALL
 SELECT 'cifrado con datos tras la migración', 'persons ' || p.id
 FROM "persons" p
-WHERE p.id NOT LIKE 'ident-%'  -- las de seed-xz-identidad-cifrada.sql traen índices inventados a propósito
+WHERE p.id NOT LIKE 'ident-%'  -- las de seed-yz-identidad-cifrada.sql traen índices inventados a propósito
   AND (p."cuitEnc" IS NOT NULL OR p."dniEnc" IS NOT NULL OR p."cuitBidx" IS NOT NULL OR p."dniBidx" IS NOT NULL OR p."cuilDniBidx" IS NOT NULL)
 
 UNION ALL

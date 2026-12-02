@@ -522,7 +522,7 @@ SELECT (SELECT count(*) FROM por_cuit) AS marcadas_identityConflict_por_cuit,
 
 - **Qué hace la migración**: agrega `identityConflict` y `dniShared`, vacía CUIT, DNI e índices de las personas unidas con otra,
   marca los grupos repetidos y crea `persons_cuitBidx_unique` y `persons_dniBidx_unique` (parciales). Ensayo: verificación 81 con
-  `seed-xz-identidad-cifrada.sql`.
+  `seed-yz-identidad-cifrada.sql`.
 - **Salud.** Mientras el relleno del arranque no termina y quedan filas sin índice, `/api/health` responde 503 con `pii: pending`:
   Railway no pasa a la versión nueva hasta que termina. Después es solo informativo.
 - **Vuelta atrás de PR3 a PR2.** PR2 no convierte el error de los únicos, así que antes de volver hay que quitarlos:

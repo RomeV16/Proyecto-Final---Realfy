@@ -15,7 +15,7 @@ WHERE NOT EXISTS (
 
 UNION ALL
 -- Las filas existentes quedaron con externalRef NULL y el índice las admite:
--- si la migración aplicó, las veintinueve personas de la inmobiliaria A (dieciocho de siempre y once de seed-xz-identidad-cifrada.sql) conviven sin
+-- si la migración aplicó, las veintinueve personas de la inmobiliaria A (dieciocho de siempre y once de seed-yz-identidad-cifrada.sql) conviven sin
 -- referencia. Menos significa que se perdieron o se les inventó una.
 SELECT 'personas sin referencia: esperadas 29', 'hay ' || count(*)
 FROM "persons"
