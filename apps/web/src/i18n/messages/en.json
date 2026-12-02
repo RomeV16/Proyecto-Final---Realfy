@@ -969,6 +969,8 @@
    "DEBIT_NOTE_PAYMENT_MISMATCH": "A debit note belongs to the payment of the document it refers to: send that payment or none.",
    "LESSOR_INVOICE_FAILED": "The lessor invoice could not be issued.",
    "JOB_NOT_FOUND": "The invoicing job was not found.",
+   "GENERATION_JOB_NOT_FOUND": "The requested generation was not found.",
+   "GENERATION_ABANDONED": "The generation was interrupted several times and was marked as failed.",
    "NO_CONTRACT": "The amount to invoice has no contract, so it has no recipient.",
    "IN_PROGRESS": "An issuance is in progress. Wait for it to finish.",
    "RESULT_UNKNOWN": "It is not known whether the document was issued. Check it in ARCA before trying again.",
@@ -3265,7 +3267,14 @@
    "legacyPendingHint": "Generating does not include them. Resolve each one in the contract's Adjustments tab (turn it into a charge or mark it as settled):",
    "legacyPendingContract": "Contract",
    "legacyPendingComputedAt": "Counted on {date}.",
-   "legacyPendingRefresh": "Recount"
+   "legacyPendingRefresh": "Recount",
+   "progress": {
+    "label": "Generation progress",
+    "preparing": "Preparing the generation…",
+    "running": "Generating settlements: {processed} of {total} contracts",
+    "failed": "The month's generation could not be completed. Generate it again: settlements already created are not duplicated.",
+    "lostContact": "We lost contact with the server and cannot tell how the generation is going. Check the list in a few minutes."
+   }
   },
   "lineItemForm": {
    "title": "New line item",

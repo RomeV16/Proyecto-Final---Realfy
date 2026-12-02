@@ -54,6 +54,11 @@ const ROWS = [
 
 function mount(onWrite: (path: string, body: unknown) => unknown, extra: Record<string, unknown> = {}) {
   apiClient.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+    // Generar el mes encola una tarea y la pantalla consulta su resultado.
+    if (init?.method && path === '/liquidaciones/generate') return Promise.resolve({ jobId: 'j1', status: 'Pendiente', total: null, processed: 0, progress: null, result: null, error: null });
+    if (String(path).startsWith('/liquidaciones/generate/')) {
+      return Promise.resolve({ jobId: 'j1', status: 'Terminada', total: 1, processed: 1, progress: 100, result: onWrite('/liquidaciones/generate', {}), error: null });
+    }
     if (init?.method) return Promise.resolve(onWrite(path, JSON.parse(init.body ?? '{}')));
     if (String(path).startsWith('/liquidaciones?')) return Promise.resolve({ items: ROWS, total: ROWS.length, page: 1, limit: 100, totalPages: 1, ...extra });
     return Promise.resolve({});

@@ -98,6 +98,7 @@ export {
   LessorInvoiceSource,
   LessorInvoiceKind,
   LessorInvoiceStatus,
+  LiquidacionGenerationStatus,
   ComprobanteStatus,
   ArcaEnvironment,
   EmissionAttemptStatus,

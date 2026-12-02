@@ -157,6 +157,7 @@ const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
 const UNREACHED: Record<string, string> = {
   'GET /api/invoices/padron/:cuit': 'consulta del padrón de ARCA: sin certificado de la inmobiliaria ni conexión a ARCA no responde; devuelve el registro público de ARCA, no datos de la base',
   'GET /api/invoices/param-cache/:type': 'parámetros de ARCA (tipos de comprobante, alícuotas): sin certificado no responde y no lleva datos de personas',
+  'GET /api/liquidaciones/generate/:jobId': 'estado de una generación de liquidaciones: sin un id de trabajo real responde 404 y solo devuelve avance y totales, nunca datos de personas',
   'GET /api/webhooks/whatsapp': 'verificación del webhook de Meta: responde 403 sin el token de verificación y nunca devuelve datos',
 };
 

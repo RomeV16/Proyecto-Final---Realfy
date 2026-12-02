@@ -6,6 +6,9 @@
   ],
   "rootDir": "..",
   "testEnvironment": "<rootDir>/test/setup/e2e-environment.js",
+  "setupFiles": [
+    "<rootDir>/test/setup/inline-generation.js"
+  ],
   "globalSetup": "<rootDir>/test/setup/utc.js",
   "testRegex": ".e2e-spec.ts$",
   "testTimeout": 30000,

@@ -897,6 +897,14 @@ export enum LessorInvoiceStatus {
   Omitido = 'Omitido',
 }
 
+/** Estado de la generación de las liquidaciones del mes que corre en segundo plano. */
+export enum LiquidacionGenerationStatus {
+  Pendiente = 'Pendiente',
+  EnCurso = 'EnCurso',
+  Terminada = 'Terminada',
+  Fallida = 'Fallida',
+}
+
 export enum ComprobanteType {
   FacturaA = 'FacturaA',
   FacturaB = 'FacturaB',

@@ -608,7 +608,11 @@ export class LiquidacionesService implements OnModuleInit {
    * reglas y el alquiler vigentes en ese mes (no con los de hoy), respetando
    * su inicio, su fin efectivo y su día de vencimiento; ver `buildLiquidation`.
    */
-  async generateForPeriod(year: number, month: number): Promise<GenerationSummary> {
+  async generateForPeriod(
+    year: number,
+    month: number,
+    onProgress?: (processed: number, total: number) => void,
+  ): Promise<GenerationSummary> {
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Período: primer día del mes, a medianoche UTC.
@@ -636,6 +640,17 @@ export class LiquidacionesService implements OnModuleInit {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
+    // El avance que ve quien pidió la generación (la corrida en segundo plano); un fallo al informarlo no la detiene.
+    let processed = 0;
+    const reportProgress = () => {
+      try {
+        onProgress?.(processed, contracts.length);
+      } catch (error) {
+        this.logger.warn('Could not report the generation progress', { error: (error as Error).message });
+      }
+    };
+    reportProgress();
+
     // Los que ya tienen su liquidación del mes se saltean con una sola consulta, sin leer nada más.
     const existingRows = await this.prisma.client.liquidacion.findMany({
       where: { period, contractId: { in: contracts.map((c: any) => c.id) } },
@@ -654,6 +669,8 @@ export class LiquidacionesService implements OnModuleInit {
         const existingId = existingByContract.get(contract.id);
         if (existingId) {
           results[index] = { contractId: contract.id, status: 'skipped', reason: 'EXISTS', liquidacionId: existingId };
+          processed++;
+          reportProgress();
           continue;
         }
         try {
@@ -671,6 +688,8 @@ export class LiquidacionesService implements OnModuleInit {
             error: (error as Error).message,
           });
         }
+        processed++;
+        reportProgress();
       }
     };
     await Promise.all(Array.from({ length: Math.min(generationConcurrency(), contracts.length) }, worker));

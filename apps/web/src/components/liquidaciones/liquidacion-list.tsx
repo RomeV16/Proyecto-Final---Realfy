@@ -15,8 +15,9 @@ import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { LedgerMonth, LedgerSkeleton, attentionOf, groupByPeriod, type LedgerItem, type PeriodSummary } from './liquidacion-ledger';
-import { BULK_SOURCE_STATUSES, ledgerYears, type BulkAction, type BulkResult, type GenerationSummary } from './liquidacion-bulk';
+import { BULK_SOURCE_STATUSES, ledgerYears, type BulkAction, type BulkResult, type GenerationJob, type GenerationSummary } from './liquidacion-bulk';
 import { BulkOutcome, GenerationOutcome } from './liquidacion-outcome';
+import { GenerationProgress } from './generation-progress';
 import { LegacyPendingNotice } from './legacy-pending-notice';
 import { useErrorText } from '@/lib/use-error-text';
 
@@ -167,6 +168,7 @@ export function LiquidacionList() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   // Resultado detallado: qué contratos no se liquidaron o qué filas de la selección fallaron, con el motivo.
   const [generation, setGeneration] = useState<GenerationSummary | null>(null);
+  const [generationJobId, setGenerationJobId] = useState<string | null>(null);
   const [bulkResult, setBulkResult] = useState<{ action: BulkAction; result: BulkResult } | null>(null);
   const confirm = useConfirm();
 
@@ -252,13 +254,12 @@ export function LiquidacionList() {
     setGeneration(null);
     setBulkResult(null);
     try {
-      const res = await apiClient<GenerationSummary>('/liquidaciones/generate', {
+      const job = await apiClient<GenerationJob>('/liquidaciones/generate', {
         method: 'POST',
         body: JSON.stringify({ month, year }),
       });
       setShowGenerate(false);
-      setGeneration(res);
-      void fetchData(filters);
+      setGenerationJobId(job.jobId);
       return null;
     } catch (err) {
       return errorText(err, tErrors('generateFailed'));
@@ -342,6 +343,17 @@ export function LiquidacionList() {
       </div>
 
       {feedback && <Feedback type={feedback.type}>{feedback.msg}</Feedback>}
+      {generationJobId && (
+        <GenerationProgress
+          jobId={generationJobId}
+          onDismiss={() => setGenerationJobId(null)}
+          onFinished={(summary) => {
+            setGenerationJobId(null);
+            setGeneration(summary);
+            void fetchData(filters);
+          }}
+        />
+      )}
       {generation && <GenerationOutcome summary={generation} onDismiss={() => setGeneration(null)} />}
       {bulkResult && (
         <BulkOutcome

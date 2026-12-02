@@ -969,6 +969,8 @@
    "DEBIT_NOTE_PAYMENT_MISMATCH": "Una nota de débito pertenece al cobro del comprobante al que se refiere: enviá ese cobro o ninguno.",
    "LESSOR_INVOICE_FAILED": "No se pudo emitir la factura del locador.",
    "JOB_NOT_FOUND": "No se encontró la tarea de facturación.",
+   "GENERATION_JOB_NOT_FOUND": "No se encontró la generación pedida.",
+   "GENERATION_ABANDONED": "La generación se interrumpió varias veces y se dio por fallida.",
    "NO_CONTRACT": "El importe a facturar no tiene contrato y por eso no tiene destinatario.",
    "IN_PROGRESS": "Hay una emisión en curso. Esperá a que termine.",
    "RESULT_UNKNOWN": "No se sabe si el comprobante se emitió. Verificalo en ARCA antes de volver a intentar.",
@@ -3265,7 +3267,14 @@
    "legacyPendingHint": "Generar no los incluye. Se resuelven en la pestaña Ajustes de cada contrato (convertir en cargo o dar por saldado):",
    "legacyPendingContract": "Contrato",
    "legacyPendingComputedAt": "Contados el {date}.",
-   "legacyPendingRefresh": "Recalcular"
+   "legacyPendingRefresh": "Recalcular",
+   "progress": {
+    "label": "Avance de la generación",
+    "preparing": "Preparando la generación…",
+    "running": "Generando liquidaciones: {processed} de {total} contratos",
+    "failed": "No se pudo completar la generación del mes. Volvé a generarlo: lo que ya se liquidó no se duplica.",
+    "lostContact": "Perdimos el contacto con el servidor y no sabemos cómo va la generación. Revisá el listado en unos minutos."
+   }
   },
   "lineItemForm": {
    "title": "Nuevo concepto",
