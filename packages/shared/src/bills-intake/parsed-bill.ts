@@ -49,5 +49,7 @@ export const BILL_REVIEW_REASONS = [
   'PERIOD_OUT_OF_RANGE',
   'DUE_DATE_INCONSISTENT',
   'BILL_EXISTS_DIFFERENT_AMOUNT',
+  /** El PDF no se guardó: es de un tipo o tamaño que no se admite, está cifrado o trae contenido activo. */
+  'FILE_REJECTED',
 ] as const;
 export type BillReviewReason = (typeof BILL_REVIEW_REASONS)[number];

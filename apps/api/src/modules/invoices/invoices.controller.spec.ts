@@ -6,6 +6,7 @@ import { IssuersService } from './issuers.service';
 import { CertificateService } from './certificate.service';
 import { FiscalPdfService } from './fiscal-pdf.service';
 import { LibroIvaService } from './libro-iva.service';
+import { FileAccessService } from '../../common/files/file-access.service';
 import { ArcaService } from './arca/arca.service';
 import { ArcaParamCacheService } from './arca/arca-param-cache.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -125,10 +126,13 @@ function buildMocks() {
   const libroIvaMock = {
     list: jest.fn().mockResolvedValue([]),
     generate: jest.fn().mockResolvedValue({ id: 'libro-1', period: '2026-10', rowCount: 3 }),
-    download: jest.fn().mockResolvedValue({ buffer: Buffer.from('xlsx'), fileName: 'libro-iva-ventas-2026-10.xlsx' }),
+    locate: jest.fn().mockResolvedValue({ row: { id: 'libro-1', period: '2026-10', version: 1, rowCount: 3, s3Key: 'fiscal/viejo.xlsx' }, fileId: null, fileName: 'libro-iva-ventas-2026-10.xlsx' }),
+    readLegacy: jest.fn().mockResolvedValue(Buffer.from('xlsx')),
+    recordDownload: jest.fn().mockResolvedValue(undefined),
   };
+  const filesMock = { open: jest.fn() };
 
-  return { libroIvaMock, invoicesServiceMock, issuersServiceMock, certificateServiceMock, fiscalPdfServiceMock, arcaServiceMock, arcaParamCacheMock, tenantContextMock };
+  return { filesMock, libroIvaMock, invoicesServiceMock, issuersServiceMock, certificateServiceMock, fiscalPdfServiceMock, arcaServiceMock, arcaParamCacheMock, tenantContextMock };
 }
 
 // ─── Test suite ───────────────────────────────────────────────────────────────
@@ -151,6 +155,7 @@ describe('InvoicesController', () => {
         { provide: ArcaParamCacheService, useValue: mocks.arcaParamCacheMock },
         { provide: TenantContextService, useValue: mocks.tenantContextMock },
         { provide: LibroIvaService, useValue: mocks.libroIvaMock },
+        { provide: FileAccessService, useValue: mocks.filesMock },
       ],
     })
       .overrideGuard(require('../../common/auth/jwt-auth.guard').JwtAuthGuard)
@@ -489,6 +494,55 @@ describe('InvoicesController', () => {
       await expect(controller.padronLookup('20111111113', undefined)).rejects.toThrow(
         UnprocessableEntityException,
       );
+    });
+  });
+
+  describe('GET /invoices/libro-iva/:id/download', () => {
+    const response = () => ({ set: jest.fn() }) as any;
+
+    it('CP-3967 — un libro del almacén cifrado lo abre FileAccessService (rol, política y registro) y se manda con sus cabeceras', async () => {
+      const release = jest.fn();
+      mocks.libroIvaMock.locate.mockResolvedValueOnce({ row: { id: 'libro-1' }, fileId: 'file-1', fileName: 'libro.xlsx' });
+      mocks.filesMock.open.mockResolvedValueOnce({
+        content: Buffer.from('xlsx'),
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        fileName: 'libro.xlsx',
+        cacheControl: 'no-store',
+        disposition: 'attachment',
+        release,
+      });
+      // La respuesta ya terminó: la memoria del almacén se devuelve en el acto y no queda ningún temporizador.
+      const res = { ...response(), once: jest.fn(), destroyed: false, writableFinished: true };
+      const file = await controller.downloadLibroIva('libro-1', 'jest', 'same-site', 'https://app.realfy.app/', res);
+      expect(mocks.filesMock.open).toHaveBeenCalledWith({
+        fileId: 'file-1',
+        variant: 'original',
+        disposition: 'attachment',
+        userAgent: 'jest',
+        fetchSite: 'same-site',
+        referer: 'https://app.realfy.app/',
+      });
+      expect(res.set).toHaveBeenCalledWith(expect.objectContaining({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }));
+      expect(file).toBeDefined();
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(mocks.libroIvaMock.recordDownload).toHaveBeenCalledWith({ id: 'libro-1' });
+      expect(mocks.libroIvaMock.readLegacy).not.toHaveBeenCalled();
+    });
+
+    it('CP-3967 — si el almacén deniega la apertura, no se registra la descarga y el error sube tal cual', async () => {
+      mocks.libroIvaMock.locate.mockResolvedValueOnce({ row: { id: 'libro-1' }, fileId: 'file-1', fileName: 'libro.xlsx' });
+      mocks.filesMock.open.mockRejectedValueOnce(new UnprocessableEntityException('no'));
+      await expect(controller.downloadLibroIva('libro-1', undefined, undefined, undefined, response())).rejects.toThrow(UnprocessableEntityException);
+      expect(mocks.libroIvaMock.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it('CP-3966 — un libro anterior al almacén se lee de su clave, sin pasar por FileAccessService', async () => {
+      const res = response();
+      await controller.downloadLibroIva('libro-1', undefined, undefined, undefined, res);
+      expect(mocks.filesMock.open).not.toHaveBeenCalled();
+      expect(mocks.libroIvaMock.readLegacy).toHaveBeenCalled();
+      expect(mocks.libroIvaMock.recordDownload).toHaveBeenCalled();
+      expect(res.set).toHaveBeenCalledWith(expect.objectContaining({ 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="libro-iva-ventas-2026-10.xlsx"' }));
     });
   });
 });

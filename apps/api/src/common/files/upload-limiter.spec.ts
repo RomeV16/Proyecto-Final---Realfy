@@ -53,3 +53,21 @@ describe('CP-3411 — límite de PDF por minuto, por usuario y por inmobiliaria 
     expect(limitsFromEnv({}).disabled).toBe(false);
   });
 });
+
+describe('CP-4004 — el cupo de PDF del correo externo es aparte del del personal (H2)', () => {
+  it('el correo agotado no descuenta del personal ni al revés, y tiene su propio tope por inmobiliaria', () => {
+    const limiter = new PdfUploadLimiter({ perActor: 2, perTenant: 2, perMail: 3, windowMs: MINUTE });
+    for (let i = 0; i < 3; i++) limiter.take('t1', 'mail', i);
+    expect(() => limiter.take('t1', 'mail', 4)).toThrow(UploadRateLimitedError);
+    // El personal de la misma inmobiliaria sigue subiendo.
+    expect(() => limiter.take('t1', 'staff:u1', 5)).not.toThrow();
+    expect(() => limiter.take('t1', 'staff:u2', 6)).not.toThrow();
+    expect(() => limiter.take('t1', 'staff:u3', 7)).toThrow(UploadRateLimitedError);
+    // Otra inmobiliaria tiene su propio cupo de correo.
+    expect(() => limiter.take('t2', 'mail', 8)).not.toThrow();
+    // Y las subidas del personal al tope tampoco bloquean el correo.
+    const other = new PdfUploadLimiter({ perActor: 1, perTenant: 1, perMail: 3, windowMs: MINUTE });
+    other.take('t1', 'staff:u1', 0);
+    expect(() => other.take('t1', 'mail', 1)).not.toThrow();
+  });
+});

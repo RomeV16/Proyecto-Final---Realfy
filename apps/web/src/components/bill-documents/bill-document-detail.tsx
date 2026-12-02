@@ -12,6 +12,7 @@ import {
   periodMonth,
   type BillDocumentDetail,
 } from '@/lib/bill-documents';
+import { fileUrl } from '@/lib/file-url';
 import { useCan } from '@/lib/permissions';
 import { DateText } from '@/components/ui/date-text';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -31,7 +32,26 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** El PDF original en un visor embebido; el enlace es temporal (10 minutos), así que se pide al abrir la pantalla. */
+/**
+ * El PDF guardado en el almacén cifrado: se abre y se baja por la API con la sesión, sin ningún enlace al almacenamiento.
+ * No se incrusta: la respuesta lleva `sandbox` en su política de contenido, que impide el visor del navegador dentro de la página.
+ */
+function StoredPdf({ fileId }: { fileId: string }) {
+  const t = useTranslations('billDocuments.detail');
+  return (
+    <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-4">
+      <p className="text-sm text-[var(--color-muted)]">{t('storedFile')}</p>
+      <div className="flex flex-wrap gap-4">
+        <a href={fileUrl(fileId)} className="text-sm font-medium text-brand-600 hover:text-brand-700">
+          {t('downloadFile')}
+        </a>
+      </div>
+      <p className="text-xs text-[var(--color-muted)]">{t('downloadHint')}</p>
+    </div>
+  );
+}
+
+/** Un PDF anterior al almacén cifrado, en un visor embebido; el enlace es temporal (10 minutos), así que se pide al abrir la pantalla. */
 function PdfViewer({ id }: { id: string }) {
   const t = useTranslations('billDocuments.detail');
   const file = useQuery({
@@ -202,7 +222,13 @@ export function BillDocumentDetailScreen({ id }: { id: string }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="bill-viewer-title" className="space-y-2">
           <h2 id="bill-viewer-title" className="text-base font-semibold text-[var(--color-text)]">{t('detail.viewer')}</h2>
-          {data.hasFile ? <PdfViewer id={id} /> : <p className="text-sm text-[var(--color-muted)]">{t('detail.noFile')}</p>}
+          {data.fileId ? (
+            <StoredPdf fileId={data.fileId} />
+          ) : data.hasFile ? (
+            <PdfViewer id={id} />
+          ) : (
+            <p className="text-sm text-[var(--color-muted)]">{t('detail.noFile')}</p>
+          )}
         </section>
 
         <div className="space-y-6">

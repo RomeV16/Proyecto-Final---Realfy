@@ -402,3 +402,39 @@ describe('CP-3431 — miles de diccionarios no llevan el hilo al tope de memoria
     expect(inspectPdfStructure(manyKeysPdf(5_000, 8), STRICT)).toEqual({ ok: true });
   });
 });
+
+describe('CP-3975 — mailto: solo en un enlace, solo con los parámetros permitidos y solo si el propósito lo admite', () => {
+  const MAIL: PdfStructureRules = { ...STRICT, allowMailto: true };
+  const withLink = (uri: string) => [...INERT_CASES.link_https.slice(0, -1), [4, `<< /Type /Annot /Subtype /Link /Rect [0 0 100 100] /A << /S /URI /URI (${uri}) >> >>`] as [number, string]];
+  const inCatalog = (uri: string) => [[1, `<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /URI /URI (${uri}) >> >>`] as [number, string], ...INERT_CASES.plain.slice(1)];
+
+  it.each(['mailto:atencion@proveedor.example', 'MAILTO:atencion@proveedor.example?subject=Consulta%20de%20boleta&cc=a@b.example'])(
+    'un enlace %s pasa si el propósito lo admite y se rechaza si no',
+    (uri) => {
+      for (const mode of OBJECT_STREAM_MODES) {
+        expect([mode, inspectPdfStructure(objectStreamDocument(withLink(uri), mode), MAIL)]).toEqual([mode, { ok: true }]);
+        expect([mode, inspectPdfStructure(objectStreamDocument(withLink(uri), mode), STRICT)]).toEqual([mode, { ok: false, cause: 'actions' }]);
+      }
+    },
+  );
+
+  it.each([
+    'mailto:a@b.example?attach=/etc/passwd',
+    'mailto:a@b.example?subject=x&attachment=C:/secreto.txt',
+    'mailto:a@b.example?%61ttach=/etc/passwd',
+    'mailto:a@b.example?subject=x%0Abcc=otro@b.example',
+    'file:///C:/Windows/calc.exe',
+    'javascript:alert(1)',
+    '/relativo/boleta.pdf',
+  ])('%s se rechaza aunque el propósito admita mailto', (uri) => {
+    expect(inspectPdfStructure(objectStreamDocument(withLink(uri), 'flate'), MAIL)).toEqual({ ok: false, cause: 'actions' });
+  });
+
+  it('un mailto en un disparador (al abrir el documento) se rechaza siempre', () => {
+    expect(inspectPdfStructure(objectStreamDocument(inCatalog('mailto:a@b.example'), 'flate'), MAIL)).toEqual({ ok: false, cause: 'actions' });
+  });
+
+  it('con mailto admitido pero sin enlaces web, un enlace https se rechaza', () => {
+    expect(inspectPdfStructure(objectStreamDocument(INERT_CASES.link_https, 'flate'), { ...STRICT, allowWebLinks: false, allowMailto: true })).toEqual({ ok: false, cause: 'actions' });
+  });
+});

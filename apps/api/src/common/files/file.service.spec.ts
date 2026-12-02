@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import type { FilePurpose } from '../file-crypto/envelope';
 import type { FileCryptoService } from '../file-crypto/file-crypto.service';
 import type { MediaService } from '../media/media.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -93,6 +94,14 @@ describe('CP-3411 — el almacén aplica el tope del propósito, el límite por 
     expect(await failureOf(busy.files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: plainPdf() }))).toEqual({ status: 503, error: 'FILES_BUSY' });
   });
 
+  it('CP-4006 — una revisión no disponible (transitoria) da 503 PDF_REVIEW_UNAVAILABLE y no un rechazo del PDF; el correo usa su propia clave de cupo', async () => {
+    const down = service({ inspection: { ok: false, cause: 'unverifiable', transient: true } });
+    expect(await failureOf(down.files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: plainPdf() }))).toEqual({ status: 503, error: 'PDF_REVIEW_UNAVAILABLE' });
+    const mail = service();
+    await failureOf(mail.files.store({ purpose: 'BillPdf', ownerId: 'd1', content: plainPdf(), channel: 'mail' }));
+    expect(mail.take).toHaveBeenCalledWith('t1', 'mail');
+  });
+
   it('una imagen no pasa por el límite de PDF ni por el hilo', async () => {
     const { files, inspect, take } = service();
     expect(await failureOf(files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: JPEG }))).toMatchObject({ status: 404 });
@@ -133,10 +142,10 @@ describe('CP-3914 — el rechazo temprano de una foto de reclamo mide el conteni
     }
   });
 
-  it('una foto de más de 10 MB y un propósito que todavía no guarda nada se rechazan', async () => {
+  it('una foto de más de 10 MB y un propósito desconocido se rechazan', async () => {
     const { files } = service();
     const big = Buffer.concat([JPEG, Buffer.alloc(10 * MB)]);
     expect(await rejected(() => files.validate('TicketPhoto', big))).toMatchObject({ status: 413, error: 'FILE_TOO_LARGE' });
-    expect(await rejected(() => files.validate('LibroIva', JPEG))).toMatchObject({ status: 400, error: 'FILE_PURPOSE_NOT_ENABLED' });
+    expect(await rejected(() => files.validate('Otro' as FilePurpose, JPEG))).toMatchObject({ status: 400, error: 'FILE_PURPOSE_NOT_ENABLED' });
   });
 });

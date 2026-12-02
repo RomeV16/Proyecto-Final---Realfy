@@ -6,9 +6,9 @@ import { PrismaService } from '../prisma/prisma.service';
  * Comprueba que la entidad dueña de un archivo existe en la inmobiliaria del pedido y no está eliminada (el cliente
  * filtra por inmobiliaria y oculta lo eliminado). Es el paso 3 de la apertura (plan de documentos, §4.1).
  *
- * Mira la entidad dueña y, para los propósitos que ya pasaron al almacén (los documentos de persona y las fotos de propiedades), la fila de
- * negocio: que exista, no esté eliminada y apunte a este archivo. Cuando pase cada flujo (Libro IVA, boletas) se
- * suma su caso a `linked`.
+ * Mira la entidad dueña y, para los flujos que ya pasaron al almacén (`linked`: documentos de persona, fotos de
+ * propiedades y de reclamos, Libro IVA y boletas), la fila de negocio: que exista, no esté eliminada y apunte a
+ * este archivo.
  */
 @Injectable()
 export class FileOwners {
@@ -60,6 +60,20 @@ export class FileOwners {
         return (
           (await this.prisma.client.ticketAttachment.findFirst({
             where: { fileId: file.id, comment: { ticketId: file.ownerId } },
+            select: { id: true },
+          })) !== null
+        );
+      case 'LibroIva':
+        return (
+          (await this.prisma.client.libroIvaExport.findFirst({
+            where: { fileId: file.id },
+            select: { id: true },
+          })) !== null
+        );
+      case 'BillPdf':
+        return (
+          (await this.prisma.client.billDocument.findFirst({
+            where: { fileId: file.id, id: file.ownerId },
             select: { id: true },
           })) !== null
         );

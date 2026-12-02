@@ -16,6 +16,8 @@ import { BillChannel } from '@realfy/shared';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { BILLING_READ_ROLES, BILLING_ROLES } from '../../common/auth/role-groups';
 import { Roles } from '../../common/auth/roles.decorator';
+import { FileTooLargeError } from '../../common/file-crypto/errors';
+import { FileService } from '../../common/files/file.service';
 import { BillDocumentsService } from './bill-documents.service';
 import { BillIntakeService } from './bill-intake.service';
 import { isPdf } from './pdf-text.service';
@@ -26,13 +28,14 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 /**
  * Documentos de boletas (ADR-0018): la subida de PDF y la cola de revisión. Leen
  * Admin, Gerente, Liquidaciones y Lectura; suben, aceptan y rechazan Admin, Gerente y
- * Liquidaciones (como la carga de boletas).
+ * Liquidaciones (como la carga de boletas). Cada PDF se guarda cifrado en el almacén (ADR-0024, `BillPdf`).
  */
 @Controller('bills-intake/documents')
 export class BillsIntakeController {
   constructor(
     private readonly intake: BillIntakeService,
     private readonly documents: BillDocumentsService,
+    private readonly files: FileService,
   ) {}
 
   /**
@@ -54,6 +57,26 @@ export class BillsIntakeController {
       if (!isPdf(file.buffer)) {
         results.push({ fileName: file.originalname, error: { code: 'NOT_A_PDF', message: 'The file is not a PDF' } });
         continue;
+      }
+      // El rechazo barato antes de crear nada: tamaño y firma de PDF según la regla del almacén (cifrado o contenido activo
+      // incluidos). Lo que solo la revisión completa detecta queda en revisión sin archivo (`FILE_REJECTED`).
+      try {
+        this.files.validate('BillPdf', file.buffer);
+      } catch (err) {
+        if (err instanceof FileTooLargeError || err instanceof BadRequestException) {
+          const body = err.getResponse() as { error?: string; message?: string; params?: unknown; detail?: unknown };
+          results.push({
+            fileName: file.originalname,
+            error: {
+              code: body.error ?? 'FILE_REJECTED',
+              message: body.message ?? 'The file was rejected',
+              ...(body.params === undefined ? {} : { params: body.params }),
+              ...(body.detail === undefined ? {} : { detail: body.detail }),
+            },
+          });
+          continue;
+        }
+        throw err;
       }
       const { document, duplicate } = await this.intake.intake({
         channel: BillChannel.Archivo,
@@ -80,7 +103,10 @@ export class BillsIntakeController {
     return this.documents.get(id);
   }
 
-  /** GET /bills-intake/documents/:id/file — Enlace temporal al PDF original. */
+  /**
+   * GET /bills-intake/documents/:id/file — Durante la transición: `{ fileId }` de un PDF cifrado (se abre por
+   * `GET /files/:id`) o el enlace temporal de uno anterior al almacén. Se retira en S9.
+   */
   @Roles(...BILLING_READ_ROLES)
   @Get(':id/file')
   async file(@Param('id', ParseUUIDPipe) id: string) {

@@ -1,5 +1,5 @@
 import type { ReadResource, UserRole } from '@realfy/shared';
-import { BILLING_READ_ROLES } from '../auth/role-groups';
+import { BILLING_READ_ROLES, BILLING_ROLES } from '../auth/role-groups';
 import type { FileOwnerType, FilePurpose } from '../file-crypto/envelope';
 import { STRICT_PDF_RULES, type PdfRules, type StoredFileKind } from './sniff';
 
@@ -20,18 +20,21 @@ export interface PurposeRule {
   thumbnail: boolean;
   /**
    * Qué se rechaza de un PDF: cifrado (también solo con contraseña de propietario) y contenido activo (toda acción
-   * que no sea ir a una página del mismo documento, adjuntos, XFA). Hoy todos los propósitos rechazan los dos. Las
-   * boletas (S7) tendrán que decidirlo: llegan de empresas de servicios, a veces protegidas o con formularios, y
-   * rechazarlas deja la boleta sin cargar.
+   * que no sea ir a una página del mismo documento, adjuntos, XFA). Todos los propósitos rechazan los dos.
    *
    * `allowWebLinks`: hoy todos admiten un enlace http(s) en una anotación de enlace (nunca al abrir ni con un evento).
    * Un recibo de sueldo, un extracto bancario, un contrato o una boleta traen enlaces al sitio de quien los emite, y
    * rechazarlos deja afuera documentos legítimos; un enlace web no ejecuta nada y el lector lo muestra antes de abrirlo.
    *
-   * `mailto:` se rechaza en todos los propósitos. Admitirlo es una decisión del pedido de las boletas (S7), y solo con
-   * las condiciones de la revisión del PR #284: en un enlace (nunca en `/OpenAction` ni `/AA`), con a lo sumo los
-   * parámetros `subject`, `body`, `cc` y `bcc` (nunca `attach` ni `attachment`) y sin saltos de línea. `file:` y las
-   * direcciones relativas siguen rechazadas.
+   * `allowMailto`: solo las boletas lo admiten. Un pie de boleta trae la casilla de atención al cliente, y rechazarlo
+   * deja la boleta sin cargar. Va en un enlace (nunca en `/OpenAction` ni `/AA`), con a lo sumo los parámetros
+   * `subject`, `body`, `cc` y `bcc` (nunca `attach` ni `attachment`) y sin saltos de línea (`pdf-links.ts`, condiciones
+   * de la revisión del PR #284). `file:` y las direcciones relativas siguen rechazadas en todos los propósitos.
+   *
+   * Las boletas siguen rechazando el PDF cifrado y el activo: llegan por correo de remitentes que nadie controla, y el
+   * documento que no pasa no se pierde, queda en revisión sin archivo (`FILE_REJECTED`). No se normaliza el PDF
+   * (reescribirlo sin flujos de objetos ni filtros): hace falta una herramienta externa en la imagen y la revisión ya
+   * compara lo que lee pdf.js con lo que separa el analizador; queda dicho en el ADR-0024 como riesgo residual.
    */
   pdf: PdfRules;
   /**
@@ -55,8 +58,9 @@ const DOCUMENTS: readonly StoredFileKind[] = [...IMAGES, 'pdf'];
  * Reglas de cada propósito (plan de documentos, §1 y §4.1). Es la única fuente de la clase, el dueño, los tipos
  * admitidos y quién abre cada archivo: el almacén y la descarga la consultan, y `file-access.policy.spec.ts` la fija.
  *
- * El Libro IVA es una planilla que genera el sistema: su tipo (XLSX) se suma cuando pase a este almacén; hasta
- * entonces no admite ningún contenido.
+ * El Libro IVA es una planilla (XLSX) que genera el sistema; no la sube nadie. Lo abren los roles de facturación
+ * (Admin, Gerente y Liquidaciones) cuando la política de lectura de `invoices` también se lo permite. Las boletas las
+ * abre además el rol de solo lectura, como la cola de revisión.
  */
 export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
   PersonDocument: {
@@ -106,11 +110,12 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
   LibroIva: {
     dataClass: 'Interno',
     ownerType: 'Tenant',
-    kinds: [],
+    kinds: ['xlsx'],
     thumbnail: false,
     pdf: STRICT_PDF_RULES,
     maxPdfBytes: 0,
-    staffRoles: BILLING_READ_ROLES,
+    // Los mismos roles que generan y bajan el libro hoy (`invoices.controller.ts`): el de solo lectura no lo abre.
+    staffRoles: BILLING_ROLES,
     readResource: 'invoices',
     portal: 'none',
   },
@@ -119,7 +124,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'BillDocument',
     kinds: ['pdf'],
     thumbnail: false,
-    pdf: STRICT_PDF_RULES,
+    pdf: { ...STRICT_PDF_RULES, allowMailto: true },
     maxPdfBytes: 5 * MB,
     staffRoles: BILLING_READ_ROLES,
     readResource: null,

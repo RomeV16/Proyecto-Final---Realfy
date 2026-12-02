@@ -32,3 +32,16 @@ describe('attachmentLinks', () => {
     expect(attachmentLinks({})).toEqual({ thumbSrc: null, openHref: null });
   });
 });
+
+describe('CP-3978 — fileUrl arma la dirección de la API, nunca del almacenamiento', () => {
+  it('descarga por defecto, con el id codificado', () => {
+    expect(fileUrl('abc')).toBe(`${API_BASE_URL}/files/abc`);
+    expect(fileUrl('a/b?c')).toBe(`${API_BASE_URL}/files/a%2Fb%3Fc`);
+  });
+
+  it('pide la miniatura o la vista en la página con parámetros de consulta', () => {
+    expect(fileUrl('abc', { thumb: true })).toBe(`${API_BASE_URL}/files/abc?variant=thumb`);
+    expect(fileUrl('abc', { inline: true })).toBe(`${API_BASE_URL}/files/abc?disposition=inline`);
+    expect(fileUrl('abc', { thumb: true, inline: true })).toBe(`${API_BASE_URL}/files/abc?variant=thumb&disposition=inline`);
+  });
+});

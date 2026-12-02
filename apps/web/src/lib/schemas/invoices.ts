@@ -32,6 +32,8 @@ export interface LibroIvaDTO {
   /** Fecha en que se marcó como presentado; el proceso automático ya no lo regenera. */
   presentedAt: string | null;
   fileName: string;
+  /** Archivo cifrado del libro; `null` en un libro anterior al almacén. Se baja por la ruta de descarga del libro. */
+  fileId?: string | null;
   /** Libro anterior al cambio de emisores y ambientes: no se toma por un libro de producción. */
   legacy?: boolean;
 }

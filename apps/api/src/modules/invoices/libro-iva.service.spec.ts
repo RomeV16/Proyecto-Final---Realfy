@@ -3,11 +3,12 @@ import ExcelJS from 'exceljs';
 import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { periodKey, todayInAR } from '@realfy/shared';
 import { LibroIvaService } from './libro-iva.service';
-import { libroIvaFileName, libroIvaKey, libroIvaRange, libroIvaScreenPath } from './libro-iva.paths';
+import { libroIvaFileName, libroIvaRange, libroIvaScreenPath } from './libro-iva.paths';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { S3Service } from '../../common/media/s3.service';
+import { FileService } from '../../common/files/file.service';
 
 const PERIOD = periodKey(todayInAR());
 const ISSUER_A = { cuit: '30-00000003-1', businessName: 'Emisor A' };
@@ -49,12 +50,13 @@ const ROW = {
   rowCount: 3,
   s3Key: 'fiscal/t/libro.xlsx',
   fileUrl: '',
+  fileId: null,
   presentedAt: null,
   generatedAt: new Date('2026-11-01'),
 };
 
 async function build(options: { vouchers?: any[]; latest?: any; found?: any; distinct?: any[] } = {}) {
-  const uploads: Array<{ key: string; buffer: Buffer }> = [];
+  const uploads: Array<{ key: string; buffer: Buffer; purpose: string; ownerId: string }> = [];
   const libroIvaExport = {
     findMany: jest.fn().mockResolvedValue([ROW]),
     findFirst: jest.fn().mockImplementation(async (args: any) => {
@@ -71,9 +73,13 @@ async function build(options: { vouchers?: any[]; latest?: any; found?: any; dis
   };
   const prisma = { client: { libroIvaExport, comprobante } };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const s3 = {
-    getObject: jest.fn().mockResolvedValue(Buffer.from('xlsx')),
-    upload: jest.fn().mockImplementation(async (key: string, buffer: Buffer) => uploads.push({ key, buffer })),
+  const s3 = { getObject: jest.fn().mockResolvedValue(Buffer.from('xlsx')), upload: jest.fn() };
+  const files = {
+    store: jest.fn().mockImplementation(async (input: any) => {
+      uploads.push({ key: input.originalName, buffer: input.content, purpose: input.purpose, ownerId: input.ownerId });
+      return { id: `file-${uploads.length}`, thumbnailId: null };
+    }),
+    remove: jest.fn().mockResolvedValue(undefined),
   };
   const module = await Test.createTestingModule({
     providers: [
@@ -82,9 +88,10 @@ async function build(options: { vouchers?: any[]; latest?: any; found?: any; dis
       { provide: TenantContextService, useValue: { getTenantId: () => 'tenant-1', getUserId: () => 'user-1' } },
       { provide: AuditService, useValue: audit },
       { provide: S3Service, useValue: s3 },
+      { provide: FileService, useValue: files },
     ],
   }).compile();
-  return { service: module.get(LibroIvaService), libroIvaExport, comprobante, audit, s3, uploads };
+  return { service: module.get(LibroIvaService), libroIvaExport, comprobante, audit, s3, files, uploads };
 }
 
 async function sheetOf(buffer: Buffer) {
@@ -120,6 +127,7 @@ describe('CP-1935: LibroIvaService', () => {
       presentedAt: null,
       legacy: false,
       fileName: `libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx`,
+      fileId: null,
     });
     expect(item).not.toHaveProperty('s3Key');
     expect(item).not.toHaveProperty('fileUrl');
@@ -137,9 +145,9 @@ describe('CP-1935: LibroIvaService', () => {
   });
 
   it('no genera un mes que todavía no empezó', async () => {
-    const { service, s3 } = await build();
+    const { service, files } = await build();
     await expect(service.generate({ period: '2099-01' })).rejects.toMatchObject({ response: { error: 'PERIOD_IN_FUTURE' } });
-    expect(s3.upload).not.toHaveBeenCalled();
+    expect(files.store).not.toHaveBeenCalled();
   });
 
   it('un mes sin comprobantes es un 422 y no deja registro', async () => {
@@ -150,24 +158,37 @@ describe('CP-1935: LibroIvaService', () => {
 
   it('un libro que no existe es un 404 y no lee el almacenamiento', async () => {
     const { service, s3 } = await build({ found: null });
-    await expect(service.download('nope')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.locate('nope')).rejects.toBeInstanceOf(NotFoundException);
     expect(s3.getObject).not.toHaveBeenCalled();
   });
 
-  it('descarga el archivo por la API con un nombre fijo y deja registrado quién lo bajó', async () => {
+  it('CP-3965: un libro guardado en el almacén cifrado se ubica por su fileId y no se lee del almacenamiento', async () => {
+    const { service, s3 } = await build({ found: { ...ROW, s3Key: null, fileUrl: null, fileId: 'file-9' } });
+    const located = await service.locate('l-1');
+    expect(located).toMatchObject({ fileId: 'file-9', fileName: `libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx` });
+    expect(s3.getObject).not.toHaveBeenCalled();
+  });
+
+  it('un libro sin archivo cifrado ni clave anterior es un 404', async () => {
+    const { service } = await build({ found: { ...ROW, s3Key: null, fileUrl: null, fileId: null } });
+    await expect(service.locate('l-1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('CP-3966: un libro anterior al almacén se lee de su clave y la descarga deja registrado quién lo bajó', async () => {
     const { service, s3, audit } = await build();
-    const file = await service.download('l-1');
+    const { row, fileId, fileName } = await service.locate('l-1');
+    expect(fileId).toBeNull();
+    expect(fileName).toBe(`libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx`);
+    expect((await service.readLegacy(row)).toString()).toBe('xlsx');
     expect(s3.getObject).toHaveBeenCalledWith('fiscal/t/libro.xlsx');
-    expect(file.fileName).toBe(`libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx`);
-    expect(file.buffer.toString()).toBe('xlsx');
+    await service.recordDownload(row);
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ entity: 'LibroIvaExport', entityId: 'l-1', metadata: expect.objectContaining({ operation: 'libro-iva-download', period: PERIOD }) }),
     );
   });
 
-  it('CP-1944: la clave del archivo, la pantalla del aviso y el período usan el día calendario', () => {
-    expect(libroIvaKey('t-1', 'iss-1', 'produccion', '2026-10', 3)).toBe('fiscal/t-1/libro-iva-ventas/iss-1/produccion/2026-10-v3.xlsx');
+  it('CP-1944: la pantalla del aviso y el período usan el día calendario', () => {
     expect(libroIvaScreenPath('2026-10')).toBe('/configuracion/fiscal?tab=libroIva&period=2026-10');
     const { from, to } = libroIvaRange('2026-10');
     expect(from.toISOString()).toBe('2026-10-01T00:00:00.000Z');
@@ -282,8 +303,12 @@ describe('CP-1968: Libro IVA: versiones y libro presentado', () => {
     const { service, libroIvaExport, uploads, audit } = await build({ latest: { ...ROW, version: 2, presentedAt: null } });
     const [item] = await service.generate({ period: PERIOD, environment: 'produccion' });
     expect(item.version).toBe(3);
-    expect(uploads[0].key).toBe(libroIvaKey('tenant-1', 'iss-a', 'produccion', PERIOD, 3));
-    expect(libroIvaExport.create.mock.calls[0][0].data).toMatchObject({ version: 3, fileUrl: '' });
+    expect(uploads[0]).toMatchObject({ key: libroIvaFileName(PERIOD, '30-00000003-1', 3, 'produccion'), purpose: 'LibroIva', ownerId: 'tenant-1' });
+    const created = libroIvaExport.create.mock.calls[0][0].data;
+    expect(created).toMatchObject({ version: 3, fileId: 'file-1' });
+    // Ni clave ni dirección del almacenamiento: el libro nuevo solo apunta al archivo cifrado.
+    expect(created).not.toHaveProperty('s3Key');
+    expect(created).not.toHaveProperty('fileUrl');
     expect(libroIvaExport.update).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),
@@ -349,7 +374,7 @@ describe('CP-2351: Libro IVA: redondeo por fila y generaciones simultáneas', ()
   });
 
   it('dos generaciones simultáneas del mismo libro no chocan: la que pierde la versión toma la siguiente', async () => {
-    const { service, libroIvaExport, uploads } = await build({ latest: null });
+    const { service, libroIvaExport, uploads, files } = await build({ latest: null });
     libroIvaExport.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
     libroIvaExport.findFirst.mockImplementationOnce(async () => null);
     libroIvaExport.findFirst.mockImplementation(async (args: any) => (args?.orderBy?.version ? { ...ROW, version: 1 } : ROW));
@@ -357,9 +382,11 @@ describe('CP-2351: Libro IVA: redondeo por fila y generaciones simultáneas', ()
     expect(item.version).toBe(2);
     // Cada versión tiene su propio archivo: no se pisan.
     expect(uploads.map((u) => u.key)).toEqual([
-      libroIvaKey('tenant-1', 'iss-a', 'produccion', PERIOD, 1),
-      libroIvaKey('tenant-1', 'iss-a', 'produccion', PERIOD, 2),
+      libroIvaFileName(PERIOD, '30-00000003-1', 1, 'produccion'),
+      libroIvaFileName(PERIOD, '30-00000003-1', 2, 'produccion'),
     ]);
+    // El archivo de la versión que perdió la carrera se elimina: no queda un archivo sin libro.
+    expect(files.remove).toHaveBeenCalledWith('file-1');
   });
 
   it('un comprobante externo se marca en la razón social del libro', async () => {

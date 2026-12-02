@@ -22,7 +22,7 @@ import { FilesBusyError } from './semaphore';
  * el hilo no arranca (falta el archivo del trabajador o `unpdf`, o pdf.js no es el esperado), la salud lo dice en lugar
  * de rechazar todos los PDF en silencio.
  */
-export type PdfInspection = { ok: true } | { ok: false; cause: PdfStructureCause; detail?: string };
+export type PdfInspection = { ok: true } | { ok: false; cause: PdfStructureCause; detail?: string; transient?: true };
 export type PdfInspectorState = 'ready' | 'unavailable';
 
 export interface PdfInspectorOptions {
@@ -114,7 +114,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     for (const job of this.queue.splice(0)) {
       clearTimeout(job.waitTimer);
-      job.resolve({ ok: false, cause: 'unverifiable' });
+      job.resolve({ ok: false, cause: 'unverifiable', transient: true });
     }
     await Promise.all(this.slots.map((slot) => this.retire(slot)));
   }
@@ -191,7 +191,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
         slot.worker = this.spawn(slot);
       } catch (err) {
         this.logger.error(`No arranca el hilo de revisión de PDF: ${(err as Error).message}`);
-        this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'no arranca el hilo' });
+        this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'no arranca el hilo', transient: true });
         return;
       }
     }
@@ -213,7 +213,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
       const left = this.runningFor(job.tenant) - 1;
       if (left > 0) this.running.set(job.tenant, left);
       else this.running.delete(job.tenant);
-      job.resolve(result.ok || job.withDetail ? result : { ok: false, cause: result.cause });
+      job.resolve(result.ok || job.withDetail ? result : { ok: false, cause: result.cause, ...(result.transient ? { transient: true as const } : {}) });
     }
     this.pump();
   }
@@ -262,7 +262,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
       if (slot.worker !== worker) return;
       this.logger.warn(`El hilo de revisión de PDF terminó: ${reason}`);
       slot.worker = null;
-      if (slot.job) this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'el hilo terminó' });
+      if (slot.job) this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'el hilo terminó', transient: true });
     };
     worker.on('error', (err) => failed(err.name));
     worker.on('exit', (code) => failed(`código ${code}`));

@@ -20,7 +20,9 @@ describe('notificationHref (CP-2016)', () => {
     ['Messaging', 'me1', '/mensajeria'],
     ['ArcaCertificate', 'ac1', '/configuracion/fiscal'],
     ['ArcaIssuer', 'ai1', '/configuracion/fiscal'],
-    ['LibroIvaExport', 'li1', '/invoices'],
+    // CP-3979: el aviso del Libro IVA lleva a la pantalla fiscal con el período; sin período, solo a la pestaña.
+    ['LibroIvaExport', '2026-11', '/configuracion/fiscal?tab=libroIva&period=2026-11'],
+    ['LibroIvaExport', 'li1', '/configuracion/fiscal?tab=libroIva'],
   ])('%s lleva a su pantalla', (entityType, entityId, href) => {
     expect(notificationHref(entityType, entityId)).toBe(href);
   });

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import sharp from 'sharp';
 import { userRolesLabel } from '@realfy/shared';
 import type { FileOwnerType, FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
@@ -17,7 +17,7 @@ import { downloadName } from './download-headers';
 import { PdfInspector } from './pdf-inspector';
 import { assertDecodedWithinBudget, DecodedBudgetExceededError } from './pdf-decode-budget';
 import { type Sniffed, pdfRejection, pdfTooLargeUncompressedError, sniffFile } from './sniff';
-import { PdfUploadLimiter } from './upload-limiter';
+import { MAIL_ACTOR, PdfUploadLimiter } from './upload-limiter';
 
 export interface StoreFileInput {
   purpose: FilePurpose;
@@ -28,6 +28,8 @@ export interface StoreFileInput {
   originalName?: string | null;
   uploadedByPersonId?: string | null;
   sharedWith?: PortalAudience[];
+  /** `mail`: el PDF llegó por el buzón de boletas (remitente externo): cupo propio, aparte del personal. */
+  channel?: 'mail';
 }
 
 export interface StoredFileIds {
@@ -142,6 +144,10 @@ export class FileService {
       }
       // La revisión que decide: la estructura completa y pdf.js, en un hilo aparte con tiempo máximo.
       const inspection = await this.pdfInspector.inspect(input.content, rule.pdf, { tenant: tenantId });
+      if (!inspection.ok && inspection.transient) {
+        // El apagado, el hilo que no arranca o que terminó no dependen del archivo: no es un rechazo, se reintenta.
+        throw new ServiceUnavailableException({ error: 'PDF_REVIEW_UNAVAILABLE', message: 'La revisión de PDF no está disponible un momento: probá de nuevo en unos segundos.' });
+      }
       if (!inspection.ok) throw pdfRejection(inspection.cause);
     }
     // Con el dueño ya existente (`store`), se comprueba antes de recodificar y cifrar.
@@ -373,6 +379,7 @@ export class FileService {
   /** Quién sube, para el límite por minuto: la persona del portal, el usuario del personal o el sistema. */
   private actorKey(input: StoreFileInput): string {
     if (input.uploadedByPersonId) return `portal:${input.uploadedByPersonId}`;
+    if (input.channel === 'mail') return MAIL_ACTOR;
     const userId = this.tenantContext.getUserId();
     return userId ? `staff:${userId}` : 'system';
   }

@@ -7770,3 +7770,74 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** todas las respuestas con `Content-Disposition` mandan `Cache-Control: no-store`.
 - **Prueba de regresión:** CP-3799 a CP-3801.
 - **Evidencia rojo/verde:** verde en local (1 dic).
+## DEF-720 — El rol de solo lectura podía abrir el Libro IVA por su id de archivo
+
+- **Requisito afectado:** acceso al Libro IVA (solo roles de facturación) y almacén de archivos (ADR-0024).
+- **Origen:** conectar el Libro IVA al almacén (S7).
+- **Casos que lo detectan:** CP-3973, CP-3982.
+- **Severidad:** media (el libro lista a los receptores y sus importes; Lectura no puede listarlo ni bajarlo por su ruta).
+- **Resultado obtenido:** la regla del propósito `LibroIva` incluía a Lectura (`BILLING_READ_ROLES`) mientras que `GET /invoices/libro-iva` y su descarga son de Admin, Gerente y Liquidaciones: con el id del archivo, Lectura lo habría abierto por `GET /files/:id`.
+- **Causa raíz:** la regla del propósito se escribió antes de que ningún flujo usara el almacén y copió la de las boletas.
+- **Corrección:** `LibroIva` usa `BILLING_ROLES`; la boleta conserva a Lectura, como su cola de revisión.
+- **Prueba de regresión:** CP-3973 y CP-3982.
+- **Evidencia rojo/verde:** la matriz de `file-access.policy.spec.ts` esperaba a Lectura en el libro y pasó a esperarla afuera; el e2e de CP-3982 da 403 a Lectura por las dos rutas (1 dic, local).
+
+## DEF-721 — Las boletas recibidas por correo se guardaban y se leían sin revisar el PDF
+
+- **Requisito afectado:** boletas que llegan por correo de remitentes externos (ADR-0018, ADR-0024).
+- **Origen:** revisión del PR #284 (condición previa a S7).
+- **Casos que lo detectan:** CP-3970, CP-3974 a CP-3976.
+- **Severidad:** alta (cualquiera que escriba a la casilla de boletas hacía que el servidor leyera y guardara su PDF; quien lo abriera con un lector de escritorio recibía un archivo no revisado).
+- **Resultado obtenido:** el PDF se guardaba en claro con solo comprobar la firma y se le extraía el texto antes de cualquier revisión; un PDF cifrado, con acciones o con adjuntos entraba igual.
+- **Causa raíz:** el circuito de boletas escribía en el almacenamiento anterior y no pasaba por `FileService`.
+- **Corrección:** el PDF entra por `FileService` (propósito `BillPdf`: revisión de la estructura y de pdf.js, tope de 5 MB, límite por minuto) antes de leerlo; lo que no pasa queda en revisión sin archivo (`FILE_REJECTED`) y sin extraer texto. Los pies de boleta con `mailto:` se admiten solo en un enlace y con parámetros seguros, para no dejar afuera boletas legítimas.
+- **Prueba de regresión:** CP-3970, CP-3971, CP-3974 a CP-3976.
+- **Evidencia rojo/verde:** el circuito anterior no tenía revisión que pudiera fallar, así que no hay un rojo ejecutable de antes; los casos nuevos pasan (1 dic, local): un PDF con `/JavaScript` por correo queda en revisión sin archivo ni texto leído.
+
+## DEF-722 — El aviso del Libro IVA llevaba a «Facturas» y no al libro
+
+- **Requisito afectado:** aviso del libro generado el primer día del mes.
+- **Origen:** conectar el Libro IVA al almacén (S7).
+- **Casos que lo detectan:** CP-3979.
+- **Severidad:** baja.
+- **Resultado obtenido:** el botón «Ver» del aviso abría `/invoices`, donde no se baja el libro; el texto del aviso nombraba la pantalla correcta pero sin enlace.
+- **Causa raíz:** el mapa de pantallas de los avisos apuntaba el tipo `LibroIvaExport` a una pantalla vieja.
+- **Corrección:** lleva a `/configuracion/fiscal?tab=libroIva&period=AAAA-MM` (el aviso trae el período como identificador).
+- **Prueba de regresión:** CP-3979.
+- **Evidencia rojo/verde:** el caso esperaba `/invoices` y pasó a esperar la pantalla fiscal (1 dic, local).
+
+## DEF-731 — Una boleta rechazada por una causa pasajera quedaba rechazada para siempre
+
+- **Requisito afectado:** boletas por correo con revisión del PDF (ADR-0018, ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H3).
+- **Casos que lo detectan:** CP-4000 a CP-4003, CP-4005, CP-4006, CP-4009.
+- **Severidad:** media.
+- **Resultado obtenido:** una boleta legítima que llegaba durante un despliegue (apagado, hilo que no arranca o que terminó) quedaba `FILE_REJECTED` sin PDF, y reenviarla o subirla a mano devolvía el documento rechazado como duplicado: el PDF no entraba nunca.
+- **Causa raíz:** el hilo de revisión resolvía todo fallo como «no verificable» (400) y el documento existente por `sha256` se devolvía siempre como duplicado.
+- **Corrección:** el apagado, el hilo que no arranca y el que terminó dan 503 `PDF_REVIEW_UNAVAILABLE`, que deshace el documento y el correo reintenta. Un documento `FILE_REJECTED` sin archivo y sin un motivo del contenido (cifrado, contenido activo, tamaño, tipo) se reprocesa al reenviar. El borrado del documento recién creado se acota a uno sin archivo ni boletas y `Recibida`.
+- **Prueba de regresión:** CP-4000 a CP-4003, CP-4005, CP-4006, CP-4009.
+- **Evidencia rojo/verde:** antes, el reenvío devolvía `duplicate: true` con el documento rechazado y la revisión apagada daba 400; ahora se reprocesa y da 503 (1 dic, local).
+
+## DEF-732 — El PDF de un remitente externo descontaba del cupo de subida del personal
+
+- **Requisito afectado:** límite de PDF por minuto (ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H2).
+- **Casos que lo detectan:** CP-4004, CP-4006.
+- **Severidad:** media.
+- **Resultado obtenido:** el correo no tiene usuario y contaba como `system`, dentro del cupo de 60 por minuto de la inmobiliaria compartido con el personal: quien mandaba correos con muchos PDF hacía que el personal recibiera 429 al subir boletas.
+- **Causa raíz:** una sola clave para el correo, el conector y el sistema, con un tope por inmobiliaria común.
+- **Corrección:** el PDF del correo usa la clave `mail`, con un cupo propio por inmobiliaria (20 por minuto) que no descuenta del del personal.
+- **Prueba de regresión:** CP-4004, CP-4006.
+- **Evidencia rojo/verde:** el caso agota el cupo del correo y el personal sigue subiendo; antes compartían el tope de la inmobiliaria (1 dic, local).
+
+## DEF-733 — La dirección de un `mailto:` no se validaba
+
+- **Requisito afectado:** enlaces `mailto:` de las boletas (ADR-0024).
+- **Origen:** revisión de seguridad de S7 (H5) y de la pantalla (H4).
+- **Casos que lo detectan:** CP-4007, CP-4008.
+- **Severidad:** baja.
+- **Resultado obtenido:** solo se miraban los parámetros: `mailto:"--foo"@x`, direcciones con espacios o comillas y `;` pasaban, y algunos clientes de correo viejos tuvieron inyección de argumentos por la dirección. Además, «Abrir el PDF en otra pestaña» descargaba el archivo.
+- **Causa raíz:** el análisis del `mailto:` se limitaba a los parámetros; el enlace de la pantalla pedía una disposición que el almacén fuerza a descarga.
+- **Corrección:** antes del `?` se exige cero o más direcciones simples separadas por coma y se rechaza `;` en la consulta; la pantalla deja un solo enlace «Descargar el PDF» con la recomendación de abrirlo con el navegador.
+- **Prueba de regresión:** CP-4007, CP-4008.
+- **Evidencia rojo/verde:** los casos nuevos de `pdf-links.spec.ts` eran aceptados antes y ahora se rechazan (1 dic, local).

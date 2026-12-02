@@ -1,5 +1,6 @@
 import { sanitizeDisplayFileName } from '../media/file-signature';
 import type { FileDataClass } from './file-purposes';
+import { XLSX_MIME } from './sniff';
 
 /**
  * Cabeceras y nombres de lo que sirve `GET /files/:id` (plan de documentos, §4.2; ADR-0024).
@@ -13,6 +14,7 @@ const EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'application/pdf': 'pdf',
+  [XLSX_MIME]: 'xlsx',
 };
 
 /**

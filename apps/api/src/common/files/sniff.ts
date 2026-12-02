@@ -4,7 +4,8 @@ import { MAX_DECODED_PDF_BYTES } from './pdf-decode-budget';
 import type { PdfStructureCause, PdfStructureRules } from './pdf-structure';
 
 /**
- * Tipo de un archivo privado por su contenido (ADR-0024). Lista blanca cerrada: JPEG, PNG, WebP y PDF. Se ignoran el
+ * Tipo de un archivo privado por su contenido (ADR-0024). Lista blanca cerrada: JPEG, PNG, WebP, PDF y, solo para lo que
+ * genera el sistema (el Libro IVA), una planilla XLSX sin macros ni objetos incrustados. Se ignoran el
  * nombre y el `Content-Type` que declara el cliente; el tipo que se guarda y con el que se sirve es este.
  *
  * Sin dependencias: `file-type` es solo ESM y choca con el empaquetado de Nest. Las firmas son las de
@@ -15,7 +16,7 @@ import type { PdfStructureCause, PdfStructureRules } from './pdf-structure';
  * nombres activos escritos en claro, y corta lo obvio sin ocupar un hilo. No decodifica escapes ni descomprime nada:
  * quien decide es la revisión de la estructura (`pdf-structure.ts`) en un hilo aparte (`pdf-inspector.ts`).
  */
-export const STORED_FILE_KINDS = ['jpeg', 'png', 'webp', 'pdf'] as const;
+export const STORED_FILE_KINDS = ['jpeg', 'png', 'webp', 'pdf', 'xlsx'] as const;
 export type StoredFileKind = (typeof STORED_FILE_KINDS)[number];
 
 export interface Sniffed {
@@ -34,16 +35,34 @@ export type PdfRules = PdfStructureRules;
 
 export const STRICT_PDF_RULES: PdfRules = { rejectEncrypted: true, rejectActive: true, allowWebLinks: true, maxDecodedBytes: MAX_DECODED_PDF_BYTES };
 
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 const INFO: Record<StoredFileKind, Omit<Sniffed, 'kind'>> = {
   jpeg: { mimeType: 'image/jpeg', extension: 'jpg', isImage: true },
   png: { mimeType: 'image/png', extension: 'png', isImage: true },
   webp: { mimeType: 'image/webp', extension: 'webp', isImage: true },
   pdf: { mimeType: 'application/pdf', extension: 'pdf', isImage: false },
+  xlsx: { mimeType: XLSX_MIME, extension: 'xlsx', isImage: false },
 };
 
 export const sniffedInfo = (kind: StoredFileKind): Sniffed => ({ kind, ...INFO[kind] });
 
 const PDF_MAGIC = Buffer.from('%PDF-', 'latin1');
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+/** Una planilla XLSX trae estas dos partes; los nombres de las partes van sin comprimir en el ZIP. */
+const XLSX_PARTS = [Buffer.from('[Content_Types].xml', 'latin1'), Buffer.from('xl/workbook.xml', 'latin1')];
+/** Macros y objetos incrustados: una planilla que los trae no es una planilla de datos. */
+const XLSX_ACTIVE_PARTS = [Buffer.from('vbaProject.bin', 'latin1'), Buffer.from('xl/embeddings/', 'latin1'), Buffer.from('xl/activeX/', 'latin1')];
+
+/** Si el contenido es un ZIP con las partes de una planilla y ninguna de las que ejecutan o incrustan algo. */
+function isPlainXlsx(content: Buffer): boolean {
+  return (
+    content.length >= ZIP_MAGIC.length &&
+    content.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC) &&
+    XLSX_PARTS.every((part) => content.includes(part)) &&
+    !XLSX_ACTIVE_PARTS.some((part) => content.includes(part))
+  );
+}
 
 /** Por qué un PDF tiene contenido activo; va en el cuerpo del rechazo (`cause`). */
 export type PdfActiveCause = 'actions' | 'attachments' | 'xfa';
@@ -155,6 +174,7 @@ export function sniffFile(
 
 function detectKind(content: Buffer): StoredFileKind | null {
   if (content.length >= PDF_MAGIC.length && content.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC)) return 'pdf';
+  if (isPlainXlsx(content)) return 'xlsx';
   const detected = detectFileType(content);
   return detected === 'jpeg' || detected === 'png' || detected === 'webp' ? detected : null;
 }

@@ -1,5 +1,6 @@
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
 import { byCode } from '../compare';
+import { isAllowedLink } from './pdf-links';
 
 /**
  * Revisión de la estructura de un PDF (ADR-0024). Es una reducción de riesgo con lista blanca y rechazo ante la duda,
@@ -41,6 +42,8 @@ export interface PdfStructureRules {
   allowWebLinks: boolean;
   /** Tope de bytes descomprimidos de todo el archivo (ver `assertDecodedWithinBudget`); sin valor, sin tope. */
   maxDecodedBytes?: number;
+  /** Si un enlace `mailto:` se admite, con las condiciones de `pdf-links.ts` (solo en un enlace y sin parámetros peligrosos). */
+  allowMailto?: boolean;
 }
 
 export type PdfStructureCause = 'encrypted' | 'actions' | 'attachments' | 'xfa' | 'unverifiable';
@@ -808,9 +811,9 @@ function checkDictionary(a: Analysis, e: Map<string, Value>): void {
 }
 
 function checkUri(a: Analysis, uri: Value | undefined): void {
-  if (!a.rules.allowWebLinks) throw new Rejected('actions', 'enlace web no admitido');
+  if (!a.rules.allowWebLinks && !a.rules.allowMailto) throw new Rejected('actions', 'enlace web no admitido');
   if (uri?.k === 'ref') throw new Unverifiable('dirección por referencia');
-  if (uri?.k !== 'str' || uri.v === null || !/^\s*https?:\/\//i.test(uri.v)) {
+  if (uri?.k !== 'str' || uri.v === null || !isAllowedLink(uri.v, a.rules)) {
     throw new Rejected('actions', `enlace ${uri?.k === 'str' && uri.v !== null ? (/^\s*([a-z][a-z0-9+.-]{0,15}):/i.exec(uri.v)?.[1] ?? 'relativo') : 'ilegible'}`);
   }
 }

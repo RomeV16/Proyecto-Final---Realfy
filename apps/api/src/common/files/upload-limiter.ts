@@ -11,6 +11,8 @@ import { HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs
 export interface UploadLimits {
   perActor: number;
   perTenant: number;
+  /** PDF por minuto y por inmobiliaria que llegan por correo de remitentes externos: cupo aparte del personal. */
+  perMail?: number;
   windowMs: number;
   /** Claves que se guardan antes de barrer las vencidas. */
   maxKeys?: number;
@@ -18,9 +20,12 @@ export interface UploadLimits {
   disabled?: boolean;
 }
 
+/** Clave del remitente externo del correo. */
+export const MAIL_ACTOR = 'mail';
+
 export const UPLOAD_LIMITS = Symbol('UPLOAD_LIMITS');
 
-const DEFAULT_LIMITS: UploadLimits = { perActor: 20, perTenant: 60, windowMs: 60_000, maxKeys: 10_000 };
+const DEFAULT_LIMITS: UploadLimits = { perActor: 20, perTenant: 60, perMail: 20, windowMs: 60_000, maxKeys: 10_000 };
 
 export const limitsFromEnv = (env: Record<string, string | undefined>): UploadLimits => ({
   ...DEFAULT_LIMITS,
@@ -48,7 +53,7 @@ export class PdfUploadLimiter {
   private lastSweep = Number.NEGATIVE_INFINITY;
 
   constructor(@Optional() @Inject(UPLOAD_LIMITS) limits: UploadLimits = limitsFromEnv(process.env)) {
-    this.limits = { maxKeys: 10_000, disabled: false, ...limits };
+    this.limits = { maxKeys: 10_000, disabled: false, perMail: 20, ...limits } as Required<UploadLimits>;
   }
 
   get size(): number {
@@ -58,10 +63,14 @@ export class PdfUploadLimiter {
   /** Cuenta un PDF de `actor` en la inmobiliaria; lanza `UploadRateLimitedError` (429) si pasa algún tope. */
   take(tenantId: string, actor: string, now: number = Date.now()): void {
     if (this.limits.disabled) return;
-    const keys: Array<[string, number]> = [
-      [`a:${tenantId}:${actor}`, this.limits.perActor],
-      [`t:${tenantId}`, this.limits.perTenant],
-    ];
+    // El remitente externo del correo no tiene usuario: tiene un cupo propio por inmobiliaria y no descuenta del personal.
+    const keys: Array<[string, number]> =
+      actor === MAIL_ACTOR
+        ? [[`m:${tenantId}`, this.limits.perMail ?? DEFAULT_LIMITS.perMail!]]
+        : [
+            [`a:${tenantId}:${actor}`, this.limits.perActor],
+            [`t:${tenantId}`, this.limits.perTenant],
+          ];
     const since = now - this.limits.windowMs;
     let wait = 0;
     for (const [key, limit] of keys) {

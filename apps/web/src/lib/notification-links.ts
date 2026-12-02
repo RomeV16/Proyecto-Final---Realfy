@@ -18,10 +18,11 @@ const ENTITY_ROUTES: Record<string, (id: string) => string> = {
   conversation: () => '/bandeja',
   messageoutbox: () => '/mensajeria',
   messaging: () => '/mensajeria',
-  // Certificado y emisor de ARCA: se atienden en la configuración fiscal; el Libro IVA, en las facturas.
+  // Certificado y emisor de ARCA: se atienden en la configuración fiscal; el Libro IVA, en la misma pantalla.
   arcacertificate: () => '/configuracion/fiscal',
   arcaissuer: () => '/configuracion/fiscal',
-  libroivaexport: () => '/invoices',
+  // El aviso del libro trae el período (`AAAA-MM`): la pantalla fiscal lo destaca; el libro se baja ahí, con la sesión.
+  libroivaexport: (id) => `/configuracion/fiscal?tab=libroIva${/^\d{4}-(0[1-9]|1[0-2])$/.test(id) ? `&period=${id}` : ''}`,
 };
 
 /** Dirección de la entidad a la que se refiere un aviso, o `undefined` si no tiene pantalla. */

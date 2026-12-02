@@ -1,5 +1,7 @@
 import { BillChannel, BillDocumentStatus } from '@realfy/shared';
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { FileTooLargeError } from '../../common/file-crypto/errors';
 import { BillIntakeService, toBillInput, toStoredData } from './bill-intake.service';
 import { MAX_DECODED_PDF_BYTES } from '../../common/files/pdf-decode-budget';
 import { decompressionBombPdf } from '../../common/files/pdf-samples.testing';
@@ -50,6 +52,11 @@ function build(opts: { services?: { id: string; providerKey: string; accountNumb
         Object.assign(doc, data);
         return doc;
       }),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        const at = docs.findIndex((d) => d.id === where.id);
+        if (at >= 0) docs.splice(at, 1);
+        return { count: at >= 0 ? 1 : 0 };
+      }),
     },
     service: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -68,7 +75,7 @@ function build(opts: { services?: { id: string; providerKey: string; accountNumb
   };
   const prisma = { client };
   const tenantContext = { getTenantId: () => TENANT, getUserId: () => 'user-1' };
-  const storage = { keyFor: jest.fn((t: string, sha: string) => `bill-documents/${t}/${sha}.pdf`), put: jest.fn().mockResolvedValue(undefined) };
+  const storage = { store: jest.fn(async () => ({ id: 'file-1', thumbnailId: null })), remove: jest.fn().mockResolvedValue(undefined) };
   const bills = {
     createAutomatic: jest.fn(async (_tx: unknown, input: any) => {
       created.push(input);
@@ -100,8 +107,9 @@ describe('BillIntakeService: circuito único', () => {
     expect(created).toEqual([
       expect.objectContaining({ serviceId: 'svc-1', documentId: 'doc-1', period: '2026-11-01', amount: '12345.67', dueDate: '2026-12-14' }),
     ]);
-    expect(storage.put).toHaveBeenCalledWith(expect.stringMatching(/^bill-documents\/tenant-1\/[0-9a-f]{64}\.pdf$/), expect.any(Buffer));
+    expect(storage.store).toHaveBeenCalledWith({ purpose: 'BillPdf', ownerId: 'doc-1', content: expect.any(Buffer), originalName: 'boleta.pdf' });
     expect(docs[0]).toMatchObject({
+      fileId: 'file-1',
       providerKey: 'muni-cordoba',
       accountNumber: 'I0000001',
       serviceId: 'svc-1',
@@ -119,7 +127,7 @@ describe('BillIntakeService: circuito único', () => {
     expect(second.duplicate).toBe(true);
     expect(second.document).toEqual(first.document);
     expect(created).toHaveLength(1);
-    expect(storage.put).toHaveBeenCalledTimes(1);
+    expect(storage.store).toHaveBeenCalledTimes(1);
     expect(client.billDocument.create).toHaveBeenCalledTimes(1);
   });
 
@@ -137,6 +145,98 @@ describe('BillIntakeService: circuito único', () => {
     const { service, client } = build();
     client.billDocument.create.mockRejectedValueOnce(new Error('db caída'));
     await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toThrow('db caída');
+  });
+
+  it('CP-4003 — el borrado del documento recién creado solo alcanza a uno sin archivo ni boletas y todavía recibido', async () => {
+    const { service, client } = build();
+    ((service as any).files.store as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException({ error: 'FILES_BUSY' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(client.billDocument.deleteMany.mock.calls[0][0].where).toMatchObject({ fileId: null, status: 'Recibida', bills: { none: {} } });
+  });
+
+  it('CP-4004 — el PDF que llega por correo entra al almacén con el canal `mail` (cupo propio) y el subido por el personal, sin él', async () => {
+    const { service, storage } = build();
+    await service.intake(upload(muniCurrentLines(), { channel: BillChannel.Mail, origin: 'a@b.test' }), NOW);
+    await service.intake(upload(epecLines()), NOW);
+    expect((storage.store.mock.calls as any[][])[0][0]).toMatchObject({ channel: 'mail' });
+    expect((storage.store.mock.calls as any[][])[1][0]).not.toHaveProperty('channel');
+  });
+
+  it('CP-3969 — el documento nuevo no guarda clave del almacenamiento: apunta solo al archivo cifrado', async () => {
+    const { service, client } = build();
+    await service.intake(upload(muniCurrentLines()), NOW);
+    expect(client.billDocument.create.mock.calls[0][0].data).not.toHaveProperty('storageKey');
+  });
+
+  it.each([
+    ['PDF_ENCRYPTED', new BadRequestException({ error: 'PDF_ENCRYPTED', cause: 'encrypted' })],
+    ['PDF_ACTIVE_CONTENT', new BadRequestException({ error: 'PDF_ACTIVE_CONTENT', cause: 'actions' })],
+    ['PDF_UNVERIFIABLE', new BadRequestException({ error: 'PDF_UNVERIFIABLE', cause: 'unverifiable' })],
+    ['FILE_TOO_LARGE', new FileTooLargeError(5 * 1024 * 1024)],
+  ])('CP-3970 — un PDF que el almacén rechaza (%s) queda en revisión sin archivo y sin leerle el texto', async (code, error) => {
+    const { service, docs, created } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(error);
+    const result = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(result.document).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', billIds: [] });
+    expect(docs[0]).toMatchObject({ status: BillDocumentStatus.RequiereRevision, reason: 'FILE_REJECTED', data: { warnings: [code] } });
+    expect(docs[0]).not.toHaveProperty('fileId');
+    expect(created).toHaveLength(0);
+  });
+
+  it('CP-3971 — un fallo transitorio del almacén (revisión ocupada) deshace el documento y se propaga: el reintento lo recibe de nuevo', async () => {
+    const { service, docs } = build();
+    ((service as any).files.store as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException({ error: 'FILES_BUSY' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(docs).toHaveLength(0);
+    const retried = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(retried.duplicate).toBe(false);
+    expect(retried.document.status).toBe(BillDocumentStatus.Procesada);
+  });
+
+  it('CP-4000 — un rechazo pasajero (PDF_UNVERIFIABLE sin archivo) se reprocesa al reenviar el mismo PDF, sobre el mismo documento', async () => {
+    const { service, docs, client, created } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(new BadRequestException({ error: 'PDF_UNVERIFIABLE', cause: 'unverifiable' }));
+    const first = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(first.document.reason).toBe('FILE_REJECTED');
+    const again = await service.intake(upload(muniCurrentLines()), NOW);
+    expect(again.duplicate).toBe(false);
+    expect(again.document).toMatchObject({ id: first.document.id, status: BillDocumentStatus.Procesada, reason: null });
+    expect(client.billDocument.create).toHaveBeenCalledTimes(1);
+    expect(docs).toHaveLength(1);
+    expect(created).toHaveLength(1);
+  });
+
+  it.each(['PDF_ENCRYPTED', 'PDF_ACTIVE_CONTENT', 'FILE_TOO_LARGE'])(
+    'CP-4001 — un rechazo por el contenido (%s) es definitivo: el reenvío devuelve el documento rechazado y no se reprocesa',
+    async (code) => {
+      const { service } = build();
+      const store = (service as any).files.store as jest.Mock;
+      store.mockRejectedValueOnce(code === 'FILE_TOO_LARGE' ? new FileTooLargeError(1) : new BadRequestException({ error: code }));
+      await service.intake(upload(muniCurrentLines()), NOW);
+      const again = await service.intake(upload(muniCurrentLines()), NOW);
+      expect(again).toMatchObject({ duplicate: true, document: { reason: 'FILE_REJECTED' } });
+      expect(store).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('CP-4002 — si el reintento de un documento rechazado vuelve a fallar por un motivo pasajero, el documento no se borra', async () => {
+    const { service, docs } = build();
+    const store = (service as any).files.store as jest.Mock;
+    store.mockRejectedValueOnce(new BadRequestException({ error: 'PDF_UNVERIFIABLE' }));
+    await service.intake(upload(muniCurrentLines()), NOW);
+    store.mockRejectedValueOnce(new ServiceUnavailableException({ error: 'PDF_REVIEW_UNAVAILABLE' }));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(docs).toHaveLength(1);
+  });
+
+  it('CP-3972 — si no se puede enlazar el archivo al documento, el archivo se elimina y el documento se deshace', async () => {
+    const { service, docs, client, storage } = build();
+    client.billDocument.update.mockRejectedValueOnce(new Error('db caída'));
+    await expect(service.intake(upload(muniCurrentLines()), NOW)).rejects.toThrow('db caída');
+    expect(storage.remove).toHaveBeenCalledWith('file-1');
+    expect(docs).toHaveLength(0);
   });
 
   it('la boleta ya cargada con el mismo importe deja el documento Duplicada y no crea nada', async () => {

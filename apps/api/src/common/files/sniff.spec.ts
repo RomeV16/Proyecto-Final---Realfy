@@ -284,3 +284,29 @@ describe('CP-3418 — la primera barrera es barata: sin copias del archivo ni de
     expect(many - few).toBe(990);
   });
 });
+
+describe('CP-3977 — planilla XLSX por contenido (solo la del Libro IVA)', () => {
+  const zip = (...names: string[]) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0]), ...names.map((n) => Buffer.from(`${n}\0`, 'latin1'))]);
+  const XLSX = zip('[Content_Types].xml', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml');
+  const only = ['xlsx'] as const;
+
+  it('reconoce una planilla con sus partes y devuelve el tipo detectado', () => {
+    expect(sniffFile(XLSX, only)).toEqual({
+      kind: 'xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      extension: 'xlsx',
+      isImage: false,
+    });
+  });
+
+  it('un ZIP cualquiera, una planilla con macros u objetos incrustados y un archivo que no es un ZIP se rechazan', () => {
+    expect(codeOf(() => sniffFile(zip('leeme.txt'), only))).toBe('FILE_TYPE_NOT_ALLOWED');
+    expect(codeOf(() => sniffFile(zip('[Content_Types].xml', 'xl/workbook.xml', 'xl/vbaProject.bin'), only))).toBe('FILE_TYPE_NOT_ALLOWED');
+    expect(codeOf(() => sniffFile(zip('[Content_Types].xml', 'xl/workbook.xml', 'xl/embeddings/oleObject1.bin'), only))).toBe('FILE_TYPE_NOT_ALLOWED');
+    expect(codeOf(() => sniffFile(Buffer.from('[Content_Types].xml xl/workbook.xml'), only))).toBe('FILE_TYPE_NOT_ALLOWED');
+  });
+
+  it('un propósito que no la admite la rechaza: una planilla no entra como documento de persona', () => {
+    expect(codeOf(() => sniffFile(XLSX, ['jpeg', 'png', 'webp', 'pdf']))).toBe('FILE_TYPE_NOT_ALLOWED');
+  });
+});

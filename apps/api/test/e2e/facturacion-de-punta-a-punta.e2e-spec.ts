@@ -5,7 +5,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as forge from 'node-forge';
 import ExcelJS from 'exceljs';
-import { FiscalCondition, UserRole, todayInAR } from '@realfy/shared';
+import { DEFAULT_READ_POLICY, FiscalCondition, UserRole, todayInAR } from '@realfy/shared';
 import {
   setupTestApp,
   cleanDatabase,
@@ -17,6 +17,8 @@ import {
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { S3Service } from '../../src/common/media/s3.service';
+import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
+import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 
 /**
@@ -50,6 +52,8 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
   const previousArcaMock = process.env['ARCA_MOCK'];
   const previousMasterKey = process.env['ARCA_MASTER_KEY'];
   const stored = new Map<string, Buffer>();
+  /** El almacén cifrado de archivos (ADR-0024): un almacenamiento en memoria en lugar del bucket privado. */
+  const files = new FakeObjectStorage();
 
   beforeAll(async () => {
     process.env['ARCA_MOCK'] = '1';
@@ -60,7 +64,12 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
-    // El almacenamiento no está en el e2e: el libro IVA se guarda en memoria.
+    // El almacenamiento no está en el e2e: el libro IVA se guarda cifrado en el almacén de archivos, en memoria.
+    const objectStorage = app.get<any>(OBJECT_STORAGE);
+    jest.spyOn(objectStorage, 'put').mockImplementation((...args: any[]) => (files.put as any)(...args));
+    jest.spyOn(objectStorage, 'get').mockImplementation((...args: any[]) => (files.get as any)(...args));
+    jest.spyOn(objectStorage, 'delete').mockImplementation((...args: any[]) => (files.delete as any)(...args));
+    // Los libros anteriores al almacén cifrado conservan su clave en el almacenamiento de objetos anterior.
     const s3 = app.get(S3Service);
     jest.spyOn(s3, 'upload').mockImplementation(async (key: string, buffer: Buffer) => {
       stored.set(key, buffer);
@@ -650,7 +659,7 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
       expect(list.body).toHaveLength(1);
       // Nunca se entrega el enlace al almacenamiento.
       expect(Object.keys(list.body[0]).sort()).toEqual([
-        'environment', 'fileName', 'generatedAt', 'id', 'issuerCuit', 'issuerId', 'issuerName', 'legacy', 'period', 'presentedAt', 'rowCount', 'version',
+        'environment', 'fileId', 'fileName', 'generatedAt', 'id', 'issuerCuit', 'issuerId', 'issuerName', 'legacy', 'period', 'presentedAt', 'rowCount', 'version',
       ]);
 
       const download = await http()
@@ -659,7 +668,9 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
         .buffer(true)
         .parse(binary)
         .expect(200);
-      expect(download.headers['content-disposition']).toBe(`attachment; filename="libro-iva-ventas-${PERIOD}-${MONO_CUIT.replace(/-/g, '')}-v1-prueba.xlsx"`);
+      expect(download.headers['content-disposition']).toMatch(
+        new RegExp(`^attachment; filename="libro-iva-ventas-${PERIOD}-${MONO_CUIT.replace(/-/g, '')}-v1-prueba\\.xlsx"`),
+      );
       expect(download.headers['content-type']).toContain('spreadsheetml.sheet');
       expect(download.headers['cache-control']).toBe('no-store');
 
@@ -756,6 +767,141 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
       const other = await tenantWithAdmin();
       await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(other.token)).expect(404);
       expect((await http().get('/api/invoices/libro-iva').set(auth(other.token))).body).toHaveLength(0);
+    });
+
+    // ─── Libro IVA en el almacén cifrado (S7) ────────────
+
+    describe('almacén cifrado (ADR-0024)', () => {
+      const filesOf = (tenantId: string) => rawPrisma().storedFile.findMany({ where: { tenantId, purpose: 'LibroIva' } });
+      const open = (token: string, fileId: string) => http().get(`/api/files/${fileId}`).set(auth(token)).buffer(true).parse(binary);
+
+      it('CP-3965 — el libro se guarda cifrado: el listado trae fileId sin ninguna dirección, y la fila no guarda clave ni enlace del almacenamiento', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        await emitSome(token);
+        const generated = (await generate(token).expect(201)).body[0];
+        expect(generated.fileId).toEqual(expect.any(String));
+
+        const row = await rawPrisma().libroIvaExport.findUniqueOrThrow({ where: { id: generated.id } });
+        expect(row).toMatchObject({ s3Key: null, fileUrl: null, fileId: generated.fileId });
+        expect(stored.size).toBe(0);
+
+        const [file] = await filesOf(tenantId);
+        expect(file).toMatchObject({
+          id: generated.fileId,
+          ownerType: 'Tenant',
+          ownerId: tenantId,
+          dataClass: 'Interno',
+          variant: 'Original',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          objectKey: `v1/${tenantId}/${file.id}`,
+        });
+        const object = files.raw('private', file.objectKey)!;
+        expect(object.subarray(0, 4).toString('latin1')).toBe('RFYF');
+        // En el almacenamiento no hay un ZIP legible: el contenido va cifrado.
+        expect(object.includes(Buffer.from('xl/workbook.xml'))).toBe(false);
+
+        const list = await http().get('/api/invoices/libro-iva').set(auth(token)).expect(200);
+        expect(JSON.stringify(list.body)).not.toMatch(/https?:|s3Key|fileUrl|storage/i);
+      });
+
+      it('CP-3965 — el libro se baja por su ruta y por GET /files/:id, con el mismo contenido y sin guardar en caché', async () => {
+        const { token } = await tenantWithAdmin();
+        await emitSome(token);
+        const book = (await generate(token).expect(201)).body[0];
+        const viaBook = await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(token)).buffer(true).parse(binary).expect(200);
+        const viaFiles = await open(token, book.fileId).expect(200);
+        expect(viaFiles.body.equals(viaBook.body)).toBe(true);
+        expect(viaFiles.headers['cache-control']).toBe('no-store');
+        expect(viaFiles.headers['content-type']).toContain('spreadsheetml.sheet');
+        expect(viaFiles.headers['content-disposition']).toContain(`libro-iva-ventas-${PERIOD}-`);
+        expect(viaBook.headers['content-security-policy']).toContain('sandbox');
+        expect(viaBook.headers['x-content-type-options']).toBe('nosniff');
+        // El contenido es una planilla de verdad.
+        const workbook = new ExcelJS.Workbook();
+        await (workbook.xlsx.load as any)(viaFiles.body);
+        expect(workbook.worksheets[0].rowCount).toBeGreaterThanOrEqual(5);
+      });
+
+      it('CP-3982 — matriz de acceso: Admin, Gerente y Liquidaciones abren el libro; Lectura, Ventas, Soporte y Marketing no, ni por su ruta ni por /files/:id', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        await emitSome(token);
+        const book = (await generate(token).expect(201)).body[0];
+        for (const role of [UserRole.Gerente, UserRole.Liquidaciones]) {
+          const t = await tokenFor(tenantId, role);
+          expect([role, (await open(t, book.fileId)).status]).toEqual([role, 200]);
+          expect([role, (await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(t)).buffer(true).parse(binary)).status]).toEqual([role, 200]);
+        }
+        for (const role of [UserRole.Lectura, UserRole.Ventas, UserRole.Soporte, UserRole.Marketing]) {
+          const t = await tokenFor(tenantId, role);
+          expect([role, (await open(t, book.fileId)).status]).toEqual([role, 403]);
+          expect([role, (await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(t))).status]).toEqual([role, 403]);
+          expect([role, (await http().get('/api/invoices/libro-iva').set(auth(t))).status]).toEqual([role, 403]);
+        }
+        // Cada rechazo de /files/:id quedó registrado con su motivo.
+        const denied = await rawPrisma().sensitiveAccessLog.findMany({ where: { tenantId, subjectId: book.fileId, outcome: 'Denied' } });
+        expect(denied.length).toBe(4);
+        expect(new Set(denied.map((d) => d.reason))).toEqual(new Set(['ROLE']));
+      });
+
+      it('CP-3983 — la política de lectura de la inmobiliaria también manda: sin invoices para Liquidaciones, el libro no se abre', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        await emitSome(token);
+        const book = (await generate(token).expect(201)).body[0];
+        const liquidaciones = await tokenFor(tenantId, UserRole.Liquidaciones);
+        await http().put('/api/tenants/me/read-policy').set(auth(token)).send({ ...DEFAULT_READ_POLICY, invoices: [UserRole.Admin] }).expect(200);
+        expect((await open(liquidaciones, book.fileId)).status).toBe(403);
+        expect((await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(liquidaciones))).status).toBe(403);
+        expect((await open(token, book.fileId)).status).toBe(200);
+      });
+
+      it('CP-3982 — otra inmobiliaria recibe 404 por las dos rutas y no lo ve en su listado; un id inexistente también es 404', async () => {
+        const one = await tenantWithAdmin();
+        await emitSome(one.token);
+        const book = (await generate(one.token).expect(201)).body[0];
+        const other = await tenantWithAdmin();
+        expect((await open(other.token, book.fileId)).status).toBe(404);
+        expect((await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(other.token))).status).toBe(404);
+        expect((await open(one.token, '00000000-0000-4000-8000-000000000000')).status).toBe(404);
+      });
+
+      it('CP-3984 — un libro anterior al almacén (con clave y sin archivo cifrado) sigue bajándose por su ruta; por /files/:id no existe', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        const issuerId = await createIssuer(token, MONO_CUIT, FiscalCondition.Monotributista);
+        stored.set('fiscal/viejo/libro.xlsx', Buffer.from('planilla anterior'));
+        const old = await rawPrisma().libroIvaExport.create({
+          data: { tenantId, issuerId, period: PERIOD, environment: 'produccion', version: 1, rowCount: 1, s3Key: 'fiscal/viejo/libro.xlsx', fileUrl: '', generatedAt: new Date() },
+        });
+        const list = await http().get('/api/invoices/libro-iva').set(auth(token)).expect(200);
+        expect(list.body).toEqual([expect.objectContaining({ id: old.id, fileId: null })]);
+        const res = await http().get(`/api/invoices/libro-iva/${old.id}/download`).set(auth(token)).buffer(true).parse(binary).expect(200);
+        expect(res.body.toString()).toBe('planilla anterior');
+        expect((await http().get(`/api/invoices/libro-iva/${old.id}/download`).set(auth(await tokenFor(tenantId, UserRole.Ventas)))).status).toBe(403);
+      });
+
+      it('CP-3984 — regenerar deja la versión anterior con su archivo cifrado, que se sigue abriendo', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        const { issuerId } = await emitSome(token);
+        const first = (await generate(token).expect(201)).body[0];
+        await http().post('/api/invoices/emit').set(auth(token)).send(bodyOf(wizard(0), issuerId)).expect(201);
+        const second = (await generate(token).expect(201)).body[0];
+        expect(second.fileId).not.toBe(first.fileId);
+        expect(await filesOf(tenantId)).toHaveLength(2);
+        expect((await open(token, first.fileId)).status).toBe(200);
+        expect((await open(token, second.fileId)).status).toBe(200);
+      });
+
+      it('CP-3965 — un objeto alterado en el almacenamiento no se entrega: 500 FILE_INTEGRITY_ERROR', async () => {
+        const { token, tenantId } = await tenantWithAdmin();
+        await emitSome(token);
+        const book = (await generate(token).expect(201)).body[0];
+        const [file] = await filesOf(tenantId);
+        const object = Buffer.from(files.raw('private', file.objectKey)!);
+        object[object.length - 20] ^= 0xff;
+        files.replace('private', file.objectKey, object);
+        const res = await open(token, book.fileId);
+        expect(res.status).toBe(500);
+        expect(JSON.parse(res.body.toString()).error).toBe('FILE_INTEGRITY_ERROR');
+      });
     });
   });
 });

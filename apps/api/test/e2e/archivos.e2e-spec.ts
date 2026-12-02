@@ -203,7 +203,8 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
       );
       expect(await attempt({ content: Buffer.alloc(0) })).toBe('EMPTY_FILE');
       expect(await attempt({ purpose: 'BillPdf', content: jpeg })).toBe('FILE_TYPE_NOT_ALLOWED');
-      expect(await attempt({ purpose: 'LibroIva', content: PDF })).toBe('FILE_PURPOSE_NOT_ENABLED');
+      // El Libro IVA solo admite su planilla: un PDF no entra.
+      expect(await attempt({ purpose: 'LibroIva', content: PDF })).toBe('FILE_TYPE_NOT_ALLOWED');
       const big = Buffer.concat([PDF, Buffer.alloc(15 * 1024 * 1024)]);
       expect(await attempt({ content: big })).toBe('FILE_TOO_LARGE');
       expect(await attempt({ ownerId: personB })).toBe('FILE_OWNER_NOT_FOUND');
@@ -358,6 +359,8 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
     it('CP-3370 — un rol fuera del propósito (Ventas con una boleta) recibe 403 FORBIDDEN y queda Denied/ROLE; Liquidaciones la abre', async () => {
       const bill = await rawPrisma().billDocument.create({ data: { tenantId: tenantA, channel: 'Archivo', sha256: 'archivos-e2e' } as never });
       const id = (await store({ purpose: 'BillPdf', ownerId: bill.id, content: PDF, originalName: 'boleta.pdf' })).id;
+      // La fila de negocio apunta al archivo (el circuito de boletas lo hace al guardarlo): sin eso el archivo no se abre.
+      await rawPrisma().billDocument.update({ where: { id: bill.id }, data: { fileId: id } });
       expect(json(await download(tokens[UserRole.Ventas], id).expect(403)).error).toBe('FORBIDDEN');
       const ok = await download(tokens[UserRole.Liquidaciones], id).expect(200);
       expect(Buffer.compare(ok.body as Buffer, PDF)).toBe(0);
