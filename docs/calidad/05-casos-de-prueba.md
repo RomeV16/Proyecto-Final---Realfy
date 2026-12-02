@@ -3311,6 +3311,23 @@ Banda CP-3985 a CP-3994 (usados los diez). Origen: primera prueba de carga de to
 | CP-3993 | Saturación | pasado el máximo, el sistema responde 503 con `Retry-After` en lugar de colgar los pedidos 30 s; el rendimiento no cae bajo el 70 % del máximo | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo (1 dic: de 7,0 a unos 3 pedidos/s y 222 pedidos sin respuesta en 30 s; DEF-727) |
 | CP-3994 | El ambiente de la prueba no queda vivo ni toca otros | el proyecto `realfy-estres` se borra, `RATE_LIMIT_DISABLED=1` queda solo en él y `realfy-tesis-demo` no se modifica | revisión manual, `railway list` | verde (1 dic: proyecto borrado, la URL responde 404) |
 
+## Segunda prueba de estrés de la API (después de las mejoras, DEF-723 a DEF-729)
+
+Banda CP-4520 a CP-4529 (usados los diez). Repetición del escenario de CP-3985 a CP-3994 el 2 de diciembre, con los mismos scripts, el mismo volumen y un proyecto efímero nuevo (`realfy-estres-2`), sobre `origin/main` con las correcciones de DEF-723 a DEF-729 y el entorno de `docs/despliegue.md` (`connection_limit=15`, `UV_THREADPOOL_SIZE=8`, límite de concurrencia y tiempo máximo por lectura). Comparación completa en [`../prueba-de-estres.md`](../prueba-de-estres.md#segunda-corrida-después-de-las-mejoras). Los casos CP-3985 a CP-3994 conservan su resultado de la primera corrida.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4520 | Siembra del escenario base por la API sobre el código corregido | `seed.mjs` deja el mismo volumen que CP-3985 sin errores | `apps/api/test/stress/seed.mjs` | verde (2 dic: 11.717 liquidaciones y 9.858 cobros en 31 min) |
+| CP-4521 | Recorrido completo con 10 usuarios virtuales, 3 min | errores < 1 % y p95 < 2 s | `apps/api/test/stress/journey.js` (`SCENARIO=base`) | verde (2 dic: 0,00 % de errores, p95 448 ms; antes 1,18 s) |
+| CP-4522 | Recorrido completo con 25 usuarios virtuales, 3 min | errores < 1 % y p95 < 2 s; el inicio de sesión (DEF-728) y la deuda (DEF-729) con p95 < 1 s | `apps/api/test/stress/journey.js` (`SCENARIO=base`) | rojo (2 dic: 0,05 % de errores y p95 729 ms; la deuda cumple con 682 ms pero el inicio de sesión da p95 2,03 s) |
+| CP-4523 | Rampa de 10 a 150 usuarios: ruptura | el sistema sostiene al menos 100 usuarios con p95 < 2 s y errores < 1 % | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo (2 dic: sin errores hasta 150, pero p95 > 2 s desde los 80 usuarios y 3,28 s con 100; máximo de 17,7 pedidos/s; antes, ruptura a los 30) |
+| CP-4524 | Panel `GET /dashboard/stats` con 25 usuarios | p95 < 1 s | `apps/api/test/stress/journey.js` | rojo (2 dic: p95 1,90 s, mediana de 436 ms; antes 28,0 s; DEF-723) |
+| CP-4525 | Reportes con 25 usuarios | p95 < 3 s en flujo de caja, morosidad, rentabilidad y comisiones | `apps/api/test/stress/journey.js` | verde (2 dic: p95 de 257 ms a 1,40 s; antes de 8,2 a 11,3 s; DEF-724) |
+| CP-4526 | `POST /liquidaciones/generate` de un mes | un mes ya generado responde en < 500 ms y generar 110 contratos en < 5 s | `apps/api/test/stress/journey.js` | rojo (2 dic: mes generado con mediana de 240 a 380 ms; crear 110 tardó 18,6 s y con 25 usuarios un pedido de 21 agotó los 30 s; DEF-725) |
+| CP-4527 | Registrar cobros en paralelo en una misma inmobiliaria | sin respuestas 500 hasta 100 usuarios; p95 < 1 s con 25 | `apps/api/test/stress/journey.js` | rojo (2 dic: cero 500 hasta 150 usuarios, pero p95 de 1,85 s con 25; DEF-726) |
+| CP-4528 | Saturación | pasado el máximo, el sistema responde 503 con `Retry-After` en lugar de colgar los pedidos 30 s; el rendimiento no cae bajo el 70 % del máximo | `apps/api/test/stress/journey.js` (`SCENARIO=ramp`) | rojo por poco (2 dic: ningún pedido colgado y 13,1 a 19,4 pedidos/s, es decir 68 % del máximo en el peor escalón; los 503 `SERVER_BUSY` no se ejercitaron; DEF-727) |
+| CP-4529 | El ambiente de la segunda prueba no queda vivo ni toca otros | el proyecto `realfy-estres-2` se borra, `RATE_LIMIT_DISABLED=1` queda solo en él y `realfy-tesis-demo` no se modifica | revisión manual, `railway list` | verde (2 dic: proyecto borrado, la URL responde 404) |
+
 ## Invitación del equipo: correo transaccional, revocable y con el token en el fragmento
 
 Banda CP-3640 a CP-3699 (usados CP-3654 a CP-3661). Origen: plan de personas y usuarios (§5, paso A1, primera parte). Decisión del responsable de producto: las invitaciones salen aunque `MESSAGING_MODE=off`.

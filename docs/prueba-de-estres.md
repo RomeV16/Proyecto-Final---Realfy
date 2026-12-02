@@ -15,6 +15,12 @@ trabaja) sino siete patrones de la aplicación, descritos en
 [Cuellos de botella](#cuellos-de-botella-y-propuestas). No se corrigió nada en
 este cambio.
 
+> **Actualización (2 de diciembre):** después de las correcciones de DEF-723 a
+> DEF-729 se repitió la prueba. Resultados y comparación en
+> [Segunda corrida](#segunda-corrida-después-de-las-mejoras): 25 usuarios con p95
+> de 0,73 s, máximo de 17,7 pedidos por segundo y ruptura por latencia (no por
+> errores) a los 80 usuarios.
+
 ## Método
 
 ### Ambiente
@@ -442,10 +448,250 @@ muestra solo `realfy-tesis-demo` y la URL de la API de la prueba responde 404.
 Las claves y secretos del ambiente (todos propios de este proyecto) se fueron
 con él. `RATE_LIMIT_DISABLED=1` no quedó en ningún otro servicio.
 
+## Segunda corrida (después de las mejoras)
+
+El 2 de diciembre de 2026 se repitió la prueba con el mismo método, el mismo
+volumen de datos, los mismos scripts y los mismos escenarios, sobre una API que
+ya incluye las correcciones de DEF-723 a DEF-729 (#308, #309 y #310). Todo lo
+de las secciones anteriores es la **primera corrida** y no se tocó; aquí se
+pone al lado la segunda.
+
+Resultado en una línea: **con 10 y con 25 usuarios la API cumple con holgura
+(p95 de 0,45 s y 0,73 s, contra 1,18 s y 3,09 s); la rampa ya no termina en
+colapso: sin errores hasta 150 usuarios (un solo 503 reintentable en 27.019
+pedidos) y el p95 pasa de 2 s recién a los 80 usuarios (antes, a los 30)**.
+El rendimiento máximo sube de 7,0 a 17,7 pedidos por segundo (19,4 en el último
+escalón) en una sola réplica y, pasado el máximo, se mantiene entre 13 y 19 en
+lugar de caer a 3. Queda un techo de latencia: con 80 usuarios o más la API
+sigue sin responder en menos de 2 s, y generar liquidaciones y el inicio de
+sesión casi no mejoraron (ver [Lo que queda](#lo-que-queda)).
+
+### Qué cambió respecto de la primera corrida
+
+| | Primera corrida (1 dic) | Segunda corrida (2 dic) |
+|---|---|---|
+| Código | `origin/main` en `f9202ab0` | `origin/main` en `eae8030d`, con las correcciones de DEF-723 a DEF-729 |
+| Proyecto | `realfy-estres` | `realfy-estres-2` (nuevo, borrado al terminar) |
+| `DATABASE_URL` | sin parámetros | con `?connection_limit=15&pool_timeout=10` (`docs/despliegue.md`) |
+| Protección contra la saturación | no existía | `MAX_CONCURRENT_REQUESTS=40`, `MAX_QUEUED_REQUESTS=80`, `QUEUE_WAIT_MS=8000`, `REQUEST_TIMEOUT_MS=25000`, `RETRY_AFTER_SECONDS=5` (los valores por defecto, escritos para que queden explícitos) |
+| Grupo de hilos de libuv | 4 | `UV_THREADPOOL_SIZE=8` |
+| Todo lo demás | Postgres 18.7 de la plantilla sin ajustes, una réplica de `api`, `NODE_ENV=staging` con `RATE_LIMIT_DISABLED=1`, `MESSAGING_MODE=off`, k6 v2.4.0 en la misma máquina de 4 núcleos y por internet (los números incluyen los mismos 130 a 150 ms de red) | igual |
+| Datos | 31 min de siembra; 11.707 liquidaciones, 9.849 cobros | 31 min de siembra (1.873 s); 11.717 liquidaciones y 9.858 cobros (+10 y +9 por el día de la corrida, no se investigó) |
+
+Las diferencias de datos son de décimas de punto porcentual y no cambian la
+comparación. Cada corrida se hizo **una sola vez**: no hay barras de error, y
+los endpoints con pocas muestras (menos de 20 pedidos) son indicativos.
+
+### Nivel base: 10 y 25 usuarios virtuales
+
+| Nivel | | Pedidos | Pedidos/s | Errores | p50 | p95 | p99 | Máximo | Cumple p95 < 2 s |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 usuarios | antes | 774 | 4,0 | 0,00 % | 165 ms | 1,18 s | 6,91 s | 27,4 s | si |
+| 10 usuarios | **después** | 852 | 4,4 | 0,00 % | 164 ms | **448 ms** | 1,35 s | 18,6 s | si |
+| 25 usuarios | antes | 1.685 | 8,7 | 0,00 % | 199 ms | 3,09 s | 22,3 s | 29,0 s | **no** |
+| 25 usuarios | **después** | 2.139 | 11,0 | 0,05 % | 168 ms | **729 ms** | 1,77 s | 30,0 s | si |
+
+Cobros registrados: 36 antes y 48 después. El único error con 25 usuarios es
+un `POST /liquidaciones/generate` que no respondió en 30 s (1 de 21): es el
+primer `generate` de diciembre de una inmobiliaria grande, que sigue corriendo
+dentro del pedido. El pedido/s de este nivel lo fija el ritmo de los usuarios
+(pausas de 1 a 3 s), no la capacidad de la API; la capacidad se mide en la
+rampa.
+
+Por endpoint con 25 usuarios (red incluida; mismas filas que la tabla de la
+primera corrida, con p95 antes y después):
+
+| Endpoint | Pedidos (25) | p95 antes | p95 después | p50 antes | p50 después |
+|---|---|---|---|---|---|
+| `POST /liquidaciones/generate` | 21 | 28,4 s | 23,3 s | 986 ms | 381 ms |
+| `GET /dashboard/stats` | 121 | 28,0 s | 1,90 s | 2,85 s | 436 ms |
+| `GET /reports/propertyProfitability` | 10 | 11,3 s | 257 ms | 2,33 s | 177 ms |
+| `GET /reports/commissionSummary` | 6 | 11,1 s | 1,40 s | 932 ms | 913 ms |
+| `GET /reports/morosidad` | 32 | 9,67 s | 1,33 s | 689 ms | 397 ms |
+| `GET /reports/cashFlow` | 39 | 8,18 s | 643 ms | 895 ms | 198 ms |
+| `POST /liquidaciones/:id/payments` | 31 | 3,43 s | 1,85 s | 485 ms | 483 ms |
+| `GET /dashboard/cash-flow` | 121 | 2,79 s | 834 ms | 220 ms | 187 ms |
+| `POST /auth/login` | 15 | 2,06 s | 2,03 s | 1,31 s | 1,48 s |
+| `GET /properties/:id` | 121 | 2,06 s | 192 ms | 158 ms | 143 ms |
+| `GET /persons?role` | 121 | 1,90 s | 220 ms | 155 ms | 151 ms |
+| `GET /properties?filtros` | 121 | 1,86 s | 275 ms | 171 ms | 151 ms |
+| `GET /payments/debt` | 32 | 1,84 s | 682 ms | 247 ms | 188 ms |
+| `GET /persons?search` | 121 | 1,43 s | 202 ms | 170 ms | 154 ms |
+| `GET /liquidaciones?periodo` | 117 | 1,29 s | 612 ms | 252 ms | 232 ms |
+| `GET /properties?search` | 121 | 1,28 s | 242 ms | 177 ms | 150 ms |
+| `GET /contracts?search` | 118 | 1,18 s | 602 ms | 198 ms | 203 ms |
+| `GET /properties` | 121 | 1,00 s | 507 ms | 180 ms | 158 ms |
+| `GET /liquidaciones/:id` | 109 | 339 ms | 291 ms | 162 ms | 156 ms |
+| `GET /reports/ownerStatement` | 14 | 700 ms | 1,04 s | 216 ms | 185 ms |
+
+Las lecturas simples ya no sufren por lo que corre al lado (la cola larga de
+1 a 3 s bajó a 0,2 a 0,6 s). Dos filas no mejoran: `login` (p95 de 2,0 s con 25
+inicios de sesión simultáneos al arrancar; con 10 usuarios sí bajó, de 654 a
+391 ms de mediana) y `ownerStatement` (14 pedidos: la diferencia está dentro de
+lo que dan tan pocas muestras).
+
+### Rampa hasta la ruptura
+
+Mismo perfil: escalones de +10 usuarios cada 75 s, de 10 a 150. Antes y
+después, escalón por escalón:
+
+| Usuarios | Pedidos/s antes | Pedidos/s después | Errores antes | Errores después | p50 antes | p50 después | p95 antes | p95 después |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 3,6 | 3,3 | 0,00 % | 0,00 % | 173 ms | 161 ms | 586 ms | 370 ms |
+| 20 | 5,0 | 5,9 | 0,00 % | 0,00 % | 174 ms | 162 ms | 1,29 s | 417 ms |
+| 30 | 5,8 | 8,2 | 0,12 % | 0,00 % | 267 ms | 166 ms | **2,81 s** | 392 ms |
+| 40 | **7,0** | 11,4 | 0,68 % | 0,00 % | 485 ms | 175 ms | 6,72 s | 592 ms |
+| 50 | 5,1 | 13,8 | **2,68 %** | 0,00 % | 422 ms | 196 ms | 13,7 s | 645 ms |
+| 60 | 3,8 | 15,6 | 1,96 % | 0,00 % | 2,47 s | 227 ms | 15,3 s | 1,27 s |
+| 70 | 4,1 | 17,6 | 2,36 % | 0,00 % | 2,69 s | 348 ms | 18,2 s | 1,56 s |
+| 80 | 3,7 | **17,7** | 3,03 % | 0,00 % | 3,57 s | 471 ms | 18,4 s | **2,10 s** |
+| 90 | 2,8 | 15,5 | 1,87 % | 0,00 % | 5,01 s | 1,17 s | 20,9 s | 3,26 s |
+| 100 | 3,0 | 14,1 | 2,84 % | 0,00 % | 6,79 s | 1,32 s | 21,2 s | 3,28 s |
+| 110 | 2,7 | 16,1 | 4,37 % | 0,00 % | 5,54 s | 1,49 s | 23,8 s | 3,72 s |
+| 120 | 3,0 | 14,2 | 4,64 % | 0,00 % | 7,95 s | 1,80 s | 27,6 s | 4,39 s |
+| 130 | 3,1 | 13,6 | 5,76 % | 0,00 % | 7,38 s | 2,23 s | 30,0 s | 5,25 s |
+| 140 | 2,3 | 13,1 | 5,32 % | 0,00 % | 5,56 s | 2,66 s | 30,0 s | 5,70 s |
+| 150 | 2,8 | 19,4 | 6,10 % | 0,04 % | 4,02 s | 2,54 s | 30,0 s | 4,85 s |
+
+(Como en la primera corrida, el último escalón queda truncado y es el menos
+fiable; el máximo sostenido es el del escalón de 80 usuarios, 17,7 pedidos/s.)
+
+**Punto de ruptura, con el mismo criterio** (p95 mayor que 2 s o errores
+mayores que 1 %):
+
+| Criterio | Antes | Después |
+|---|---|---|
+| p95 mayor que 2 s | 30 usuarios (5,8 pedidos/s) | **80 usuarios** (17,7 pedidos/s); con 70 todavía cumple (1,56 s) |
+| Errores mayores que 1 % | 50 usuarios | **no se alcanza hasta 150** (1 error en 27.019 pedidos) |
+| Máximo rendimiento | 7,0 pedidos/s (40 usuarios) | **17,7 pedidos/s** (80 usuarios), 2,5 veces más |
+| Rendimiento a 150 usuarios | 2,8 pedidos/s (40 % del máximo) | 13 a 19 pedidos/s (no baja del 68 % del máximo) |
+| Pedidos totales de la rampa | 11.720 | 27.019 |
+| Errores de la rampa | 316 (2,69 %): 91 500, 222 sin respuesta en 30 s, 3 502 | **1** (0,004 %): un 503 `PAYMENT_BUSY` de un cobro, con el mensaje de reintentar; no se registró nada |
+| Cobros registrados en la rampa | 103 | 474 |
+
+El colapso por congestión desapareció: el sistema ya no pasa de 7 a 3 pedidos
+por segundo ni deja pedidos colgados hasta los 30 s (el p99 más alto de la
+rampa fue de 7,2 s en un endpoint). La latencia sí sigue creciendo con la
+carga: pasados los 80 usuarios, el p50 sube de 0,5 a 2,5 s y el p95 llega a
+5 a 6 s con 140 y 150.
+
+Qué dominaba la cola en cada punto (p95 con 80 usuarios, red incluida):
+`generate` 3,96 s, `payments` 3,85 s, `morosidad` 3,83 s, `liquidaciones?periodo`
+3,34 s, `commissionSummary` 2,95 s, `liquidaciones?status` 2,55 s,
+`dashboard/stats` 2,07 s. A diferencia de la primera corrida, ya no hay un
+puñado de endpoints de decenas de segundos que arrastran al resto: la lentitud
+está repartida entre todos.
+
+### Consumo de recursos
+
+Misma fuente (API de métricas de Railway, muestras cada 30 s; el servicio `api`
+informa la CPU en una unidad no documentada, con límite 320).
+
+| | Primera, base | Segunda, base | Primera, rampa | Segunda, rampa |
+|---|---|---|---|---|
+| API, memoria (pico) | 0,44 GB | 0,41 GB | 0,98 GB | 0,33 GB |
+| API, CPU (pico) | 12 | 3,2 | 30 (meseta de 12 a 19) | 8,6 (promedio 4,6) |
+| Postgres, memoria (pico) | 0,67 GB | 0,56 GB | 0,92 GB | 0,56 GB |
+| Postgres, CPU (pico, límite 32) | 0,11 | 0,19 | 0,15 | 0,30 |
+| Conexiones a Postgres | — | — | pico de 66 de 100 | tope de 15 por la configuración (al terminar, 16 en total con la sesión de consulta); el pico no se midió |
+| Sentencias | — | — | 115.000 en 19 min | 254.597 en 19 min |
+| Tiempo de base de datos acumulado | — | — | 810 s (7,0 ms por sentencia) | **109 s** (0,43 ms por sentencia) |
+| Sentencias por pedido | — | — | 9,8 | 9,4 |
+
+Con más del doble de pedidos, la base trabaja siete veces menos y la memoria de
+la API se reduce a un tercio: el mismo patrón de acceso (unas 9 a 10 sentencias
+por pedido) pero con consultas que devuelven agregados en lugar de cientos de
+miles de filas. La base sigue sin ser el límite (CPU 0,30 de 32).
+
+### Consultas lentas
+
+Con `log_min_duration_statement = 100` y `pg_stat_statements` reiniciado antes
+de la rampa: de 808 formas de sentencia, **solo 2 tuvieron algún pedido mayor
+que 100 ms** (antes, 798 sentencias de más de 100 ms y las ocho peores de 7,9 a
+9,7 s). La más lenta de toda la rampa fue de 497 ms (el `UPSERT` del contador
+de recibos, media de 5,7 ms en 483 llamadas), seguida de 232 ms (una consulta
+sobre los asientos de la cuenta corriente, media de 44,5 ms). Las sentencias que más
+tiempo acumulan son ahora las lecturas de liquidaciones del listado
+(1.470 llamadas, media de 10,7 ms) y las del detalle (media de 9,9 ms).
+
+### Lo que queda
+
+1. **Un techo de latencia cerca de los 18 pedidos por segundo.** Con 80
+   usuarios el p95 supera 2 s y con 150 llega a 5 s, aunque sin errores. La
+   base está ociosa, así que el trabajo está en la aplicación; la causa no se
+   diagnosticó en esta corrida. La hipótesis es que una réplica con un proceso
+   de Node tiene un solo hilo para ejecutar la lógica y serializar las
+   respuestas (`liquidaciones?periodo` y `liquidaciones?status` devuelven
+   páginas con muchas filas anidadas), pero no se perfiló el proceso: queda en
+   [Pendiente](#pendiente). Una segunda réplica es la palanca más barata para
+   subir el techo; con el `connection_limit` de 15 caben (30 conexiones de 100).
+2. **Generar liquidaciones sigue siendo sincrónico** (DEF-725). Con el mes ya
+   generado cumple (mediana de 240 a 380 ms), pero crear el mes de una
+   inmobiliaria grande por primera vez tardó 18,6 s con 10 usuarios (antes,
+   27,4 s) y con 25 uno de 21 pedidos agotó los 30 s. Lo que no se implementó
+   es la propuesta de responder 202 y procesar en segundo plano.
+3. **El inicio de sesión no mejoró con 25 simultáneos** (DEF-728): p50 de 1,48 s
+   (antes, 1,31 s). `UV_THREADPOOL_SIZE=8` ayudó con 10 usuarios (mediana de 654
+   a 391 ms) pero el costo de bcrypt es de CPU y, con 25 inicios en el mismo
+   segundo, los hilos extra se turnan los mismos núcleos. La muestra es de 15
+   pedidos. Lo que queda es que el cliente reutilice el token de refresco.
+4. **El panel (`dashboard/stats`) mejoró 15 veces pero no llega a la meta de 1 s
+   con 25 usuarios** (p95 de 1,90 s, mediana de 436 ms): ya no escala con la
+   historia, pero sigue siendo el más lento de las lecturas simples.
+5. **Cobros con 25 usuarios: p95 de 1,85 s** (la meta era 1 s). Dejó de dar
+   500 (cero en la rampa; un 503 reintentable a los 150 usuarios, que es el
+   diseño de `PAYMENT_BUSY`), pero sigue siendo el segundo endpoint más lento
+   de la rampa. El `UPSERT` del contador de recibos fue la sentencia más lenta
+   de la base (497 ms).
+6. **La protección contra la saturación no se ejercitó.** En 27.019 pedidos no
+   apareció ningún 503 `SERVER_BUSY` ni `REQUEST_TIMEOUT` (ni un solo pedido
+   pasó de 25 s): con 150 usuarios y estas pausas los pedidos en curso no
+   llenaron el límite de 40 más la cola de 80. La corrida demuestra que ya no
+   hay colapso, pero **no** prueba que los 503 salgan como se diseñó bajo
+   saturación real; eso requiere más de 150 usuarios, más de una máquina
+   cliente o valores de límite más bajos.
+7. **No se midió el pico de conexiones** de la rampa (solo la instantánea final),
+   así que el tope de 15 se da por configuración y no por medición.
+
+### Reproducir la segunda corrida
+
+Igual que la primera; solo cambian el nombre del proyecto y las variables:
+
+```bash
+railway init -n realfy-estres-2 -w "<espacio de trabajo>"
+railway add -d postgres
+railway add -s api \
+  -v RAILWAY_DOCKERFILE_PATH=Dockerfile.api -v NODE_ENV=staging -v RATE_LIMIT_DISABLED=1 \
+  -v MESSAGING_MODE=off -v PORT=3001 \
+  -v 'DATABASE_URL=${{Postgres.DATABASE_URL}}?connection_limit=15&pool_timeout=10' \
+  -v MAX_CONCURRENT_REQUESTS=40 -v MAX_QUEUED_REQUESTS=80 -v QUEUE_WAIT_MS=8000 \
+  -v REQUEST_TIMEOUT_MS=25000 -v RETRY_AFTER_SECONDS=5 -v UV_THREADPOOL_SIZE=8 \
+  -v JWT_SECRET=$(openssl rand -hex 64) -v JWT_REFRESH_SECRET=$(openssl rand -hex 64) \
+  -v DATA_MASTER_KEY_V1=$(openssl rand -base64 32) -v DATA_MASTER_KEY_ACTIVE=1 \
+  -v ARCA_MASTER_KEY=$(openssl rand -base64 32)
+```
+
+Los pasos 2 a 4 de [Reproducir](#reproducir) no cambian. Un detalle de la CLI
+(4.35): `railway ssh --service Postgres` solo funciona desde el directorio
+enlazado al proyecto (`railway link`/`init`), y `railway init` en modo no
+interactivo exige `-w` con el espacio de trabajo.
+
+### Limpieza de la segunda corrida
+
+Se ejecutó `railway delete` sobre `realfy-estres-2`; `railway list` muestra
+solo los proyectos previos (entre ellos `realfy-tesis-demo`, que no se tocó:
+ni sus ambientes `piloto` y `production` ni sus variables) y la URL de la API de
+la prueba responde 404. Los secretos del ambiente se fueron con él y
+`RATE_LIMIT_DISABLED=1` no quedó en ningún otro servicio.
+
 ## Pendiente
 
-- Repetir después de las correcciones 1 a 4 con los mismos scripts: la meta es
-  p95 menor que 1 s con 25 usuarios y sin errores hasta 100.
+- ~~Repetir después de las correcciones 1 a 4~~ Hecho (ver [Segunda corrida](#segunda-corrida-después-de-las-mejoras)):
+  la meta de p95 menor que 1 s con 25 usuarios y sin errores hasta 100 se
+  cumplió (729 ms y 0 errores hasta 150); falta repetirla, con el cliente
+  dentro de Railway, para ejercitar de verdad la protección contra la saturación.
+- Perfilar el proceso de Node (o probar una segunda réplica) con la rampa de la
+  segunda corrida para ubicar el techo de unos 18 pedidos por segundo.
 - Un volumen por inmobiliaria diez veces mayor (5.000 propiedades, 6.000
   contratos): `SEED_PROPERTIES`, `SEED_PERSONS` y `SEED_CONTRACTS` lo
   parametrizan. Es donde las búsquedas con `ILIKE` y los índices pasarían a
