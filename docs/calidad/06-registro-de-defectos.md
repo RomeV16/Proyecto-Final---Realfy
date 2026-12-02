@@ -8211,6 +8211,27 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Severidad:** media.
 - **Resultado obtenido:** la ficha se guardaba con el texto en claro y sin índices: no entraba en los únicos ni en las coincidencias.
 - **Causa raíz:** en la etapa anterior fallar cerrado no protegía nada porque las lecturas usaban el texto en claro.
-- **Corrección:** `PII_WRITE_WITHOUT_KEY` pasa a `fail` por defecto: 503 `DATA_KEY_UNAVAILABLE` y no se escribe nada; `pending` queda como modo de emergencia.
+- **Corrección:** `PII_WRITE_WITHOUT_KEY` pasa a `fail` por defecto: 503 `DATA_KEY_UNAVAILABLE` y no se escribe nada; `pending` solo afecta a las cuentas bancarias: el CUIT y el DNI sin clave dan 503 en el control previo por índice ciego con cualquier valor, y las filas ya selladas no se leen sin clave.
 - **Prueba de regresión:** CP-4068, CP-4510.
 - **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (2 dic).
+
+## DEF-797 — Al unir, la ficha conservada seguía marcada como conflicto de identidad
+
+- **Requisito afectado:** unión de personas; únicos de identidad (ADR-0027).
+- **Casos que lo detectan:** CP-4517.
+- **Severidad:** media.
+- **Resultado obtenido:** al conservar la ficha marcada y unir la original, la conservada quedaba `identityConflict` sin otra persona con quien resolverla: fuera de los únicos y sin acción posible en Calidad de datos.
+- **Causa raíz:** la unión solo ponía la marca, nunca la recalculaba.
+- **Corrección:** con las unidas ya sin documento, la conservada recalcula `identityConflict` y `dniShared` bajo el mismo bloqueo de la fila: la pierde si nadie más tiene su CUIT ni su DNI y la conserva si todavía lo comparte con otra persona.
+- **Prueba de regresión:** CP-4517.
+- **Evidencia rojo/verde:** antes del cambio el caso fallaba. Ejecutado en local (2 dic).
+
+## DEF-798 — Marcas de identidad y errores de carrera inexactos en la edición y en la importación
+
+- **Requisito afectado:** únicos de identidad (ADR-0027).
+- **Casos que lo detectan:** CP-4517, CP-4494, CP-4495.
+- **Severidad:** baja.
+- **Resultado obtenido:** una carrera por el DNI al editar podía responder el código del CUIT que no cambió; quitar el CUIT de una ficha `dniShared` dejaba un DNI repetido fuera del único y sin marca; la importación antigua mostraba el texto crudo del índice en una carrera.
+- **Corrección:** la edición vuelve a controlar solo el documento que cambia; sin CUIT, `dniShared` se recalcula y un DNI repetido pasa a `identityConflict`; la importación traduce el error del índice al mensaje del DNI o del CUIT.
+- **Prueba de regresión:** CP-4517, CP-4494, CP-4495.
+- **Evidencia rojo/verde:** ejecutado en local (2 dic).

@@ -13,6 +13,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, onlyDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { cascadePersonRemoval } from '../persons/person-removal';
+import { nextIdentityMarks } from '../persons/person-identity';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { Prisma } from '@prisma/client';
@@ -176,15 +177,38 @@ export class PersonMergeService {
         await cascadePersonRemoval(tx, m.id, removal, this.audit);
       }
       let after = keep;
+      // Las marcas y los índices no salen en las lecturas del modelo: se leen aparte, con la fila bloqueada.
+      type Marks = { identityConflict: boolean; dniShared: boolean; cuitBidx: string | null; dniBidx: string | null };
+      const readMarks = async (): Promise<Marks> =>
+        (await tx.$queryRaw<Marks[]>`SELECT "identityConflict", "dniShared", "cuitBidx", "dniBidx" FROM persons WHERE id = ${keepId} FOR UPDATE`)[0] ??
+        { identityConflict: false, dniShared: false, cuitBidx: null, dniBidx: null };
+      const marksBefore = await readMarks();
+      const sharedDni = fillShared.some((f) => f.field === 'dni');
       if (Object.keys(fill).length) {
         const current = await this.pii.lockedIdentity(tx, keepId, keep, fill);
         // Un DNI que otra persona viva ya tiene se copia (se informa en `fillShared`) y la ficha queda como conflicto de
         // identidad: fuera de los únicos, para resolverla en Calidad de datos.
-        const sharedDni = fillShared.some((f) => f.field === 'dni');
         after = await tx.person.update({
           where: { id: keepId },
           data: { ...(await this.pii.withIdentity(tx, keep.tenantId, keepId, current, fill)), ...(sharedDni ? { identityConflict: true } : {}) },
         });
+      }
+      // Con las unidas ya sin documento, la conservada vuelve a evaluar sus marcas bajo el mismo bloqueo: sale de
+      // `identityConflict` si nadie más tiene su CUIT ni su DNI, y lo conserva si todavía lo comparte con otra persona.
+      if (!sharedDni && (marksBefore.identityConflict || marksBefore.dniShared)) {
+        const marksAfter = await readMarks();
+        const marks = await nextIdentityMarks(tx, {
+          tenantId: keep.tenantId,
+          personId: keepId,
+          current: marksBefore,
+          previous: marksBefore,
+          next: marksAfter,
+          sharedByChange: false,
+        });
+        const { identityConflict } = marks;
+        if (identityConflict !== marksBefore.identityConflict || marks.dniShared !== marksBefore.dniShared) {
+          await tx.$executeRaw`UPDATE persons SET "identityConflict" = ${identityConflict}, "dniShared" = ${marks.dniShared} WHERE id = ${keepId}`;
+        }
       }
 
       await this.audit.record(tx, {

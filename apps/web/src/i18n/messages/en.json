@@ -6521,7 +6521,7 @@
     },
     "identity-conflict": {
       "title": "Identity conflict",
-      "description": "Records that repeat the CUIT or DNI of another one from before they became unique: they stay out of the duplicate check until they are merged."
+      "description": "Records that repeat the CUIT or DNI of another one from before they became unique: they stay out of the duplicate check until they are resolved (merged or the document corrected)."
     },
     "duplicate-cbu": {
       "title": "Duplicate CBU",

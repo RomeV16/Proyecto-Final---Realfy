@@ -414,7 +414,7 @@ export class PersonsService {
         });
       });
     } catch (err) {
-      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...rest }, id);
+      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...rest }, id, existing);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }

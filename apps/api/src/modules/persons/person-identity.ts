@@ -258,10 +258,12 @@ export async function rethrowIdentityConflict(
   tenantId: string,
   input: { cuit?: string | null; dni?: string | null; personType?: string | null },
   exceptPersonId?: string,
+  current?: { cuit?: string | null; dni?: string | null; personType?: string | null },
 ): Promise<void> {
   if (!isIdentityIndexConflict(err) && !isCuitConflict(err)) return;
-  await assertCuitAvailable(db, tenantId, input.cuit, exceptPersonId);
-  await assertDniAvailable(db, tenantId, input, exceptPersonId);
+  // En la edición solo se vuelve a controlar el documento que cambia: el que no cambió no puede ser la causa de la carrera.
+  await assertCuitAvailable(db, tenantId, input.cuit, exceptPersonId, current?.cuit);
+  await assertDniAvailable(db, tenantId, input, exceptPersonId, current);
 }
 
 export interface IdentityMarks {
@@ -292,9 +294,11 @@ export async function nextIdentityMarks(
   const { tenantId, personId, current, previous, next } = args;
   const cuitSame = next.cuitBidx === previous.cuitBidx;
   const dniSame = next.dniBidx === previous.dniBidx;
-  const dniShared = args.sharedByChange || (dniSame && current.dniShared);
+  // Sin CUIT ya no hay otro CUIL que justifique compartir el DNI: la marca se recalcula contra los dueños del DNI.
+  const dniShared = args.sharedByChange || (dniSame && current.dniShared && next.cuitBidx != null);
+  const lostSharedReason = current.dniShared && !dniShared && dniSame;
   let identityConflict = false;
-  if (current.identityConflict) {
+  if (current.identityConflict || lostSharedReason) {
     if (cuitSame && next.cuitBidx) {
       const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
         -- incluye eliminados: el único del CUIT las cuenta.

@@ -21,7 +21,7 @@ import { CsvParserService, ParsedCsv } from './csv-parser.service';
 import { splitBankShortcut } from '../persons/person-bank-fields';
 import { createPersonWithRoles } from '../persons/person-create';
 import { assertDniAvailable, findContactMatches } from '../persons/person-identity';
-import { assertCuitAvailable, isCuitConflict, pickPersonFields } from '../persons/person-write';
+import { assertCuitAvailable, isCuitConflict, isIdentityIndexConflict, pickPersonFields } from '../persons/person-write';
 
 /** In-memory store for uploaded CSV data (keyed by fileId), bound to the uploading tenant. */
 const uploadStore = new Map<
@@ -237,6 +237,17 @@ export class ImportExportService {
             message: 'Ya hay una persona eliminada con ese DNI: restaurala en lugar de importarla otra vez',
             code: 'CSV_DNI_OF_DELETED',
             value: mapped['dni'],
+          });
+          continue;
+        }
+        if (isIdentityIndexConflict(err)) {
+          // Carrera entre dos filas con el mismo documento: el índice único responde, no el control previo.
+          const isDni = JSON.stringify([err?.meta?.target, err?.message]).includes('dniBidx');
+          errors.push({
+            row: i + 1,
+            field: isDni ? 'dni' : 'cuit',
+            message: isDni ? 'Ya hay otra persona con ese DNI' : 'Ya hay otra persona con ese CUIT/CUIL',
+            value: mapped[isDni ? 'dni' : 'cuit'],
           });
           continue;
         }

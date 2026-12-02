@@ -374,7 +374,7 @@ export class ProvidersService {
         return { ...person, providerProfile: profile };
       });
     } catch (err) {
-      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...personFields }, id);
+      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...personFields }, id, existing);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }

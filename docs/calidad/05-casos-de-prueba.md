@@ -3570,7 +3570,7 @@ Banda CP-4040 a CP-4069 y CP-4145 a CP-4153 (correcciones de la revisión del PR
 | CP-4153 | Respuestas | un centinela instalado por `setupTestApp` rechaza (500) y registra toda respuesta de cualquier e2e con una columna `Enc`, un índice `Bidx` o `piiIndexKeyVersion`, también en exportaciones; el cierre de la app falla si hubo alguna; se recorre exportación, auditoría, calidad de datos y unión | `test/e2e/datos-cifrados-escritura.e2e-spec.ts::CP-4153`; `test/helpers/test-utils.ts` | verde (1 dic, local) |
 ## Lectura de lo cifrado, coincidencias por índice ciego y únicos de identidad (DEF-793 a DEF-796)
 
-Banda CP-4490 a CP-4519 (usados todos salvo CP-4517). Origen: plan de identidad de personas y cifrado de campos, PR 3 (ADR-0027, apéndice). Con migración: marcas `identityConflict` y `dniShared`, vaciado del documento de las personas unidas y los únicos parciales `persons_cuitBidx_unique` y `persons_dniBidx_unique`. Se ajustan CP-3301, CP-3302, CP-4056 y CP-4068.
+Banda CP-4490 a CP-4519 (usados todos). Origen: plan de identidad de personas y cifrado de campos, PR 3 (ADR-0027, apéndice). Con migración: marcas `identityConflict` y `dniShared`, vaciado del documento de las personas unidas y los únicos parciales `persons_cuitBidx_unique` y `persons_dniBidx_unique`. Se ajustan CP-3301, CP-3302, CP-4056 y CP-4068.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -3601,6 +3601,7 @@ Banda CP-4490 a CP-4519 (usados todos salvo CP-4517). Origen: plan de identidad 
 | CP-4514 | Importación | una fila con el DNI de otra persona viva se omite con error de DNI y la que trae otro DNI entra | `test/e2e/datos-cifrados-lectura.e2e-spec.ts::CP-4514` | verde (2 dic, local) |
 | CP-4515 | Unión con DNI compartido | el DNI que ya tiene otra viva se copia, se informa en `fillShared` y la conservada queda como `identityConflict` | `test/e2e/datos-cifrados-lectura.e2e-spec.ts::CP-4515` | verde (2 dic, local) |
 | CP-4516 | Detectores | `identity-conflict` lista cada ficha marcada con quienes comparten su CUIT o DNI, sin el valor; `duplicate-dni` no cuenta los pares `dniShared` | `modules/data-quality/detectors.spec.ts::CP-4516` | verde (2 dic, local) |
+| CP-4517 | Unión que resuelve el conflicto | al conservar la ficha marcada `identityConflict` y unir la original, la conservada queda sin marca y el detector sin hallazgos; si otra viva todavía tiene su DNI, la conserva; quitar el CUIT de una ficha `dniShared` con el DNI repetido la deja como conflicto de identidad | `test/e2e/datos-cifrados-lectura.e2e-spec.ts::CP-4517` | verde (2 dic, local) |
 | CP-4518 | Errores de los únicos | el P2002 de `persons_cuitBidx_unique` o `persons_dniBidx_unique` se reconoce por el nombre del índice o por sus columnas y responde 409 | `modules/persons/person-write.spec.ts` | verde (2 dic, local) |
 | CP-4519 | Búsqueda por índice | `documentSearchConditions` compara contra `cuitBidx`, `dniBidx` y `cuilDniBidx` y nunca contra el texto | `modules/persons/document-search.spec.ts` | verde (2 dic, local) |
 

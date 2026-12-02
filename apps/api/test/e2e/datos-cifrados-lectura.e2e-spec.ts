@@ -305,6 +305,33 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       expect(await flags(keep.id)).toMatchObject({ identityConflict: true });
       expect(await flags(viva.id)).toMatchObject({ identityConflict: false });
     });
+
+    it('CP-4517 — al unir, la conservada marcada sale de identityConflict si nadie más tiene su documento; si lo comparte con otra viva, lo conserva', async () => {
+      const a = await agency('union-resuelve');
+      const original = await seed(a.tenantId, { dni: '30111222', lastName: 'Original', createdAt: new Date('2026-01-01T00:00:00Z') });
+      const marcada = await seed(a.tenantId, { dni: '30111222', lastName: 'Marcada', identityConflict: true });
+      await http().post('/api/data-quality/persons/merge').set(auth(a.admin)).send({ keepId: marcada.id, mergeIds: [original.id] }).expect(201);
+      expect(await flags(marcada.id)).toMatchObject({ identityConflict: false });
+      const detector = await http().get('/api/data-quality/identity-conflict').set(auth(a.admin)).expect(200);
+      expect(JSON.stringify(detector.body)).not.toContain(marcada.id);
+
+      // Con una tercera viva que todavía tiene el mismo DNI, la marca se conserva.
+      const b = await agency('union-sigue');
+      const first = await seed(b.tenantId, { dni: '30999888', lastName: 'Primera', createdAt: new Date('2026-01-01T00:00:00Z') });
+      const second = await seed(b.tenantId, { dni: '30999888', lastName: 'Segunda', identityConflict: true });
+      const third = await seed(b.tenantId, { lastName: 'Tercera' });
+      await http().post('/api/data-quality/persons/merge').set(auth(b.admin)).send({ keepId: second.id, mergeIds: [third.id] }).expect(201);
+      expect(await flags(second.id)).toMatchObject({ identityConflict: true });
+      expect(await flags(first.id)).toMatchObject({ identityConflict: false });
+    });
+
+    it('CP-4517 — quitar el CUIT de una ficha dniShared con el DNI repetido la deja como conflicto de identidad', async () => {
+      const a = await agency('quita-cuit');
+      await seed(a.tenantId, { dni: '30444555', cuit: '20-30444555-6', lastName: 'Primera', createdAt: new Date('2026-01-01T00:00:00Z') });
+      const shared = await seed(a.tenantId, { dni: '30444555', cuit: '27-30444555-2', lastName: 'Compartida', dniShared: true });
+      await http().patch(`/api/persons/${shared.id}`).set(auth(a.admin)).send({ cuit: null }).expect(200);
+      expect(await flags(shared.id)).toMatchObject({ dniShared: false, identityConflict: true });
+    });
   });
 
   describe('búsqueda por documento', () => {

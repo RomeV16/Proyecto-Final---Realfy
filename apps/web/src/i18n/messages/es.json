@@ -6521,7 +6521,7 @@
     },
     "identity-conflict": {
       "title": "Conflicto de identidad",
-      "description": "Fichas que repiten el CUIT o el DNI de otra de antes de que fueran únicos: quedan fuera del control de duplicados hasta unirlas."
+      "description": "Fichas que repiten el CUIT o el DNI de otra de antes de que fueran únicos: quedan fuera del control de duplicados hasta resolverlas (unirlas o corregir el documento)."
     },
     "duplicate-cbu": {
       "title": "CBU repetido",
