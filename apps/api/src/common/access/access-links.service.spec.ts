@@ -70,7 +70,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
       : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
   };
   const portalAccess: any = { accessFor: jest.fn().mockResolvedValue({ inquilino: true, titular: false }), portalName: jest.fn().mockReturnValue('portal de inquilinos') };
-  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, { record: jest.fn() } as any, portalAccess);
+  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, { record: jest.fn() } as any);
   return { service, rows, sends, accessLinkSend, accessLink, client, baseClient, tx, outbox, email, messageOutbox };
 }
 

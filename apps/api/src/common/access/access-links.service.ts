@@ -20,7 +20,6 @@ import {
 import { Prisma, type $Enums } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
 import { CommonEmailService } from '../email/common-email.service';
 import { OutboxService, TRANSACTIONAL_RELATED_TYPE } from '../messaging/outbox.service';
 import { parseOrThrow } from '../validation/zod';
@@ -147,7 +146,6 @@ export class AccessLinksService {
     private readonly config: ConfigService,
     private readonly email: CommonEmailService,
     private readonly outbox: OutboxService,
-    private readonly audit: AuditService,
     private readonly portalAccess: PortalAccessService,
     private readonly audit: AuditService,
   ) {}
