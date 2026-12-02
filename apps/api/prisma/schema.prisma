@@ -1731,7 +1731,7 @@ model Liquidacion {
   pendingCharges   PendingCharge[]
 
   /// Hay una sola liquidación viva por contrato y período: índice único parcial `liquidaciones_contractId_period_key`
-  /// (`WHERE "deletedAt" IS NULL`), creado en la migración `20261202012837_eliminacion_logica_borradores_de_liquidacion`. Prisma no modela índices parciales:
+  /// (`WHERE "deletedAt" IS NULL`), creado en la migración `20261202065818_eliminacion_logica_borradores_de_liquidacion`. Prisma no modela índices parciales:
   /// no agregar `@@unique([contractId, period])`, que volvería a contar los borradores eliminados y bloquearía regenerar el mes.
   @@unique([tenantId, receiptSeq])
   @@index([tenantId])
