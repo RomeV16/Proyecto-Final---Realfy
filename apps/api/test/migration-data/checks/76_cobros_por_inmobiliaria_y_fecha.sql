@@ -1,4 +1,4 @@
--- migracion: 20261201165635_cobros_por_inmobiliaria_y_fecha
+-- migracion: 20261202014558_cobros_por_inmobiliaria_y_fecha
 -- Índice de los cobros por inmobiliaria y fecha de cobro: solo agrega un índice, no toca ninguna fila.
 -- Devuelve filas SOLO si algo salió mal.
 
