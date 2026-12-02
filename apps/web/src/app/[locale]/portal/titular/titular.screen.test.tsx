@@ -31,7 +31,7 @@ import OwnerLedgerPage from './cuenta-corriente/page';
 import OwnerStatementsPage from './estados-de-cuenta/page';
 import OwnerRenditionsPage from './rendiciones/page';
 
-const nb = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
+const nb = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 const property = { id: 'pr-1', title: 'Depto Palermo', label: 'Depto Palermo', type: 'Departamento', street: 'Calle Falsa', number: '123', city: 'CABA' };
 
 /** Responde cada ruta del portal del titular con su cuerpo; lo que no está en el mapa falla. */

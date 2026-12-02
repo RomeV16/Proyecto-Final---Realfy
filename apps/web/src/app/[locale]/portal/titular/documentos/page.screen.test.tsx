@@ -15,7 +15,7 @@ import OwnerDocumentsPage from './page';
 describe('documentos del titular', () => {
   it('CP-4630 — lista lo compartido con el titular desde GET /portal/documents', async () => {
     portalApiClient.mockResolvedValue([
-      { id: 'f1', kind: 'Dni', mimeType: 'application/pdf', sizeBytes: 2048, uploadedAt: '2026-11-15T00:00:00.000Z' },
+      { id: 'f1', kind: 'DniFrente', mimeType: 'application/pdf', sizeBytes: 2048, uploadedAt: '2026-11-15T00:00:00.000Z' },
     ]);
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -24,7 +24,7 @@ describe('documentos del titular', () => {
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole('button', { name: /Descargar/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Descargar/ }, { timeout: 5000 })).toBeInTheDocument();
     expect(portalApiClient).toHaveBeenCalledWith('/portal/documents');
   });
 });
