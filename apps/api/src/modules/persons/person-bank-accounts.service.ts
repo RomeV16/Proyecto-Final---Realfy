@@ -95,8 +95,14 @@ export class PersonBankAccountsService {
     if (!this.accessLog || !this.readPolicy || count === 0) return;
     const tenantId = this.tenantContext.getTenantId()!;
     const roles = this.tenantContext.getUserRoles();
-    const policy = await this.readPolicy.getPolicy(tenantId);
-    if (!canReadResource(policy, 'persons.bankAccounts', roles)) return;
+    // Con una política guardada inválida la lectura sigue abierta solo para el Admin (lee por esquema), y se registra igual.
+    let unmasked: boolean;
+    try {
+      unmasked = canReadResource(await this.readPolicy.getPolicy(tenantId), 'persons.bankAccounts', roles);
+    } catch {
+      unmasked = roles.includes('Admin');
+    }
+    if (!unmasked) return;
     await this.accessLog.record({
       tenantId,
       resource: 'persons.bankAccounts',
