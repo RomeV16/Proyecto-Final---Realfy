@@ -634,6 +634,8 @@ model Property {
   /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
   deletedAt   DateTime?
   deletedById String?
+  /// Título y dirección sin acentos ni mayúsculas, para buscar; lo mantiene un disparador (no se escribe desde la API).
+  searchText  String?
   tenantId    String
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -802,6 +804,8 @@ model Person {
   deletedById     String?
   /// Persona con la que se unió, si se eliminó por una unión de duplicados.
   mergedIntoId    String?
+  /// Nombre y apellido sin acentos ni mayúsculas, para buscar; lo mantiene un disparador (no se escribe desde la API).
+  searchText      String?
   tenantId        String
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt

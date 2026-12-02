@@ -544,6 +544,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-790 | Un mensaje con un enlace de un solo uso que el despacho bloqueaba (por ejemplo, por una baja del correo) conservaba el enlace en la bandeja | Baja | — | CP-4470 | — | Corregido (2 dic) |
 | DEF-791 | El pedido público de contraseña nueva del portal gastaba los topes de las invitaciones y el tope por enlace bloqueaba para siempre a la persona: con 5 pedidos anónimos se la dejaba sin restablecer y un cliente agotaba el cupo de invitaciones de la inmobiliaria | Media | — | CP-4472, CP-4473, CP-4474 | — | Corregido (2 dic) |
 | DEF-792 | El correo de acceso al portal no se liberaba al eliminar a una persona con el acceso ya desactivado, y la unión no lo pasaba junto con la contraseña: el correo quedaba tomado y la persona unida no podía entrar con el suyo | Media | — | CP-4477, CP-4478 | — | Corregido (2 dic) |
+| DEF-718 | Los buscadores de personas, propiedades, interesados y proveedores distinguían acentos: «Gomez» no encontraba a «Gómez» | Media | — | CP-3950, CP-3953, CP-3954, CP-3955 | — | Corregido (1 dic) |
+| DEF-719 | Los buscadores de interesados y proveedores trataban `%` y `_` como comodines | Baja | — | CP-3956 | — | Corregido (1 dic) |
 
 ---
 
@@ -7649,3 +7651,26 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** esas consultas piden `liquidacion: { deletedAt: null }` y el SQL directo de candidatos a revisión (que ya excluía Borrador y En Revisión, donde siempre está lo eliminado) agrega `"deletedAt" IS NULL` por defensa; no cambia su resultado. El resto de las lecturas de renglones pasa por una liquidación viva (a-muchos o por id bloqueado).
 - **Prueba de regresión:** CP-3897 y CP-3898; CP-3886 queda como humo de las consultas en el motor real.
 - **Evidencia rojo/verde:** CP-3897 da rojo al quitar `deletedAt: null` de la consulta de diferencias de alquiler (se esperaba 1 renglón pendiente y no vuelve ninguno) y verde con el filtro. Ejecutado en local (1 dic).
+## DEF-718 — Los buscadores distinguían acentos
+
+- **Requisito afectado:** búsqueda en personas, propiedades, interesados y proveedores (listados y selectores).
+- **Origen:** revisión previa a la presentación.
+- **Casos que lo detectan:** CP-3950, CP-3953, CP-3954, CP-3955, CP-3958.
+- **Severidad:** media (el nombre existe y la búsqueda no lo encuentra).
+- **Resultado obtenido:** «Gomez» no encontraba a «Gómez» ni «nunez» a «Núñez».
+- **Causa raíz:** la búsqueda era `ILIKE` sobre el nombre o la dirección tal cual se guardó.
+- **Corrección:** columna `searchText` (nombre, o título y dirección, sin acentos ni mayúsculas y con los espacios simplificados) que mantiene un disparador de la base, con relleno de las filas existentes; la búsqueda normaliza cada palabra con la misma tabla. No lleva DNI, CUIT ni CBU.
+- **Prueba de regresión:** CP-3950 a CP-3958.
+- **Evidencia:** verde en local (1 dic), con el ensayo de migraciones sobre la semilla.
+
+## DEF-719 — La búsqueda de interesados y proveedores trataba `%` y `_` como comodines
+
+- **Requisito afectado:** búsqueda en interesados y proveedores.
+- **Origen:** hallado al unificar los buscadores (DEF-718).
+- **Casos que lo detectan:** CP-3956.
+- **Severidad:** baja.
+- **Resultado obtenido:** buscar `%` devolvía todos los registros.
+- **Causa raíz:** el texto se pasaba a `contains` sin escapar.
+- **Corrección:** se escapa como en personas y propiedades.
+- **Prueba de regresión:** CP-3956.
+- **Evidencia:** verde en local (1 dic).

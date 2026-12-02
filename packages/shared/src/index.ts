@@ -1691,3 +1691,4 @@ export type {
 export * from './inbox';
 export * from './bills-intake';
 export * from './schemas/contract-adjustment-view.schema';
+export { normalizeSearch } from './normalize-search';

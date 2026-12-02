@@ -8,6 +8,7 @@ import {
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { ensureRole } from '../persons/person-roles.service';
 import { assertAcknowledged, findContactMatches } from '../persons/person-identity';
 import {
@@ -24,6 +25,7 @@ import {
   hasAnyUserRole,
   personName,
   sortUserRoles,
+  normalizeSearch,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
@@ -110,11 +112,14 @@ export class LeadsService {
     if (filters.status) where.status = { in: filters.status };
 
     // Search across person firstName, lastName, and lead notes
+    // (el nombre sin importar acentos ni mayúsculas; cada palabra del texto debe estar en el nombre)
     if (filters.search) {
+      const words = searchWords(filters.search);
       where.OR = [
-        { person: { firstName: { contains: filters.search, mode: 'insensitive' } } },
-        { person: { lastName: { contains: filters.search, mode: 'insensitive' } } },
-        { notes: { contains: filters.search, mode: 'insensitive' } },
+        ...(words.length > 0
+          ? [{ person: { AND: words.map((word) => ({ searchText: { contains: escapeLike(normalizeSearch(word)) } })) } }]
+          : []),
+        { notes: { contains: escapeLike(filters.search), mode: 'insensitive' } },
       ];
     }
 

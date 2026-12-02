@@ -361,6 +361,7 @@ piloto.
 | `e2e/publicacion.e2e-spec.ts` | Estado por portal, aviso para copiar y micrositio sin datos privados. |
 | `e2e/ventas-y-llaves.e2e-spec.ts` | Operaciones de venta, señas, documentación y movimientos de llaves. |
 | `e2e/listados-y-filtros.e2e-spec.ts` | Listados con filtros múltiples y búsqueda: personas (varios roles; nombre completo en cualquier orden, DNI, correo y teléfono), propiedades, contratos (también por garante) y Locadores con saldo cero, con orden estable y paginación sin repetidos ni saltos. |
+| `e2e/busqueda-sin-acentos.e2e-spec.ts` | Búsqueda sin acentos, eñes ni mayúsculas, con espacios dobles, en personas, propiedades (dirección), interesados y proveedores; el nombre cambiado se busca con el nuevo; los comodines se buscan como texto. |
 | `e2e/eliminados.e2e-spec.ts` | Lo eliminado no aparece en los listados ni en el panel, no se puede usar en altas nuevas (409) y la baja se bloquea con contratos o ventas abiertas. |
 | `e2e/restauracion.e2e-spec.ts` | Restauración de personas, propiedades, interesados y proveedores: qué vuelve y qué no (perfil de proveedor, interesados arrastrados, portal, avisos pausados), persona unida, CUIT o DNI de otra viva, roles, otra inmobiliaria, y las carreras con un alta, una unión y un doble clic, con barrera. |
 | `e2e/eliminacion-logica-mecanismo.e2e-spec.ts` | La extensión de eliminación lógica sobre la base real: transacciones, centinela de `includeDeleted()` y formas de escritura anidada que acepta el motor. |
