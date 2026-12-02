@@ -3425,6 +3425,7 @@ Banda CP-4330 a CP-4359 (usados todos). Origen: plan de seguridad de documentos,
 | CP-4357 | Servicio, compartir | quien no puede abrir sube y cambia el tipo pero no comparte | `persons.documents.files.spec.ts::CP-4357` | verde (1 dic, local) |
 | CP-4358 | Servicio, PATCH | cambia tipo y audiencia, no repite una escritura igual y rechaza lo inexistente, lo anterior al almacén y lo vacío | `persons.documents.files.spec.ts::CP-4358` | verde (1 dic, local) |
 | CP-4359 | Servicio, eliminar | borra la fila y marca el archivo eliminado en una transacción; con la persona eliminada da 409; nombre heredado solo para quien abre | `persons.documents.files.spec.ts::CP-4359` | verde (1 dic, local) |
+
 ## Datos personales cifrados: escritura doble y relleno
 
 Banda CP-4040 a CP-4069 y CP-4145 a CP-4153 (correcciones de la revisión del PR: sin clave la fila queda pendiente, el disparador decide por columna, lectura bajo bloqueo, guarda con aviso en producción y estricta en todos los e2e, centinela de respuestas). Origen: plan de identidad de personas y cifrado de campos, PR 2 (ADR-0027). Con migración: solo agrega columnas cifradas, índices ciegos no únicos, `tenants.piiIndexKeyVersion` y los disparadores de transición. Ninguna lectura cambia: se sigue leyendo el texto en claro. La verificación del ensayo de migraciones 75 comprueba las columnas, los índices no únicos, los disparadores (que vacían el cifrado de un escritor viejo y respetan al nuevo), el cifrado en `NULL` en toda la semilla y la versión de índice 1.

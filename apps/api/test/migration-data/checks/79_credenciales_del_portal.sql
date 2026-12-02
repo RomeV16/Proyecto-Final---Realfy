@@ -1,4 +1,4 @@
--- migracion: 20261202002555_credenciales_del_portal
+-- migracion: 20261202042500_credenciales_del_portal
 -- Cada acceso al portal queda con su correo de acceso (`loginEmail`, en minúsculas y sin espacios, único): el de la ficha.
 -- Si dos accesos chocan, queda con el valor el activo y, entre iguales, el más antiguo; los demás en NULL (tienen que ser
 -- invitados de nuevo). Una persona eliminada o sin correo queda en NULL. Las invitaciones del portal pendientes y vigentes
