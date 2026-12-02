@@ -247,6 +247,13 @@ describe('PublicService (micrositio)', () => {
       expect(inbox.receive.mock.calls[0][1].address).toBe('5493515550101');
     });
 
+    it('CP-4725: el correo se busca escapado, sin que _ ni % valgan como comodín', async () => {
+      const { service, baseClient } = build();
+      await service.createInquiry(TENANT, { ...valid, email: '____@gmail.com', website: '' });
+      const where = baseClient.person.findFirst.mock.calls[0][0].where;
+      expect(where.email).toEqual({ equals: '\\_\\_\\_\\_@gmail.com', mode: 'insensitive' });
+    });
+
     it('CP-4722: con el correo de una persona existente la consulta se cuelga de ella (la más antigua, sin mirar el nombre) y no se crea ni se toca nada', async () => {
       const { service, baseClient, inbox } = build();
       baseClient.person.findFirst.mockImplementation(async (args: any) => (args?.where?.email ? { id: 'vieja' } : { tenantId: TENANT }));

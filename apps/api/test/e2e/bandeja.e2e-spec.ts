@@ -568,4 +568,22 @@ describe('Bandeja de consultas (e2e)', () => {
     await emailIngest(body).expect(200);
     expect((await list(token, '?channel=Email')).total).toBe(1);
   });
+  it('CP-4726 — el mail entrante se une a la ficha por el correo exacto: el guion bajo no es comodín y las mayúsculas no cuentan', async () => {
+    const { token, slug } = await agency('inb-4726');
+    const person = (email: string) => post(token, '/persons', { firstName: 'Ficha', lastName: email, email }).expect(201);
+    const lejana = (await person('axb@correo.test')).body;
+    const exacta = (await person('A_B@Correo.test')).body;
+    const ingest = (messageId: string, from: string) =>
+      emailIngest({ tenantSlug: slug, messageId, from, fromName: 'Quien Sea', subject: 'Consulta', text: 'Hola', receivedAt: new Date().toISOString() }).expect(200);
+
+    await ingest('<4726-a@mail.demo>', 'a_b@correo.test');
+    const page = await list(token, '?channel=Email');
+    expect(page.total).toBe(1);
+    expect((await detail(token, page.items[0].id)).person.id).toBe(exacta.id);
+
+    await ingest('<4726-b@mail.demo>', 'a_c@correo.test');
+    const other = (await list(token, '?channel=Email')).items.find((c: any) => c.address === 'a_c@correo.test');
+    expect((await detail(token, other.id)).person ?? null).toBeNull();
+    expect(lejana.id).not.toBe(exacta.id);
+  });
 });

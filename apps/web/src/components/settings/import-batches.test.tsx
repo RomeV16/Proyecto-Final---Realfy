@@ -121,6 +121,34 @@ describe('ImportBatchDetail', () => {
     });
   });
 
+  it('CP-4728: los avisos de la fila (posible duplicado) se muestran traducidos y los demás con su mensaje', async () => {
+    apiClient.mockImplementation(async (path: string) =>
+      path === '/import/batches/b1'
+        ? batch()
+        : {
+            data: [
+              {
+                id: 'r9',
+                entity: 'Persona',
+                externalRef: 'P-7',
+                rowNumber: 3,
+                action: 'Creado',
+                errors: null,
+                notices: [
+                  { code: 'POSSIBLE_DUPLICATE', field: 'email', message: 'Otra persona tiene el mismo correo' },
+                  { code: 'EXPIRED_DELIVERY_DEDUCED', message: 'Entrega deducida' },
+                ],
+              },
+            ],
+            total: 1,
+          },
+    );
+    renderEsWithQuery(<ImportBatchDetail id="b1" />);
+    expect((await screen.findAllByText('POSSIBLE_DUPLICATE')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Posible duplicado: otra persona tiene el mismo correo/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Entrega deducida').length).toBeGreaterThan(0);
+  });
+
   it('muestra el resumen por entidad y el registro de filas con el detalle de los errores', async () => {
     renderEsWithQuery(<ImportBatchDetail id="b1" />);
 

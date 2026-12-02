@@ -1,5 +1,6 @@
 'use client';
 
+import { SubmittedDataBadge } from '@/components/leads/submitted-data-badge';
 import { useTranslations } from 'next-intl';
 import { Spinner } from '@/components/ui/spinner';
 import { useParams } from 'next/navigation';
@@ -44,6 +45,8 @@ interface LeadDetail {
   source: string;
   status: string;
   notes?: string | null;
+  submittedName?: string | null;
+  submittedPhone?: string | null;
   budget?: number | null;
   budgetCurrency: string;
   lostReason?: string | null;
@@ -634,6 +637,7 @@ export default function LeadDetailPage() {
           {lead.person.email && <DetailRow label={tLeads('form.email')} value={lead.person.email} />}
           {phone && <DetailRow label={tLeads('form.phone')} value={phone} />}
         </div>
+        <SubmittedDataBadge submittedName={lead.submittedName} submittedPhone={lead.submittedPhone} />
         {lead.notes && (
           <div>
             <p className="micro text-[var(--color-muted)]">{tLeads('form.notes')}</p>

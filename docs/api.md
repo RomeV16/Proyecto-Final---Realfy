@@ -1474,8 +1474,8 @@ son de Admin, Gerente, Ventas, Marketing y Soporte, salvo las indicadas.
 El formulario del micrositio (`POST /public/:slug/inquiries`) además abre una consulta de
 canal `Web`. La persona de la consulta se resuelve así (decisión del 29 nov): si hay una persona viva y no unida con
 el mismo correo (sin importar mayúsculas), la consulta queda colgada de la más antigua, sin mirar el nombre y sin
-modificar su ficha ni sus roles; el teléfono solo nunca vincula; en cualquier otro caso se crea una persona nueva con
-el rol `Lead` (en una transacción). La respuesta es siempre `201 { id }` con el id del interesado nuevo, así que quien
+modificar su ficha ni sus roles (el correo se compara exacto: `_` y `%` no son comodines); el nombre o el teléfono enviados que difieran de la ficha quedan en el interesado (`submittedName`, `submittedPhone`); el teléfono solo nunca vincula; en cualquier otro caso se crea una persona nueva con
+el rol `Lead` (dentro de la transacción del interesado). La respuesta es siempre `201 { id }` con el id del interesado nuevo, así que quien
 consulta no puede saber si la persona existía. La importación de personas por CSV (`POST /import/execute`) aplica los
 mismos controles que el alta: CUIT o DNI de otra persona (también el que trae un CUIL) omiten la fila
 (`CSV_CUIT_TAKEN`, `CSV_DNI_TAKEN`, `CSV_DNI_OF_DELETED`) y un correo o teléfono repetido la importa y la avisa

@@ -4020,6 +4020,11 @@
    "visitUpdateFailed": "Could not update the visit"
   },
   "leadDetail": {
+   "submittedData": {
+    "badge": "Submitted details differ from the record",
+    "name": "Submitted name: {value}",
+    "phone": "Submitted phone: {value}"
+   },
    "title": "Lead",
    "source": "Source",
    "budget": "Budget",
@@ -7069,6 +7074,16 @@
    "download": "Download (CSV)",
    "downloadFailed": "The file could not be downloaded",
    "noRows": "No rows match that filter",
+   "notices": {
+    "title": "Notices",
+    "POSSIBLE_DUPLICATE": "Possible duplicate: another person has the same {field}. Check whether it is the same one and merge them from Data quality.",
+    "fields": {
+     "email": "email",
+     "phone": "phone",
+     "dni": "ID number (DNI)",
+     "cuit": "CUIT/CUIL"
+    }
+   },
    "noErrors": "No errors",
    "rolledBack": "No row was written: the batch was all or nothing and one failed.",
    "dryRunNote": "This was a rehearsal: nothing was written.",

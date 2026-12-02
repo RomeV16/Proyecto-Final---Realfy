@@ -34,6 +34,7 @@ function fakeDb(owners: Owners = {}, byId: any = null, existing: any = null) {
       }),
       create: jest.fn(async ({ data }: any) => ({ ...data })),
       update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     personRoleAssignment: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
     personBankAccount: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
@@ -72,7 +73,8 @@ describe('personImporter: identidad de la fila', () => {
     const out = await personImporter.upsert(db, ctxOf({ linkByIdentity: true }), row({ dni: '30111222', email: 'ana@ejemplo.test' }));
     expect(out).toMatchObject({ action: 'Actualizado', entityId: 'otra' });
     expect(db.person.create).not.toHaveBeenCalled();
-    expect(db.person.update.mock.calls[0][0].data).toMatchObject({ externalRef: 'P-1', email: 'ana@ejemplo.test' });
+    expect(db.person.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'otra', externalRef: null }), data: { externalRef: 'P-1' } }));
+    expect(db.person.update.mock.calls[0][0].data).toMatchObject({ email: 'ana@ejemplo.test' });
   });
 
   it('CP-4717 — linkByIdentity no adopta a una persona que ya tiene otra referencia, ni a quien no lee documentos', async () => {
@@ -82,6 +84,12 @@ describe('personImporter: identidad de la fila', () => {
     const blind = fakeDb({ dni: [dniOwner()] }, free);
     expect(await errorOf(blind, ctxOf({ linkByIdentity: true, canReadDocuments: false }), row({ dni: '30111222' }))).toMatchObject({ params: { kind: 'hiddenDni' } });
     expect(blind.person.update).not.toHaveBeenCalled();
+
+    // Otro lote reclamó a la persona entre la lectura y la escritura: la referencia solo se pone si sigue libre.
+    const raced = fakeDb({ dni: [dniOwner()] }, free);
+    raced.person.updateMany.mockResolvedValue({ count: 0 });
+    expect(await errorOf(raced, ctxOf({ linkByIdentity: true }), row({ dni: '30111222' }))).toMatchObject({ code: 'IDENTITY_MATCH' });
+    expect(raced.person.update).not.toHaveBeenCalled();
   });
 
   it('CP-4718 — el correo o el teléfono de otra persona no cortan la fila: se crea y queda un aviso', async () => {

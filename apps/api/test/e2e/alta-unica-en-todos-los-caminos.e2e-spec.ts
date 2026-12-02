@@ -114,6 +114,63 @@ describe('Alta única de personas en todos los caminos (e2e)', () => {
       const lead = await raw().lead.findUniqueOrThrow({ where: { id: first.body.id } });
       expect(lead.personId).not.toBe(gone.body.id);
     });
+    it('CP-4725 — el correo del formulario no es un patrón: _ y % no vinculan a otra persona y el correo exacto, con mayúsculas y espacios, sí', async () => {
+      const a = await agency('pub-comodin');
+      const gmail = await createPerson(a.admin, { firstName: 'Cuatro', lastName: 'Letras', email: 'abcd@gmail.com' }).expect(201);
+      const punto = await createPerson(a.admin, { firstName: 'Juan', lastName: 'Punto', email: 'juan.perez@gmail.com' }).expect(201);
+      const guion = await createPerson(a.admin, { firstName: 'Juan', lastName: 'Guion', email: 'juan_perez@gmail.com' }).expect(201);
+      const leadOf = async (body: Record<string, unknown>) =>
+        (await raw().lead.findUniqueOrThrow({ where: { id: (await inquire(a.slug, body).expect(201)).body.id } })).personId;
+
+      const comodin = await leadOf({ firstName: 'Intruso', lastName: 'Comodin', email: '____@gmail.com' });
+      expect([gmail.body.id, punto.body.id, guion.body.id]).not.toContain(comodin);
+      const medio = await leadOf({ firstName: 'Intruso', lastName: 'Medio', email: 'a_cd@gmail.com' });
+      expect([gmail.body.id, punto.body.id, guion.body.id]).not.toContain(medio);
+      // `juan_perez` es exactamente la ficha con guion bajo, no la del punto (que es más antigua).
+      expect(await leadOf({ firstName: 'Juan', lastName: 'Real', email: 'Juan_Perez@GMAIL.com' })).toBe(guion.body.id);
+      expect(await leadOf({ firstName: 'Juan', lastName: 'Real', email: 'juan.perez@gmail.com' })).toBe(punto.body.id);
+      expect(await live(a.tenantId)).toBe(3 + 2);
+    });
+
+    it('CP-4727 — al vincular por correo, el nombre y el teléfono enviados que difieren quedan en el interesado y la ficha no cambia; si coinciden no queda nada', async () => {
+      const a = await agency('pub-enviados');
+      const owner = await createPerson(a.admin, { firstName: 'Olga', lastName: 'Titular', email: 'olga@env.test', phone: '351 111-0001' }).expect(201);
+      const before = await personRow(owner.body.id);
+
+      const otro = await inquire(a.slug, { firstName: 'Otra', lastName: 'Persona', email: 'olga@env.test', phone: '351 999-9999' }).expect(201);
+      const lead = await raw().lead.findUniqueOrThrow({ where: { id: otro.body.id } });
+      expect(lead).toMatchObject({ personId: owner.body.id, submittedName: 'Otra Persona', submittedPhone: '351 999-9999' });
+      expect(await personRow(owner.body.id)).toEqual(before);
+      const detail = await http().get(`/api/leads/${otro.body.id}`).set(auth(a.admin)).expect(200);
+      expect(detail.body).toMatchObject({ submittedName: 'Otra Persona', submittedPhone: '351 999-9999' });
+
+      const igual = await inquire(a.slug, { firstName: ' olga ', lastName: 'TITULAR', email: 'olga@env.test', phone: '+54 351 111 0001' }).expect(201);
+      const same = await raw().lead.findUniqueOrThrow({ where: { id: igual.body.id } });
+      expect(same.personId).toBe(owner.body.id);
+      expect(same.submittedName).toBeNull();
+      expect(same.submittedPhone).toBeNull();
+
+      const nueva = await inquire(a.slug, { firstName: 'Nueva', lastName: 'Persona', email: 'nueva@env.test' }).expect(201);
+      expect(await raw().lead.findUniqueOrThrow({ where: { id: nueva.body.id } })).toMatchObject({ submittedName: null, submittedPhone: null });
+    });
+
+    it('CP-4729 — la persona del formulario se crea con el interesado: si el alta del interesado falla no queda una persona suelta', async () => {
+      const a = await agency('pub-tx');
+      await raw().$executeRawUnsafe(
+        `CREATE OR REPLACE FUNCTION e2e_bloquear_leads() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'alta bloqueada'; END; $$ LANGUAGE plpgsql`,
+      );
+      await raw().$executeRawUnsafe(`CREATE TRIGGER e2e_bloquear_leads BEFORE INSERT ON "leads" FOR EACH ROW EXECUTE FUNCTION e2e_bloquear_leads()`);
+      try {
+        const failed = await inquire(a.slug, { firstName: 'Suelta', lastName: 'Persona', email: 'suelta@tx.test' });
+        expect(failed.status).toBeGreaterThanOrEqual(500);
+        expect(await raw().person.count({ where: { tenantId: a.tenantId, email: 'suelta@tx.test' } })).toBe(0);
+      } finally {
+        await raw().$executeRawUnsafe(`DROP TRIGGER IF EXISTS e2e_bloquear_leads ON "leads"`);
+        await raw().$executeRawUnsafe(`DROP FUNCTION IF EXISTS e2e_bloquear_leads()`);
+      }
+      await inquire(a.slug, { firstName: 'Suelta', lastName: 'Persona', email: 'suelta@tx.test' }).expect(201);
+      expect(await raw().person.count({ where: { tenantId: a.tenantId, email: 'suelta@tx.test' } })).toBe(1);
+    });
   });
 
   describe('interesados y proveedores', () => {

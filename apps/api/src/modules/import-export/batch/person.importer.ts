@@ -191,6 +191,8 @@ async function adoptable(db: Db, ctx: ImportContext, err: unknown) {
   const response = (err as { response?: { error?: string; personId?: string } })?.response;
   if (!ctx.linkByIdentity || !canRead(ctx) || !response?.personId) return null;
   if (response.error !== 'PERSON_CUIT_EXISTS' && response.error !== 'PERSON_DNI_EXISTS') return null;
+  // La fila queda bloqueada hasta el final de la transacción: dos lotes a la vez no adoptan la misma persona (DEF-825).
+  await db.$queryRaw`SELECT "id" FROM "persons" WHERE "id" = ${response.personId} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
   const person = await db.person.findFirst({
     where: { id: response.personId, tenantId: ctx.tenantId },
     include: { roles: true, bankAccounts: true },
@@ -221,6 +223,7 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
     include: { roles: true, bankAccounts: true },
   });
   let adopted = false;
+  let adoptedBecause: unknown;
   let notices: ImportRowNotice[] = [];
 
   if (!existing) {
@@ -231,8 +234,17 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
       existing = await adoptable(db, ctx, err);
       if (!existing) throw identityRowError(ctx, err) ?? err;
       adopted = true;
-      fields.externalRef = row.externalRef;
+      adoptedBecause = err;
     }
+  }
+
+  if (adopted && existing) {
+    // Se reclama solo si sigue sin referencia: quien llegó antes con otra referencia gana y esta fila falla igual que sin `linkByIdentity`.
+    const claimed = await db.person.updateMany({
+      where: { id: existing.id, tenantId: ctx.tenantId, externalRef: null },
+      data: { externalRef: row.externalRef },
+    });
+    if (claimed.count !== 1) throw identityRowError(ctx, adoptedBecause) ?? adoptedBecause;
   }
 
   if (!existing) {

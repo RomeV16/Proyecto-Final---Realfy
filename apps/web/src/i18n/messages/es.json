@@ -4020,6 +4020,11 @@
    "visitUpdateFailed": "Error al actualizar visita"
   },
   "leadDetail": {
+   "submittedData": {
+    "badge": "Datos enviados distintos a la ficha",
+    "name": "Nombre enviado: {value}",
+    "phone": "Teléfono enviado: {value}"
+   },
    "title": "Interesado",
    "source": "Origen",
    "budget": "Presupuesto",
@@ -7069,6 +7074,16 @@
    "download": "Descargar (CSV)",
    "downloadFailed": "No se pudo descargar el archivo",
    "noRows": "No hay filas con ese filtro",
+   "notices": {
+    "title": "Avisos",
+    "POSSIBLE_DUPLICATE": "Posible duplicado: otra persona tiene el mismo {field}. Revisá si es la misma y unilas desde Calidad de datos.",
+    "fields": {
+     "email": "correo",
+     "phone": "teléfono",
+     "dni": "DNI",
+     "cuit": "CUIT/CUIL"
+    }
+   },
    "noErrors": "Sin errores",
    "rolledBack": "Ninguna fila se escribió: el lote era todo o nada y alguna falló.",
    "dryRunNote": "Fue un ensayo: no se escribió nada.",

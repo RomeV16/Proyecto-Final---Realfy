@@ -366,6 +366,7 @@ export class ImportBatchService {
           action: r.action,
           entityId: r.entityId,
           errors: (r.errors ?? undefined) as any,
+          notices: (r.notices ?? undefined) as any,
         })),
       });
     }

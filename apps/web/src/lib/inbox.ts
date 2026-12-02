@@ -67,7 +67,7 @@ export interface ConversationDetail {
   status: ConversationStatus;
   assignee: { id: string; name: string } | null;
   person: { id: string; firstName: string; lastName: string; email: string | null; phone: string | null } | null;
-  lead: { id: string; status: string; propertyId: string | null } | null;
+  lead: { id: string; status: string; propertyId: string | null; submittedName?: string | null; submittedPhone?: string | null } | null;
   related: { type: 'Property' | 'Contract'; id: string } | null;
   unread: number;
   firstResponseAt: string | null;

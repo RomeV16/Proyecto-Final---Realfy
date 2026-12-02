@@ -580,7 +580,7 @@ Toda restauración queda en la auditoría, con quién y cuándo.
 
 **Consultas del sitio web.** Cuando alguien escribe desde el formulario del micrositio con
 el correo de una persona que ya existe, la consulta se cuelga de esa persona (la más antigua
-con ese correo) y su ficha no cambia. Con solo el mismo teléfono se crea una persona nueva
+con ese correo) y su ficha no cambia; si escribió otro nombre u otro teléfono, el interesado y la consulta de la bandeja muestran el aviso *Datos enviados distintos a la ficha* con lo que envió. Con solo el mismo teléfono se crea una persona nueva
 como interesado, porque el teléfono se comparte entre familiares; *Calidad de datos* la
 muestra después como posible duplicado. Quien consulta no ve nunca si la persona existía.
 
@@ -2517,7 +2517,7 @@ pidas a un Admin o a un Gerente); si es de una persona eliminada, el aviso pide
 restaurarla en lugar de importarla otra vez. Dos filas del mismo archivo con el mismo
 CUIT o DNI también chocan: la segunda se omite. Un correo o teléfono que ya tiene otra
 persona no frena la fila: se importa y queda un aviso para revisar si es la misma y
-unirlas desde *Calidad de datos*. Al unir dos personas, el DNI y el CUIT quedan en la que
+unirlas desde *Calidad de datos*; el aviso queda en el detalle de la importación. Al unir dos personas, el DNI y el CUIT quedan en la que
 se conserva y se liberan en la unida.
 
 **Reportes** (`/reports`) ofrece seis reportes: estado de cuenta del locador

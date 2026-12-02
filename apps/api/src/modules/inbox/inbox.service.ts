@@ -178,7 +178,7 @@ export class InboxService {
       include: {
         assignee: { select: { id: true, firstName: true, lastName: true } },
         person: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
-        lead: { select: { id: true, status: true, propertyId: true } },
+        lead: { select: { id: true, status: true, propertyId: true, submittedName: true, submittedPhone: true } },
         messages: {
           orderBy: [{ at: 'asc' }, { id: 'asc' }],
           take: 500,

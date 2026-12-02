@@ -17,7 +17,7 @@ const API_SRC = fileURLToPath(new URL('../../../api/src/', import.meta.url));
  * hace fallar la prueba: se traduce, o se agrega acá con la razón.
  */
 const SIN_TRADUCCION: Record<string, string> = {
-  POSSIBLE_DUPLICATE: 'es un aviso de una fila de la importación por lotes (`ImportRowNotice`), no un error: viaja en la respuesta de la API y la web no lo muestra',
+  POSSIBLE_DUPLICATE: 'es un aviso de una fila de la importación por lotes (`ImportRowNotice`), no un error: se muestra en el detalle de la importación con su propio texto (`importBatches.detail.notices`)',
   EXPIRED_DELIVERY_DEDUCED: 'es un aviso de una fila de la importación (`ImportRowNotice`), no un error: viaja en la respuesta de la API y la web no lo muestra',
 };
 
