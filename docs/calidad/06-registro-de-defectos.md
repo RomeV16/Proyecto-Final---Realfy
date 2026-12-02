@@ -524,7 +524,6 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-679 | Un reporte programado creado entre las 21 y las 24 de Buenos Aires saltea un día, una semana o un mes | Baja | — | CP-3765 | — | Corregido (1 dic) |
 | DEF-730 | Un PDF chico que se descomprime a miles de MB agota la memoria de la API al leer una boleta | Alta | — | CP-3995, CP-3996, CP-3997, CP-3998, CP-3999 | — | Corregido (1 dic) |
 | DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Corregido (1 dic) |
-| DEF-705 | Dos reglas distintas normalizan el DNI y el CBU: la calidad de datos y el alta no coinciden | Baja | — | CP-3874, CP-3876, CP-3878 | — | Abierto |
 | DEF-706 | El sellado de la auditoría tomaba por ya sellado cualquier `{"$sealed": …}` de la entrada: texto en claro, o un documento entero ilegible | Media | — | CP-3920, CP-3923 | — | Corregido (1 dic) |
 | DEF-707 | La normalización del DNI se eludía con guiones, prefijo `DNI` o dígitos de ancho completo | Media | — | CP-3924 | — | Corregido (1 dic) |
 | DEF-760 | Con la política por defecto cualquier rol del personal leía el DNI y el CUIT de todas las personas | Media | — | CP-4300, CP-4302, CP-4305, CP-4306, CP-3130 | — | Corregido (1 dic) |
@@ -6991,7 +6990,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
 - **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
-- **Casos que lo detectan:** CP-4090, CP-4091, CP-4098.
+- **Casos que lo detectan:** CP-3991, CP-3988 (prueba de estrés); CP-4090, CP-4091, CP-4098.
 - **Severidad:** alta.
 - **Resultado obtenido:** 27 s para crear las 110 liquidaciones de la inmobiliaria mayor y 0,8 a 1,4 s para un mes ya generado.
 - **Causa raíz:** `generateForPeriod` recorría los contratos de a uno y, por cada uno, consultaba alquiler, boletas, punitorios y cargos antes de ver si la liquidación del mes ya existía.
@@ -7003,7 +7002,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
 - **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
-- **Casos que lo detectan:** CP-4092 a CP-4102.
+- **Casos que lo detectan:** CP-3992, CP-3988 (prueba de estrés); CP-4092 a CP-4102.
 - **Severidad:** alta (el reintento es seguro por `clientRequestId`).
 - **Resultado obtenido:** 91 respuestas 500 en la rampa por transacciones vencidas a los 5 s.
 - **Causa raíz:** cada cobro tomaba el cerrojo consultivo de la inmobiliaria para resolver la caja o el banco por defecto aunque ya existiera, y reservaba el número de recibo (fila del contador bloqueada hasta el commit) antes de asentar la cuenta corriente de los locadores y la auditoría, con lo que todos los cobros de una inmobiliaria hacían fila.
@@ -7144,28 +7143,6 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** `propertyProfitability` tarda 1,2 s solo, 17 a 22 s con 8 simultáneos y p95 de 11,3 s con 25 usuarios; en la rampa llega a 44 % de errores con 80 usuarios. La consulta de cobros dura 8,7 ms en reposo y 2.000 ms de media bajo carga (el tiempo es de la API).
 - **Causa raíz:** `ReportsService` hace `findMany` de todos los cobros del rango con `include` de liquidación, contrato, propiedad, comisión y comprobantes y agrega con `Decimal` en JavaScript; falta un índice por `(tenantId, paidAt)`.
 - **Corrección propuesta:** agregar en SQL, índice parcial `payments(tenantId, paidAt) WHERE voidedAt IS NULL`, límite de reportes simultáneos por inmobiliaria.
-- **Estado:** abierto (no se corrige en el cambio que lo registra).
-
-## DEF-725 — Generar liquidaciones es secuencial por contrato y corre dentro del pedido HTTP
-
-- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
-- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
-- **Casos que lo detectan:** CP-3991, CP-3988.
-- **Severidad:** alta.
-- **Resultado obtenido:** 27 s para crear las 110 liquidaciones de la inmobiliaria mayor, 0,8 a 1,4 s para un mes ya generado y pedidos sin respuesta (30 s) desde los 40 usuarios.
-- **Causa raíz:** `generateForPeriod` carga todos los contratos con sus relaciones y, por cada uno, consulta alquiler vigente, boletas, punitorios y cargos pendientes antes de ver si la liquidación ya existe.
-- **Corrección propuesta:** salir antes si ya están todas las liquidaciones del mes, precargar en lote por mes y, más allá de unas decenas de contratos, responder 202 y procesar en segundo plano.
-- **Estado:** abierto (no se corrige en el cambio que lo registra).
-
-## DEF-726 — Registrar un cobro serializa por inmobiliaria y responde 500 bajo carga
-
-- **Requisito afectado:** RNF de desempeño y capacidad (ISO 25010, eficiencia de desempeño).
-- **Origen:** prueba de estrés del 1 de diciembre (`../prueba-de-estres.md`).
-- **Casos que lo detectan:** CP-3992, CP-3988.
-- **Severidad:** alta (pérdida de la operación de cobro; el reintento es seguro por `clientRequestId`).
-- **Resultado obtenido:** p95 de 3,43 s con 25 usuarios y 91 respuestas 500 en la rampa («Unable to start a transaction in the given time», «Transaction already closed»): 72 % de los cobros fallidos con 80 usuarios. Al sembrar, 10 inmobiliarias en paralelo no pasaron de unos 6 cobros por segundo.
-- **Causa raíz:** cada cobro toma un `pg_advisory_xact_lock` por inmobiliaria (media de espera de 142 ms, máximo de 2,7 s), hace dos `UPSERT` sobre `document_sequences` (media de 16,7 ms, máximo de 1,05 s) y bloquea liquidación y contrato, todo en una transacción interactiva de 5 s.
-- **Corrección propuesta:** numerar con un único `UPDATE ... RETURNING` al final de la transacción, crear la cuenta por defecto al alta, y responder 503 reintentable en lugar de 500 al vencer.
 - **Estado:** abierto (no se corrige en el cambio que lo registra).
 
 ## DEF-727 — No hay protección contra la saturación: los pedidos cuelgan 30 s y el rendimiento cae
