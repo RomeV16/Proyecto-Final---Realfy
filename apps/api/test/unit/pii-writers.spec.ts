@@ -144,7 +144,10 @@ describe('CP-4049 — los escritores de datos personales pasan por PiiService', 
     const plain = /UPDATE\s+"?(?:persons|person_bank_accounts)"?\s+SET[^`;]*?"?\b(?:cuit|dni|cbu|alias|holder)"?\s*=/i;
     const insert = /INSERT\s+INTO\s+"?(?:persons|person_bank_accounts)"?/i;
     // El relleno solo escribe las columnas cifradas y los índices, nunca el texto en claro.
-    expect(files.filter(([, text]) => plain.test(text) || insert.test(text)).map(([n]) => n)).toEqual([]);
+    // La supresión a pedido (`ops:erase-person`) solo pone NULL en el contacto y los índices de una ficha que conserva.
+    const erasure = 'operations/erase-person.ts';
+    expect(files.filter(([n, text]) => n !== erasure && (plain.test(text) || insert.test(text))).map(([n]) => n)).toEqual([]);
+    expect(files.find(([n]) => n === erasure)![1]).not.toMatch(/\b(?:cuit|dni|cbu|alias|holder)"?\s*=\s*(?!NULL)\S/i);
   });
 
   it('CP-4152 (contraprueba) — el detector ve un dato entero opaco, el acceso por corchetes y lo que viene de PiiService', () => {

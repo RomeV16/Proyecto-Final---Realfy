@@ -162,6 +162,9 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       'common/files/file.service.ts',
       'common/files/files.module.ts',
       'common/files/public-media.service.ts',
+      // La supresión a pedido solo borra objetos (nunca los lee): operations/erase-person*.ts.
+      'operations/erase-person.cli.ts',
+      'operations/erase-person.ts',
     ]);
   });
 });

@@ -238,6 +238,78 @@ legal, quién accede y qué derechos tienen los titulares está en
 `privacidad-datos.md`. En la operación: nada de capturas, exportaciones ni
 cifras reales fuera del ambiente, y nunca dentro del repositorio.
 
+## Supresión de una persona a pedido del titular
+
+Procedimiento de operación, sin pantalla, para el derecho de supresión (Ley 25.326,
+art. 16). El plazo legal es de cinco días hábiles. El comando corre dentro de la API
+(`railway ssh`) y usa solo `DATABASE_URL` y las variables del almacenamiento.
+
+1. **Pedido.** La inmobiliaria, responsable de la base, registra el pedido (número,
+   fecha y verificación de identidad) y lo aprueba por escrito. Sin esa aprobación no
+   se sigue.
+2. **Simulación.** No escribe nada:
+
+   ```bash
+   node apps/api/dist/main.js ops:erase-person --tenant <slug> --person <id> --dry-run
+   ```
+
+   El informe trae las filas por tabla (cuántas se borran y cuántas se anonimizan), los
+   objetos privados y públicos que se destruyen, lo que se conserva y por qué (sin datos
+   personales), los bloqueos si los hay, el hash del informe y el código de confirmación.
+   Si la ficha fue unida a otra, el comando lo dice: se pide por la vigente, y las fichas
+   unidas a ella se suprimen con ella.
+3. **Revisión.** Otra persona del equipo lee el informe y lo aprueba.
+4. **Ejecución.**
+
+   ```bash
+   node apps/api/dist/main.js ops:erase-person --tenant <slug> --person <id> --apply --confirm <código> --request <número>
+   ```
+
+   Sin `--confirm` no aplica nada (salida 2). Si desde la simulación cambió algo, el
+   código ya no coincide y tampoco aplica (salida 1): se vuelve a simular y a revisar.
+   Todo va en una sola transacción. Después se borran los objetos del almacenamiento;
+   si alguno no se pudo borrar, el comando lo informa por id y sale con 1: se borra a
+   mano del bucket. Una segunda ejecución sobre la misma persona dice que ya fue
+   suprimida y no cambia nada.
+5. **Libro de supresiones.** Anotar el id de la persona y la fecha fuera del proveedor
+   (servidor del equipo y R2, en `piloto/supresiones/`). Después de restaurar cualquier
+   copia de seguridad hay que volver a aplicar ese libro, o la restauración resucita lo
+   suprimido.
+6. **Respuesta al titular.** Informar qué se suprimió, qué se conserva y por qué, y que
+   las copias de seguridad conservan lo suprimido hasta que vencen: en Railway hasta 89
+   días, en R2 hasta 12 meses y en el servidor 14 días.
+
+Qué hace el comando:
+
+- **Sin obligaciones de conservación** (sin contratos, liquidaciones, cobros,
+  comprobantes, rendiciones, honorarios, cuenta corriente, depósitos ni ventas): se
+  borra la ficha, sus roles y cuentas bancarias, sus documentos, sus interesados con
+  interacciones y visitas, sus mensajes y consultas, la credencial del portal con sus
+  sesiones, invitaciones y enlaces de acceso, y sus puntajes. Los reclamos que creó
+  quedan sin autor y sus comentarios y fotos se borran.
+- **Con obligaciones:** se conservan los contratos, las liquidaciones, los pagos, los
+  comprobantes, las rendiciones, la cuenta corriente y los depósitos, con el nombre y el
+  documento que figuran en ellos (obligación fiscal y prueba). La ficha queda eliminada,
+  sin contacto, domicilio, notas ni índices ciegos de búsqueda por documento; se borran
+  las cuentas bancarias que ningún locador usa para cobrar, los documentos (salvo el
+  contrato firmado y la garantía, que son el legajo del contrato y se suprimen al vencer
+  el plazo legal, pendiente con el contador y el abogado), el acceso al portal, los
+  interesados y los mensajes; los avisos de cobranza quedan sin destinatario.
+- **Archivos cifrados:** se destruyen borrando la fila que guarda su clave de datos
+  envuelta y el objeto del bucket (también la miniatura y la copia pública si la hay).
+  Cada archivo deja una fila `Purge` en el registro de accesos, que no guarda datos.
+- **Auditoría:** lo que dijeron los registros sobre la persona, sus cuentas y sus
+  documentos (incluidos los valores sellados) se reemplaza por `{ "redacted": true }`.
+  La supresión deja una fila `DELETE` sobre `Person` con el número de pedido y las
+  cantidades, sin nombre ni documento.
+- **Baja de comunicaciones:** se conserva solo como hash de la dirección, para poder
+  seguir respetando la oposición. Las altas se borran.
+- **Bloqueo:** si la persona tiene objetos en claro anteriores al almacén cifrado, el
+  comando no aplica: primero hay que purgarlos.
+
+Qué no hace: no borra mensajes recibidos de la misma dirección que nunca se asociaron a
+la ficha, ni toca las copias de seguridad.
+
 ## Objetos antiguos potencialmente expuestos
 
 Hasta la corrección de DEF-225, la clave de un documento de persona llevaba la
