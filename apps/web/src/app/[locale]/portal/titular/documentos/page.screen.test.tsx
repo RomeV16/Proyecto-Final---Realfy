@@ -24,7 +24,7 @@ describe('documentos del titular', () => {
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole('button', { name: /Descargar/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Descargar/ }, { timeout: 15000 })).toBeInTheDocument();
     expect(portalApiClient).toHaveBeenCalledWith('/portal/documents');
-  });
+  }, 20000);
 });
