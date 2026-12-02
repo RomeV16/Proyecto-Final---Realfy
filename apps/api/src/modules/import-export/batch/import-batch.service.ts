@@ -1,6 +1,8 @@
 import { byId } from '../../../common/compare';
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ReadPolicyService } from '../../../common/read-policy/read-policy.service';
 import {
+  canReadResource,
   ImportBatchRequestSchema,
   IMPORT_ERROR_CODES,
   ImportBatchRowsQuerySchema,
@@ -160,12 +162,20 @@ export class ImportBatchService {
     private readonly bills: ServiceBillsService,
     private readonly audit: AuditService,
     private readonly pii: PiiService = new PiiService(),
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
   private tenantId(): string {
     const tenantId = this.tenantContext.getTenantId();
     if (!tenantId) throw new ForbiddenException({ error: 'TENANT_REQUIRED', message: 'No tenant in context' });
     return tenantId;
+  }
+
+  /** Si quien importa puede leer los documentos (DNI y CUIT) según la política de lectura de la inmobiliaria. */
+  private async canReadDocuments(tenantId: string): Promise<boolean> {
+    if (!this.readPolicy) return true;
+    const policy = await this.readPolicy.getPolicy(tenantId);
+    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRoles());
   }
 
   /** Valida y ejecuta (o ensaya) un lote; devuelve el lote con el registro de cada fila. */
@@ -190,6 +200,8 @@ export class ImportBatchService {
       dryRun: request.dryRun,
       audit: this.audit,
       pii: this.pii,
+      canReadDocuments: await this.canReadDocuments(tenantId),
+      linkByIdentity: request.linkByIdentity,
       defaults,
       reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),
     };

@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { PublicMediaService } from '../../common/files/public-media.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { ensureRole } from '../persons/person-roles.service';
+import { createPersonWithRoles } from '../persons/person-create';
+import { PiiService } from '../../common/pii/pii.service';
 import { randomUUID } from 'node:crypto';
 import {
   MICROSITE_PORTAL_KEY,
@@ -69,6 +70,7 @@ export class PublicService {
     private readonly prisma: PrismaService,
     private readonly inbox: InboxIngestService,
     private readonly publicMedia: PublicMediaService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   // ─── Properties: List ─────────────────────────────────
@@ -446,38 +448,42 @@ export class PublicService {
 
   // ─── Private: find-or-create the person behind the inquiry ─────────────
 
+  /**
+   * La persona detrás de una consulta del formulario público (decisión del responsable de producto, 2026-11-29):
+   * - si hay una persona viva y no unida con el mismo correo (sin importar mayúsculas), la consulta se cuelga de la más
+   *   antigua, sin importar el nombre; el correo es la única llave;
+   * - el teléfono solo nunca vincula (se comparte entre familiares), y el CUIT y el DNI no entran: el formulario no los pide;
+   * - la ficha existente no se modifica en nada (ni datos ni roles);
+   * - en cualquier otro caso se crea una persona nueva con el rol Lead, en una transacción. La calidad de datos muestra
+   *   después a la que comparta teléfono con otra como posible duplicado.
+   *
+   * Quien consulta no puede saber cuál fue el caso: la respuesta de `createInquiry` es la misma (el id del interesado, que
+   * siempre es nuevo) y en los dos casos se escribe el interesado antes de responder.
+   */
   private async _findOrCreatePerson(
     tenantId: string,
     data: { firstName: string; lastName: string; email?: string; phone?: string },
   ): Promise<string> {
-    const orConditions: any[] = [];
-    if (data.email) orConditions.push({ email: data.email });
-    if (data.phone) orConditions.push({ phone: data.phone });
-
-    if (orConditions.length > 0) {
+    const email = normalizeEmail(data.email);
+    if (email) {
       const existing = await this.prisma.baseClient.person.findFirst({
-        // Una persona eliminada (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
-        // La extensión, montada también en `baseClient`, ya la deja afuera.
-        where: { tenantId, OR: orConditions },
+        // La extensión, montada también en `baseClient`, deja afuera a las eliminadas; las unidas con otra tampoco cuentan.
+        where: { tenantId, mergedIntoId: null, email: { equals: email, mode: 'insensitive' } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       });
       if (existing) return existing.id;
     }
 
-    const person = await this.prisma.baseClient.person.create({
-      data: {
+    const person = await this.prisma.baseClient.$transaction((tx: any) =>
+      createPersonWithRoles(
+        tx,
+        this.pii,
         tenantId,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email ?? null,
-        phone: data.phone ?? null,
-      },
-      select: { id: true },
-    });
-
-    await ensureRole(this.prisma.baseClient, person.id, PersonRole.Lead);
-
+        { firstName: data.firstName, lastName: data.lastName, email: data.email ?? null, phone: data.phone ?? null },
+        { roles: [PersonRole.Lead] },
+      ),
+    );
     return person.id;
   }
 

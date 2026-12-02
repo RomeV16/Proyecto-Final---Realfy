@@ -120,7 +120,7 @@ describe('PersonMergeService', () => {
     const { db, audit, service } = setup({
       person: [
         person(KEEP, { email: null }),
-        person(A, { email: 'a@ejemplo.com', cuit: '20123456786', notes: 'nota previa' }),
+        person(A, { email: 'a@ejemplo.com', cuit: '20123456786', dni: '30111222', notes: 'nota previa' }),
         person(B),
       ],
       personRoleAssignment: [
@@ -176,6 +176,9 @@ describe('PersonMergeService', () => {
     expect(merged).toMatchObject({ mergedIntoId: KEEP, deletedById: 'u-1' });
     expect(merged.deletedAt).toBeInstanceOf(Date);
     expect(merged.cuit).toBeNull();
+    // CP-4724: la unión libera el DNI de la unida (en claro, cifrado e índices) y se lo pasa a la conservada.
+    expect([merged.dni, merged.dniEnc, merged.dniBidx, merged.cuilDniBidx]).toEqual([null, null, null, null]);
+    expect(keep.dni).toBe('30111222');
     expect(merged.notes).toContain('nota previa');
     expect(merged.notes).toContain(`Unida con Sintética, Ana (${KEEP})`);
 
@@ -202,7 +205,7 @@ describe('PersonMergeService', () => {
     });
     expect(audit.record.mock.calls[1][1]).toMatchObject({
       entityId: A,
-      after: { isActive: false, cuit: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
+      after: { isActive: false, cuit: null, dni: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
     });
   });
 

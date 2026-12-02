@@ -9,7 +9,6 @@ import {
 } from '@nestjs/common';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
 import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
@@ -43,12 +42,13 @@ import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../c
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from './person-removal';
 import { restorePersonInTx } from './person-restore';
-import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
+import { splitBankShortcut } from './person-bank-fields';
 import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { AuditService } from '../../common/audit/audit.service';
 import { removeProvider } from '../providers/provider-removal';
 import { auditJson } from '../cash/cash.errors';
 import { ensureRole } from './person-roles.service';
+import { createPersonWithRoles } from './person-create';
 import {
   assertAcknowledged,
   assertDniAvailable,
@@ -299,24 +299,7 @@ export class PersonsService {
     try {
       // La persona y sus roles en la misma transacción: si el alta falla, no queda ningún rol suelto.
       person = await this.prisma.client.$transaction(async (tx: any) => {
-        // El id se define antes: va en los datos asociados del cifrado (CUIT, DNI y cuenta).
-        const id = randomUUID();
-        const identity = await this.pii.withIdentity(tx, tenantId, id, null, rest);
-        const created = await tx.person.create({
-          data: {
-            ...identity,
-            id,
-            tenantId,
-            bankAccounts: await defaultAccountForCreate(
-              this.pii,
-              tenantId,
-              bank,
-              personName(rest as { firstName: string; lastName: string }),
-            ),
-          } as any,
-          select: { id: true },
-        });
-        for (const role of roles) await ensureRole(tx, created.id, role);
+        const created = await createPersonWithRoles(tx, this.pii, tenantId, rest, { bank, roles });
         return tx.person.findFirst({
           where: { id: created.id },
           include: {

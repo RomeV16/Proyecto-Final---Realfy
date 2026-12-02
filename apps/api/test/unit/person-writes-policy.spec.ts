@@ -42,14 +42,12 @@ function sources(dir: string): string[] {
  * con `pickPersonFields`; el resto arma el objeto campo por campo (literal, lista fija o bajas lógicas).
  */
 const FROZEN: Record<string, { writes: number; picks: number }> = {
-  'modules/persons/persons.service.ts': { writes: 2, picks: 2 }, // alta y edición
-  'modules/providers/providers.service.ts': { writes: 2, picks: 2 }, // alta y edición
+  'modules/persons/person-create.ts': { writes: 1, picks: 0 }, // alta única: quien llama acota los campos (pickPersonFields, lista fija o esquema de fila)
+  'modules/persons/persons.service.ts': { writes: 1, picks: 1 }, // edición (el alta pasa por person-create.ts)
+  'modules/providers/providers.service.ts': { writes: 1, picks: 1 }, // edición (el alta pasa por person-create.ts)
   'modules/persons/person-removal.ts': { writes: 1, picks: 0 }, // eliminación lógica: solo softDeleteData e isActive
   'modules/persons/person-restore.ts': { writes: 1, picks: 0 }, // restauración: solo restoreData e isActive
-  'modules/import-export/import-export.service.ts': { writes: 1, picks: 1 },
-  'modules/import-export/batch/person.importer.ts': { writes: 2, picks: 0 }, // `personFields(row)`: lista explícita
-  'modules/leads/leads.service.ts': { writes: 1, picks: 0 }, // nombre, apellido, correo y teléfono
-  'modules/public/public.service.ts': { writes: 1, picks: 0 }, // idem
+  'modules/import-export/batch/person.importer.ts': { writes: 1, picks: 0 }, // `personFields(row)`: lista explícita (el alta pasa por person-create.ts)
   'modules/data-quality/person-merge.service.ts': { writes: 2, picks: 0 }, // `MERGE_FILL_FIELDS` y baja de las unidas
 };
 
@@ -110,8 +108,8 @@ describe('El detector de escrituras de personas no se esquiva (CP-1669)', () => 
   });
 
   it('una escritura nueva en un archivo ya revisado cambia la cuenta y haría fallar la prueba', () => {
-    const revisado = files.find(([n]) => n === 'modules/leads/leads.service.ts')![1];
+    const revisado = files.find(([n]) => n === 'modules/persons/person-create.ts')![1];
     const conUnaMas = `${revisado}\nasync function extra(tx: any, body: any) { await tx.person.update({ where: { id: 'x' }, data: body }); }`;
-    expect(countPersonWrites(conUnaMas)).toBe(FROZEN['modules/leads/leads.service.ts'].writes + 1);
+    expect(countPersonWrites(conUnaMas)).toBe(FROZEN['modules/persons/person-create.ts'].writes + 1);
   });
 });

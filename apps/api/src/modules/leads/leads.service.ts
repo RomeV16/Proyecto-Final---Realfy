@@ -10,6 +10,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { ensureRole } from '../persons/person-roles.service';
+import { createPersonWithRoles } from '../persons/person-create';
+import { PiiService } from '../../common/pii/pii.service';
 import { assertAcknowledged, findContactMatches } from '../persons/person-identity';
 import {
   CreateLeadSchema,
@@ -78,6 +80,7 @@ export class LeadsService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly audit: AuditService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   // ─── Assignable users ─────────────────────────────────
@@ -173,7 +176,7 @@ export class LeadsService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Resolve the person — find existing or auto-create
-    let personId: string;
+    let personId: string | null = null;
     if (validated.personId) {
       // Verify person exists in this tenant (también entre lo eliminado: así el error es
       // PERSON_INACTIVE y no un 404).
@@ -188,11 +191,11 @@ export class LeadsService {
       }
       personId = person.id;
     } else {
-      // Alta de la persona, con el control de duplicados por correo y teléfono.
-      personId = await this._findOrCreatePerson(tenantId, validated);
+      // Persona nueva: el control de duplicados va antes y el alta, en la transacción del interesado.
+      await this._assertNewPersonAllowed(tenantId, validated);
     }
 
-    await assertPersonsActive(this.prisma.client, [personId]);
+    if (personId) await assertPersonsActive(this.prisma.client, [personId]);
     await assertPropertyActive(this.prisma.client, validated.propertyId);
 
     // Resolve assignedToUserId — use provided or round-robin
@@ -207,6 +210,9 @@ export class LeadsService {
     // etapa que llega a la vez espera, o el alta la espera a ella y ve lo eliminado (ADR-0020).
     let currentStageId = validated.currentStageId;
     const lead = await this.prisma.client.$transaction(async (tx: any) => {
+      // La persona, con su rol de interesado, y el interesado se guardan juntos: si el embudo ya no está, no queda una
+      // persona suelta.
+      personId ??= await this._createPerson(tx, tenantId, validated);
       if (!(await lockLivePipeline(tx, validated.pipelineId, tenantId))) {
         throw new NotFoundException({
           error: 'PIPELINE_NOT_FOUND',
@@ -679,39 +685,38 @@ export class LeadsService {
   // ─── Private: Find or Create Person ───────────────────
 
   /**
-   * La persona de un interesado nuevo cargado a mano. Ya no se vincula en silencio a otra con el mismo correo o
-   * teléfono (podía ser un familiar): si hay coincidencias, 409 `PERSON_POSSIBLE_DUPLICATE` y la pantalla elige usar
-   * esa persona (manda `personId`) o confirmar que es otra (manda sus ids en `acknowledgeDuplicates`). Es el mismo
+   * El control de la persona de un interesado nuevo cargado a mano. Ya no se vincula en silencio a otra con el mismo
+   * correo o teléfono (podía ser un familiar): si hay coincidencias, 409 `PERSON_POSSIBLE_DUPLICATE` y la pantalla elige
+   * usar esa persona (manda `personId`) o confirmar que es otra (manda sus ids en `acknowledgeDuplicates`). Es el mismo
    * control que el alta de una persona.
    */
-  private async _findOrCreatePerson(
+  private async _assertNewPersonAllowed(
     tenantId: string,
-    data: { firstName: string; lastName: string; email?: string; phone?: string; acknowledgeDuplicates?: string[] },
-  ): Promise<string> {
+    data: { email?: string; phone?: string; acknowledgeDuplicates?: string[] },
+  ): Promise<void> {
     assertAcknowledged(
       await findContactMatches(this.prisma.baseClient, tenantId, { email: data.email, phone: data.phone }),
       data.acknowledgeDuplicates,
     );
+  }
 
-    // Create new person with Lead role
-    const person = await this.prisma.client.person.create({
-      data: {
-        tenantId,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email ?? null,
-        phone: data.phone ?? null,
-      },
-    });
-
-    // Assign Lead role
-    await ensureRole(this.prisma.client, person.id, PersonRole.Lead);
+  /** Alta de la persona del interesado (con el rol Lead) por la escritura única de personas, dentro de `tx`. */
+  private async _createPerson(
+    tx: any,
+    tenantId: string,
+    data: { firstName: string; lastName: string; email?: string; phone?: string },
+  ): Promise<string> {
+    const person = await createPersonWithRoles(
+      tx,
+      this.pii,
+      tenantId,
+      { firstName: data.firstName, lastName: data.lastName, email: data.email ?? null, phone: data.phone ?? null },
+      { roles: [PersonRole.Lead] },
+    );
 
     this.logger.log(`Auto-created person for lead`, {
       personId: person.id,
       tenantId,
-      firstName: data.firstName,
-      lastName: data.lastName,
     });
 
     return person.id;

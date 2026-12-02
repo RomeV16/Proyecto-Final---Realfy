@@ -75,5 +75,14 @@ exacta: las columnas de claves y los índices únicos de identidad se diseñan j
 
 - Los datos cargados antes con un DNI repetido siguen como están (la edición no los bloquea si el DNI no cambia); la
   pantalla de calidad de datos los muestra para unirlos.
-- Las importaciones y el formulario público todavía no usan esta regla (paso P3).
+- Las importaciones y el formulario público usan esta regla desde el paso P3 (adenda de abajo).
 - Sin índices únicos, dos altas simultáneas con el mismo DNI pueden pasar el control a la vez; lo cierra el paso P4.
+
+## Adenda (P3): todos los caminos usan el alta única
+
+- **Una sola escritura.** `createPersonWithRoles` (`persons/person-create.ts`) crea la persona con su identidad (CUIT y DNI en claro, cifrados y con sus índices, siempre por `PiiService`), la cuenta predeterminada del atajo bancario y los roles, en la transacción de quien llama. La usan el alta de personas, de proveedores, de interesados, de la consulta del formulario público y de las filas importadas. El interesado nuevo se crea dentro de la misma transacción que su fila de interesado: ya no queda una persona suelta si el embudo falla.
+- **Formulario público** (decisión del 29 de noviembre): vincula siempre por correo normalizado a la persona viva y no unida más antigua, sin mirar el nombre; el teléfono solo nunca vincula; nunca modifica la ficha existente ni sus roles; sin coincidencia crea una persona nueva con el rol Lead. La respuesta es la misma en todos los casos (`201 { id }` con el id del interesado nuevo) y en los dos se escribe el interesado antes de responder: la respuesta no depende de si hubo coincidencia.
+- **Importación por lotes:** el CUIT o DNI de una persona viva sin `externalRef` conocido da `IDENTITY_MATCH` con su id; con la opción `linkByIdentity` (apagada) se adopta a la persona sin referencia. El de una eliminada da `DUPLICATE_KEY` para restaurarla. El correo, el teléfono y el DNI con otro CUIL son avisos de la fila (`notices`) que no la cortan. **Importación por CSV:** la misma regla con `CSV_DNI_TAKEN` y `CSV_POSSIBLE_DUPLICATE`.
+- **Regla 22 en los importadores:** a quien la política no deja leer documentos el choque no le dice de quién es (`hiddenCuit`, `hiddenDni`), no adopta y no puede cambiar el DNI o el CUIT que ya tiene una ficha (`DOCUMENT_READ_REQUIRED`); el DNI repetido con otro CUIL le bloquea en lugar de avisar.
+- **Unión:** la unida pasa a `dni: null` (y su cifrado e índices) además de `cuit: null`; el DNI pasa a la persona que se conserva (`MERGE_FILL_FIELDS`) y los valores originales siguen en `before` de la auditoría.
+- **Sin migración.** Los índices únicos de identidad siguen para el paso P4.

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ImportEntity, ImportPersonSchema, PersonRole, PersonType, personName } from '@realfy/shared';
 import type { ImportPersonRow } from '@realfy/shared';
+import { ForbiddenException } from '@nestjs/common';
 import { ensureRole } from '../../persons/person-roles.service';
-import { assertCuitAvailable, assertDniNotOfDeleted, isCuitConflict, cuitDigitsChanged } from '../../persons/person-write';
-import { assertRefNotDeleted, changedKeys, Db, EntityImporter, ImportContext, ImportRowError, RowOutcome } from './import-types';
+import { createPersonWithRoles } from '../../persons/person-create';
+import { assertDniAvailable, changedContact, findContactMatches, type PersonMatch } from '../../persons/person-identity';
+import { assertCuitAvailable, guardBlindDocumentWrites, cuitDigitsChanged } from '../../persons/person-write';
+import { assertRefNotDeleted, changedKeys, Db, EntityImporter, ImportContext, ImportRowError, ImportRowNotice, RowOutcome } from './import-types';
 
 /** Campos de la persona que informa la fila; los ausentes no se tocan al actualizar. */
 export function personFields(row: ImportPersonRow) {
@@ -102,81 +105,157 @@ async function unsetOtherDefaults(db: Db, personId: string, kept: { id: string; 
   });
 }
 
-/** El CUIT de la fila no puede ser de otra persona de la inmobiliaria (se compara por dígitos). */
-async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefined, exceptPersonId?: string, current?: string | null) {
-  try {
-    await assertCuitAvailable(db, ctx.tenantId, cuit, exceptPersonId, current);
-  } catch (err) {
-    if (isCuitConflict(err)) {
-      const response = (err as { response?: { error?: string; personId?: string } }).response;
-      throw new ImportRowError(
-        'DUPLICATE_KEY',
-        response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED'
-          ? `Ya hay una persona eliminada con ese CUIT/CUIL (${response.personId}): restaurala en lugar de importarla otra vez`
-          : 'Otra persona ya tiene ese CUIT/CUIL',
-        'cuit',
-        {
-          kind: response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED' ? 'cuitDeleted' : 'cuitTaken',
-          personId: response?.personId ?? '',
-        },
-      );
-    }
-    throw err;
+const canRead = (ctx: ImportContext) => ctx.canReadDocuments !== false;
+
+const compact = (fields: Record<string, unknown>) => Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+
+const FIELD_LABEL: Record<string, string> = { cuit: 'CUIT/CUIL', dni: 'DNI', email: 'correo', phone: 'teléfono' };
+
+/**
+ * El 409 del control de identidad de las personas, como error de la fila. Un CUIT o DNI de una persona viva es
+ * `IDENTITY_MATCH` con su id (la fila no adopta a otra persona por su documento); el de una eliminada, `DUPLICATE_KEY`
+ * para restaurarla. A quien no puede leer documentos no se le dice de quién es (regla 22): el mismo aviso, sin id, para
+ * viva y eliminada.
+ */
+function identityRowError(ctx: ImportContext, err: unknown): ImportRowError | null {
+  const response = (err as { response?: { error?: string; personId?: string } })?.response;
+  const table: Record<string, { field: 'cuit' | 'dni'; deleted: boolean }> = {
+    PERSON_CUIT_EXISTS: { field: 'cuit', deleted: false },
+    PERSON_CUIT_BELONGS_TO_DELETED: { field: 'cuit', deleted: true },
+    PERSON_DNI_EXISTS: { field: 'dni', deleted: false },
+    PERSON_DNI_BELONGS_TO_DELETED: { field: 'dni', deleted: true },
+  };
+  const hit = response?.error ? table[response.error] : undefined;
+  if (!hit) return null;
+  const label = FIELD_LABEL[hit.field];
+  if (!canRead(ctx)) {
+    return new ImportRowError('IDENTITY_MATCH', `Otra persona de la inmobiliaria ya tiene ese ${label}`, hit.field, {
+      kind: hit.field === 'cuit' ? 'hiddenCuit' : 'hiddenDni',
+    });
   }
+  const personId = response?.personId ?? '';
+  if (hit.deleted) {
+    return new ImportRowError(
+      'DUPLICATE_KEY',
+      `Ya hay una persona eliminada con ese ${label} (${personId}): restaurala en lugar de importarla otra vez`,
+      hit.field,
+      { kind: hit.field === 'cuit' ? 'cuitDeleted' : 'dniDeleted', personId },
+    );
+  }
+  return new ImportRowError('IDENTITY_MATCH', `Otra persona ya tiene ese ${label} (${personId})`, hit.field, { kind: hit.field, personId });
 }
 
-/** El DNI de la fila no puede ser el de una persona eliminada: se ofrece restaurarla en lugar de importarla otra vez. */
-async function assertDniFree(db: Db, ctx: ImportContext, dni: string | null | undefined, exceptPersonId?: string, current?: string | null) {
+/** Avisos de la fila: coincidencias por correo, teléfono o DNI (con otro CUIL) que no cortan la importación. */
+function duplicateNotices(ctx: ImportContext, warnings: PersonMatch[]): ImportRowNotice[] {
+  const byField = new Map<string, Set<string>>();
+  for (const w of warnings) {
+    if (!w.personId) continue;
+    byField.set(w.field, (byField.get(w.field) ?? new Set()).add(w.personId));
+  }
+  return [...byField].map(([field, ids]) => ({
+    code: 'POSSIBLE_DUPLICATE' as const,
+    message: `Otra persona tiene el mismo ${FIELD_LABEL[field]}: revisá si es la misma y unilas desde Calidad de datos`,
+    field,
+    ...(canRead(ctx) || field === 'email' || field === 'phone' ? { personIds: [...ids] } : {}),
+  }));
+}
+
+/**
+ * El control de identidad de la fila, el mismo del alta y la edición de una persona: el CUIT y el DNI de otra persona
+ * (también eliminada) bloquean con 409 (lo traduce {@link identityRowError}); el correo, el teléfono y un DNI con otro
+ * CUIL solo se avisan. En una persona existente solo se controla lo que cambia.
+ */
+async function checkIdentity(db: Db, ctx: ImportContext, fields: Record<string, any>, existing?: any): Promise<ImportRowNotice[]> {
+  const wanted = compact(fields);
+  if (wanted.cuit !== undefined && (!existing || cuitDigitsChanged(existing.cuit, wanted.cuit as string))) {
+    await assertCuitAvailable(db, ctx.tenantId, wanted.cuit as string, existing?.id, existing?.cuit);
+  }
+  const dniWarnings = await assertDniAvailable(
+    db,
+    ctx.tenantId,
+    existing ? { ...existing, ...wanted } : wanted,
+    existing?.id,
+    existing ?? undefined,
+    canRead(ctx),
+  );
+  const contact = existing ? changedContact(wanted, existing) : wanted;
+  const contactWarnings = await findContactMatches(db, ctx.tenantId, contact, existing?.id);
+  return duplicateNotices(ctx, [...dniWarnings, ...contactWarnings]);
+}
+
+/**
+ * Con `linkByIdentity`, la persona viva sin referencia externa que choca por CUIT o DNI con una fila nueva: se la
+ * adopta en lugar de dar `IDENTITY_MATCH`. Quien no lee documentos nunca adopta (sería confirmar de quién es un documento).
+ */
+async function adoptable(db: Db, ctx: ImportContext, err: unknown) {
+  const response = (err as { response?: { error?: string; personId?: string } })?.response;
+  if (!ctx.linkByIdentity || !canRead(ctx) || !response?.personId) return null;
+  if (response.error !== 'PERSON_CUIT_EXISTS' && response.error !== 'PERSON_DNI_EXISTS') return null;
+  const person = await db.person.findFirst({
+    where: { id: response.personId, tenantId: ctx.tenantId },
+    include: { roles: true, bankAccounts: true },
+  });
+  return person && !person.externalRef ? person : null;
+}
+
+/** Quien no lee documentos no puede cambiar el DNI o el CUIT de una ficha que ya los tiene (regla 22): error de la fila. */
+function guardBlindWrites(ctx: ImportContext, fields: Record<string, any>, existing: { dni?: string | null; cuit?: string | null }) {
+  if (canRead(ctx)) return;
+  const probe = compact({ dni: fields.dni, cuit: fields.cuit });
   try {
-    await assertDniNotOfDeleted(db, ctx.tenantId, dni, exceptPersonId, current);
+    guardBlindDocumentWrites(probe, existing, false);
   } catch (err) {
-    const response = (err as { response?: { error?: string; personId?: string } }).response;
-    if (response?.error === 'PERSON_DNI_BELONGS_TO_DELETED') {
-      throw new ImportRowError(
-        'DUPLICATE_KEY',
-        `Ya hay una persona eliminada con ese DNI (${response.personId}): restaurala en lugar de importarla otra vez`,
-        'dni',
-        { kind: 'dniDeleted', personId: response.personId ?? '' },
-      );
+    if (err instanceof ForbiddenException) {
+      const field = (err.getResponse() as { field?: string }).field;
+      throw new ImportRowError('DOCUMENT_READ_REQUIRED', 'Para cambiar el DNI o el CUIT de una ficha hace falta poder leerlos', field);
     }
     throw err;
   }
+  for (const key of ['dni', 'cuit'] as const) if (!(key in probe)) fields[key] = undefined;
 }
 
 async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): Promise<RowOutcome> {
-  const fields = personFields(row);
-  const existing = await db.person.findFirst({
+  const fields: Record<string, any> = personFields(row);
+  let existing = await db.person.findFirst({
     where: { tenantId: ctx.tenantId, externalRef: row.externalRef },
     include: { roles: true, bankAccounts: true },
   });
+  let adopted = false;
+  let notices: ImportRowNotice[] = [];
 
   if (!existing) {
     await assertRefNotDeleted(db, 'person', ctx, row.externalRef);
-    await assertCuitFree(db, ctx, fields.cuit);
-    await assertDniFree(db, ctx, fields.dni);
-    const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-    const id = randomUUID();
-    const identity = await ctx.pii.withIdentity(db, ctx.tenantId, id, null, data);
-    const created = await db.person.create({
-      data: { lastName: '', ...identity, id, tenantId: ctx.tenantId, externalRef: row.externalRef },
-    });
-    await syncBankAccounts(db, ctx, created, row.bankAccounts ?? [], []);
-    for (const role of new Set(row.roles ?? [])) await ensureRole(db, created.id, role as PersonRole);
-    return { action: 'Creado', entityId: created.id };
+    try {
+      notices = await checkIdentity(db, ctx, fields);
+    } catch (err) {
+      existing = await adoptable(db, ctx, err);
+      if (!existing) throw identityRowError(ctx, err) ?? err;
+      adopted = true;
+      fields.externalRef = row.externalRef;
+    }
   }
 
-  let changed = false;
-  if (fields.cuit !== undefined && cuitDigitsChanged(existing.cuit, fields.cuit)) {
-    await assertCuitFree(db, ctx, fields.cuit, existing.id, existing.cuit);
-  } else {
-    // Mismos dígitos: no se reescribe el CUIT guardado, aunque esté en otra forma.
-    fields.cuit = undefined;
+  if (!existing) {
+    const created = await createPersonWithRoles(db, ctx.pii, ctx.tenantId, { lastName: '', ...compact(fields) }, {
+      roles: (row.roles ?? []) as PersonRole[],
+      extra: { externalRef: row.externalRef },
+    });
+    await syncBankAccounts(db, ctx, created, row.bankAccounts ?? [], []);
+    return { action: 'Creado', entityId: created.id, ...(notices.length ? { notices } : {}) };
   }
-  // El mismo control que el cambio de DNI desde la ficha: el de una persona eliminada se ofrece restaurar.
-  if (fields.dni !== undefined) await assertDniFree(db, ctx, fields.dni, existing.id, existing.dni);
+
+  let changed = adopted;
+  guardBlindWrites(ctx, fields, existing);
+  // Mismos dígitos: no se reescribe el CUIT guardado, aunque esté en otra forma.
+  if (fields.cuit !== undefined && !cuitDigitsChanged(existing.cuit, fields.cuit)) fields.cuit = undefined;
+  try {
+    notices = await checkIdentity(db, ctx, fields, existing);
+  } catch (err) {
+    throw identityRowError(ctx, err) ?? err;
+  }
   const diff = changedKeys(existing, fields);
   if (diff.length > 0) {
-    const changes = Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]]));
+    const changes = Object.fromEntries(diff.map((k) => [k, fields[k]]));
     const current = await ctx.pii.lockedIdentity(db, existing.id, existing, changes);
     await db.person.update({
       where: { id: existing.id },
@@ -193,11 +272,11 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   }
 
   if (row.bankAccounts) {
-    const holderOf = diff.length > 0 ? { ...existing, ...fields } : existing;
+    const holderOf = diff.length > 0 ? { ...existing, ...compact(fields) } : existing;
     if (await syncBankAccounts(db, ctx, holderOf, row.bankAccounts, existing.bankAccounts)) changed = true;
   }
 
-  return { action: changed ? 'Actualizado' : 'SinCambios', entityId: existing.id };
+  return { action: changed ? 'Actualizado' : 'SinCambios', entityId: existing.id, ...(notices.length ? { notices } : {}) };
 }
 
 export const personImporter: EntityImporter<typeof ImportPersonSchema> = {

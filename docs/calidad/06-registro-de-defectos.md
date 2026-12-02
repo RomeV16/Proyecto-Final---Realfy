@@ -8117,3 +8117,7 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** se mira `ContentLength` y se corta la lectura al superar el tope (`LEGACY_TOO_LARGE`); `--base` se acompaña de `--huella-base` (resumen de las inmobiliarias de la base) y el error no imprime lo esperado; el destino tiene que ser un archivo directo de `FILES_RECOVERY_DIR` (por defecto `/tmp/realfy-recuperacion`, 0700).
 - **Prueba de regresión:** CP-4683, CP-4694 y `s3.service.read-legacy.spec.ts`.
 - **Estado:** corregido (2 dic).
+| DEF-819 | La consulta del formulario público se colgaba de cualquier persona con el mismo correo o teléfono exactos: contaminaba fichas de titulares o inquilinos y vinculaba a la persona equivocada por un teléfono compartido | Alta | seguridad | CP-4700, CP-4701, CP-4702, CP-4703 | — | Corregido (2 dic) |
+| DEF-820 | Las filas de las importaciones no controlaban el DNI de otra persona viva ni avisaban por correo o teléfono, y no había forma de adoptar a la persona ya cargada | Media | funcional | CP-4706, CP-4708, CP-4709, CP-4711, CP-4713 a CP-4721 | — | Corregido (2 dic) |
+| DEF-821 | El interesado nuevo se creaba antes de su transacción: si el embudo fallaba quedaba una persona suelta, y la persona y su rol se escribían por separado | Baja | integridad | CP-4704 | — | Corregido (2 dic) |
+| DEF-822 | La unión dejaba el DNI en la persona unida, que seguía figurando como dueña de ese documento | Media | integridad | CP-4712, CP-4724 | — | Corregido (2 dic) |

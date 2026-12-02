@@ -182,14 +182,15 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     expectAccount((await accountsOf(person.id))[0], { cbu: CBU, alias: 'luz.nueva', holder: 'Luz Locadora' });
   });
 
-  it('CP-4056 — la unión quita el CUIT de la unida (con su cifrado) y se lo pasa a la conservada sellado', async () => {
+  it('CP-4056 — la unión quita el CUIT y el DNI de la unida (con su cifrado) y se lo pasa a la conservada sellado', async () => {
     const a = await create({ firstName: 'Ana', lastName: 'Uno', cuit: '20-12345678-6', dni: '12345678' });
     const b = await create({ firstName: 'Ana', lastName: 'Uno', email: 'ana@ejemplo.test' });
     await http().post('/api/data-quality/persons/merge').set(auth()).send({ keepId: b.id, mergeIds: [a.id] }).expect(201);
     const loser = await personRow(a.id);
     expect([loser.cuit, loser.cuitEnc, loser.cuitBidx]).toEqual([null, null, null]);
-    // El DNI de la unida se conserva (todavía) y su índice sigue siendo el del DNI propio.
-    expectSealed(loser, { cuit: null, dni: '12345678' });
+    // El DNI de la unida también queda libre (texto, cifrado e índices) y pasa a la conservada.
+    expect([loser.dni, loser.dniEnc, loser.dniBidx, loser.cuilDniBidx]).toEqual([null, null, null, null]);
+    expectSealed(loser, { cuit: null, dni: null });
     expectSealed(await personRow(b.id), { cuit: '20-12345678-6', dni: '12345678' });
   });
 
