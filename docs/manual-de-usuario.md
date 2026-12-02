@@ -415,7 +415,7 @@ Proveedor es el único rol de la persona no se elimina a la persona sin avisar: 
 para eso hay que eliminar a la persona desde su ficha o al proveedor desde Proveedores. Un rol Proveedor
 suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. Eliminar a una persona
 que es proveedor también da de baja su perfil de proveedor, con la misma fecha y el mismo autor, y si
-tenía acceso al portal su credencial queda inactiva, sus sesiones se cierran y sus invitaciones pendientes vencen. Un contrato
+tenía acceso al portal su credencial queda inactiva, sus sesiones se cierran, su correo de acceso queda libre y sus invitaciones pendientes dejan de servir. Un contrato
 ya cerrado (vencido con la entrega registrada, rescindido con la entrega, renovado o archivado) no impide eliminar a sus
 personas: la persona eliminada sigue a la vista en el contrato. Sí lo impiden un contrato abierto (activo, en borrador,
 vencido sin cerrar o rescindido pendiente de entrega), las liquidaciones impagas, el saldo de su cuenta corriente, el depósito sin devolver al inquilino y las llaves en
@@ -2521,15 +2521,43 @@ sin perderlo, se lo desactiva.
 El portal es una aplicación aparte dentro de la misma web, con su propia
 navegación (Inicio, Facturas y Reclamos) y su propio acceso.
 
-El inquilino no se registra. La inmobiliaria genera la invitación desde el
-detalle de la persona, el inquilino recibe un enlace con un token y en
-`/portal/auth/set-password` define su contraseña. El enlace es de un solo uso y
-tiene vencimiento: si expiró o ya se usó, la pantalla lo dice y hay que pedir uno
-nuevo. Solo sirve la última invitación: generar otra deja sin efecto las anteriores,
-y al definir la contraseña con una se cierran las demás y las sesiones abiertas antes (una pestaña
-vieja ya no puede recuperar la sesión nueva)
-(así también se restablece una contraseña olvidada: se vuelve a invitar). Desde ahí en adelante entra por `/portal/auth/login` con su correo y su
-contraseña.
+La persona no se registra: la inmobiliaria la invita desde su ficha (ver «Acceso al portal»). Llega un correo con
+un enlace a `/activar`; ahí elige su contraseña (no se le pide el nombre) y entra directo al portal. El enlace es de un
+solo uso y vence a los 7 días: si expiró o ya se usó, la pantalla lo dice y hay que pedir uno nuevo. Solo sirve el último:
+invitar de nuevo o reenviar deja sin efecto el anterior. Desde ahí entra por `/portal/auth/login` con el correo al que se
+le mandó la invitación y su contraseña. Una sola contraseña sirve para el portal de inquilinos y el de titulares: la
+persona ve las secciones que le corresponden según sus datos de hoy (si es inquilina de un contrato vigente, si es
+titular de una propiedad o tiene estados de cuenta emitidos).
+
+**Contraseña olvidada.** En el ingreso, *¿Olvidaste tu contraseña?* pide el correo y, si ese correo tiene acceso, manda un
+enlace para elegir una contraseña nueva (sirve una hora y una sola vez). La pantalla responde siempre lo mismo, tenga o no
+acceso ese correo. Al cambiar la contraseña se cierran las sesiones abiertas.
+
+### Acceso al portal (desde la ficha de la persona, Admin y Gerente)
+
+La ficha de persona tiene el panel *Acceso al portal*. Dice si la persona tiene acceso, con qué correo entra, cuándo
+ingresó por última vez y a qué portales accede (el de inquilinos, el de titulares o los dos). Para invitar hacen falta tres
+cosas: un correo cargado en la ficha, que la persona sea inquilina de un contrato que no esté en borrador o titular de algo
+vigente, y que no tenga ya un acceso activo (si lo tiene y olvidó la contraseña, la pide ella desde el ingreso). Si falta
+algo, el panel lo dice.
+
+- **Invitar al portal** manda el enlace por correo a la dirección de la ficha. El mail sale aunque el envío de mensajes del
+  ambiente esté apagado, porque sin él la persona no puede entrar. Si el correo no puede salir (no hay servicio de correo o
+  la persona pidió no recibir correos), el panel muestra el enlace una sola vez para que se lo mandes por WhatsApp.
+- El panel muestra cómo va el correo: *Enviando…*, *Enviada*, *Entregada*, *El correo rebotó* (corregí el correo de la ficha
+  y reenviá), *El correo no salió*, *La plataforma no manda correos*, *Pidió no recibir correos* o *La invitación venció*.
+- **Reenviar invitación** rota el enlace: el anterior deja de servir. Cada invitación admite hasta 5 envíos y cada
+  inmobiliaria un tope diario; pasados esos topes, el panel avisa y se usa *Copiar enlace*.
+- **Copiar enlace** genera un enlace nuevo sin mandar ningún correo y lo muestra una sola vez; el que ya salió por correo
+  deja de servir. Queda registrado en la auditoría, sin el enlace.
+- **Revocar invitación** deja sin efecto el enlace pendiente.
+- **Desactivar acceso** corta el ingreso y cierra las sesiones abiertas (no se borra nada); **Reactivar acceso** lo devuelve con
+  la misma contraseña. Eliminar a la persona también deja sin efecto su acceso y sus invitaciones.
+
+Dos accesos no pueden usar el mismo correo: si otra persona de la inmobiliaria ya entra con ese correo, el panel dice con
+quién. El correo con el que entra queda fijo aunque después se corrija el de la ficha.
+
+En el listado de personas, el filtro *Con acceso al portal* muestra solo a quienes tienen el acceso activo.
 
 **Inicio** (`/portal`) muestra el estado de su cuenta, el próximo vencimiento y
 la cantidad de reclamos abiertos, las últimas facturas, los últimos reclamos y el
@@ -2551,7 +2579,8 @@ visible en el listado de la inmobiliaria.
 El inquilino no tiene rol: su acceso no pasa por el sistema de permisos de los
 usuarios internos. Las consultas del portal se acotan a la persona
 autenticada, de modo que solo llega a sus contratos, sus liquidaciones y sus
-reclamos.
+reclamos. Quien no es inquilino (por ejemplo, una persona que solo es titular) no ve estas secciones: el menú no las ofrece
+y el servidor las rechaza.
 
 ## El sitio público de la inmobiliaria
 
