@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { RowList } from '@/components/ui/card-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { EntityRow } from '@/components/ui/entity-card';
+import { OwnerPageError, OwnerPageHeader } from '@/components/portal/owner-page';
 import { Plate } from '@/components/portal/portal-primitives';
 import { formatShare, useOwnerContracts } from '@/components/portal/portal-owner-data';
 import { formatDate, formatMoney } from '@/lib/format';
@@ -13,15 +14,11 @@ export default function OwnerContractsPage() {
   const t = useTranslations();
   const { data, isPending, isError } = useOwnerContracts();
 
-  if (isError) return <EmptyState iconName="alert" title={t('common.error')} subtitle={t('portal.common.error')} />;
+  if (isError) return <OwnerPageError />;
 
   return (
     <div>
-      <header>
-        <p className="eyebrow">{t('portal.owner.brand')}</p>
-        <h1 className="h2 mt-2">{t('portal.owner.contracts.title')}</h1>
-        <p className="mt-1.5 text-sm text-[var(--color-muted)]">{t('portal.owner.contracts.subtitle')}</p>
-      </header>
+      <OwnerPageHeader title={t('portal.owner.contracts.title')} subtitle={t('portal.owner.contracts.subtitle')} />
       <div className="mt-4">
         <RowList
           items={data?.items ?? []}

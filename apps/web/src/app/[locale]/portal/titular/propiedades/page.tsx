@@ -5,6 +5,7 @@ import { RowList } from '@/components/ui/card-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { EntityRow } from '@/components/ui/entity-card';
 import { Badge } from '@/components/ui/badge';
+import { OwnerPageError, OwnerPageHeader } from '@/components/portal/owner-page';
 import { Plate } from '@/components/portal/portal-primitives';
 import { formatShare, useOwnerProperties } from '@/components/portal/portal-owner-data';
 
@@ -13,15 +14,11 @@ export default function OwnerPropertiesPage() {
   const t = useTranslations();
   const { data, isPending, isError } = useOwnerProperties();
 
-  if (isError) return <EmptyState iconName="alert" title={t('common.error')} subtitle={t('portal.common.error')} />;
+  if (isError) return <OwnerPageError />;
 
   return (
     <div>
-      <header>
-        <p className="eyebrow">{t('portal.owner.brand')}</p>
-        <h1 className="h2 mt-2">{t('portal.owner.properties.title')}</h1>
-        <p className="mt-1.5 text-sm text-[var(--color-muted)]">{t('portal.owner.properties.subtitle')}</p>
-      </header>
+      <OwnerPageHeader title={t('portal.owner.properties.title')} subtitle={t('portal.owner.properties.subtitle')} />
       <div className="mt-4">
         <RowList
           items={data?.items ?? []}
