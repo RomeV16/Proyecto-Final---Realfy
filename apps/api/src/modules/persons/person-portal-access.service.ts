@@ -20,6 +20,7 @@ import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { revokePortalSessions } from '../portal-auth/portal-sessions';
+import { PortalAccessReviewService } from './portal-access-review.service';
 
 const INVITATION = 'PortalInvitation' as const;
 const RESET = 'PortalPasswordReset' as const;
@@ -42,6 +43,7 @@ export class PersonPortalAccessService {
     private readonly access: AccessLinksService,
     private readonly portalAccess: PortalAccessService,
     private readonly email: CommonEmailService,
+    private readonly reviews: PortalAccessReviewService,
   ) {}
 
   private async loadPerson(personId: string) {
@@ -104,7 +106,7 @@ export class PersonPortalAccessService {
     const [credential, portals, invitation, reset] = await Promise.all([
       this.prisma.client.portalCredential.findFirst({
         where: { personId },
-        select: { isActive: true, lastLoginAt: true, loginEmail: true },
+        select: { isActive: true, lastLoginAt: true, loginEmail: true, emailVerificationPending: true },
       }),
       this.portalAccess.accessFor(personId, tenantId),
       this.access.findOpenForPerson(personId, INVITATION),
@@ -124,6 +126,8 @@ export class PersonPortalAccessService {
       invitation: invitation ? await this.statusOf(invitation) : null,
       resetPending: !!reset && reset.expiresAt.getTime() > Date.now(),
       blocker,
+      emailVerificationPending: credential?.emailVerificationPending === true,
+      review: await this.reviews.openFor(personId),
     };
   }
 
@@ -302,6 +306,48 @@ export class PersonPortalAccessService {
     const issued = await this.access.issuePortal({ tenantId, actorId: userId, personId, email, purpose: RESET });
     await this.record(issued.link.id, 'portal-access-password-reset-link-copy', personId);
     return this.shareable(personId, issued, false, true);
+  }
+
+  /** «Mantener acceso»: la inmobiliaria decide dejar el acceso como está; la decisión se recuerda y no se vuelve a avisar. */
+  async keepReviewedAccess(reviewId: string) {
+    const userId = this.tenantContext.getUserId()!;
+    const review = await this.reviews.getPending(reviewId);
+    await this.reviews.decide(review.id, 'Kept', userId);
+    return { id: review.id, personId: review.personId, status: 'Kept' as const };
+  }
+
+  /** «Quitar acceso»: desactiva el acceso al portal (con sus sesiones y enlaces, y con bitácora) y cierra la revisión. */
+  async revokeReviewedAccess(reviewId: string) {
+    const userId = this.tenantContext.getUserId()!;
+    const review = await this.reviews.getPending(reviewId);
+    const result = await this.disable(review.personId);
+    await this.reviews.decide(review.id, 'Revoked', userId);
+    return { id: review.id, personId: review.personId, status: 'Revoked' as const, revokedSessions: result.revokedSessions };
+  }
+
+  /**
+   * «Reenviar verificación»: manda de nuevo al correo de acceso el enlace con el que su dueño prueba que lo controla (el
+   * acceso se creó con un enlace copiado a mano). El enlace nunca vuelve en la respuesta. Con tope por acceso y por día.
+   */
+  async resendEmailVerification(personId: string): Promise<{ emailQueued: boolean }> {
+    const userId = this.tenantContext.getUserId()!;
+    const tenantId = this.tenantContext.getTenantId()!;
+    const person = await this.loadPerson(personId);
+    assertNotDeleted(person, 'person');
+    const credential = await this.prisma.client.portalCredential.findFirst({
+      where: { personId, isActive: true, loginEmail: { not: null } },
+      select: { id: true, loginEmail: true, emailVerificationPending: true },
+    });
+    if (!credential?.loginEmail) {
+      throw new ConflictException({ error: 'PORTAL_NOT_ACTIVE', message: 'The person has no active portal access: invite them instead' });
+    }
+    if (!credential.emailVerificationPending) {
+      throw new ConflictException({ error: 'EMAIL_ALREADY_VERIFIED', message: 'This access already verified its email' });
+    }
+    const emailQueued = await this.access.startVerification({ tenantId, personId, email: credential.loginEmail, actorId: userId });
+    await this.record(credential.id, 'portal-email-verification-resend', personId, { emailQueued });
+    this.logger.log(`Portal verification link resent: personId=${personId} queued=${emailQueued}`);
+    return { emailQueued };
   }
 
   /**

@@ -109,7 +109,7 @@ export class PersonMergeService {
       const accountsKept = accountDupes.map((d) => d.id);
       // Un enlace de acceso al portal que sigue abierto en una persona unida deja de servir antes de pasar las filas: la
       // conservada puede tener el suyo y solo hay uno abierto por persona y propósito.
-      const openLinkWhere = { personId: { in: mergeIds }, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null };
+      const openLinkWhere = { personId: { in: mergeIds }, purpose: { in: ['PortalInvitation', 'PortalPasswordReset', 'EmailVerification'] }, usedAt: null, revokedAt: null };
       const openLinks: { id: string }[] = await tx.accessLink.findMany({ where: openLinkWhere, select: { id: true } });
       await tx.accessLink.updateMany({ where: openLinkWhere, data: { revokedAt: new Date() } });
       // Lo que seguía en cola de esos enlaces se cancela también, y con él desaparece el enlace de la bandeja.
@@ -119,6 +119,11 @@ export class PersonMergeService {
           data: { status: 'Cancelled', statusReason: 'INVITATION_REVOKED', nextAttemptAt: null, vars: {} },
         });
       }
+      // La revisión de acceso al portal abierta de una persona unida deja de aplicar (solo hay una abierta por persona).
+      await tx.portalAccessReview.updateMany({
+        where: { personId: { in: mergeIds }, status: { in: ['Pending', 'Kept'] } },
+        data: { status: 'Resolved', decidedAt: new Date() },
+      });
       for (const o of outcomes) {
         await this.apply(tx, o, keepId, mergeIds, discardedRows, o.rule.delegate === 'personBankAccount' ? accountsKept : []);
       }

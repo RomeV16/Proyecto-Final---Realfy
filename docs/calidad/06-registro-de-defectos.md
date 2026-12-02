@@ -518,6 +518,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-803 | La sesión del portal vivía en `localStorage` y en una cookie sin `HttpOnly`: un XSS en el portal se llevaba la sesión | Alta | seguridad | CP-4550, CP-4561, CP-4563, CP-4564 | — | Corregido (2 dic) |
 | DEF-804 | La gracia de la renovación del portal se medía desde otro token, no tenía tope y una escritura con cookie sin `Origin` ni `Sec-Fetch-Site` pasaba | Baja | seguridad | CP-4557, CP-4569 | — | Corregido (2 dic) |
 | DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido con residuo (2 dic) |
+| DEF-728 | El inicio de sesión se encola en el grupo de 4 hilos de libuv | Media | RNF de desempeño | CP-4124 | — | Corregido (1 dic) |
+| DEF-805 | Una revisión del acceso al portal que se reabría dentro de las 24 horas no avisaba al equipo (el corte de duplicados de las notificaciones la descartaba) | Media | Acceso al portal (revisión tras el contrato) | CP-4586 | — | Corregido (2 dic) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -8040,3 +8042,16 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** se redacta toda fila de auditoría con el id de una fila ligada a la persona, con su id en `personId`, `parent` o `metadata`, con su correo o teléfono en el contenido o hecha por ella en el portal (el interceptor y `AuditService` ahora anotan `actorPersonId`), y se vacían IP y navegador; la baja se guarda como HMAC (`hmac:<versión>:<hex>`) de la dirección normalizada con la clave de índice ciego de la inmobiliaria y la política consulta la dirección y el HMAC; las protecciones de la baja normal son bloqueos del informe salvo `--force-retain`; `persons.erasedAt` impide restaurar (`PERSON_ERASED`) y vuelve neutro el aviso de CUIT o DNI repetido (`PERSON_IDENTITY_ERASED`); se borran conversaciones por interesado y se informan y redactan los mensajes sin vínculo de la misma dirección; los avisos pendientes se cancelan; los objetos se anotan en `erasure_purge_intents` dentro de la transacción y volver a correr el comando los reintenta; el informe y la fila de la supresión llevan `retainUntil` (10 años desde el último registro conservado).
 - **Prueba de regresión:** CP-4651, CP-4652, CP-4654, CP-4660, CP-4669.
 - **Evidencia rojo/verde:** las pruebas nuevas fallan contra el comando anterior (la auditoría de `POST /leads` seguía con el correo, la dirección registrada de nuevo no quedaba de baja, `POST /persons/:id/restore` devolvía 200); con la corrección pasan. Ejecutado en local (2 dic).
+
+## DEF-805 — Una revisión reabierta dentro de las 24 horas no avisaba al equipo
+
+- **Requisito afectado:** acceso al portal tras el fin del contrato (la inmobiliaria decide).
+- **Origen:** la prueba e2e del paso del 2 de diciembre, escrita antes de integrar la revisión.
+- **Casos que lo detectan:** CP-4586 (e2e `verificacion-de-correo.e2e-spec.ts`).
+- **Severidad:** media (el acceso quedaba sin que nadie se enterara de que había que decidir).
+- **Resultado obtenido:** una persona con la decisión «Mantener acceso» que recuperaba un contrato y lo perdía otra vez el mismo día abría su revisión nueva, pero ningún Admin ni Gerente recibía la notificación.
+- **Causa raíz:** la revisión creaba el aviso con `createNotification`, que descarta un aviso del mismo tipo y entidad para el mismo usuario si hubo uno en las últimas 24 horas.
+- **Corrección:** la revisión abierta (una por persona, índice único parcial) ya es la deduplicación: el aviso se crea directo, sin el corte de 24 horas.
+- **Prueba de regresión:** CP-4586.
+- **Evidencia rojo/verde:** el e2e falló (una notificación en lugar de dos) y pasa con la corrección; verde en local (2 dic).
+- **Estado:** corregido (2 dic).

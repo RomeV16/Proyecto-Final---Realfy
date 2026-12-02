@@ -1022,6 +1022,15 @@ un mensaje sale o no lo decide el ambiente, no una pantalla:
 | `ACCESS_LINK_GLOBAL_DAILY_CAP` | `300` | Invitaciones por correo de todas las inmobiliarias juntas en 24 horas; pasado el tope responde 429 `ACCESS_GLOBAL_SEND_LIMIT`. |
 | `ACCESS_LINK_RESET_TENANT_DAILY_CAP` | `30` | Pedidos públicos de contraseña nueva del portal que una inmobiliaria puede recibir en 24 horas. Presupuesto aparte de las invitaciones: agotarlo no frena invitar. |
 | `ACCESS_LINK_RESET_GLOBAL_DAILY_CAP` | `200` | Lo mismo para todas las inmobiliarias juntas. |
+
+**Verificación de correo y revisión del acceso al portal (migración `verificacion_de_correo`).** Las cuentas que ya existen
+(usuarios del equipo y accesos al portal) quedan **verificadas** con su fecha de alta: nadie pierde el ingreso por el despliegue
+(la verificación 84 del ensayo lo comprueba). La regla rige para las cuentas que se creen desde ahora con un enlace de
+invitación: si el enlace no salió por correo a la persona, la cuenta queda sin poder ingresar hasta que abra el enlace de
+verificación, que sale por la puerta transaccional (aunque `MESSAGING_MODE=off`) y cuenta contra los topes de arriba. Hace falta
+el servicio de correo (Resend) configurado: sin él, una cuenta creada con un enlace copiado no puede verificarse. El proceso
+diario `portal-access-review` (06:00 de Buenos Aires, con cerrojo de la base) no necesita variables nuevas; solo avisa al equipo
+y no corta ningún acceso.
 | `MESSAGING_MAX_PENDING_HOURS` | `24` | Antigüedad máxima, en horas, de un mensaje retenido por el envío apagado: al encender el envío, uno más viejo no sale nunca solo (pasa a «Vencido sin enviar»). Un valor inválido vale 24. |
 
 - `production` (demo con datos sintéticos) puede estar en `allowlist` con las

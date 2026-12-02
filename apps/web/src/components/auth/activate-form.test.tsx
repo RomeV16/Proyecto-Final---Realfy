@@ -162,6 +162,70 @@ describe('ActivateForm (/activar)', () => {
     });
   });
 
+  describe('verificación del correo', () => {
+    const VERIFICATION = { purpose: 'EmailVerification', agencyName: 'Inmobiliaria Sur', emailMasked: 'n***@example.test', needsName: false };
+
+    it('CP-4572 — el enlace de verificación pide solo confirmar, sin contraseña, y al confirmar ofrece iniciar sesión', async () => {
+      apiClient.mockImplementation((path: string) =>
+        Promise.resolve(path === '/access/inspect' ? VERIFICATION : { purpose: 'EmailVerification', emailVerified: true }),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      expect(await screen.findByText('Confirmá que el correo de tu cuenta en Inmobiliaria Sur es tuyo.')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Contraseña/)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Confirmar el correo' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('ya podés iniciar sesión con tu contraseña');
+      const complete = apiClient.mock.calls.find(([p]) => p === '/access/complete')!;
+      expect(JSON.parse(complete[1].body)).toEqual({ token: 'tok' });
+      expect(setStoredUser).not.toHaveBeenCalled();
+      expect(screen.getByRole('link', { name: 'Iniciar sesión' })).toHaveAttribute('href', '/auth/login');
+    });
+
+    it('CP-4572 — si el enlace ya se usó muestra el motivo y deja reintentar', async () => {
+      apiClient.mockImplementation((path: string) =>
+        path === '/access/inspect' ? Promise.resolve(VERIFICATION) : Promise.reject(new ApiRequestError(400, 'ACCESS_LINK_USED', 'x')),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.click(await screen.findByRole('button', { name: 'Confirmar el correo' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('ya se usó');
+    });
+
+    it('CP-4572 — activar el equipo con un enlace copiado deja la contraseña pero no entra: avisa que falta confirmar el correo', async () => {
+      apiClient.mockImplementation((path: string) =>
+        Promise.resolve(path === '/access/inspect' ? INSPECTION : { emailVerificationPending: true }),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await fill(user);
+      await user.click(screen.getByRole('button', { name: 'Activar mi cuenta' }));
+      expect(await screen.findByText('Falta confirmar tu correo')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Te mandamos un enlace a tu dirección');
+      expect(setStoredUser).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      expect(screen.getByRole('link', { name: 'Ir a iniciar sesión' })).toHaveAttribute('href', '/auth/login');
+    });
+
+    it('CP-4581 — activar el portal con un enlace copiado no guarda ninguna sesión y avisa que falta confirmar el correo', async () => {
+      apiClient.mockImplementation((path: string) =>
+        Promise.resolve(
+          path === '/access/inspect'
+            ? { purpose: 'PortalInvitation', agencyName: 'Inmobiliaria Sur', emailMasked: 'v***@example.test', needsName: false, portals: { inquilino: true, titular: false } }
+            : { emailVerificationPending: true },
+        ),
+      );
+      const user = userEvent.setup();
+      renderEs(<ActivateForm token="tok" />);
+      await user.type(await screen.findByLabelText(/^Contraseña/), GOOD);
+      await user.type(screen.getByLabelText(/^Repetí la contraseña/), GOOD);
+      await user.click(screen.getByRole('button', { name: 'Activar mi acceso' }));
+      expect(await screen.findByText('Falta confirmar tu correo')).toBeInTheDocument();
+      expect(setPortalTokens).not.toHaveBeenCalled();
+      expect(assignLocation).not.toHaveBeenCalled();
+      expect(screen.getByRole('link', { name: 'Ir a iniciar sesión' }).getAttribute('href')).toMatch(/\/portal\/auth\/login$/);
+    });
+  });
+
   describe('portal', () => {
     const PORTAL = {
       purpose: 'PortalInvitation',

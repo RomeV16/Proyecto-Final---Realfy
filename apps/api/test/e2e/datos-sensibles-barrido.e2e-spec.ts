@@ -19,7 +19,7 @@ import {
   RendicionStatus,
   UserRole,
 } from '@realfy/shared';
-import { cleanDatabase, createUserDirect, loginUser, registerUser, portalSessionTokens } from '../helpers/test-utils';
+import { assumeEmailProof, cleanDatabase, createUserDirect, loginUser, registerUser, portalSessionTokens } from '../helpers/test-utils';
 import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleReaches, SweptRoute } from '../helpers/route-sweep';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
@@ -349,6 +349,8 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
   };
 
   beforeAll(async () => {
+    // Esta prueba arma su propia aplicación: las cuentas que abre con un enlace copiado tienen que quedar activas.
+    assumeEmailProof();
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [(await import('../../src/app.module')).AppModule],
       controllers: [AgencyDataLookalikeController],

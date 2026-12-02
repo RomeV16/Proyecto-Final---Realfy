@@ -1,3 +1,5 @@
+import type { PortalAccessReviewStatus } from '../enums';
+
 /** A cuáles portales entra una persona. Se deduce de sus datos en cada pedido: no se guarda. */
 export const PORTAL_KINDS = ['inquilino', 'titular'] as const;
 export type PortalKind = (typeof PORTAL_KINDS)[number];
@@ -60,6 +62,21 @@ export interface PersonPortalAccessView {
   resetPending: boolean;
   /** `null` si se puede invitar; si no, por qué. */
   blocker: PortalInviteBlocker | null;
+  /** El acceso se creó con un enlace copiado a mano y el dueño del correo todavía no lo verificó: no puede ingresar. */
+  emailVerificationPending: boolean;
+  /** Revisión abierta: sigue con acceso activo sin contrato vivo ni propiedad. `null` si no hay. */
+  review: PortalAccessReviewView | null;
+}
+
+/** Una persona que sigue con acceso al portal sin contrato vivo (inquilino) ni propiedad (titular): decide la inmobiliaria. */
+export interface PortalAccessReviewView {
+  id: string;
+  personId: string;
+  personName: string;
+  /** Portales que ya no tienen nada vivo. */
+  kinds: PortalKind[];
+  status: `${PortalAccessReviewStatus}`;
+  detectedAt: string;
 }
 
 /**

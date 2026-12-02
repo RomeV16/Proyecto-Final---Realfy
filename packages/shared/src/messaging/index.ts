@@ -182,6 +182,7 @@ export const MESSAGE_TEMPLATE_KEYS = [
   'user_invitation',
   'email_change_confirm',
   'email_change_notice',
+  'email_verification',
   'portal_invitation',
   'portal_password_reset',
   'staff_alert',
@@ -289,6 +290,15 @@ export const MESSAGE_TEMPLATES: Record<MessageTemplateKey, MessageTemplateInfo> 
     vars: ['newEmail'],
     delivery: 'transactional',
   },
+  // Verificación del correo de una cuenta creada con un enlace copiado a mano (equipo o portal): el enlace va a esa dirección.
+  email_verification: {
+    key: 'email_verification',
+    channels: [MessageChannel.Email],
+    audience: 'staff',
+    vars: ['link'],
+    secretVars: ['link'],
+    delivery: 'transactional',
+  },
   // A una persona de la cartera (inquilino o titular): el consentimiento SÍ se respeta (una baja explícita del correo la
   // frena y el administrador copia el enlace a mano), pero no el modo del ambiente, la lista permitida ni el horario.
   portal_invitation: {
@@ -347,6 +357,7 @@ export const TRANSACTIONAL_TEMPLATE_KEYS = [
   'email_change_notice',
   'portal_invitation',
   'portal_password_reset',
+  'email_verification',
 ] as const satisfies readonly MessageTemplateKey[];
 
 export function isTransactionalTemplate(key: string): boolean {

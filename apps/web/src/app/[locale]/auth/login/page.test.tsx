@@ -122,4 +122,40 @@ describe('ingreso', () => {
     expect(screen.getByText('El correo electrónico es obligatorio')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('CP-4572 — una cuenta sin verificar se rechaza con su propio aviso y «Reenviar» pide el correo de verificación, con confirmación igual exista o no la cuenta', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith('/auth/login')
+        ? new Response(JSON.stringify({ error: 'EMAIL_NOT_VERIFIED' }), { status: 403 })
+        : new Response('{"message":"ok"}', { status: 202 }),
+    );
+    renderEs(<LoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Todavía no confirmaste tu correo');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Credenciales inválidas');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reenviar el correo de verificación' }));
+    expect(await screen.findByText('Si la cuenta espera confirmación, te mandamos el correo de nuevo.')).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/access/verification/resend'))!;
+    expect(call[1].method).toBe('POST');
+    expect(JSON.parse(call[1].body)).toEqual({ email: 'ana@example.test' });
+  });
+
+  it('CP-4572 — si el pedido de reenvío falla por la red igual confirma sin revelar nada, y un 403 distinto no ofrece reenviar', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/auth/login')) return new Response(JSON.stringify({ error: 'EMAIL_NOT_VERIFIED' }), { status: 403 });
+      throw new TypeError('Failed to fetch');
+    });
+    renderEs(<LoginPage />);
+    await signIn();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Reenviar el correo de verificación' }));
+    expect(await screen.findByText(/te mandamos el correo de nuevo/)).toBeInTheDocument();
+  });
+
+  it('CP-4572 — un 403 que no es de verificación se informa como credenciales inválidas', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'OTRO' }), { status: 403 }));
+    renderEs(<LoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Credenciales inválidas');
+    expect(screen.queryByRole('button', { name: 'Reenviar el correo de verificación' })).toBeNull();
+  });
 });

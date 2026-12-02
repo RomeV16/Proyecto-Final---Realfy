@@ -5,6 +5,9 @@
  },
  "auth": {
   "login": {
+   "emailNotVerified": "You haven't confirmed your email yet. Open the link we sent you to sign in.",
+   "resendVerification": "Resend the verification email",
+   "verificationResent": "If the account is waiting for confirmation, we sent the email again.",
    "title": "Sign in",
    "subtitle": "Enter the email and password for your account.",
    "email": "Email",
@@ -61,6 +64,21 @@
    "mismatch": "The passwords do not match"
   },
   "activate": {
+   "emailVerification": {
+    "title": "Confirm your email",
+    "intro": "Confirm that the email of your account at {agency} is yours.",
+    "confirm": "Confirm the email",
+    "confirming": "Confirming…",
+    "doneTitle": "Email confirmed",
+    "done": "Done: you can now sign in with your password.",
+    "loginLink": "Sign in",
+    "error": "The email could not be confirmed. Ask the agency to resend it."
+   },
+   "verifyPending": {
+    "title": "Your email still needs confirming",
+    "body": "You chose your password, but the account is activated once you confirm that the email is yours. We sent a link to your address: open it and then sign in.",
+    "loginLink": "Go to sign in"
+   },
    "title": "Activate your access",
    "intro": "{agency} invited you to join their team on Realfy. Your email: {email}.",
    "loading": "Checking your link…",
@@ -431,6 +449,10 @@
    "READ_FORBIDDEN": "Your role cannot read the data of this export, or the read access could not be verified."
   },
   "codes": {
+   "EMAIL_NOT_VERIFIED": "Your email is not verified yet. Open the link we sent to your address to sign in.",
+   "EMAIL_ALREADY_VERIFIED": "This email is already verified.",
+   "EMAIL_VERIFICATION_LIMIT": "The verification email was already sent too many times today. Try again tomorrow.",
+   "PORTAL_REVIEW_NOT_FOUND": "This review was already resolved or does not exist.",
    "REQUEST_TIMEOUT": "The request took too long to respond. Wait a few seconds and try again.",
    "SERVER_BUSY": "The server is handling a lot of requests. Wait a few seconds and try again.",
    "AGENT_NOT_FOUND": "The attorney-in-fact does not exist.",
@@ -1362,6 +1384,7 @@
   }
  },
  "users": {
+  "unverified": "Email not verified",
   "title": "Users",
   "subtitle": "Manage your agency's team",
   "invite": "Invite user",
@@ -1398,6 +1421,7 @@
    "Lectura": "Read-only"
   },
   "actions": {
+   "resendVerification": "Resend verification",
    "changeRole": "Change roles",
    "deactivate": "Deactivate",
    "activate": "Activate",
@@ -1446,6 +1470,8 @@
    }
   },
   "confirm": {
+   "verificationSent": "Verification sent to {email}.",
+   "verificationNotSent": "The verification email could not be sent: the email service is not available.",
    "deactivateTitle": "Deactivate user",
    "deactivateBody": "{name} will not be able to sign in and their open sessions are closed. You can reactivate them at any time.",
    "deactivateConfirm": "Deactivate",
@@ -1966,6 +1992,28 @@
  },
  "persons": {
   "portalAccess": {
+   "unverified": "Email not verified",
+   "unverifiedHint": "The access was created with a link copied by hand: the person cannot sign in until they open the link sent to their email.",
+   "resendVerification": "Resend verification",
+   "verificationSent": "Verification sent to {email}.",
+   "verificationNotSent": "The verification email could not be sent: the email service is not available.",
+   "review": {
+    "kinds": {
+     "inquilino": "tenant portal",
+     "titular": "owner portal"
+    },
+    "notice": "Still has access to the {kinds} but has nothing live anymore (contract or property). The agency decides: keep or remove the access.",
+    "keptNote": "It was decided to keep the access even though nothing is live anymore ({kinds}).",
+    "keep": "Keep access",
+    "revoke": "Remove access",
+    "revokeTitle": "Remove portal access",
+    "revokeBody": "{name} will no longer be able to sign in to the portal and their sessions are closed. Nothing is deleted and the access can be reactivated.",
+    "kept": "{name}'s access is kept.",
+    "revoked": "{name}'s access was removed.",
+    "listTitle": "Portal access to review",
+    "listIntro": "These people still have portal access but no longer have a live contract or property. Nothing is cut automatically: decide for each one.",
+    "row": "still has access to the {kinds} with nothing live."
+   },
    "title": "Portal access",
    "none": "Has no portal access.",
    "active": "Has active portal access.",
@@ -3561,6 +3609,7 @@
    "days": "{count} d ago"
   },
   "types": {
+   "PortalAccessReview": "Portal access without a live contract",
    "ServiceDueReminder": "Service due date",
    "ContractExpiring": "Contract expiring",
    "LiquidacionOverdue": "Overdue settlement",

@@ -10,9 +10,12 @@ import {
   Query,
   UseInterceptors,
   UploadedFile,
+  Req,
   BadRequestException,
   HttpCode,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { assertSameSiteJson } from '../../common/auth/same-site-json';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { PersonsService } from './persons.service';
@@ -319,6 +322,16 @@ export class PersonsController {
   @Post(':id/portal-access/password-reset/link')
   async copyPortalPasswordResetLink(@Param('id') id: string) {
     return this.portalAccess.copyPasswordResetLink(id);
+  }
+
+  /** POST /persons/:id/portal-access/verification/resend — «Reenviar verificación» del correo de un acceso sin verificar. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/portal-access/verification/resend')
+  @HttpCode(200)
+  async resendPortalEmailVerification(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.portalAccess.resendEmailVerification(id);
   }
 
   /**

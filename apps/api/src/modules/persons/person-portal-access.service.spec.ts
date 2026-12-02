@@ -46,7 +46,8 @@ function build(over: Over = {}) {
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   const tenantContext: any = { getTenantId: () => 't1', getUserId: () => 'u1' };
   const email: any = { isConfigured: jest.fn().mockReturnValue(over.mail ?? true) };
-  const service = new PersonPortalAccessService({ client } as any, tenantContext, audit, access, portalAccess, email);
+  const reviews: any = { openFor: jest.fn().mockResolvedValue(null), getPending: jest.fn(), decide: jest.fn() };
+  const service = new PersonPortalAccessService({ client } as any, tenantContext, audit, access, portalAccess, email, reviews);
   return { service, client, tx, access, audit, portalAccess, email };
 }
 

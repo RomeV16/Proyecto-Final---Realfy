@@ -116,6 +116,16 @@ export class UsersController {
     return this.usersService.cancelEmailChange(id);
   }
 
+  /** POST /users/:id/verification/resend — «Reenviar verificación»: manda de nuevo al correo de una cuenta sin verificar el enlace de confirmación. Admin only. */
+  @Roles(...ADMIN_ONLY)
+  @Throttle(INVITE_THROTTLE)
+  @Post(':id/verification/resend')
+  @HttpCode(200)
+  async resendEmailVerification(@Param('id') id: string, @Req() req: Request) {
+    assertSameSiteJson(req);
+    return this.usersService.resendEmailVerification(id);
+  }
+
   /** POST /users/:id/sessions/revoke — cierra todas las sesiones de un usuario. Admin only. */
   @Roles(...ADMIN_ONLY)
   @Post(':id/sessions/revoke')

@@ -128,6 +128,15 @@ const EMAIL: Record<MessageTemplateKey, (vars: MessageVars) => RenderedEmail> = 
       `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>` +
       `<p>Si no lo pediste, ignorá este mensaje: tu contraseña actual sigue valiendo.</p>`,
   }),
+  // Verificación del correo de una cuenta nueva (equipo o portal): quien abre el enlace prueba que la dirección es suya.
+  email_verification: (x) => ({
+    subject: 'Confirmá tu correo en Realfy',
+    html:
+      `<p>Se creó una cuenta de Realfy con esta dirección de correo.</p>` +
+      `<p>Para poder ingresar, confirmá que el correo es tuyo abriendo este enlace. Sirve una sola vez y vence en 7 días:</p>` +
+      `<p><a href="${v(x, 'link')}">${v(x, 'link')}</a></p>` +
+      `<p>Si no esperabas este mensaje, ignoralo: la cuenta no se activa sin esta confirmación.</p>`,
+  }),
   // Mismo texto que mandaban los avisos al personal antes de la bandeja de salida.
   staff_alert: (x) => ({
     subject: x.subject ?? '',

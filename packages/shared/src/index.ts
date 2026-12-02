@@ -2,6 +2,7 @@
 export {
   UserRole,
   AccessLinkPurpose,
+  PortalAccessReviewStatus,
   TenantTier,
   Currency,
   AuditAction,
@@ -145,6 +146,7 @@ export type {
   TeamMember,
   ShareableLink,
   AccessInspection,
+  EmailVerificationResend,
   InvitationLink,
   EmailChangeRequest,
 } from './schemas/user.schema';

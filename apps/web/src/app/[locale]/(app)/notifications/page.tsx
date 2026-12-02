@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn';
 import { formatDateTime, formatLocalDate } from '@/lib/format';
 import { notificationHref } from '@/lib/notification-links';
 import { NOTIFICATIONS_CHANGED } from '@/hooks/use-unread-notifications';
+import { PortalAccessReviewList } from '@/components/persons/portal-access-review';
 
 interface Notification {
   id: string;
@@ -50,6 +51,7 @@ function kindOf(type: string): { icon: IconName; tone: Tone } {
   if (kind.includes('pago') || kind.includes('payment')) return { icon: 'wallet', tone: 'success' };
   if (kind.includes('ticket') || kind.includes('reclamo')) return { icon: 'tickets', tone: 'info' };
   if (kind.includes('message') || kind.includes('optedout')) return { icon: 'mail', tone: 'info' };
+  if (kind.includes('portalaccess')) return { icon: 'alert', tone: 'warning' };
   return { icon: 'bell', tone: 'brand' };
 }
 
@@ -229,6 +231,8 @@ export default function NotificationsPage() {
           {t('markAllRead')}
         </Button>
       </div>
+
+      <PortalAccessReviewList />
 
       {items.length > 0 && (
         <div className="flex gap-1" role="group" aria-label={t('list.title')}>

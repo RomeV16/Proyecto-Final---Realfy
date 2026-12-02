@@ -18,6 +18,7 @@ vi.mock('@/lib/auth-context', () => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
+import { toast } from '@/lib/toast';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { PersonPortalAccess } from './person-portal-access';
 
@@ -238,5 +239,41 @@ describe('PersonPortalAccess (DEF-538)', () => {
     );
     await screen.findByText('Tiene acceso al portal activo.');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('CP-4583 — un acceso sin verificar lo marca «Correo sin verificar» y «Reenviar verificación» llama a la API y avisa a quién salió', async () => {
+    apiClient
+      .mockResolvedValueOnce({ ...VIEW, hasAccess: true, isActive: true, loginEmail: 'vera@ejemplo.test', blocker: 'ALREADY_ACTIVE', emailVerificationPending: true })
+      .mockResolvedValueOnce({ emailQueued: true })
+      .mockResolvedValueOnce({ ...VIEW, hasAccess: true, isActive: true, loginEmail: 'vera@ejemplo.test', blocker: 'ALREADY_ACTIVE', emailVerificationPending: true });
+    const user = userEvent.setup();
+    setup();
+    expect(await screen.findByText('Correo sin verificar')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Reenviar verificación' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/persons/p-1/portal-access/verification/resend', { method: 'POST' }));
+    expect(toast.success).toHaveBeenCalledWith('Verificación enviada a vera@ejemplo.test.');
+  });
+
+  it('CP-4583 — si el correo no puede salir lo dice y si la API falla muestra el error', async () => {
+    const verified = { ...VIEW, hasAccess: true, isActive: true, loginEmail: 'vera@ejemplo.test', blocker: 'ALREADY_ACTIVE', emailVerificationPending: true };
+    apiClient.mockResolvedValueOnce(verified).mockResolvedValueOnce({ emailQueued: false }).mockResolvedValueOnce(verified);
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole('button', { name: 'Reenviar verificación' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No se pudo mandar el correo de verificación')));
+    apiClient.mockRejectedValueOnce(new ApiRequestError(429, 'EMAIL_VERIFICATION_LIMIT', 'x'));
+    await user.click(screen.getByRole('button', { name: 'Reenviar verificación' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('demasiadas veces hoy');
+  });
+
+  it('CP-4585 — con una revisión abierta muestra el aviso con las dos decisiones y al decidir recarga el estado', async () => {
+    const review = { id: 'r1', personId: 'p-1', personName: 'Vera Portal', kinds: ['inquilino'], status: 'Pending', detectedAt: '2026-12-02T10:00:00.000Z' };
+    const active = { ...VIEW, hasAccess: true, isActive: true, loginEmail: 'vera@ejemplo.test', blocker: 'ALREADY_ACTIVE', review };
+    apiClient.mockResolvedValueOnce(active).mockResolvedValueOnce({ id: 'r1', status: 'Kept' }).mockResolvedValueOnce({ ...active, review: { ...review, status: 'Kept' } });
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole('button', { name: 'Mantener acceso' }));
+    expect(await screen.findByText(/Se decidió mantener el acceso/)).toBeTruthy();
+    expect(apiClient).toHaveBeenCalledWith('/portal-access-reviews/r1/keep', { method: 'POST' });
   });
 });

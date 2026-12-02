@@ -52,7 +52,7 @@ function build(opts: { mailConfigured?: boolean; optedOut?: boolean; open?: any;
     portalName: jest.fn().mockReturnValue('portal de titulares'),
   };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, audit);
+  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, audit, { getTenantId: () => 't1', setTenantId: jest.fn() } as any);
   return { service, accessLink, client, baseClient, tx, outbox, portalAccess, contactConsent, audit };
 }
 
@@ -183,14 +183,14 @@ describe('AccessLinksService — portal', () => {
     });
 
     it('CP-4455 — la invitación crea la credencial con el correo de acceso del enlace, cierra las sesiones y deja sin efecto los demás enlaces', async () => {
-      const { service, tx, audit } = build({ link: link() });
-      expect(await service.complete(body)).toEqual({ kind: 'portal', personId: 'per-1', tenantId: 't1' });
+      const { service, tx, audit } = build({ link: link({ deliveredToEmail: 'vera@ejemplo.com' }) });
+      expect(await service.complete(body)).toEqual({ kind: 'portal', personId: 'per-1', tenantId: 't1', emailVerificationPending: false });
       expect(tx.accessLink.updateMany).toHaveBeenNthCalledWith(1, {
         where: { id: 'al-1', tokenHash: hashToken('tok'), usedAt: null, revokedAt: null, expiresAt: { gt: expect.any(Date) } },
         data: { usedAt: expect.any(Date) },
       });
       expect(tx.portalCredential.create).toHaveBeenCalledWith({
-        data: { personId: 'per-1', tenantId: 't1', passwordHash: 'hash-nuevo', isActive: true, loginEmail: 'vera@ejemplo.com' },
+        data: { personId: 'per-1', tenantId: 't1', passwordHash: 'hash-nuevo', isActive: true, loginEmail: 'vera@ejemplo.com', emailVerificationPending: false, emailVerifiedAt: expect.any(Date) },
       });
       expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({ where: { personId: 'per-1', isRevoked: false }, data: { isRevoked: true, expiresAt: expect.any(Date) } });
       expect(tx.accessLink.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: expect.objectContaining({ personId: 'per-1', id: { not: 'al-1' } }) }));
@@ -203,10 +203,13 @@ describe('AccessLinksService — portal', () => {
     });
 
     it('CP-4455 — con una credencial previa (inactiva) la reactiva con la contraseña nueva y el correo del enlace', async () => {
-      const { service, tx } = build({ link: link(), credential: { id: 'cred-1', isActive: false } });
+      const { service, tx } = build({ link: link({ deliveredToEmail: 'vera@ejemplo.com' }), credential: { id: 'cred-1', isActive: false } });
       await service.complete(body);
       expect(tx.portalCredential.create).not.toHaveBeenCalled();
-      expect(tx.portalCredential.update).toHaveBeenCalledWith({ where: { id: 'cred-1' }, data: { passwordHash: 'hash-nuevo', isActive: true, loginEmail: 'vera@ejemplo.com' } });
+      expect(tx.portalCredential.update).toHaveBeenCalledWith({
+        where: { id: 'cred-1' },
+        data: { passwordHash: 'hash-nuevo', isActive: true, loginEmail: 'vera@ejemplo.com', emailVerificationPending: false, emailVerifiedAt: expect.any(Date) },
+      });
     });
 
     it('CP-4455 — el correo en uso por otra persona de cualquier inmobiliaria responde EMAIL_IN_USE, no crea nada y gasta el enlace', async () => {
@@ -256,7 +259,7 @@ describe('AccessLinksService — portal', () => {
       const { service, accessLink, baseClient } = build();
       accessLink.findMany.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
       expect(await service.revokeOpenForPerson('per-1', 'me')).toBe(1);
-      expect(accessLink.findMany.mock.calls[0][0].where).toMatchObject({ personId: 'per-1', purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] }, usedAt: null, revokedAt: null });
+      expect(accessLink.findMany.mock.calls[0][0].where).toMatchObject({ personId: 'per-1', purpose: { in: ['PortalInvitation', 'PortalPasswordReset', 'EmailVerification'] }, usedAt: null, revokedAt: null });
       expect(baseClient.messageOutbox.updateMany).toHaveBeenCalledTimes(2);
     });
   });

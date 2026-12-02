@@ -174,6 +174,8 @@ export interface TeamMember {
   invitationExpiredReason?: 'EMAIL_REGISTERED' | null;
   /** Correo nuevo que espera confirmación (cambio de correo pendiente de un usuario); el login sigue con `email`. */
   pendingEmail?: string | null;
+  /** La cuenta se creó con un enlace copiado a mano y su dueño todavía no probó que controla el correo: no puede ingresar. */
+  emailVerificationPending?: boolean;
 }
 
 /**
@@ -217,6 +219,11 @@ export interface AccessInspection {
   needsName: boolean;
   /** Portales a los que entra la persona (invitación del portal); el correo dice «portal de inquilinos», «de titulares» o «de clientes». */
   portals?: { inquilino: boolean; titular: boolean };
+}
+
+/** Respuesta de «Reenviar verificación» (equipo o portal): el enlace nunca vuelve, llega solo al correo de la cuenta. */
+export interface EmailVerificationResend {
+  emailQueued: boolean;
 }
 
 /**

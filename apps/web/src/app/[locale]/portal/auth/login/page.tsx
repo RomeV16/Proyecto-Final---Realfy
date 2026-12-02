@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Link, useRouter } from '@/i18n/navigation';
-import { safeRedirectTarget } from '@/lib/api-client';
+import { safeRedirectTarget, API_BASE_URL } from '@/lib/api-client';
 import { assignLocation } from '@/lib/hard-navigation';
 import { localeToApplyAfterLogin, pathInLocale } from '@/lib/locale-preference';
 import { LanguageSwitcher } from '@/components/layout/language-switcher';
@@ -24,11 +24,29 @@ export default function PortalLoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [notVerified, setNotVerified] = useState(false);
+  const [resent, setResent] = useState(false);
   useDocumentTitle(t('portal.auth.login.title'));
+
+  /** Pide de nuevo el correo de verificación del correo escrito; la respuesta es la misma exista o no la cuenta. */
+  const resendVerification = async () => {
+    try {
+      await fetch(`${API_BASE_URL}/access/verification/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+    } catch {
+      /* la respuesta no dice nada de la cuenta: se confirma igual */
+    }
+    setResent(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotVerified(false);
+    setResent(false);
 
     const result = PortalLoginRequestSchema.safeParse({ email, password });
     if (!result.success) {
@@ -49,7 +67,10 @@ export default function PortalLoginPage() {
       if (savedLocale) router.push('/portal', { locale: savedLocale });
       else router.push('/portal');
     } catch (err) {
-      if (err instanceof PortalApiRequestError) {
+      if (err instanceof PortalApiRequestError && err.errorCode === 'EMAIL_NOT_VERIFIED') {
+        setNotVerified(true);
+        setError(t('auth.login.emailNotVerified'));
+      } else if (err instanceof PortalApiRequestError) {
         setError(t('portal.auth.login.error'));
       } else {
         setError(t('common.error'));
@@ -83,6 +104,17 @@ export default function PortalLoginPage() {
           {error && (
             <div role="alert" className="bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] text-[var(--color-danger)] text-sm rounded-lg px-4 py-3 border border-[color-mix(in_srgb,var(--color-danger)_30%,transparent)] animate-[fade-in_0.4s_var(--ease-luxe)]">
               {error}
+              {notVerified && (
+                <div className="mt-2">
+                  {resent ? (
+                    <p role="status">{t('auth.login.verificationResent')}</p>
+                  ) : (
+                    <button type="button" className="link-underline font-medium" onClick={() => void resendVerification()}>
+                      {t('auth.login.resendVerification')}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
