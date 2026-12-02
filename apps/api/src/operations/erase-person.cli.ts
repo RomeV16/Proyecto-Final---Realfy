@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { FileCryptoModule } from '../common/file-crypto/file-crypto.module';
+import { KeyVersionsModule } from '../common/files/key-versions.module';
+import { KeyringService } from '../common/file-crypto/keyring.service';
+import { PiiModule } from '../common/pii/pii.module';
 import { PrismaModule } from '../common/prisma/prisma.module';
 import { OBJECT_STORAGE } from '../common/storage/object-storage';
 import { S3ObjectStorage } from '../common/storage/s3-object-storage';
 import { TenantContextModule } from '../common/tenant/tenant-context.module';
-import { ERASE_PERSON_COMMAND, ErasePersonService, type EraseOutcome, type ErasureReport } from './erase-person';
+import { ERASE_PERSON_COMMAND, ErasePersonService, type EraseOutcome, type ErasureReport, type ErasureRow } from './erase-person';
 
 export const ERASE_PERSON_USAGE = `Uso: node dist/main ${ERASE_PERSON_COMMAND} --tenant <slug> --person <id> [--dry-run | --apply --confirm <código>] [--request <número>] [--json]
 
@@ -18,7 +22,11 @@ almacenamiento del ambiente (no lee ningún archivo .env).
   --apply              ejecuta; exige --confirm con el código que imprimió la simulación
   --confirm <código>   código del informe: si algo cambió desde la simulación, no coincide y no se aplica nada
   --request <número>   número del pedido del titular, para el registro
+  --force-retain       aplica aunque la baja normal de la ficha estaría bloqueada (contrato vigente, saldo, depósito, llaves,
+                       emisor fiscal, poder): la ficha afectada queda en el modo con obligaciones y se informa lo saltado
   --json               el informe en JSON
+
+Si una supresión anterior cayó antes de borrar los objetos del almacenamiento, volver a correr el comando los reintenta.
 
 Código de salida: 0 bien, 1 no se aplicó (código distinto, bloqueo u objetos sin borrar), 2 error de uso o persona inexistente.`;
 
@@ -28,12 +36,13 @@ export interface EraseCliOptions {
   apply: boolean;
   confirm: string | null;
   request: string | null;
+  forceRetain: boolean;
   json: boolean;
   help: boolean;
 }
 
 export function parseEraseArgs(argv: string[]): EraseCliOptions {
-  const o: EraseCliOptions = { tenant: '', person: '', apply: false, confirm: null, request: null, json: false, help: false };
+  const o: EraseCliOptions = { tenant: '', person: '', apply: false, confirm: null, request: null, forceRetain: false, json: false, help: false };
   let dryRun = false;
   const value = (i: number, flag: string): string => {
     const v = argv[i];
@@ -47,6 +56,7 @@ export function parseEraseArgs(argv: string[]): EraseCliOptions {
     else if (arg === '--confirm') o.confirm = value(++i, arg);
     else if (arg === '--request') o.request = value(++i, arg);
     else if (arg === '--apply') o.apply = true;
+    else if (arg === '--force-retain') o.forceRetain = true;
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--json') o.json = true;
     else if (arg === '--ayuda' || arg === '--help' || arg === '-h') o.help = true;
@@ -60,16 +70,28 @@ export function parseEraseArgs(argv: string[]): EraseCliOptions {
   return o;
 }
 
+const ACTION_TEXT: Record<ErasureRow['action'], string> = { delete: 'se borran', anonymize: 'se anonimizan', cancel: 'se cancelan' };
+
 export function formatErasureReport(report: ErasureReport, title: string): string {
   const lines = [title, `Inmobiliaria: ${report.tenant}`, `Fichas: ${report.persons.length}`];
   for (const p of report.persons) lines.push(`  ${p.id}  ${p.mode === 'full' ? 'se borra entera' : 'con obligaciones: se conserva lo que las sostiene'}`);
   lines.push('Filas por tabla:');
   if (report.rows.length === 0) lines.push('  (ninguna)');
-  for (const r of report.rows) lines.push(`  ${r.table}  ${r.action === 'delete' ? 'se borran' : 'se anonimizan'}  ${r.count}`);
+  for (const r of report.rows) lines.push(`  ${r.table}  ${ACTION_TEXT[r.action]}  ${r.count}`);
+  if (report.unlinked.length > 0) {
+    lines.push('Sin vínculo con la persona pero con su dirección (se redactan al aplicar):');
+    for (const r of report.unlinked) lines.push(`  ${r.table}  ${ACTION_TEXT[r.action]}  ${r.count}`);
+  }
+  lines.push(`Bajas de comunicaciones que se conservan como HMAC de la dirección: ${report.optOuts}`);
   lines.push('Se conserva (sin datos personales en este informe):');
   if (report.kept.length === 0) lines.push('  (nada)');
   for (const k of report.kept) lines.push(`  ${k.table}  ${k.count}  ${k.reason}`);
+  if (report.retainUntil) lines.push(`Lo conservado se guarda hasta el ${report.retainUntil} (10 años desde el último registro; el plazo definitivo lo confirma el contador).`);
   lines.push(`Objetos: ${report.objects.private} privados y ${report.objects.public} públicos`);
+  if (report.forced.length > 0) {
+    lines.push('Protecciones saltadas con --force-retain (la ficha queda con obligaciones):');
+    for (const f of report.forced) lines.push(`  ${f}`);
+  }
   if (report.blockers.length > 0) {
     lines.push('Impide aplicar:');
     for (const b of report.blockers) lines.push(`  ${b}`);
@@ -88,7 +110,14 @@ export function formatOutcome(outcome: EraseOutcome, o: EraseCliOptions): { text
     case 'merged':
       return { text: `La persona fue unida a otra (${outcome.into}): pedí la supresión de la persona vigente.\n`, code: 2 };
     case 'already':
-      return { text: `La persona ya fue suprimida el ${outcome.at.toISOString()}: no hay nada que hacer.\n`, code: 0 };
+      return outcome.retried.done + outcome.retried.pending.length === 0
+        ? { text: `La persona ya fue suprimida el ${outcome.at.toISOString()}: no hay nada que hacer.\n`, code: 0 }
+        : {
+            text: `La persona ya fue suprimida el ${outcome.at.toISOString()}. Objetos pendientes de una corrida anterior: ${outcome.retried.done} borrados${
+              outcome.retried.pending.length ? `; sin borrar (borrarlos a mano del almacenamiento): ${outcome.retried.pending.join(', ')}` : ''
+            }.\n`,
+            code: outcome.retried.pending.length ? 1 : 0,
+          };
     case 'dry-run':
       return { text: show(outcome.report, 'Simulación de supresión (no se escribió nada)'), code: 0 };
     case 'confirm-missing':
@@ -106,7 +135,7 @@ export function formatOutcome(outcome: EraseOutcome, o: EraseCliOptions): { text
 }
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), TenantContextModule, PrismaModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), TenantContextModule, PrismaModule, FileCryptoModule, KeyVersionsModule, PiiModule],
   providers: [{ provide: OBJECT_STORAGE, useClass: S3ObjectStorage }, ErasePersonService],
 })
 class ErasePersonCliModule {}
@@ -130,6 +159,7 @@ export async function runErasePersonCommand(service: Pick<ErasePersonService, 'r
     apply: options.apply,
     confirm: options.confirm,
     request: options.request,
+    forceRetain: options.forceRetain,
   });
   const { text, code } = formatOutcome(outcome, options);
   write(text);
@@ -144,6 +174,8 @@ export async function erasePersonCli(argv: string[], write: (text: string) => vo
   }
   const app = await NestFactory.createApplicationContext(ErasePersonCliModule, { logger: ['error', 'warn'], abortOnError: false });
   try {
+    // La clave maestra de datos se carga para guardar la baja de comunicaciones como HMAC; sin ella el informe lo marca como bloqueo.
+    await app.get(KeyringService).verify();
     return await runErasePersonCommand(app.get(ErasePersonService), argv, write);
   } finally {
     await app.close();

@@ -27,6 +27,7 @@ function build(over: Over = {}) {
     portalCredential: { findFirst: credFind },
     messageOutbox: { findFirst: jest.fn().mockResolvedValue(over.message ?? null) },
     contactConsent: { findFirst: jest.fn().mockResolvedValue(over.optedOut ? { id: 'c', status: 'OptOut', at: new Date() } : null) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(async (fn: any) => fn(tx)),
   };
   const issued = {

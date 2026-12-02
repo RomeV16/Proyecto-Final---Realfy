@@ -257,7 +257,23 @@ art. 16). El plazo legal es de cinco días hábiles. El comando corre dentro de 
    objetos privados y públicos que se destruyen, lo que se conserva y por qué (sin datos
    personales), los bloqueos si los hay, el hash del informe y el código de confirmación.
    Si la ficha fue unida a otra, el comando lo dice: se pide por la vigente, y las fichas
-   unidas a ella se suprimen con ella.
+   unidas a ella se suprimen con ella. También cuenta las filas sin vínculo con la persona
+   que coinciden con su dirección (mensajes recibidos, consultas, avisos y bajas) y hasta
+   cuándo se conserva lo retenido (10 años desde el último registro; el plazo definitivo
+   lo confirma el contador). La simulación corre las mismas sentencias que la ejecución y
+   las deshace: mientras dura (segundos, hasta 300 s) bloquea las escrituras sobre esas
+   filas, así que se corre fuera del horario de carga.
+
+   Antes de borrar nada aplica las mismas protecciones que la baja normal de una ficha
+   (contrato vigente o pendiente de entrega, venta abierta, liquidaciones impagas, saldo
+   en la cuenta corriente o en una custodia, depósito que se tiene o se debe, llaves en
+   su poder, emisor fiscal con facturación automática, poder vigente, trabajos abiertos
+   de un proveedor). Si alguna salta, el informe la nombra como bloqueo y no se aplica:
+   la inmobiliaria cierra primero la relación o responde al titular con el fundamento
+   legal (art. 16, inc. 5: no se suprime lo que perjudica derechos de terceros). Solo con
+   `--force-retain` (en la simulación y en la ejecución, con su propio código) se aplica
+   igual: la ficha afectada queda en el modo con obligaciones y el informe lista lo
+   saltado; se usa con la aprobación escrita de la inmobiliaria.
 3. **Revisión.** Otra persona del equipo lee el informe y lo aprueba.
 4. **Ejecución.**
 
@@ -268,9 +284,11 @@ art. 16). El plazo legal es de cinco días hábiles. El comando corre dentro de 
    Sin `--confirm` no aplica nada (salida 2). Si desde la simulación cambió algo, el
    código ya no coincide y tampoco aplica (salida 1): se vuelve a simular y a revisar.
    Todo va en una sola transacción. Después se borran los objetos del almacenamiento;
-   si alguno no se pudo borrar, el comando lo informa por id y sale con 1: se borra a
-   mano del bucket. Una segunda ejecución sobre la misma persona dice que ya fue
-   suprimida y no cambia nada.
+   si alguno no se pudo borrar, el comando lo informa por clave y sale con 1. Los objetos
+   quedan anotados (`erasure_purge_intents`) dentro de la misma transacción: si el proceso
+   cae antes de borrarlos, volver a correr el mismo comando los reintenta (la persona figura
+   como ya suprimida, pero los pendientes se borran y se informan). Si siguen fallando, se
+   borran a mano del bucket con la clave informada.
 5. **Libro de supresiones.** Anotar el id de la persona y la fecha fuera del proveedor
    (servidor del equipo y R2, en `piloto/supresiones/`). Después de restaurar cualquier
    copia de seguridad hay que volver a aplicar ese libro, o la restauración resucita lo
@@ -298,17 +316,48 @@ Qué hace el comando:
 - **Archivos cifrados:** se destruyen borrando la fila que guarda su clave de datos
   envuelta y el objeto del bucket (también la miniatura y la copia pública si la hay).
   Cada archivo deja una fila `Purge` en el registro de accesos, que no guarda datos.
-- **Auditoría:** lo que dijeron los registros sobre la persona, sus cuentas y sus
-  documentos (incluidos los valores sellados) se reemplaza por `{ "redacted": true }`.
-  La supresión deja una fila `DELETE` sobre `Person` con el número de pedido y las
-  cantidades, sin nombre ni documento.
-- **Baja de comunicaciones:** se conserva solo como hash de la dirección, para poder
-  seguir respetando la oposición. Las altas se borran.
+- **Auditoría:** se reemplaza por `{ "redacted": true }` el contenido de toda fila que
+  nombra a la persona (incluidos los valores sellados): la de la ficha y la de cualquier
+  fila ligada a ella (interesados, credencial del portal, invitaciones, enlaces, perfil
+  de proveedor, llaves, cuentas, documentos, roles, poderes, titularidades, puntajes,
+  comentarios, cotizaciones, conversaciones, mensajes y consentimientos), las rutas
+  anidadas bajo la persona, las acciones que hizo ella misma desde el portal
+  (`actorPersonId`) y toda fila que tenga su correo o teléfono escrito; además se vacían
+  la dirección IP y el navegador de esas filas. Las acciones del portal anteriores a este
+  cambio no llevan a la persona y solo se alcanzan si tienen su id o su contacto en el
+  contenido. La supresión deja una fila `DELETE` sobre `Person` con el número de pedido,
+  las cantidades y `retainUntil`, sin nombre ni documento.
+- **Baja de comunicaciones:** nunca se pierde. Por cada dirección cuyo último registro es
+  una baja (también la registrada en la ficha, sin dirección) se guarda una fila con el
+  HMAC de la dirección normalizada (`hmac:<versión>:<hex>`, con la clave de índice ciego
+  de la inmobiliaria: sin la clave no se puede revertir) y sin persona ni nota. La política
+  de consentimiento consulta la dirección en claro (filas existentes) y el HMAC, así que
+  quien vuelve a registrar esa dirección sigue de baja. Las altas se borran. Hace falta la
+  clave maestra de datos (`DATA_MASTER_KEY_V<n>`) en el ambiente donde corre el comando; sin
+  ella el informe lo marca como bloqueo. Al rotar la clave de índice de la inmobiliaria hay
+  que recalcular también estos HMAC (la versión va dentro del texto guardado).
+- **Mensajes:** se borran las conversaciones y consultas de la persona, incluidas las que
+  llegaron por sus interesados, y los mensajes recibidos; los avisos pendientes o
+  bloqueados se cancelan (`PERSON_ERASED`) y los demás quedan sin destinatario ni
+  variables. Las filas sin vínculo con la persona que tienen su misma dirección
+  normalizada (mensajes recibidos, consultas, avisos y registros de consentimiento) se
+  cuentan aparte en el informe («sin vínculo») y se redactan al aplicar.
+- **Ficha suprimida:** queda con `erasedAt`. No se restaura (409 `PERSON_ERASED`) ni se
+  une a otra. Si el titular vuelve como cliente con el mismo CUIT o DNI, el alta responde
+  409 `PERSON_IDENTITY_ERASED` con un mensaje neutro (sin id ni nombre) y el chequeo de
+  duplicados no la ofrece: decisión de producto para esta versión, porque el CUIT es único
+  por inmobiliaria y lo conservado lo necesita; crear una ficha nueva exige antes
+  completar la supresión al vencer el plazo legal (pendiente de definir con el contador).
+- **Notas y datos sueltos:** con obligaciones se vacían las notas de proveedor y de
+  cotizaciones; sin ellas, el nombre de quien tuvo llaves se borra de los juegos y
+  movimientos. Los enlaces externos de poderes y cotizaciones (`documentUrl`) no se
+  alcanzan: si los hay, revisarlos a mano.
 - **Bloqueo:** si la persona tiene objetos en claro anteriores al almacén cifrado, el
   comando no aplica: primero hay que purgarlos.
 
-Qué no hace: no borra mensajes recibidos de la misma dirección que nunca se asociaron a
-la ficha, ni toca las copias de seguridad.
+Qué no hace: no toca las copias de seguridad, no completa la supresión de lo retenido
+al vencer el plazo legal (queda para una segunda pasada cuando se defina el plazo) y no
+alcanza los mensajes de la misma dirección escritos en otro formato que el normalizado.
 
 ## Objetos antiguos potencialmente expuestos
 

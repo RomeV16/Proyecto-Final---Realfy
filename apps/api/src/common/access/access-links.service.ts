@@ -388,7 +388,7 @@ export class AccessLinksService {
     }
     if (!link.personId) return null;
     // La baja explícita del correo se respeta: no se encola y la respuesta trae el enlace.
-    const consent = await latestConsent(this.prisma.client, { channel: MessageChannel.Email, personId: link.personId, address: link.email });
+    const consent = await latestConsent(this.prisma.client, { channel: MessageChannel.Email, tenantId: link.tenantId, personId: link.personId, address: link.email });
     if (consent?.status === ConsentStatus.OptOut) return null;
     const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: link.tenantId }, select: { name: true } });
     const agency = tenant?.name ?? '';

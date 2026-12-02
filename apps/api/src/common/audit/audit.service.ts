@@ -76,6 +76,9 @@ export class AuditService {
     }
 
     const changes: Record<string, unknown> = { ...(input.metadata ?? {}) };
+    // La acción que hizo una persona desde el portal queda atribuida a ella: si pide su supresión, estas filas se redactan.
+    const actorPersonId = this.tenantContext.getPersonId?.();
+    if (actorPersonId && changes.actorPersonId === undefined) changes.actorPersonId = actorPersonId;
     if (input.before !== undefined) changes.before = input.before;
     if (input.after !== undefined) changes.after = input.after;
     const hasChanges = Object.keys(changes).length > 0;

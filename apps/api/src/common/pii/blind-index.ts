@@ -12,14 +12,16 @@ import type { PiiKeyRegistry } from './pii-key-registry';
  * normalizada de `identity-keys.ts`, nunca sobre el texto cargado.
  */
 
-export type BlindDomain = 'cuit' | 'dni';
-const DOMAINS: ReadonlySet<string> = new Set<BlindDomain>(['cuit', 'dni']);
+export type BlindDomain = 'cuit' | 'dni' | 'optout';
+const DOMAINS: ReadonlySet<string> = new Set<BlindDomain>(['cuit', 'dni', 'optout']);
 const HKDF_SALT = Buffer.from('realfy/bidx/v1', 'ascii');
 const INDEX_HEX_CHARS = 32;
 /** Forma de la clave normalizada de cada dominio (la que devuelve `identity-keys.ts`); otra cosa es texto sin normalizar. */
 const KEY_SHAPE: Record<BlindDomain, RegExp> = {
   cuit: /^\d{11}$/,
   dni: /^(?:\d{7,8}|T:\S{6,})$/,
+  /** Baja de comunicaciones: `canal:dirección normalizada` (ver `common/messaging/opt-out-key.ts`). */
+  optout: /^(?:Email|WhatsApp):\S{3,}$/,
 };
 
 /** Clave de índice de una inmobiliaria y una versión, guardada en el registro. */

@@ -23,6 +23,17 @@ describe('índice ciego', () => {
     });
   });
 
+  describe('CP-4651 — dominio de la baja de comunicaciones', () => {
+    it('indexa canal y dirección normalizada, por inmobiliaria, y rechaza lo que no viene normalizado', () => {
+      const a = bidx(keys, 'tenant-a', 1, 'optout', 'Email:ana@ejemplo.test');
+      expect(a).toMatch(/^[0-9a-f]{32}$/);
+      expect(a).not.toBe(bidx(keys, 'tenant-b', 1, 'optout', 'Email:ana@ejemplo.test'));
+      expect(a).not.toBe(bidx(keys, 'tenant-a', 1, 'optout', 'WhatsApp:ana@ejemplo.test'));
+      expect(() => bidx(keys, 'tenant-a', 1, 'optout', 'ana@ejemplo.test')).toThrow(FileCryptoUsageError);
+      expect(() => bidx(keys, 'tenant-a', 1, 'optout', 'Email:Ana Perez')).toThrow(FileCryptoUsageError);
+    });
+  });
+
   describe('CP-3871 — por inmobiliaria, por versión y por dominio', () => {
     it('es determinista dentro de una inmobiliaria', () => {
       expect(bidx(keys, 'tenant-a', 1, 'dni', '12345678')).toBe(bidx(keys, 'tenant-a', 1, 'dni', '12345678'));

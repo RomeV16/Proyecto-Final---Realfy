@@ -63,7 +63,7 @@ export class PersonPortalAccessService {
     });
     if (!message) {
       if (!this.email.isConfigured()) return 'noMailService';
-      const consent = await latestConsent(this.prisma.client, { channel: MessageChannel.Email, personId: link.personId, address: link.email });
+      const consent = await latestConsent(this.prisma.client, { channel: MessageChannel.Email, tenantId: (link as { tenantId?: string }).tenantId, personId: link.personId, address: link.email });
       return consent?.status === ConsentStatus.OptOut ? 'optedOut' : 'notSent';
     }
     switch (message.status) {
