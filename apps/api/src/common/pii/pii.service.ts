@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { DataKeyUnavailableError, FileCryptoUsageError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
-import { bidx } from './blind-index';
+import { type BlindDomain, bidx } from './blind-index';
 import { type FieldRef, fieldKeyVersion, openField, sealField } from './field-cipher';
 import { identityKeys } from './identity-keys';
 import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
@@ -241,7 +241,7 @@ export class PiiService {
   }
 
   /** Índice ciego de una clave normalizada, con la versión de la inmobiliaria. */
-  index(tenantId: string, version: number, domain: 'cuit' | 'dni', key: string): string {
+  index(tenantId: string, version: number, domain: BlindDomain, key: string): string {
     return bidx(this.keys, tenantId, version, domain, key);
   }
 }

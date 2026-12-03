@@ -13,7 +13,7 @@ class Handlers {
   plain() {}
 }
 
-function build(serviceAudits = 0) {
+function build(serviceAudits = 0, personId?: string) {
   const record = jest.fn().mockResolvedValue(undefined);
   const base = {};
   const interceptor = new AuditInterceptor(
@@ -23,6 +23,7 @@ function build(serviceAudits = 0) {
       getUserId: () => 'u1',
       getIpAddress: () => '1.1.1.1',
       getServiceAuditCount: () => serviceAudits,
+      getPersonId: () => personId,
     } as any,
     { record } as any,
     new Reflector(),
@@ -107,5 +108,14 @@ describe('AuditInterceptor', () => {
       ipAddress: '1.1.1.1',
       userAgent: null,
     });
+  });
+
+  it('CP-4652 — la acción de una persona desde el portal queda atribuida a ella para poder redactarla si pide su supresión', async () => {
+    const { record, run } = build(0, 'p-portal');
+    await run(new Handlers().plain, 'POST', '/api/portal/tickets', { title: 'Gotera' }, { id: 't9' }, {}, '/api/portal/tickets');
+    expect(record.mock.calls[0][1].metadata).toEqual({ title: 'Gotera', actorPersonId: 'p-portal' });
+    const staff = build();
+    await staff.run(new Handlers().plain, 'POST', '/api/portal/tickets', undefined, { id: 't9' }, {}, '/api/portal/tickets');
+    expect(staff.record.mock.calls[0][1].metadata).toBeUndefined();
   });
 });

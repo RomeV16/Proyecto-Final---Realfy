@@ -142,6 +142,13 @@ export async function restorePersonInTx(
   });
   if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
   if (!person.deletedAt) throw notDeleted(personId);
+  // Una ficha suprimida a pedido de su titular (Ley 25.326, art. 16) no vuelve: lo que la hacía útil ya se borró.
+  if (person.erasedAt) {
+    throw new ConflictException({
+      error: 'PERSON_ERASED',
+      message: 'La persona pidió que se suprimieran sus datos: no se restaura.',
+    });
+  }
   const mergedIntoId = mergedIntoOf(person);
   if (mergedIntoId) {
     const into = await tx.person.findFirst({

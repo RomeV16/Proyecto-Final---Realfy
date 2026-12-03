@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { personName } from '@realfy/shared';
 import { normalizeEmail, normalizePhone } from '../data-quality/normalize';
-import { MIN_DNI_DIGITS } from './person-write';
+import { MIN_DNI_DIGITS, identityErased } from './person-write';
 
 /**
  * Duplicados en el alta y en el cambio de una persona (observación del profesor; decisión del responsable de
@@ -26,6 +26,8 @@ export interface PersonMatch {
   field: 'cuit' | 'dni' | 'email' | 'phone';
   roles: string[];
   deleted: boolean;
+  /** Suprimida a pedido de su titular: no se restaura ni se ofrece restaurarla, y no se muestra quién es. */
+  erased?: boolean;
 }
 
 /** Lo mínimo que hace falta de un cliente de Prisma (o de una transacción) para las consultas. */
@@ -127,19 +129,23 @@ interface MatchRow {
   firstName: string;
   lastName: string;
   deleted: boolean;
+  erased?: boolean;
   roles: string[] | null;
 }
 
 /** La coincidencia sin decir quién es (para quien no puede leer documentos). */
 export const hideOwner = (m: PersonMatch): PersonMatch => ({ ...m, personId: null, displayName: null, roles: [] });
 
-const toMatch = (row: MatchRow, field: PersonMatch['field']): PersonMatch => ({
-  personId: row.id,
-  displayName: personName(row),
-  field,
-  roles: [...(row.roles ?? [])].sort((a, b) => a.localeCompare(b)),
-  deleted: row.deleted,
-});
+const toMatch = (row: MatchRow, field: PersonMatch['field']): PersonMatch =>
+  row.erased
+    ? { personId: null, displayName: null, field, roles: [], deleted: true, erased: true }
+    : {
+        personId: row.id,
+        displayName: personName(row),
+        field,
+        roles: [...(row.roles ?? [])].sort((a, b) => a.localeCompare(b)),
+        deleted: row.deleted,
+      };
 
 const ROLES_OF = Prisma.sql`ARRAY(SELECT r.role::text FROM person_role_assignments r WHERE r."personId" = p.id AND r."deletedAt" IS NULL)`;
 
@@ -168,7 +174,7 @@ export async function findDniOwners(
 ): Promise<{ blocking: PersonMatch[]; warnings: PersonMatch[] }> {
   if (keys.length === 0) return { blocking: [], warnings: [] };
   const rows = await db.$queryRaw<(MatchRow & { cuit: string | null })[]>(Prisma.sql`
-    SELECT p.id, p."firstName", p."lastName", (p."deletedAt" IS NOT NULL) AS deleted, p.cuit, ${ROLES_OF} AS roles
+    SELECT p.id, p."firstName", p."lastName", (p."deletedAt" IS NOT NULL) AS deleted, (p."erasedAt" IS NOT NULL) AS erased, p.cuit, ${ROLES_OF} AS roles
     FROM persons p
     WHERE p."tenantId" = ${tenantId}
       AND p."mergedIntoId" IS NULL
@@ -208,7 +214,7 @@ export async function findCuitOwners(
   const digits = (cuit ?? '').replace(/\D/g, '');
   if (digits.length !== 11) return [];
   const rows = await db.$queryRaw<MatchRow[]>(Prisma.sql`
-    SELECT p.id, p."firstName", p."lastName", (p."deletedAt" IS NOT NULL) AS deleted, ${ROLES_OF} AS roles
+    SELECT p.id, p."firstName", p."lastName", (p."deletedAt" IS NOT NULL) AS deleted, (p."erasedAt" IS NOT NULL) AS erased, ${ROLES_OF} AS roles
     FROM persons p
     WHERE p."tenantId" = ${tenantId}
       AND p."mergedIntoId" IS NULL
@@ -234,7 +240,7 @@ export async function findContactMatches(
   if (emails.length === 0 && phones.length === 0) return [];
   const tails = phones.map((p) => p.slice(-8));
   const rows = await db.$queryRaw<(MatchRow & { email: string | null; phone: string | null; phone2: string | null })[]>(Prisma.sql`
-    SELECT p.id, p."firstName", p."lastName", false AS deleted, p.email, p.phone, p.phone2, ${ROLES_OF} AS roles
+    SELECT p.id, p."firstName", p."lastName", false AS deleted, false AS erased, p.email, p.phone, p.phone2, ${ROLES_OF} AS roles
     FROM persons p
     WHERE p."tenantId" = ${tenantId}
       AND p."deletedAt" IS NULL
@@ -296,6 +302,7 @@ export async function assertDniAvailable(
   const { blocking, warnings } = await findDniOwners(db, tenantId, keys, exceptPersonId, input.cuit, canReadDocuments);
   const [owner] = blocking;
   if (!owner) return warnings;
+  if (owner.erased) throw identityErased();
   throw new ConflictException(
     owner.deleted
       ? {

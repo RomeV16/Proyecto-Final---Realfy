@@ -1,17 +1,24 @@
 import { AuditService, sanitizeChanges } from './audit.service';
 
-function setup(ctx: { tenantId?: string; userId?: string } = {}) {
+function setup(ctx: { tenantId?: string; userId?: string; personId?: string } = {}) {
   const create = jest.fn().mockResolvedValue({});
   const tx = { auditLog: { create } } as any;
   const tenantContext = {
     getTenantId: () => ctx.tenantId,
     getUserId: () => ctx.userId,
+    getPersonId: () => ctx.personId,
     noteServiceAudit: jest.fn(),
   } as any;
   return { service: new AuditService(tenantContext), tx, create };
 }
 
 describe('AuditService.record', () => {
+  it('CP-4652 — dentro de una sesión del portal la fila lleva a la persona que actuó', async () => {
+    const { service, tx, create } = setup({ tenantId: 't1', personId: 'p9' });
+    await service.record(tx, { action: 'UPDATE', entity: 'Ticket', entityId: 'x', after: { a: 1 } });
+    expect(create.mock.calls[0][0].data.changes).toEqual({ after: { a: 1 }, actorPersonId: 'p9' });
+  });
+
   it('writes the row with before/after/metadata and the context tenant', async () => {
     const { service, tx, create } = setup({ tenantId: 't1', userId: 'u1' });
 

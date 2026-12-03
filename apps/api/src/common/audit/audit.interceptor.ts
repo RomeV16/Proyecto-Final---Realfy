@@ -64,12 +64,15 @@ export class AuditInterceptor implements NestInterceptor {
     );
     const sanitized = sanitizeChanges(request.body);
     const nested = target.parent ? { route: target.route, parent: target.parent } : {};
-    const metadata =
+    // Quien actúa desde el portal es una persona, no un usuario: queda en la fila para poder redactarla si pide su supresión.
+    const actorPersonId = this.tenantContext.getPersonId?.();
+    const base =
       operation || target.parent
         ? { ...(isPlainObject(sanitized) ? sanitized : {}), ...nested, ...(operation ? { operation } : {}) }
         : isPlainObject(sanitized)
           ? sanitized
           : undefined;
+    const metadata = actorPersonId ? { ...(base ?? {}), actorPersonId } : base;
     const ipAddress = this.tenantContext.getIpAddress();
     const userAgent = request.headers['user-agent'] || null;
 

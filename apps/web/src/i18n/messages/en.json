@@ -607,6 +607,8 @@
    "PERSON_DNI_BELONGS_TO_DELETED": "A deleted person already has this DNI: restore them instead of adding them again.",
    "PERSON_NOT_DELETED": "This person is not deleted: there is nothing to restore.",
    "PERSON_MERGED": "This person was merged into another one and cannot be restored. Their data is in the person they were merged into.",
+   "PERSON_ERASED": "This person asked for their data to be erased: it cannot be restored.",
+   "PERSON_IDENTITY_ERASED": "That document belongs to a person who asked for their data to be erased: it cannot be restored or entered again. Ask the data protection owner.",
    "PERSON_RESTORE_CONFLICT": "Another active person already has this CUIT. If it is a different person, fix the wrong CUIT; if it is the same one, remove the CUIT from their record, restore this one and merge both from Data quality.",
    "RESTORE_CONFLICT": "Another active record already uses a unique value of this one: it could not be restored.",
    "PROPERTY_NOT_DELETED": "This property is not deleted: there is nothing to restore.",

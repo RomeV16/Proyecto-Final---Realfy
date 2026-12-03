@@ -13,11 +13,12 @@ function memoryDb(persons: Record<string, { email?: string | null; phone?: strin
   const rows: any[] = [];
   return {
     rows,
+    $queryRaw: jest.fn(async () => []),
     person: { findFirst: jest.fn(async ({ where }: any) => persons[where.id] ?? null) },
     contactConsent: {
       findFirst: jest.fn(async ({ where }: any) => {
         const match = consents.filter(
-          (c) => c.channel === where.channel && (where.personId ? c.personId === where.personId : c.address === where.address),
+          (c) => c.channel === where.channel && (where.personId ? c.personId === where.personId : (where.address.in ?? [where.address]).includes(c.address)),
         );
         return match.sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null;
       }),

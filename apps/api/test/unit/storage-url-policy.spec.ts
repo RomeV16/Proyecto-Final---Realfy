@@ -15,6 +15,7 @@ const schema = readFileSync(join(API_ROOT, 'prisma/schema.prisma'), 'utf8');
 
 /** Campos con nombre de dirección o clave que no son del almacenamiento privado, y por qué. */
 const ALLOWED_URL_FIELDS: Record<string, string> = {
+  'ErasurePurgeIntent.objectKey': 'clave de un objeto del almacenamiento pendiente de borrar en una supresión; sin datos personales',
   'Tenant.logoUrl': 'enlace público que carga la inmobiliaria (su logo)',
   'PropertyListing.externalUrl': 'enlace al aviso en el portal externo',
   'PowerOfAttorney.documentUrl': 'enlace que carga el usuario (Drive y similares), fuera del sistema',
@@ -162,6 +163,9 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       'common/files/file.service.ts',
       'common/files/files.module.ts',
       'common/files/public-media.service.ts',
+      // La supresión a pedido solo borra objetos (nunca los lee): operations/erase-person*.ts.
+      'operations/erase-person.cli.ts',
+      'operations/erase-person.ts',
     ]);
   });
 });

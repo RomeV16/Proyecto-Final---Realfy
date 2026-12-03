@@ -284,7 +284,7 @@ export class OutboxDispatcherService extends CronBaseService {
     // La invitación al equipo no depende del consentimiento (no es una persona de la cartera); la del portal sí: una baja
     // explícita del correo la frena (`OPTED_OUT`) y el administrador copia el enlace a mano.
     if (!transactional || message.personId) {
-      const latest = await latestConsent(db, { channel: message.channel, personId: message.personId, address: message.to });
+      const latest = await latestConsent(db, { channel: message.channel, tenantId: message.tenantId, personId: message.personId, address: message.to });
       const consent = consentBlock(latest, message.channel, message.templateKey);
       if (consent) {
         await block(consent);

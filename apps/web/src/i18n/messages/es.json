@@ -607,6 +607,8 @@
    "PERSON_DNI_BELONGS_TO_DELETED": "Ya existe una persona eliminada con ese DNI: restaurala en lugar de cargarla otra vez.",
    "PERSON_NOT_DELETED": "La persona no está eliminada: no hay nada que restaurar.",
    "PERSON_MERGED": "La persona se unió con otra: no se restaura. Sus datos están en la persona con la que se unió.",
+   "PERSON_ERASED": "La persona pidió que se suprimieran sus datos: no se restaura.",
+   "PERSON_IDENTITY_ERASED": "Ese documento corresponde a una persona que pidió la supresión de sus datos: no se puede restaurar ni cargar de nuevo. Consultá con el responsable de datos.",
    "PERSON_RESTORE_CONFLICT": "Otra persona activa ya tiene ese CUIT. Si es otra persona, corregí el CUIT que esté mal; si es la misma, quitale el CUIT desde su ficha, restaurá esta y uní las dos desde Calidad de datos.",
    "RESTORE_CONFLICT": "Otro registro activo ya usa un dato único de este: no se pudo restaurar.",
    "PROPERTY_NOT_DELETED": "La propiedad no está eliminada: no hay nada que restaurar.",

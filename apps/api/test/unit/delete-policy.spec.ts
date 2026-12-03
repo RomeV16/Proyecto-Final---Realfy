@@ -284,6 +284,13 @@ function templateEnd(text: string, i: number): number {
   return i;
 }
 
+/**
+ * Único procedimiento autorizado a borrar en firme filas de tablas con eliminación lógica: la supresión a pedido del
+ * titular (`ops:erase-person`, Ley 25.326 art. 16), con simulación, código de confirmación y auditoría. Sus demás
+ * consultas siguen sujetas a la regla de `deletedAt`.
+ */
+const PHYSICAL_DELETE_OPERATIONS = ['operations/erase-person.ts'];
+
 /** Archivos con SQL que no se puede leer como texto literal, con su justificación. */
 const RAW_SQL_EXCEPTIONS: Record<string, string> = {};
 
@@ -387,7 +394,10 @@ describe('CP-1575: política de borrado', () => {
 
     it('5. el SQL directo que nombra una tabla de la lista filtra su deletedAt o dice por qué incluye eliminados', () => {
       expect(sql.unclassified).toEqual([]);
-      expect(rawSqlViolations(sql.queries, SOFT_DELETE_MODELS, datamodel)).toEqual([]);
+      const violations = rawSqlViolations(sql.queries, SOFT_DELETE_MODELS, datamodel).filter(
+        (v) => !PHYSICAL_DELETE_OPERATIONS.some((f) => v.startsWith(`${f}:`) && v.includes('DELETE directo')),
+      );
+      expect(violations).toEqual([]);
     });
 
     it('cada endpoint pendiente dice adónde va y en qué PR del plan', () => {

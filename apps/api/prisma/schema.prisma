@@ -362,6 +362,7 @@ model Tenant {
   accessLinkSends     AccessLinkSend[]
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
+  erasurePurgeIntents ErasurePurgeIntent[]
   importBatches       ImportBatch[]
   importRowLogs       ImportRowLog[]
   properties          Property[]
@@ -804,6 +805,8 @@ model Person {
   deletedById     String?
   /// Persona con la que se unió, si se eliminó por una unión de duplicados.
   mergedIntoId    String?
+  /// Fecha en que se suprimió la ficha a pedido de su titular (Ley 25.326, art. 16): no se restaura ni se vuelve a ofrecer.
+  erasedAt        DateTime?
   /// Nombre y apellido sin acentos ni mayúsculas, para buscar; lo mantiene un disparador (no se escribe desde la API).
   searchText      String?
   tenantId        String
@@ -4607,4 +4610,23 @@ model SensitiveAccessLog {
   @@index([tenantId, subjectId])
   @@index([tenantId, actorId, createdAt])
   @@map("sensitive_access_logs")
+}
+
+/// Objetos del almacenamiento que una supresión de persona tiene que borrar. Se anotan en la misma transacción que la
+/// supresión: si el proceso cae antes de borrarlos, volver a correr el comando los reintenta. Sin datos personales.
+model ErasurePurgeIntent {
+  id        String    @id @default(uuid())
+  tenantId  String
+  personId  String
+  fileId    String
+  bucket    String
+  objectKey String
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
+  doneAt    DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, personId, doneAt])
+  @@map("erasure_purge_intents")
 }

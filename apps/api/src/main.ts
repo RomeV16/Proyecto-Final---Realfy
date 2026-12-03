@@ -8,6 +8,8 @@ import { trustProxyHops } from './common/tenant/trust-proxy';
 import { RENT_MAINTENANCE_COMMAND } from './operations/rent-maintenance';
 import { rentMaintenanceCli } from './operations/rent-maintenance.cli';
 import { PII_BACKFILL_COMMAND, piiBackfillCli } from './operations/pii-backfill.cli';
+import { ERASE_PERSON_COMMAND } from './operations/erase-person';
+import { erasePersonCli } from './operations/erase-person.cli';
 
 async function bootstrap() {
   assertSafeCookieDomain();
@@ -80,6 +82,14 @@ if (command === RENT_MAINTENANCE_COMMAND) {
   );
 } else if (command === PII_BACKFILL_COMMAND) {
   void piiBackfillCli(args).then(
+    (code) => process.stdout.write('', () => process.exit(code)),
+    (err: Error) => {
+      process.stderr.write(`${err.stack ?? err.message}\n`);
+      process.exit(1);
+    },
+  );
+} else if (command === ERASE_PERSON_COMMAND) {
+  void erasePersonCli(args).then(
     (code) => process.stdout.write('', () => process.exit(code)),
     (err: Error) => {
       process.stderr.write(`${err.stack ?? err.message}\n`);

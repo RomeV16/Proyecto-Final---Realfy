@@ -43,6 +43,13 @@ interface RawClient {
   $queryRaw<T = unknown>(query: Prisma.Sql): Promise<T>;
 }
 
+/** La identidad ya es de una ficha suprimida a pedido de su titular: no se restaura ni se carga otra con ese documento. */
+export const identityErased = () =>
+  new ConflictException({
+    error: 'PERSON_IDENTITY_ERASED',
+    message: 'Ese documento corresponde a una persona que pidió la supresión de sus datos: no se puede restaurar ni cargar de nuevo. Consultá con el responsable de datos.',
+  });
+
 const cuitTaken = (existingPersonId: string | null) =>
   new ConflictException({
     error: 'PERSON_CUIT_EXISTS',
@@ -81,15 +88,16 @@ export async function assertCuitAvailable(
   // Una ficha con un CUIT repetido de antes se puede seguir editando: solo se controla si los dígitos cambian.
   if (exceptPersonId && !cuitDigitsChanged(currentCuit, cuit)) return;
   const digits = cuitDigits(cuit);
-  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
+  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null; erasedAt: Date | null }[]>(Prisma.sql`
     -- incluye eliminados: el CUIT es único también entre lo eliminado; el vivo tiene prioridad.
-    SELECT id, "deletedAt" FROM persons
+    SELECT id, "deletedAt", "erasedAt" FROM persons
     WHERE "tenantId" = ${tenantId}
       AND cuit IS NOT NULL
       AND regexp_replace(cuit, '[^0-9]', '', 'g') = ${digits}
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
     ORDER BY ("deletedAt" IS NOT NULL), id
     LIMIT 1`);
+  if (rows.length > 0 && rows[0].erasedAt) throw identityErased();
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
@@ -237,9 +245,9 @@ export async function assertDniNotOfDeleted(
   const digits = comparableDni(dni);
   if (!digits) return;
   if (exceptPersonId && (currentDni ?? '').replace(/\D/g, '') === digits) return;
-  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
+  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null; erasedAt: Date | null }[]>(Prisma.sql`
     -- incluye eliminados: el DNI de una eliminada se ofrece restaurar; la viva tiene prioridad.
-    SELECT id, "deletedAt" FROM persons
+    SELECT id, "deletedAt", "erasedAt" FROM persons
     WHERE "tenantId" = ${tenantId}
       AND dni IS NOT NULL
       AND regexp_replace(dni, '[^0-9]', '', 'g') = ${digits}
@@ -247,6 +255,7 @@ export async function assertDniNotOfDeleted(
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
     ORDER BY ("deletedAt" IS NOT NULL), id
     LIMIT 1`);
+  if (rows.length > 0 && rows[0].erasedAt) throw identityErased();
   if (rows.length > 0 && rows[0].deletedAt) {
     throw new ConflictException({
       error: 'PERSON_DNI_BELONGS_TO_DELETED',
