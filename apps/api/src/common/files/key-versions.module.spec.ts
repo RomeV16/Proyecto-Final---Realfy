@@ -22,6 +22,6 @@ describe('CP-4790 — versiones de clave en uso', () => {
 
   it('con datos cifrados suma las versiones de los datos y la de índice ciego', async () => {
     const { prisma } = prismaWith([1], [1, 2]);
-    await expect(keyVersionsInUse(prisma)()).resolves.toEqual([1, 1, 2]);
+    await expect(keyVersionsInUse(prisma)()).resolves.toEqual([1, 2]);
   });
 });

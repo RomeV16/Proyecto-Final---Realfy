@@ -383,6 +383,13 @@ datos reales. Quien opera tiene que saber:
   es inmediato sin ese paso.
 - Volver más atrás que la versión que lee lo cifrado (PR3) no se puede sin
   restaurar la copia previa.
+- Rotar la clave maestra de datos es un solo comando (`rotar-clave-de-datos --a <N>`,
+  reanudable, en seco por defecto): vuelve a sellar los campos, la auditoría y los
+  índices y vuelve a envolver las claves de los archivos. Escribir pide la huella de la
+  clave nueva copiada de la custodia. La versión vieja se retira solo cuando el informe
+  dice que ya no está en uso (una supresión de persona la mantiene en uso); la custodia
+  la conserva mientras existan copias de la base envueltas con ella. Pasos y verificación
+  en `despliegue.md` (Rotación de la clave maestra de datos).
 
 ## Supresión de una persona a pedido del titular
 

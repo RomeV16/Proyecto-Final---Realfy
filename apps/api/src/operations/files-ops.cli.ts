@@ -76,14 +76,14 @@ Solo dentro del contenedor, con dos personas presentes. Queda una fila Operator 
 Código de salida: 0 bien, 1 no se pudo descifrar, 2 error de uso o falta la confirmación.`;
 
 /** Error de uso: se imprime con la ayuda y sale con 2. */
-class UsageError extends Error {}
+export class UsageError extends Error {}
 
-interface Raw {
+export interface Raw {
   flags: Set<string>;
   values: Map<string, string[]>;
 }
 
-function scan(argv: string[], flags: readonly string[], valued: readonly string[]): Raw {
+export function scan(argv: string[], flags: readonly string[], valued: readonly string[]): Raw {
   const raw: Raw = { flags: new Set(), values: new Map() };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -98,13 +98,13 @@ function scan(argv: string[], flags: readonly string[], valued: readonly string[
   return raw;
 }
 
-const one = (raw: Raw, name: string): string | undefined => {
+export const one = (raw: Raw, name: string): string | undefined => {
   const values = raw.values.get(name);
   if (values && values.length > 1) throw new UsageError(`${name} se indicó más de una vez`);
   return values?.[0];
 };
 
-function integer(raw: Raw, name: string, min: number, max: number): number | undefined {
+export function integer(raw: Raw, name: string, min: number, max: number): number | undefined {
   const value = one(raw, name);
   if (value === undefined) return undefined;
   const n = Number(value);
@@ -200,7 +200,7 @@ export function parseDecryptArgs(argv: string[]): DecryptArgs {
 })
 class FilesOpsCliModule {}
 
-interface Environment {
+export interface Environment {
   base: string;
   /** Resumen de las inmobiliarias de la base: distingue dos bases que se llaman igual (en Railway, `railway`). */
   huellaBase: string;
@@ -216,7 +216,7 @@ interface Environment {
   motivo: string | null;
 }
 
-async function environment(app: INestApplicationContext): Promise<Environment> {
+export async function environment(app: INestApplicationContext): Promise<Environment> {
   const config = app.get(ConfigService);
   const [row] = await app.get(PrismaService).baseClient.$queryRaw<Array<{ db: string }>>`SELECT current_database() AS db`;
   const tenants = await app.get(PrismaService).baseClient.tenant.findMany({ select: { id: true, slug: true }, orderBy: { id: 'asc' }, take: 10000 });
@@ -247,7 +247,7 @@ async function environment(app: INestApplicationContext): Promise<Environment> {
   };
 }
 
-const environmentLines = (e: Environment): string[] => [
+export const environmentLines = (e: Environment): string[] => [
   `Base: ${e.base} en ${e.host}${e.ambiente ? ` (ambiente ${e.ambiente})` : ''}, huella ${e.huellaBase}`,
   `Buckets: anterior ${e.bucketAnterior}, privado ${e.bucketPrivado}, público ${e.bucketPublico}`,
   `Clave maestra: activa V${e.claveActiva}, versiones ${e.versionesDeClave.map((v) => `V${v}`).join(', ') || 'ninguna'}, huella ${e.huellaActiva ?? '-'}`,
