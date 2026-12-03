@@ -5,7 +5,7 @@ import { byCode } from '../../src/common/compare';
 /**
  * Política del almacén de archivos (ADR-0024): ningún dato guarda ni entrega una dirección del almacenamiento
  * privado, y nadie fuera de `common/storage/` habla con el proveedor. Lo que hoy todavía lo hace está en las listas
- * de pendientes, cada entrada con el cambio que la retira; la lista se achica en cada paso y queda vacía en S9. Un
+ * de pendientes, cada entrada con el cambio que la retira; quedó vacía en S9. Un
  * modelo, un archivo o un `FileInterceptor` nuevo que no cumpla hace fallar esta prueba.
  */
 
@@ -29,33 +29,15 @@ const ALLOWED_URL_FIELDS: Record<string, string> = {
   'MessageOutbox.templateKey': 'plantilla del mensaje',
   'MessageOutbox.idempotencyKey': 'clave de idempotencia del envío',
   'StoredFile.objectKey': 'el propio almacén: clave opaca que nunca sale en una respuesta',
-  'StoredFile.legacyObjectKey': 'el propio almacén: origen de la migración de lo existente (S8), se quita en S9',
+  'StoredFile.legacyObjectKey': 'el propio almacén: clave del original en claro de un archivo migrado, hasta que `ops:purge-legacy-files` lo borra',
   'StoredFile.publicKey': 'copia pública de una foto publicada (S6)',
 };
 
-/** Columnas que todavía guardan una dirección del almacenamiento, con el cambio que las deja de escribir o quita. */
-const PENDING_URL_FIELDS: Record<string, string> = {
-  'PersonDocument.url': 'S9: solo las filas anteriores al almacén (S8 las migra); desde S3 no se escribe',
-  'TicketAttachment.url': 'S9: ya no se escribe (S5); los adjuntos anteriores la conservan hasta migrarlos (S8)',
-  'TicketAttachment.thumbnailUrl': 'S9: ya no se escribe (S5); los adjuntos anteriores la conservan hasta migrarlos (S8)',
-  'PropertyMedia.url': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
-  'PropertyMedia.thumbnailUrl': 'S9: ya no se escribe (S6); quedan las fotos anteriores hasta que S8 las migre',
-  'LibroIvaExport.s3Key': 'S9: ya no se escribe (S7); los libros anteriores la conservan hasta migrarlos (S8)',
-  'LibroIvaExport.fileUrl': 'S9: ya no se escribe (S7); los libros anteriores la conservan hasta migrarlos (S8)',
-  'BillDocument.storageKey': 'S9: ya no se escribe (S7); los documentos anteriores la conservan hasta migrarlos (S8)',
-  'Liquidacion.pdfUrl': 'S9: nunca se escribe',
-  'OwnerStatement.pdfUrl': 'S9: nunca se escribe',
-  'OwnerRendicion.pdfUrl': 'S9: nunca se escribe',
-  'Comprobante.pdfUrl': 'S9: nunca se escribe',
-};
+/** Columnas que todavía guardan una dirección del almacenamiento. Vacía desde S9: el archivo de cada fila es su `fileId`. */
+const PENDING_URL_FIELDS: Record<string, string> = {};
 
-/** Archivos de `src/` que todavía usan el SDK o las direcciones del almacenamiento fuera de `common/storage/`. */
-const PENDING_SDK_FILES: Record<string, string> = {
-  'common/media/s3.service.ts': 'S9: se retiran getObjectUrl y getPresignedUrl',
-  'common/media/media.service.ts': 'S5: las fotos de reclamos todavía suben por uploadProcessed',
-  'modules/bills-intake/bill-document-storage.service.ts': 'S9: solo da el enlace de lectura de las boletas anteriores al almacén; se retira con las columnas',
-  'operations/files-migration.service.ts': 'S8: comando del operador que lee del bucket anterior para copiar al almacén cifrado; se retira con S9',
-};
+/** Archivos de `src/` que todavía usan el SDK o las direcciones del almacenamiento fuera de `common/storage/`. Vacía desde S9. */
+const PENDING_SDK_FILES: Record<string, string> = {};
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
 const PENDING_UPLOAD_CONTROLLERS: Record<string, string> = {
@@ -167,9 +149,9 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       // La supresión a pedido solo borra objetos (nunca los lee): operations/erase-person*.ts.
       'operations/erase-person.cli.ts',
       'operations/erase-person.ts',
-      // Comandos del operador sobre el almacén (S8): recuperación, migración de lo anterior y nueva envoltura de claves.
+      // Comandos del operador sobre el almacén: recuperación, purga de los originales en claro y nueva envoltura de claves.
       'operations/file-recovery.service.ts',
-      'operations/files-migration.service.ts',
+      'operations/files-purge.service.ts',
       'operations/files-rewrap.service.ts',
     ]);
   });

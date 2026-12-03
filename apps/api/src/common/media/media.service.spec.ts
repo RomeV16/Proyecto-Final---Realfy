@@ -4,20 +4,16 @@ import { MediaService, MAX_INPUT_PIXELS, IMAGE_DECODE_CONCURRENCY } from './medi
 import { DOCUMENT_IMAGE_FILE_TYPES } from './file-signature';
 
 describe('MediaService.processImage', () => {
-  const upload = jest.fn();
-  const service = new MediaService({ upload, getObjectUrl: (k: string) => `http://s/${k}` } as any);
+  const service = new MediaService();
   const base = { create: { width: 40, height: 20, channels: 3 as const, background: '#336699' } };
 
-  beforeEach(() => upload.mockReset());
-
-  it('CP-1634 — recodifica a JPEG con miniatura, sin subir nada', async () => {
+  it('CP-1634 — recodifica a JPEG con miniatura', async () => {
     const png = await sharp(base).png().toBuffer();
     const out = await service.processImage({ buffer: png });
     expect(out.width).toBe(40);
     expect(out.height).toBe(20);
     expect((await sharp(out.original).metadata()).format).toBe('jpeg');
     expect((await sharp(out.thumbnail).metadata()).format).toBe('jpeg');
-    expect(upload).not.toHaveBeenCalled();
   });
 
   it('CP-1634 — respeta la orientación EXIF y descarta los metadatos', async () => {
@@ -75,19 +71,11 @@ describe('MediaService.processImage', () => {
       response: { error: 'FILE_TYPE_NOT_ALLOWED' },
     });
   });
-
-  it('CP-1634 — uploadProcessed sube original y miniatura con claves derivadas del prefijo', async () => {
-    const out = await service.processImage({ buffer: await sharp(base).png().toBuffer() });
-    const media = await service.uploadProcessed(out, 't/persons/p/d');
-    expect(upload).toHaveBeenCalledTimes(2);
-    expect(media.originalKey).toBe('t/persons/p/d/original.jpg');
-    expect(media.thumbnailUrl).toBe('http://s/t/persons/p/d/thumb.jpg');
-  });
 });
 
 describe('MediaService.processImage: concurrencia', () => {
   it('CP-3934 a lo sumo dos decodificaciones a la vez; el resto espera su turno y todas terminan', async () => {
-    const service = new MediaService({} as never);
+    const service = new MediaService();
     const slots = (service as unknown as { decodeSlots: { run: <T>(task: () => Promise<T>) => Promise<T> } }).decodeSlots;
     const run = slots.run.bind(slots);
     let active = 0;

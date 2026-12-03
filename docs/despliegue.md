@@ -112,6 +112,23 @@ contra la base. Por eso la integración continua aplica todas las migraciones
 sobre una base vacía en cada cambio (ver `docs/pruebas.md`): es la verificación
 que evita llegar a producción con una migración inválida.
 
+**Migración que se niega a correr.** `retira_urls_de_archivos` (S9, la limpieza de los archivos anteriores al almacén cifrado)
+quita las columnas con direcciones y claves del almacenamiento anterior. Si quedó una fila con dirección anterior y sin
+archivo cifrado listo, aborta con un `RAISE EXCEPTION` que dice cuántas filas de cada tabla siguen sin migrar y se
+deshace entera: la base queda intacta, **pero Prisma deja la migración registrada como fallida (P3009)** y todo
+`prisma migrate deploy` posterior, también el de la imagen anterior, se niega mientras no se resuelva. Como el
+`startCommand` corre `migrate deploy` antes de la API, volver a la imagen anterior sin resolverlo la deja en bucle de
+reinicios. Por eso:
+
+1. **Antes de desplegar**, correr en solo lectura contra la base del ambiente la consulta de la guarda
+   (`apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`, por ejemplo `psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`): tiene que dar cero filas. Es la misma
+   consulta que usa la migración; el «pendientes 0» de `ops:migrate-files --dry-run` no es equivalente.
+2. Si igual se negó: **primero** `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente, recién
+   después volver a la versión anterior, completar `ops:migrate-files --apply` (S8), repetir la consulta y desplegar
+   de nuevo (orden completo en `operacion-piloto.md`, «Archivos anteriores al almacén cifrado»).
+
+Desplegar S9 antes de S8 no cambia la base, pero deja el despliegue trabado hasta el `migrate resolve`.
+
 Para volver a foja cero durante la etapa de demostración, lo más simple es borrar
 y recrear el servicio de base de datos, o correr `prisma migrate reset` contra
 `DATABASE_URL`. Esto vale solo para `production`: en `piloto` está prohibido
@@ -211,7 +228,7 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `S3_REGION` | `us-east-1` | Ninguno; la mayoría de los servicios compatibles la ignora. |
 | `S3_ACCESS_KEY` | vacío | Cualquier proveedor real rechaza credenciales vacías. |
 | `S3_SECRET_KEY` | vacío | Lo mismo que `S3_ACCESS_KEY`. |
-| `S3_BUCKET` | `realfy-media` | Se usa ese nombre; el servicio crea el bucket al iniciar si no existe. |
+| `S3_BUCKET` | `realfy-media` | Bucket del almacenamiento anterior al cifrado: solo lo leen `ops:migrate-files` y `ops:purge-legacy-files`; la API ya no lo crea ni lo usa. |
 | `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket del almacén de archivos cifrados (ver «Almacén de archivos cifrados»). No se crea solo. |
 | `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas. No se crea solo. |
 | `PUBLIC_MEDIA_BASE_URL` | `<S3_ENDPOINT>/<S3_PUBLIC_BUCKET>` | Origen público desde el que se leen las copias de las fotos publicadas (por ejemplo `https://media.realfy.app`, o el dominio público del servicio `storage` con el bucket); con ella se arman las direcciones que reciben el micrositio y el aviso para copiar. Es la misma variable que lee la web para la política de contenido: tiene que valer lo mismo en la API y en la web. Sin ella y con `S3_ENDPOINT` interno, el navegador no puede cargar las fotos. |
@@ -656,9 +673,8 @@ aviso en el micrositio (`m/<uuid>.jpg` y `m/<uuid>-t.jpg` aparecen y el microsit
 (desaparecen). Un `HEAD` anónimo a `<PUBLIC_MEDIA_BASE_URL>/m/<uuid>.jpg` de una publicada da 200 y, retirada, 403 o
 404. Una pasada cada 15 minutos (`public-media-sync`, en la API) retira las copias de avisos vencidos y de operaciones
 que dejaron de estar disponibles; sus líneas de registro son `Public media sync: ...` y solo aparecen si hubo algo
-que publicar, retirar o reintentar. Las fotos anteriores al almacén siguen con su dirección directa hasta que corra
-`ops:migrate-files`; después de las fotos, la migración corre `PublicMediaScheduler.syncAll()` para las propiedades
-publicadas.
+que publicar, retirar o reintentar. Las fotos anteriores al almacén se pasan con `ops:migrate-files` (S8, antes de la limpieza); después de las fotos, la migración
+corre `PublicMediaScheduler.syncAll()` para las propiedades publicadas.
 
 **Versiones de la clave maestra en uso.** Con el almacén, la API se niega a quedar lista si falta una versión de la
 clave maestra que todavía envuelve la clave de algún archivo guardado (también de uno eliminado en forma lógica, que
@@ -1409,78 +1425,43 @@ falta para usar el micrositio por la ruta con el `slug`.
 
 ## Almacenamiento de imágenes
 
-Las fotos de propiedades y los adjuntos no se guardan en el disco del
-contenedor. El archivo llega en memoria, `sharp` produce un original de 1920
-píxeles de ancho y una miniatura de 400, y las dos versiones se suben al
-almacenamiento de objetos antes de crear el registro en la base; en ese orden, un
-fallo de subida no deja registros huérfanos. La clave del objeto incluye el
-identificador de la inmobiliaria, de modo que los archivos quedan separados por
-inmobiliaria dentro del mismo bucket.
+Las fotos de propiedades, los adjuntos y el resto de los archivos no se guardan en el disco del contenedor ni con una
+dirección en la base. Todo archivo vive cifrado en el bucket privado (`realfy-files`, claves `v1/<inmobiliaria>/<archivo>`),
+se lee por `GET /api/files/:id` con la sesión y la fila de negocio guarda solo su `fileId` (ADR-0024, «Almacén de archivos
+cifrados»). El archivo llega en memoria, `sharp` recodifica las imágenes a JPEG (un original de 1920 píxeles de ancho y una
+miniatura de 400), el tipo se decide por los primeros bytes del contenido (fotos: JPEG, PNG o WebP; documentos de persona:
+además PDF; boletas: PDF) y la clave se arma solo con identificadores que genera el servidor: el nombre que trae el
+archivo no entra en la clave.
 
-El cliente se configura con `forcePathStyle`, que es lo que permite usar MinIO en
-desarrollo y cualquier servicio compatible con S3 en producción sin cambiar
-código. Al iniciar, el servicio verifica que el bucket exista y lo crea si no
-está; si eso falla, registra la advertencia y sigue, para no impedir el arranque.
+El cliente se configura con `forcePathStyle`, que es lo que permite usar MinIO en desarrollo y cualquier servicio
+compatible con S3 en producción sin cambiar código. La API no crea buckets al arrancar: los crea quien opera el ambiente,
+con su política.
 
-Las claves de los objetos se arman solo con identificadores que genera el
-servidor (inmobiliaria, persona, propiedad, reclamo y un UUID por archivo); el
-nombre que trae el archivo no entra en la clave y el tipo (fotos: JPEG, PNG, WebP,
-GIF, AVIF o TIFF; documentos de persona: además PDF; boletas: PDF) se decide por
-los primeros bytes del contenido. Las imágenes se recodifican siempre a JPEG; los
-PDF y el Libro IVA se guardan con `Content-Disposition: attachment` y un nombre
-fijo. `S3Service.upload` valida la
-forma de toda clave antes de escribir y rechaza, con un error de programación, la
-que lleve el segmento `properties` si no es una foto de propiedad.
-
-Hoy se leen así:
+Cómo se leen hoy:
 
 | Archivo | Cómo se lee |
 |---|---|
-| PDF de boletas anteriores al almacén cifrado (`bill-documents/<inmobiliaria>/<sha256>.pdf`) | URL firmada que vence a los 10 minutos, pedida a la API. Es lo único que se firma. Las boletas nuevas están en el almacén cifrado y se abren por `GET /files/:id`. |
-| Fotos de propiedades nuevas | Cifradas en el bucket privado (`v1/<inmobiliaria>/<archivo>`); el personal las lee por `GET /api/files/:id` con su sesión. Solo mientras la propiedad está publicada hay una copia en claro en `realfy-public` (`m/<uuid>.jpg` y `m/<uuid>-t.jpg`), que se retira al dejar de estarlo. |
-| Fotos de propiedades anteriores (`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` y `thumb.jpg`) | URL directa y permanente (`S3_ENDPOINT/<bucket>/<clave>`), guardada en la base. Es lo único que el bucket deja leer sin firma. Se migran al almacén con `ops:migrate-files` (S8). |
-| Documentos de persona (DNI y otros), adjuntos y fotos de reclamos del personal y del portal, Libro IVA anterior al almacén cifrado | URL directa y permanente guardada en la base. No se firma: con la política del bucket de abajo, un pedido anónimo a esa URL da 403. El Libro IVA nuevo está en el almacén cifrado (la API lo entrega autenticado) y su aviso no lleva dirección. |
+| Documentos de persona, fotos de reclamos, boletas, Libro IVA y fotos de propiedades (original y miniatura) | Cifrados en el bucket privado; el personal los lee por `GET /api/files/:id` con su sesión y el portal los que le comparten. La API no entrega ninguna dirección del almacenamiento. |
+| Fotos de propiedades publicadas | Además, mientras la propiedad está publicada hay una copia en claro en `realfy-public` (`m/<uuid>.jpg` y `m/<uuid>-t.jpg`), que se retira al dejar de estarlo. |
 
-Como los enlaces de las fotos son permanentes y no se firman, el frontend no puede
-usar el optimizador de imágenes de Next.js sobre ellos: el host no se conoce al
-momento de compilar.
-
-La lectura anónima del bucket está restringida a las fotos de propiedades, que son
-las que muestra el micrositio público. Es una política del bucket, no del código, y
-hay que aplicarla al crear un ambiente nuevo:
+**Bucket anterior (`realfy-media`).** Guarda los originales en claro de lo que se subió antes del almacén cifrado, hasta que
+`ops:purge-legacy-files` los borra (ver `operacion-piloto.md`, «Archivos anteriores al almacén cifrado»). La aplicación ya no
+lee de él ni arma direcciones hacia él: las columnas con sus direcciones (`url`, `thumbnailUrl`, `s3Key`, `fileUrl`,
+`storageKey`) se quitaron en la limpieza (S9), y la clave del original quedó en `stored_files.legacyObjectKey`. Hasta que se
+elimine el bucket, su política anónima sigue limitada a las fotos de propiedades que ya no se usan:
 
 ```json
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::realfy-media/*/properties/*"]}]}
 ```
 
-Se aplica con un `PUT https://<storage>/realfy-media?policy` firmado con las
-credenciales de administración del almacenamiento (por ejemplo,
-`curl -X PUT --aws-sigv4 "aws:amz:<S3_REGION>:s3" --user "<usuario>:<clave>" --data-binary @politica.json "https://<storage>/realfy-media?policy"`;
-la región del `--aws-sigv4` tiene que coincidir con `S3_REGION`, y se usa
-`--data-binary` para que el JSON llegue sin cambios).
-`MINIO_DEFAULT_BUCKETS` va sin el sufijo `:public`, que haría legible todo el
-bucket.
+Se aplica con un `PUT https://<storage>/realfy-media?policy` firmado con las credenciales de administración del
+almacenamiento (por ejemplo, `curl -X PUT --aws-sigv4 "aws:amz:<S3_REGION>:s3" --user "<usuario>:<clave>" --data-binary @politica.json "https://<storage>/realfy-media?policy"`;
+la región del `--aws-sigv4` tiene que coincidir con `S3_REGION`). Un `HEAD` anónimo a un objeto privado real tiene que dar 403
+y a una foto de propiedad anterior, 200 hasta la purga. Un ambiente nuevo, que nunca tuvo archivos anteriores, no necesita
+este bucket.
 
-Cómo se comprueba: un `HEAD` anónimo a una clave que no existe da 403 aunque el
-bucket permita leer todo (sin permiso de listado, el almacenamiento no distingue
-«no existe» de «no permitido»), así que esa prueba no sirve. Hay que probar contra
-objetos que existen: un `HEAD` anónimo a un objeto privado real (por ejemplo, el
-PDF de un documento de persona o un Libro IVA ya generado) tiene que dar 403, y
-uno a una foto de propiedad real tiene que dar 200.
-
-Limitación conocida: con la política aplicada, los enlaces directos a documentos
-de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
-desde el navegador, hasta que la descarga pase por la API (está planificado).
-
-Lo que sigue pendiente: el almacén de archivos cifrados con descarga por la API
-ya existe (ADR-0024, «Almacén de archivos cifrados») y las fotos de propiedades nuevas
-ya pasan por él, con su copia pública (ver «Fotos públicas de las propiedades» más abajo);
-los documentos de persona, las fotos de reclamos, el Libro IVA y las boletas se mudan de
-a uno en los pedidos siguientes, y hasta entonces se leen como dice la tabla de arriba.
-
-En producción hay que apuntar las variables `S3_*` a un servicio durable. Si
-quedan sin definir, la carga de imágenes falla; es la única parte del sistema que
-no degrada en silencio.
+En producción hay que apuntar las variables `S3_*` a un servicio durable. Si quedan sin definir, la carga de archivos
+falla; es la única parte del sistema que no degrada en silencio.
 
 ## Orden de puesta en marcha
 

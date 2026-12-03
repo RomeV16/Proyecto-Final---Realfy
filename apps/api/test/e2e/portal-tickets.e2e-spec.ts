@@ -911,7 +911,7 @@ describe('Portal Tickets (e2e)', () => {
         data: {
           tenantId: setup.tenantId,
           commentId: internal.id,
-          url: 'https://archivos.prueba.test/secreta.jpg',
+          fileId: '00000000-0000-4000-8000-0000000005ec',
           mimeType: 'image/jpeg',
           sizeBytes: 10,
         },
@@ -1257,7 +1257,7 @@ describe('Portal Tickets (e2e)', () => {
         .expect(201);
       const detail = await request(app.getHttpServer()).get(`/api/portal/tickets/${created.body.id}`).set('Authorization', `Bearer ${tokenA}`).expect(200);
       const [attachment] = detail.body.comments.flatMap((c: any) => c.attachments);
-      expect(attachment).toMatchObject({ url: null, thumbnailUrl: null, fileId: expect.any(String), thumbFileId: expect.any(String), mimeType: 'image/jpeg' });
+      expect(attachment).toMatchObject({ fileId: expect.any(String), thumbFileId: expect.any(String), mimeType: 'image/jpeg' });
 
       const row = await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: attachment.fileId } });
       expect(row).toMatchObject({ purpose: 'TicketPhoto', dataClass: 'Interno', ownerType: 'Ticket', ownerId: created.body.id, uploadedByPersonId: setup.inquilino.id });
@@ -1338,7 +1338,8 @@ describe('Portal Tickets (e2e)', () => {
         .attach('file', await photo(), { filename: 'a.jpg', contentType: 'image/jpeg' })
         .expect(201);
       const { fileId, thumbFileId } = res.body.attachments[0];
-      expect(res.body.attachments[0]).toMatchObject({ url: null, thumbnailUrl: null });
+      expect(res.body.attachments[0]).not.toHaveProperty('url');
+      expect(res.body.attachments[0]).not.toHaveProperty('thumbnailUrl');
       expect(thumbFileId).toBeDefined();
       await portalOpen(tokenA, fileId).expect(200);
       await staffOpen(setup.staff.accessToken, fileId).expect(200);
@@ -1360,26 +1361,6 @@ describe('Portal Tickets (e2e)', () => {
         ['Denied', 'NOT_OWNER', 'Download'],
       ]);
       expect(rows[0].actorId).toBe(setup.inquilino.id);
-    });
-
-    it('CP-3909 — los adjuntos anteriores, con su dirección y sin fileId, se siguen viendo por el detalle', async () => {
-      const { setup, tokenA } = await scenario('cp3909');
-      const ticket = await portalCreateTicket(tokenA, setup.property.id, 'Viejo');
-      const comment = await staffComment(setup.staff.accessToken, ticket.id, { content: 'Foto de antes', internalNote: false });
-      await prisma.baseClient.ticketAttachment.create({
-        data: {
-          tenantId: setup.tenantId,
-          commentId: comment.id,
-          url: 'https://archivos.prueba.test/vieja.jpg',
-          thumbnailUrl: 'https://archivos.prueba.test/vieja-t.jpg',
-          mimeType: 'image/jpeg',
-        },
-      });
-      const portal = await request(app.getHttpServer()).get(`/api/portal/tickets/${ticket.id}`).set('Authorization', `Bearer ${tokenA}`).expect(200);
-      const legacy = portal.body.comments.flatMap((c: any) => c.attachments)[0];
-      expect(legacy).toMatchObject({ url: 'https://archivos.prueba.test/vieja.jpg', fileId: null, thumbFileId: null });
-      const staff = await request(app.getHttpServer()).get(`/api/tickets/${ticket.id}/comments`).set('Authorization', `Bearer ${setup.staff.accessToken}`).expect(200);
-      expect(staff.body.flatMap((c: any) => c.attachments)[0]).toMatchObject({ url: 'https://archivos.prueba.test/vieja.jpg', fileId: null });
     });
 
     it('CP-3910 — el tipo y el tamaño se miden por el contenido: un PDF o un HTML con nombre de foto, un HEIC y una imagen de más de 10 MB no entran, en el personal ni en el portal', async () => {

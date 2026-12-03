@@ -25,7 +25,6 @@ const stored = (overrides: Partial<PersonDocument> = {}): PersonDocument => ({
   uploadedAt: '2026-11-01T15:00:00.000Z',
   fileId: 'f-1',
   fileName: null,
-  url: null,
   sharedWith: [],
   canOpen: true,
   ...overrides,
@@ -178,14 +177,5 @@ describe('PersonDocuments (S3)', () => {
     expect(screen.queryByTitle('Eliminar documento')).toBeNull();
     expect(document.getElementById('doc-upload')).toBeNull();
     expect(screen.getByRole('button', { name: 'Descargar' })).toBeTruthy();
-  });
-
-  it('CP-4350 — un documento anterior al almacén conserva su nombre y su enlace, sin selector de tipo', () => {
-    setup([stored({ fileId: null, fileName: 'dni-viejo.pdf', url: 'https://archivos.prueba.test/v.pdf', canOpen: false, kind: 'Otro' as never })]);
-    const link = screen.getAllByRole('link', { name: /dni-viejo.pdf|Descargar/ })[0] as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe('https://archivos.prueba.test/v.pdf');
-    expect(screen.getByText('dni-viejo.pdf')).toBeTruthy();
-    const row = screen.getByRole('article');
-    expect(within(row).queryByLabelText('Tipo de documento')).toBeNull();
   });
 });

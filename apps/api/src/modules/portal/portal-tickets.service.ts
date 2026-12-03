@@ -57,7 +57,7 @@ const PORTAL_COMMENT_SELECT = {
   user: NAME_ONLY,
   person: NAME_ONLY,
   attachments: {
-    select: { id: true, url: true, thumbnailUrl: true, fileId: true, thumbFileId: true, mimeType: true, width: true, height: true },
+    select: { id: true, fileId: true, thumbFileId: true, mimeType: true, width: true, height: true },
   },
 } as const;
 
@@ -382,8 +382,6 @@ export class PortalTicketsService {
         ? [
             {
               id: attachment.id,
-              url: attachment.url,
-              thumbnailUrl: attachment.thumbnailUrl,
               fileId: attachment.fileId,
               thumbFileId: attachment.thumbFileId,
               mimeType: attachment.mimeType,

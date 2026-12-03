@@ -234,11 +234,21 @@ Si el incidente involucra datos personales, además se aplica lo que indica
 ## Archivos anteriores al almacén cifrado
 
 Los documentos de persona, las fotos de propiedades y de reclamos, el Libro IVA y las boletas que se subieron antes del
-almacén cifrado siguen como objetos en claro en el bucket anterior (`realfy-media`), con su dirección en la fila
-(`url`, `thumbnailUrl`, `s3Key`, `storageKey`). Los comandos de abajo los pasan al almacén cifrado (`realfy-files`).
-Corren **dentro** del contenedor de la API (`railway ssh`), para que la clave maestra no salga del servicio, con
-`node apps/api/dist/main.js ops:<comando>`. Ninguno imprime contenidos ni datos personales: solo cantidades, ids y
-códigos. Con `--json` el informe es un solo documento.
+almacén cifrado siguen como objetos en claro en el bucket anterior (`realfy-media`). Se pasan al almacén cifrado
+(`realfy-files`) en tres etapas, **en este orden y sin saltear ninguna**. Los comandos corren **dentro** del contenedor
+de la API (`railway ssh`), para que la clave maestra no salga del servicio, con `node apps/api/dist/main.js ops:<comando>`.
+Ninguno imprime contenidos ni datos personales: solo cantidades, ids y códigos. Con `--json` el informe es un solo documento.
+
+| Etapa | Versión que corre | Qué hace |
+|---|---|---|
+| S8 apply | la anterior a la limpieza (la que trae `ops:migrate-files`) | Cifra cada objeto en claro, enlaza la fila (`fileId`) y anota la clave de origen en `stored_files.legacyObjectKey`. Conserva el objeto y la dirección anterior. |
+| Verificar | la misma | Una segunda pasada en seco da «pendientes 0»; se abre un documento, una foto y una boleta por la aplicación. |
+| S9 | la de la limpieza | La migración `retira_urls_de_archivos` quita `url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey` y los `pdfUrl`, y hace obligatorio `fileId`. **Se niega a correr** (`RAISE EXCEPTION`, la base queda intacta) si queda una fila con dirección anterior y sin archivo cifrado listo, pero Prisma deja la migración como fallida (P3009) y bloquea todo arranque, también el de la versión anterior, hasta `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos`. Por eso se corre antes la consulta de la guarda (paso 5). |
+| Purga | la de la limpieza | `ops:purge-legacy-files`, después de **7 días sin incidentes** con S9 en uso. Borra los originales en claro. |
+
+El comando `ops:migrate-files` solo existe en la versión anterior a la limpieza: después de S9 no hay con qué leer las
+direcciones y su lugar lo toma la purga. **No** se usa `ops:migrate-files --delete-legacy`: el borrado de los originales en claro
+queda solo en la purga de S9, que verifica antes de borrar.
 
 ### Orden de las operaciones en el piloto
 
@@ -255,38 +265,48 @@ códigos. Con `--json` el informe es un solo documento.
    el tope, un contenido que no es un tipo admitido, una dirección que no es del bucket anterior o es de otra
    inmobiliaria). Las filas de una persona o propiedad dada de baja se migran igual (el archivo es de la fila y la
    baja es restaurable) y el informe las lista por id.
-4. **Aplicar**: `ops:migrate-files --apply --base <nombre> --huella-base <huella>` (los dos valores se copian de
+4. **Aplicar (S8)**: `ops:migrate-files --apply --base <nombre> --huella-base <huella>` (los dos valores se copian de
    `--env-check`; si no coinciden con la base conectada no se hace nada y no se imprime el valor esperado). Una transacción por fila, por lotes de 50;
    se puede cortar y volver a correr. Cifra, guarda, enlaza la fila (`fileId`) y **conserva** la dirección y el objeto
    anterior. Las fotos de propiedades publicadas reciben su copia pública al terminar cada lote; si una copia no se
    pudo sincronizar se informa con el id de la propiedad (`PUBLIC_COPY_SYNC_FAILED`). Sale con 1 si alguna fila falló,
    si una copia pública falló o si quedó una fila sin dueño: el informe lista su id y su código. `--tenant <slug>` y `--kind persons|photos|tickets|libro-iva|bills` acotan la corrida.
 5. **Verificar**: una segunda corrida de `--dry-run` tiene que dar «pendientes 0»; abrir por la aplicación un documento,
-   una foto y una boleta; ver una propiedad publicada en su micrositio. El ensayo de migraciones corre la verificación
-   `88_archivos_anteriores_y_migrados.sql` (nada a medias, cada fila enlazada apunta a un archivo listo de su
-   inmobiliaria).
-6. **Borrar los originales en claro, más adelante**: después de **7 días sin incidentes** desde la migración (el
-   comando se niega a tocar un archivo cifrado de menos de `--min-age` días, 7 por defecto),
-   `ops:migrate-files --delete-legacy --dry-run` y luego
-   `--delete-legacy --base <base> --huella-base <huella> --operator <quién> --confirm <n>`, con `<n>` igual a las filas
-   «verificadas» que dio el seco (el comando lo vuelve a calcular y, si no coincide, no hace nada). El seco no escribe
-   nada. Por cada fila, antes de borrar, se verifica el archivo cifrado en ese momento (existe, su hash es el
-   guardado, se descifra, tiene el tamaño guardado y, si no es una imagen recodificada, es idéntico byte por byte al
-   objeto anterior; en una foto publicada, además, la copia pública existe) y se comprueba que ninguna otra fila sin
-   migrar use el mismo objeto (`LEGACY_OBJECT_SHARED`). Lo que no verifica no se borra y se informa. Cada fila migrada
-   deja una fila `Purge` del operador en el registro de accesos **antes** de borrar (la intención; cubre el original y
-   su miniatura) y, si el borrado falla, otra `Purge` rechazada. Los documentos de persona que eran imagen tienen una
-   miniatura `thumb.jpg` junto al original (`.../original.<ext>`) que ninguna columna referencia: el borrado la quita
-   con el original, y la purga de S9 tiene que quitar la hermana `thumb.jpg` de toda clave `.../original.*` que figure
-   en `stored_files.legacyObjectKey` de un documento de persona. Es repetible. Recién con esto hecho en los dos
-   ambientes y un ciclo en `piloto` se puede ejecutar S9 (retirar las columnas) y borrar el bucket anterior.
+   una foto y una boleta; ver una propiedad publicada en su micrositio (y que ninguna propiedad publicada tenga fotos
+   sin copia pública: `SELECT count(*) FROM property_media m JOIN stored_files f ON f.id = m."fileId" JOIN property_listings l ON l."propertyId" = m."propertyId" AND l.portal = 'micrositio' AND l.status = 'Publicado' WHERE f."publicKey" IS NULL` tiene que dar 0).
+   Una fila sin dueño (`OWNER_NOT_FOUND`) o con error hay que resolverla antes: la migración de S9 se niega mientras exista.
+   Tampoco cuentan como migradas las filas con dirección vacía (`''`) o sin dirección ni archivo: se corrigen a mano
+   (borrar la fila, o pasar `''` a NULL si no hay objeto) antes de seguir.
+   **Paso 5b, la guarda en seco:** correr contra la base del ambiente, en solo lectura (`railway connect` o `psql`), la consulta
+   de `apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`: es la misma de la guarda de S9 y tiene que dar **cero filas**. Es más estricta que el «pendientes 0» del
+   `--dry-run` (cuenta también filas sin dirección ni archivo, miniaturas sin su archivo y `fileId` que no apuntan a un
+   archivo listo). No se despliega S9 con filas ahí.
+6. **Desplegar S9**, en una ventana tranquila: mientras la instancia nueva no pasa el healthcheck, la anterior responde
+   500 en las pantallas que leen las columnas ya retiradas. La migración corre sola al arrancar la API. Si se niega, el
+   mensaje dice cuántas filas de cada tabla siguen sin archivo (`person_documents=…`) y hay que, en este orden:
+   (a) `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente (sin esto ningún arranque, tampoco
+   el de la versión anterior, aplica migraciones); (b) volver a la versión anterior; (c) repetir desde el paso 3.
+7. **Purgar los originales en claro, más adelante**: después de **7 días sin incidentes** con S9 en uso (el comando se
+   niega a tocar un archivo cifrado de menos de `--min-age` días, 7 por defecto),
+   `ops:purge-legacy-files --env-check`, luego `ops:purge-legacy-files` **sin `--confirm`** (pasada en seco: no borra
+   nada) y por último
+   `ops:purge-legacy-files --base <base> --huella-base <huella> --operator <quién> --confirm <n>`, con `<n>` igual a los
+   archivos «verificados» que dio el seco (el comando lo vuelve a calcular y, si no coincide, no hace nada). Por cada
+   archivo, antes de borrar, se verifica el archivo cifrado en ese momento (existe, su hash es el guardado, se descifra
+   y tiene el tamaño guardado); lo que no verifica no se borra y se informa. Cada objeto borrado deja una fila `Purge` del
+   operador en el registro de accesos **antes** de borrar (la intención) y, si el borrado falla, otra `Purge` rechazada.
+   Los documentos de persona, las fotos y los adjuntos que eran imagen tienen una miniatura `thumb.jpg` junto al original
+   (`.../original.<ext>`) que ninguna columna referencia: la purga la quita con el original. Al terminar, la clave de
+   origen del archivo queda en `null`. Es repetible y reanudable. Con esto hecho en los dos ambientes y un ciclo en
+   `piloto` se puede eliminar el bucket anterior (`realfy-media`) desde el panel.
 
 En `piloto` el almacén cifrado está en uso desde antes de que la inmobiliaria suba nada, así que `--dry-run` debería dar
-cero pendientes: si da otra cosa, hay archivos subidos antes y se aplican los pasos 4 a 6.
+cero pendientes: si da otra cosa, hay archivos subidos antes y se aplican los pasos 4 a 7.
 
 **Permisos y orden con el almacén.** Mientras dura la migración, el usuario de la API (`realfy-api`) necesita
 `GetObject` y `DeleteObject` sobre el bucket anterior (`realfy-media`) además del almacén nuevo: el comando comparte
-`S3_ENDPOINT` y credenciales con él. **Migrar antes de pasar a R2**: la dirección guardada en cada fila se resuelve
+`S3_ENDPOINT` y credenciales con él. La purga solo necesita `DeleteObject` y `HeadObject` sobre `realfy-media` (no lee
+objetos); en AWS S3 hace falta además `ListBucket`, porque sin él un objeto inexistente responde 403 en lugar de 404 (MinIO y R2 responden 404). **Migrar antes de pasar a R2**: la dirección guardada en cada fila se resuelve
 contra el `S3_ENDPOINT` actual, así que si el endpoint cambia antes de migrar, ninguna dirección se reconoce, la
 corrida falla cerrada y no migra nada. El comando lee cada objeto anterior con un tope de tamaño (15 MB): uno mayor se
 informa (`LEGACY_TOO_LARGE`) y se deja como está.
@@ -474,7 +494,7 @@ En el bucket, con credenciales de administración y sin escribir nada: listar to
 las claves que coincidan con `*/properties/*` y quedarse con las que no tengan
 exactamente la forma de una foto de propiedad,
 `<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` o `thumb.jpg`, o que
-no tengan su fila en `property_media` (por `url` o `thumbnailUrl`). Cada clave que
+no tengan su fila en `property_media` (por su archivo, `fileId`) ni en `stored_files.legacyObjectKey`. Cada clave que
 sobre es un objeto legible sin sesión que no es una foto publicada.
 
 Qué se hace con lo que aparezca lo decide el equipo con la inmobiliaria: borrar el

@@ -3,7 +3,6 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { PropertyType } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { S3Service } from '../../src/common/media/s3.service';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, testObjectStorage } from '../helpers/test-utils';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -16,13 +15,11 @@ const MALICIOUS_NAMES = ['a./properties/x', '../../properties/y.jpg', 'x/propert
 
 /**
  * Claves de los objetos: ninguna lleva texto del usuario (nombre, tipo declarado) y el tipo
- * sale del contenido. El almacenamiento es el cliente real de S3Service con `send`
- * reemplazado: la validación de claves que corre es la de producción.
+ * sale del contenido. El almacenamiento es uno en memoria que valida las claves como el de producción.
  */
 describe('Archivos subidos: claves seguras (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let send: jest.SpyInstance;
   let png: Buffer;
   let jpeg: Buffer;
   let webp: Buffer;
@@ -31,8 +28,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
-    const s3 = app.get(S3Service) as any;
-    send = jest.spyOn(s3.client, 'send').mockResolvedValue({});
     const base = { create: { width: 16, height: 16, channels: 3 as const, background: '#336699' } };
     png = await sharp(base).png().toBuffer();
     jpeg = await sharp(base).jpeg().toBuffer();
@@ -40,18 +35,13 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
   });
 
   afterAll(async () => {
-    send.mockRestore();
     await cleanDatabase(prisma);
     await teardownTestApp();
   });
 
   beforeEach(async () => {
     await cleanDatabase(prisma);
-    send.mockClear();
   });
-
-  const keys = (): string[] =>
-    send.mock.calls.map((c) => c[0]?.input?.Key).filter((k): k is string => typeof k === 'string');
 
   /** Claves de los objetos privados (cifrados) guardados desde que había `since` objetos. */
   const privateKeys = (since: number): string[] =>
@@ -152,7 +142,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
         ).expect(400);
         expect(res.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
       }
-      expect(keys()).toHaveLength(0);
     });
   });
 
@@ -172,7 +161,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
         ).expect(201);
         expect(privateKeys(before)).toHaveLength(2);
         for (const key of privateKeys(before)) expect(key).toMatch(new RegExp(`^v1/${s.tenantId}/${UUID}$`));
-        expect(keys()).toHaveLength(0);
       }
     });
 
@@ -190,7 +178,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
         ).expect(400);
         expect(res.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
       }
-      expect(keys()).toHaveLength(0);
       expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: s.ticket.id } })).toBe(0);
     });
   });
@@ -207,7 +194,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
       ).expect(201);
       expect(privateKeys(before)).toHaveLength(2);
       for (const key of privateKeys(before)) expect(key).toMatch(new RegExp(`^v1/${s.tenantId}/${UUID}$`));
-      expect(keys()).toHaveLength(0);
     });
 
     it('CP-1647 — contenido corrupto o que no es imagen da 400 y no deja comentario', async () => {
@@ -225,7 +211,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
         ).expect(400);
         expect(res.body.error).toBe(error);
       }
-      expect(keys()).toHaveLength(0);
       expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: s.ticket.id } })).toBe(0);
     });
   });
@@ -240,7 +225,6 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
         .attach('files', png, { filename: 'a./properties/x', contentType: 'application/pdf' })
         .expect(200);
       expect(res.body.results.map((r: any) => r.error?.code)).toEqual(['NOT_A_PDF', 'NOT_A_PDF']);
-      expect(keys()).toHaveLength(0);
     });
   });
 });

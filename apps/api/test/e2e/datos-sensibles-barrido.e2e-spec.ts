@@ -23,7 +23,6 @@ import { assumeEmailProof, cleanDatabase, createUserDirect, loginUser, registerU
 import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleReaches, SweptRoute } from '../helpers/route-sweep';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
-import { S3Service } from '../../src/common/media/s3.service';
 import { FileService } from '../../src/common/files/file.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { TenantContextService } from '../../src/common/tenant/tenant-context.service';
@@ -242,17 +241,6 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       Buffer.from(`%PDF-1.4\n${pdfDefinitionText(definition).join('\n')}`, 'utf8'),
   };
 
-  /** Almacenamiento en memoria: el Libro IVA y los archivos se guardan y se vuelven a leer sin un bucket. */
-  const stored = new Map<string, Buffer>();
-  const memoryS3 = {
-    onModuleInit: async () => undefined,
-    ensureBucket: async () => undefined,
-    upload: async (key: string, body: Buffer) => void stored.set(key, Buffer.from(body)),
-    getObject: async (key: string) => stored.get(key) ?? Buffer.alloc(0),
-    delete: async (key: string) => void stored.delete(key),
-    getPresignedUrl: async (key: string) => `https://storage.test/${key}`,
-  };
-
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const post = (token: string, path: string, body: unknown) =>
     request(app.getHttpServer()).post(`/api${path}`).set(auth(token)).send(body as object);
@@ -357,8 +345,6 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     })
       .overrideProvider(PdfRendererService)
       .useValue(pdfRenderer)
-      .overrideProvider(S3Service)
-      .useValue(memoryS3)
       .overrideProvider(OBJECT_STORAGE)
       .useValue(new FakeObjectStorage())
       .compile();
@@ -622,9 +608,8 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const moveOut = await prisma.baseClient.moveOutSettlement.create({
       data: { tenantId, contractId, date: new Date('2026-01-25'), currency: 'ARS', items: [], totalOwed: '0', depositAvailable: '0', netAmount: '0' } as never,
     });
-    stored.set('bills/barrido.pdf', Buffer.from('%PDF-1.4 boleta'));
     const billDocument = await prisma.baseClient.billDocument.create({
-      data: { tenantId, channel: 'Archivo', sha256: 'barrido-sensible', storageKey: 'bills/barrido.pdf' } as never,
+      data: { tenantId, channel: 'Archivo', sha256: 'barrido-sensible' } as never,
     });
     // Un documento de la persona 1 en el almacén de archivos, con un nombre centinela: el barrido abre el archivo y
     // sus metadatos con cada rol (GET /files/:id y /files/:id/meta).

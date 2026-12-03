@@ -13,7 +13,7 @@ describe('fileUrl', () => {
 
 describe('attachmentLinks', () => {
   it('CP-3912 un adjunto cifrado se ve por la API: miniatura con el id del original y original en línea', () => {
-    expect(attachmentLinks({ fileId: 'f1', thumbFileId: 't1', url: null, thumbnailUrl: null })).toEqual({
+    expect(attachmentLinks({ fileId: 'f1', thumbFileId: 't1' })).toEqual({
       thumbSrc: `${API_BASE_URL}/files/f1?variant=thumb&disposition=inline`,
       openHref: `${API_BASE_URL}/files/f1?disposition=inline`,
     });
@@ -23,12 +23,7 @@ describe('attachmentLinks', () => {
     expect(attachmentLinks({ fileId: 'f1' }).thumbSrc).toBe(`${API_BASE_URL}/files/f1?disposition=inline`);
   });
 
-  it('CP-3913 un adjunto anterior conserva su dirección, con la miniatura si la tiene', () => {
-    expect(attachmentLinks({ url: 'https://x.test/a.png', thumbnailUrl: 'https://x.test/t.png' })).toEqual({
-      thumbSrc: 'https://x.test/t.png',
-      openHref: 'https://x.test/a.png',
-    });
-    expect(attachmentLinks({ url: 'https://x.test/a.png' })).toEqual({ thumbSrc: 'https://x.test/a.png', openHref: 'https://x.test/a.png' });
+  it('CP-3913 un adjunto sin archivo no tiene dónde verse ni abrirse', () => {
     expect(attachmentLinks({})).toEqual({ thumbSrc: null, openHref: null });
   });
 });

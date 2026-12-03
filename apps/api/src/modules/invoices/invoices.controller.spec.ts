@@ -126,8 +126,7 @@ function buildMocks() {
   const libroIvaMock = {
     list: jest.fn().mockResolvedValue([]),
     generate: jest.fn().mockResolvedValue({ id: 'libro-1', period: '2026-10', rowCount: 3 }),
-    locate: jest.fn().mockResolvedValue({ row: { id: 'libro-1', period: '2026-10', version: 1, rowCount: 3, s3Key: 'fiscal/viejo.xlsx' }, fileId: null, fileName: 'libro-iva-ventas-2026-10.xlsx' }),
-    readLegacy: jest.fn().mockResolvedValue(Buffer.from('xlsx')),
+    locate: jest.fn().mockResolvedValue({ row: { id: 'libro-1', period: '2026-10', version: 1, rowCount: 3 }, fileId: 'file-1', fileName: 'libro-iva-ventas-2026-10.xlsx' }),
     recordDownload: jest.fn().mockResolvedValue(undefined),
   };
   const filesMock = { open: jest.fn() };
@@ -526,7 +525,6 @@ describe('InvoicesController', () => {
       expect(file).toBeDefined();
       expect(release).toHaveBeenCalledTimes(1);
       expect(mocks.libroIvaMock.recordDownload).toHaveBeenCalledWith({ id: 'libro-1' });
-      expect(mocks.libroIvaMock.readLegacy).not.toHaveBeenCalled();
     });
 
     it('CP-3967 — si el almacén deniega la apertura, no se registra la descarga y el error sube tal cual', async () => {
@@ -534,15 +532,6 @@ describe('InvoicesController', () => {
       mocks.filesMock.open.mockRejectedValueOnce(new UnprocessableEntityException('no'));
       await expect(controller.downloadLibroIva('libro-1', undefined, undefined, undefined, response())).rejects.toThrow(UnprocessableEntityException);
       expect(mocks.libroIvaMock.recordDownload).not.toHaveBeenCalled();
-    });
-
-    it('CP-3966 — un libro anterior al almacén se lee de su clave, sin pasar por FileAccessService', async () => {
-      const res = response();
-      await controller.downloadLibroIva('libro-1', undefined, undefined, undefined, res);
-      expect(mocks.filesMock.open).not.toHaveBeenCalled();
-      expect(mocks.libroIvaMock.readLegacy).toHaveBeenCalled();
-      expect(mocks.libroIvaMock.recordDownload).toHaveBeenCalled();
-      expect(res.set).toHaveBeenCalledWith(expect.objectContaining({ 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="libro-iva-ventas-2026-10.xlsx"' }));
     });
   });
 });

@@ -13,6 +13,7 @@ import { latestConsent } from '../../src/common/messaging/consent-policy';
 import { ErasePersonService, type ErasureReport } from '../../src/operations/erase-person';
 import { runErasePersonCommand } from '../../src/operations/erase-person.cli';
 import { rawPrisma } from '../helpers/raw-prisma';
+import { seedPersonFile } from '../helpers/stored-file';
 import { cleanDatabase, createPortalInvitation, portalSetPassword, registerUser, setupTestApp, teardownTestApp, testObjectStorage } from '../helpers/test-utils';
 
 const PASSWORD = 'Password123!';
@@ -433,7 +434,9 @@ describe('Borrado de una persona a pedido (e2e)', () => {
   it('CP-4659 — un archivo del original en claro anterior al almacén cifrado impide aplicar', async () => {
     const p = await person();
     const pid = p.id as string;
-    await db().personDocument.create({ data: { tenantId, personId: pid, fileName: 'dni.jpg', url: 'https://x.test/dni.jpg', mimeType: 'image/jpeg' } });
+    const fileId = await seedPersonFile(tenantId, pid, 'image/jpeg');
+    await rawPrisma().storedFile.update({ where: { id: fileId }, data: { legacyObjectKey: `${tenantId}/persons/${pid}/documents/dni/original.jpg` } });
+    await db().personDocument.create({ data: { tenantId, personId: pid, fileName: 'dni.jpg', fileId, mimeType: 'image/jpeg' } });
     const report = await dry(pid);
     expect(report.blockers).toHaveLength(1);
     const out = await apply(pid, report.code);

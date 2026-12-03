@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
+import { LegacyBucket } from '../common/storage/legacy-bucket';
 import { FileRecoveryService } from './file-recovery.service';
-import { FilesMigrationService } from './files-migration.service';
+import { FilesPurgeService } from './files-purge.service';
 import { FilesRewrapService } from './files-rewrap.service';
 
-/** Comandos de operación del almacén de archivos cifrados: migración de lo anterior, nueva envoltura y recuperación. */
+/** Comandos de operación del almacén de archivos cifrados: purga de los originales en claro, nueva envoltura y recuperación. */
 @Module({
-  providers: [FilesMigrationService, FilesRewrapService, FileRecoveryService],
-  exports: [FilesMigrationService, FilesRewrapService, FileRecoveryService],
+  providers: [LegacyBucket, FilesPurgeService, FilesRewrapService, FileRecoveryService],
+  exports: [FilesPurgeService, FilesRewrapService, FileRecoveryService],
 })
 export class FilesOpsModule {}

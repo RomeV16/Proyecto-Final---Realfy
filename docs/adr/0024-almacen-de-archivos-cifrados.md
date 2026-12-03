@@ -398,9 +398,8 @@ Las fotos de propiedades son el primer flujo del usuario que guarda en el almac�
 
 - **Dos copias, dos clases.** El original y la miniatura de una foto se guardan cifrados en el bucket privado como
   clase B (`PropertyPhoto`, dueño `Property`, filas propias con `parentId`) y `PropertyMedia` apunta a ellos con
-  `fileId` y `thumbFileId` (únicos, `RESTRICT`). La fila ya no lleva `url`: la columna queda opcional para las fotos
-  anteriores y se elimina cuando se migren (S9). Una restricción de la base exige que toda foto tenga su dirección
-  anterior o su archivo.
+  `fileId` y `thumbFileId` (únicos, `RESTRICT`). La fila ya no lleva `url` ni `thumbnailUrl`: se eliminaron en S9 y `fileId` es
+  obligatorio.
 - **Cuándo hay copia pública.** La propiedad está publicada (`listings/publication-state.ts`) si no está eliminada y
   tiene al menos un aviso `Publicado`, sin vencer, de **cualquier** portal, cuya operación está `Disponible`. Los
   portales externos descargan las fotos, así que cuentan igual que el micrositio, que usa la misma función.
@@ -416,7 +415,7 @@ Las fotos de propiedades son el primer flujo del usuario que guarda en el almac�
   inmobiliarias: cubre los vencimientos (`expiresAt` se evalúa al leer) y los cambios que no pasan por la propiedad
   (un contrato activado, una venta cerrada). Retirar es primero el objeto y después la clave de la fila: si el
   borrado falla, la clave se conserva y la próxima pasada lo reintenta.
-- **Micrositio y portal público.** Piden solo las fotos con copia pública (o anteriores al almacén) y arman la
+- **Micrositio y portal público.** Piden solo las fotos con copia pública y arman la
   dirección con `PUBLIC_MEDIA_BASE_URL`, o con el bucket público del almacenamiento si no está definida. La web
   pública no cambia de forma (`url` y `thumbnailUrl`).
 - **El personal** ve las fotos por `GET /files/:id` con la sesión (`?variant=thumb` para la miniatura): la web las baja
@@ -424,8 +423,8 @@ Las fotos de propiedades son el primer flujo del usuario que guarda en el almac�
 - **Aviso para los portales.** Con la propiedad publicada entrega la dirección pública; sin publicar, la foto no
   tiene dirección y el personal la descarga para subirla a mano.
 - **Formatos.** El almacén admite JPEG, PNG y WebP; GIF, TIFF y AVIF, que el alta de fotos aceptaba antes, ya no.
-- **Convivencia.** Las fotos anteriores siguen leyéndose por su dirección directa (también en el micrositio) hasta
-  que `ops:migrate-files` las pase al almacén (S8). El borrado de una foto anterior sigue quitando su objeto en claro.
+- **Fotos anteriores.** Pasaron al almacén con `ops:migrate-files` (S8) y su original en claro se borra con
+  `ops:purge-legacy-files` (S9); el borrado de una foto ya no toca el bucket anterior.
 - **Límite.** El retiro de una foto del bucket público es inmediato, pero el navegador o un CDN que ya la tienen la
   siguen sirviendo hasta que vence la hora de caché. Al alquilarse una propiedad por un contrato, las copias se retiran
   a más tardar en 15 minutos (la pasada), no en el mismo pedido.
@@ -476,3 +475,33 @@ alcanza ahora también a los documentos de persona además de los PDF recibidos 
 - **Aislamiento.** La regla `owner-shared` exige `ownerId` = la persona de la sesión: la otra parte de un contrato, otro inquilino y otra inmobiliaria reciben el mismo 404 `FILE_NOT_FOUND` que un id inexistente. Quien dejó de tener acceso al portal (contrato vuelto a borrador, credencial desactivada, persona eliminada) deja de abrirlos: la audiencia se deduce en cada pedido, no se guarda.
 - **Auditoría.** Va por el mismo camino que el personal: fila `Granted` antes del primer byte (actor `Portal`, id de la persona) y fila `Denied` con el motivo (`NOT_SHARED`, `NOT_OWNER`, `NOT_FOUND`). Un PDF sale siempre como adjunto, con `no-store`, y aunque se pida en línea el acceso queda como `Download` (solo una imagen pedida en línea es `View`).
 - **Portal de titulares.** La API ya sirve a la audiencia `Propietario`; la pantalla de titulares llega con sus páginas (T1 y T2). La lista no trae el nombre original: está cifrado en el archivo y el servidor lo manda al descargar.
+
+## Limpieza de lo anterior al almacén (S9)
+
+Con todo lo anterior migrado (S8) y verificado, la limpieza saca del código y del esquema lo que ya no se usa:
+
+- **Columnas.** Se eliminan `PersonDocument.url`, `PropertyMedia.url` y `thumbnailUrl`, `TicketAttachment.url` y
+  `thumbnailUrl`, `LibroIvaExport.s3Key` y `fileUrl`, `BillDocument.storageKey` y los `pdfUrl` que nunca se escribieron
+  (`Liquidacion`, `OwnerStatement`, `OwnerRendicion`, `Comprobante`). `fileId` pasa a ser obligatorio en documentos de
+  persona, fotos, adjuntos y libros de IVA; en las boletas sigue siendo opcional (un mensaje puede no traer adjunto).
+- **La migración se niega a correr** si queda una fila con dirección anterior y sin archivo cifrado listo (`RAISE EXCEPTION`,
+  la base queda intacta). La consulta de la guarda también comprueba, donde no hay clave foránea (adjuntos de reclamos, Libro
+  IVA, boletas), que `fileId` apunte a un archivo `Listo`. Pero Prisma deja la migración registrada como fallida (P3009) y todo
+  `migrate deploy` posterior, incluso el de la imagen anterior, se niega hasta `prisma migrate resolve --rolled-back`. Por eso la
+  misma consulta se publica como `prisma/pre-deploy/archivos-anteriores-pendientes.sql` y se corre en solo lectura antes de
+  desplegar; desplegar S9 antes de S8 no pierde datos, pero deja el despliegue trabado hasta ese `resolve`.
+- **Rutas y servicios.** Se retiran `GET /bills-intake/documents/:id/file` (la transición), `S3Service` con
+  `getObjectUrl`, `getPresignedUrl` y `upload`, y el visor de PDF anteriores de la web. Ningún archivo fuera de
+  `common/storage/` habla con el proveedor: la prueba de política (`storage-url-policy.spec.ts`) tiene vacías las listas
+  de pendientes.
+- **El bucket anterior.** Se conserva la clave del original en claro en `stored_files.legacyObjectKey` y
+  `ops:purge-legacy-files` (en seco por defecto, con la misma confirmación que el resto de los comandos del operador)
+  la borra, junto con la miniatura hermana de las imágenes, después de verificar el archivo cifrado y de 7 días de uso. Escribe una
+  fila `Purge` del registro de accesos por objeto y deja la clave en `null`. Con el bucket vacío en los dos ambientes se
+  elimina `realfy-media`.
+- **Marcha atrás.** Antes de desplegar S9 se puede volver a la imagen anterior (si la guarda se negó, después de `prisma
+  migrate resolve --rolled-back`). **Con S9 aplicada solo se va hacia adelante** (o se restaura la copia previa de la base):
+  la imagen anterior arranca, pero su cliente pide columnas que ya no existen (`P2022`) y responde 500 en la ficha de persona,
+  propiedades, galería, reclamos, portal, Libro IVA y boletas. La purga solo agrega que los originales en claro ya no existen.
+- **Fuera de S9.** Las columnas deprecadas `persons.cbu`, `bankAlias` y `bankName` (la fuente es `PersonBankAccount`) no se
+  quitan acá: se eliminan en la migración del PR de datos bancarios (#342), que ya las retira con su propia guarda.

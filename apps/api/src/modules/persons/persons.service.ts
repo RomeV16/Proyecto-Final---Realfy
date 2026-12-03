@@ -4,7 +4,6 @@ import {
   Optional,
   BadRequestException,
   NotFoundException,
-  ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
@@ -134,27 +133,25 @@ export class PersonsService {
   /**
    * Los documentos de una ficha como los ve quien la pide: tipo, tamaño, fecha y con quién se comparten; nunca la
    * clave del archivo ni una dirección del almacén. `canOpen` dice si su rol puede abrirlo (`GET /files/:id` lo decide
-   * de nuevo). Una fila anterior al almacén (`fileId` nulo) conserva su nombre y su `url` hasta que se migre (S8), y
-   * la `url` solo la ve quien puede abrir. Las de una persona eliminada no se abren.
+   * de nuevo). Las de una persona eliminada no se abren.
    */
   private async withDocumentViews<T extends { deletedAt?: Date | null; documents?: any[] }>(person: T): Promise<T> {
     const docs = person.documents;
     if (!docs?.length) return person;
     const mayOpen = await this.canOpenFiles();
     const canOpen = !person.deletedAt && mayOpen;
-    const fileIds = docs.map((d) => d.fileId).filter((id): id is string => !!id);
+    const fileIds = docs.map((d) => d.fileId as string);
     const shared = fileIds.length
       ? await this.prisma.client.storedFile.findMany({ where: { id: { in: fileIds } }, select: { id: true, sharedWith: true } })
       : [];
     const sharedById = new Map(shared.map((f) => [f.id, f.sharedWith]));
-    const documents = docs.map(({ url, fileId, fileName, ...doc }) => ({
+    const documents = docs.map(({ fileId, fileName: _fileName, ...doc }) => ({
       ...doc,
-      fileId: fileId ?? null,
-      // El nombre original de una fila anterior al almacén lo ve solo quien lee `persons.files`; el resto ve el tipo.
-      fileName: !fileId && mayOpen ? fileName : null,
-      url: !fileId && canOpen ? url : null,
-      sharedWith: fileId ? (sharedById.get(fileId) ?? []) : [],
-      canOpen: !!fileId && canOpen,
+      fileId,
+      // La fila guarda un rótulo neutro: el nombre original va cifrado en el archivo.
+      fileName: null,
+      sharedWith: sharedById.get(fileId) ?? [],
+      canOpen,
     }));
     return { ...person, documents };
   }
@@ -673,7 +670,7 @@ export class PersonsService {
         },
       });
       this.logger.log(`Document uploaded: personId=${personId} docId=${doc.id} kind=${input.kind}`);
-      return { ...doc, fileId: stored.id, fileName: null, url: null, sharedWith: input.sharedWith, canOpen: await this.canOpenFiles() };
+      return { ...doc, fileId: stored.id, fileName: null, sharedWith: input.sharedWith, canOpen: await this.canOpenFiles() };
     } catch (err) {
       // El archivo quedó guardado pero la fila no: se retira para que no quede un objeto sin dueño.
       await this.files.remove(stored.id).catch(() => this.logger.warn(`Quedó un archivo sin documento (archivo=${stored.id})`));
@@ -694,12 +691,6 @@ export class PersonsService {
       throw new NotFoundException({ error: 'DOCUMENT_NOT_FOUND', message: 'Document not found' });
     }
     if (input.sharedWith !== undefined) {
-      if (!doc.fileId) {
-        throw new ConflictException({
-          error: 'DOCUMENT_NOT_SHAREABLE',
-          message: 'Este documento todavía no está en el almacén cifrado: no se puede compartir.',
-        });
-      }
       await this.assertCanShare();
       await this.files.setSharedWith(doc.fileId, input.sharedWith);
     }
@@ -746,7 +737,7 @@ export class PersonsService {
     // Todo en una transacción: si la baja del archivo falla, la fila vuelve a estar viva.
     await this.prisma.client.$transaction(async (tx) => {
       await tx.personDocument.update({ where: { id: docId }, data: softDeleteData(this.tenantContext.getUserId()) });
-      if (doc.fileId) await this.files.remove(doc.fileId, tx);
+      await this.files.remove(doc.fileId, tx);
     });
 
     this.logger.log(`Document deleted: personId=${personId} docId=${docId}`);

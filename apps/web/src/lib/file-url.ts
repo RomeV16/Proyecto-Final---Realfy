@@ -20,21 +20,17 @@ export function fileUrl(fileId: string, options: FileUrlOptions = {}): string {
   return `${API_BASE_URL}/files/${encodeURIComponent(fileId)}${suffix ? `?${suffix}` : ''}`;
 }
 
-/** Lo que identifica un adjunto: el archivo cifrado o, en los anteriores, una dirección del almacenamiento. */
+/** Lo que identifica un adjunto: su archivo cifrado y, si es una imagen, el de su miniatura. */
 export interface AttachmentRef {
   fileId?: string | null;
   thumbFileId?: string | null;
-  url?: string | null;
-  thumbnailUrl?: string | null;
 }
 
-/** Dónde se ve la miniatura y dónde se abre el original de un adjunto; los anteriores conservan su dirección. */
+/** Dónde se ve la miniatura y dónde se abre el original de un adjunto. */
 export function attachmentLinks(a: AttachmentRef): { thumbSrc: string | null; openHref: string | null } {
-  if (a.fileId) {
-    return {
-      thumbSrc: fileUrl(a.fileId, { thumb: !!a.thumbFileId, inline: true }),
-      openHref: fileUrl(a.fileId, { inline: true }),
-    };
-  }
-  return { thumbSrc: a.thumbnailUrl || a.url || null, openHref: a.url || null };
+  if (!a.fileId) return { thumbSrc: null, openHref: null };
+  return {
+    thumbSrc: fileUrl(a.fileId, { thumb: !!a.thumbFileId, inline: true }),
+    openHref: fileUrl(a.fileId, { inline: true }),
+  };
 }

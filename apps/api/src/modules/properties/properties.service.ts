@@ -663,7 +663,7 @@ export class PropertiesService {
 
   async deleteMedia(propertyId: string, mediaId: string) {
     // Primero la base (con la portada ya reasignada y la auditoría) y recién después el almacén.
-    const removed = await this.prisma.client.$transaction(async (tx: any) => {
+    await this.prisma.client.$transaction(async (tx: any) => {
       await this.lockProperty(tx, propertyId);
       const mediaRecord = await tx.propertyMedia.findFirst({ where: { id: mediaId, propertyId } });
       if (!mediaRecord) {
@@ -680,16 +680,13 @@ export class PropertiesService {
         metadata: { operation: 'property-media-delete', propertyId },
       });
       // La fila y su archivo (con la miniatura) caen en la misma transacción; un archivo que ya no existe no frena la baja.
-      if (mediaRecord.fileId) {
-        await this.files.remove(mediaRecord.fileId, tx).catch((err: unknown) => {
-          if (!(err instanceof NotFoundException)) throw err;
-        });
-      }
-      return mediaRecord;
+      await this.files.remove(mediaRecord.fileId, tx).catch((err: unknown) => {
+        if (!(err instanceof NotFoundException)) throw err;
+      });
     });
 
     // La foto ya no existe para el producto y su archivo ya está dado de baja; su copia pública se retira abajo.
-    // El objeto no se borra (ADR-0020): una foto anterior al almacén conserva el suyo hasta la supresión a pedido.
+    // El objeto no se borra (ADR-0020): queda hasta la supresión a pedido.
     await this.publicMedia.syncPropertyQuietly(propertyId);
 
     return { deleted: true };

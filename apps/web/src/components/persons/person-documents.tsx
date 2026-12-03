@@ -20,10 +20,10 @@ export interface PersonDocument {
   /** Tamaño en bytes (la API puede no tenerlo). */
   sizeBytes?: number | null;
   uploadedAt: string;
-  /** Archivo del almacén cifrado; nulo en un documento anterior, que conserva su nombre y su enlace. */
-  fileId?: string | null;
+  /** Archivo del almacén cifrado: se abre por `GET /files/:id`. */
+  fileId: string;
+  /** La API ya no manda el nombre original (va cifrado en el archivo): el título es el tipo de documento. */
   fileName?: string | null;
-  url?: string | null;
   sharedWith?: PortalAudience[];
   /** Si el rol de quien mira puede abrir el archivo (la API lo decide de nuevo al abrirlo). */
   canOpen?: boolean;
@@ -145,9 +145,8 @@ export function PersonDocuments({ personId, documents, onDocumentsChange, canEdi
       ) : (
         <div className="space-y-2.5 mb-4">
           {documents.map((doc) => {
-            const stored = !!doc.fileId;
             const shared = doc.sharedWith ?? [];
-            const title = stored ? t(`kinds.${doc.kind}`) : (doc.fileName ?? t(`kinds.${doc.kind}`));
+            const title = t(`kinds.${doc.kind}`);
             return (
               <EntityRow
                 key={doc.id}
@@ -159,25 +158,12 @@ export function PersonDocuments({ personId, documents, onDocumentsChange, canEdi
                     <Icon name="contracts" className="h-5 w-5" strokeWidth={1.9} />
                   </span>
                 }
-                title={
-                  !stored && doc.url ? (
-                    <a
-                      href={doc.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="relative z-[2] truncate transition-colors hover:text-[var(--color-brand-600)]"
-                    >
-                      {title}
-                    </a>
-                  ) : (
-                    title
-                  )
-                }
+                title={title}
                 subtitle={`${formatFileSize(doc.sizeBytes)} · ${formatLocalDate(doc.uploadedAt, 'numeric')}${
                   shared.length ? ` · ${t('sharedWith', { who: shared.map((a) => t(`audiences.${a}`)).join(', ') })}` : ''
                 }`}
                 meta={
-                  canEdit && stored ? (
+                  canEdit ? (
                     <div className="flex flex-wrap items-center gap-3">
                       <Select
                         aria-label={t('kind')}
@@ -209,13 +195,8 @@ export function PersonDocuments({ personId, documents, onDocumentsChange, canEdi
                 }
                 actions={
                   <>
-                    {stored && doc.canOpen && (
+                    {doc.canOpen && (
                       <EntityRow.Action icon="download" variant="ghost" disabled={busyId === doc.id} onClick={() => void handleDownload(doc)}>
-                        {t('download')}
-                      </EntityRow.Action>
-                    )}
-                    {!stored && doc.url && (
-                      <EntityRow.Action href={doc.url} icon="download" variant="ghost" className="hidden sm:inline-flex">
                         {t('download')}
                       </EntityRow.Action>
                     )}

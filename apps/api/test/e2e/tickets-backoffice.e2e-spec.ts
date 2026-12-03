@@ -359,7 +359,7 @@ describe('Tickets backoffice (e2e)', () => {
       const res = await comment(admin, ticket.id, 'false').expect(201);
       expect(res.body.internalNote).toBe(false);
       expect(res.body.attachments).toHaveLength(1);
-      expect(res.body.attachments[0]).toMatchObject({ url: null, thumbnailUrl: null, fileId: expect.any(String), thumbFileId: expect.any(String) });
+      expect(res.body.attachments[0]).toMatchObject({ fileId: expect.any(String), thumbFileId: expect.any(String) });
       expect(notify).toHaveBeenCalledTimes(1);
     });
 

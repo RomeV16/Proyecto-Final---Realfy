@@ -5,7 +5,6 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { DEFAULT_READ_POLICY, UserRole } from '@realfy/shared';
 import { AppModule } from '../../src/app.module';
-import { S3Service } from '../../src/common/media/s3.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { FileService } from '../../src/common/files/file.service';
@@ -111,7 +110,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
     it('CP-4330 — una imagen se guarda cifrada y sin miniatura, con tipo, sin dirección ni nombre en la respuesta, y el objeto del almacén no es la imagen', async () => {
       const personId = await newPerson();
       const res = await upload(UserRole.Admin, personId, { kind: 'DniFrente' }).expect(201);
-      expect(res.body).toMatchObject({ personId, kind: 'DniFrente', mimeType: 'image/jpeg', fileName: null, url: null, sharedWith: [], canOpen: true });
+      expect(res.body).toMatchObject({ personId, kind: 'DniFrente', mimeType: 'image/jpeg', fileName: null, sharedWith: [], canOpen: true });
       expect(res.body.fileId).toMatch(UUID);
       const rows = await rawPrisma().storedFile.findMany({ where: { ownerId: personId } });
       expect(rows).toHaveLength(1);
@@ -122,7 +121,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect(object.includes(Buffer.from('JFIF'))).toBe(false);
       expect(JSON.stringify(res.body)).not.toMatch(/objectKey|dekWrapped|nameEnc|storage|DNI de Titular/);
       const doc = await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: res.body.id } });
-      expect(doc).toMatchObject({ fileId: rows[0].id, url: null, fileName: '', kind: 'DniFrente' });
+      expect(doc).toMatchObject({ fileId: rows[0].id, fileName: '', kind: 'DniFrente' });
     });
 
     it('CP-4331 — el tipo es obligatorio y debe ser uno de la lista: 400 y no se guarda nada', async () => {
@@ -175,7 +174,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect(rows.map((l) => [l.action, l.outcome, l.actorRole])).toEqual([['Upload', 'Granted', 'Gerente']]);
       const ficha = await detail(UserRole.Admin, personId);
       expect(ficha.documents).toHaveLength(1);
-      expect(ficha.documents[0]).toMatchObject({ id: body.id, kind: 'ComprobanteIngresos', mimeType: 'image/jpeg', fileName: null, url: null, canOpen: true });
+      expect(ficha.documents[0]).toMatchObject({ id: body.id, kind: 'ComprobanteIngresos', mimeType: 'image/jpeg', fileName: null, canOpen: true });
       expect(typeof ficha.documents[0].sizeBytes).toBe('number');
       expect(typeof ficha.documents[0].uploadedAt).toBe('string');
     });
@@ -206,7 +205,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
         .set(auth(UserRole.Admin))
         .send({ kind: 'DniDorso', sharedWith: ['Propietario'] })
         .expect(200);
-      expect(res.body).toMatchObject({ id: created.id, kind: 'DniDorso', sharedWith: ['Propietario'], fileName: null, url: null });
+      expect(res.body).toMatchObject({ id: created.id, kind: 'DniDorso', sharedWith: ['Propietario'], fileName: null });
       // Subir compartido deja Upload y Share; el PATCH deja otra Share (agrega Propietario) y una Unshare (quita Inquilino).
       const actions = (await logs(created.fileId)).map((l) => l.action).sort((a, b) => a.localeCompare(b));
       expect(actions).toEqual(['Share', 'Share', 'Unshare', 'Upload']);
@@ -301,7 +300,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       await upload(UserRole.Admin, personId, { kind: 'Garantia' }, jpeg, 'Recibo de Titular.jpg').expect(201);
       const ficha = await detail(UserRole.Ventas, personId);
       const [doc] = ficha.documents;
-      expect(doc).toMatchObject({ kind: 'Garantia', canOpen: false, fileName: null, url: null });
+      expect(doc).toMatchObject({ kind: 'Garantia', canOpen: false, fileName: null });
       expect(JSON.stringify(ficha)).not.toMatch(/objectKey|dekWrapped|nameEnc|Recibo de Titular|storage/);
       await download(UserRole.Ventas, doc.fileId).expect(403);
       const meta = await api().get(`/api/files/${doc.fileId}/meta`).set(auth(UserRole.Ventas)).expect(200);
@@ -383,7 +382,7 @@ describe('Documentos de persona cifrados (e2e)', () => {
       const ficha = await detail(UserRole.Admin, personId);
       expect(ficha.deletedAt).not.toBeNull();
       expect(ficha.documents).toHaveLength(1);
-      expect(ficha.documents[0]).toMatchObject({ id: doc.id, canOpen: false, url: null });
+      expect(ficha.documents[0]).toMatchObject({ id: doc.id, canOpen: false });
       const gone = await download(UserRole.Admin, doc.fileId).expect(404);
       expect(JSON.parse(gone.body.toString()).error).toBe('FILE_NOT_FOUND');
       expect((await logs(doc.fileId)).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'NOT_OWNER' });
@@ -433,53 +432,6 @@ describe('Documentos de persona cifrados (e2e)', () => {
       const res = await download(UserRole.Admin, doc.fileId).expect(500);
       expect(JSON.parse(res.body.toString()).error).toBe('FILE_INTEGRITY_ERROR');
       expect((await logs(doc.fileId)).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'DECRYPT_FAILED' });
-    });
-  });
-
-  describe('modo de transición: filas anteriores al almacén', () => {
-    let s3Delete: jest.SpyInstance;
-    beforeAll(() => {
-      s3Delete = jest.spyOn(app.get(S3Service), 'delete').mockResolvedValue(undefined as never);
-    });
-    afterAll(() => s3Delete.mockRestore());
-
-    const legacy = async (personId: string) =>
-      rawPrisma().personDocument.create({
-        data: {
-          tenantId: tenantA,
-          personId,
-          fileName: 'dni-viejo.pdf',
-          url: `http://storage.invalid/realfy-media/${tenantA}/persons/${personId}/viejo.pdf`,
-          mimeType: 'application/pdf',
-          sizeBytes: 2048,
-        },
-      });
-
-    it('CP-4350 — una fila anterior sigue en la ficha con su nombre, en Otro y sin archivo; su url la ve quien puede abrir y no Ventas; no se comparte', async () => {
-      const personId = await newPerson();
-      const old = await legacy(personId);
-      const admin = (await detail(UserRole.Admin, personId)).documents[0];
-      expect(admin).toMatchObject({ id: old.id, kind: 'Otro', fileId: null, fileName: 'dni-viejo.pdf', canOpen: false, sharedWith: [] });
-      expect(admin.url).toBe(old.url);
-      const ventas = (await detail(UserRole.Ventas, personId)).documents[0];
-      expect(ventas).toMatchObject({ id: old.id, fileName: null, url: null });
-      const shared = await api().patch(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).send({ sharedWith: ['Inquilino'] }).expect(409);
-      expect(shared.body.error).toBe('DOCUMENT_NOT_SHAREABLE');
-      await api().patch(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).send({ kind: 'Garantia' }).expect(200);
-      expect((await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: old.id } })).kind).toBe('Garantia');
-    });
-
-    it('CP-4351 — eliminar una fila anterior la marca eliminada sin tocar su objeto en claro y convive con los nuevos', async () => {
-      const personId = await newPerson();
-      const old = await legacy(personId);
-      const fresh = (await upload(UserRole.Admin, personId).expect(201)).body;
-      expect((await detail(UserRole.Admin, personId)).documents).toHaveLength(2);
-      s3Delete.mockClear();
-      await api().delete(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).expect(200);
-      expect(s3Delete).not.toHaveBeenCalled();
-      expect((await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: old.id } })).deletedAt).toBeInstanceOf(Date);
-      expect((await detail(UserRole.Admin, personId)).documents.map((d: any) => d.id)).toEqual([fresh.id]);
-      await download(UserRole.Admin, fresh.fileId).expect(200);
     });
   });
 

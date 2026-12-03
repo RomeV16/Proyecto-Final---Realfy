@@ -93,7 +93,7 @@ Quién es titular de una propiedad. Es información opcional: no define a quién
 
 Documentación adjunta (DNI, recibos de sueldo, escrituras).
 
-- `id`, `tenantId`, `personId`, `fileName`, `url`, `mimeType`, `sizeBytes`, `uploadedAt`.
+- `id`, `tenantId`, `personId`, `fileName` (un rótulo neutro), `kind`, `fileId` (el archivo cifrado, obligatorio), `mimeType`, `sizeBytes`, `uploadedAt`.
 
 ### ProviderProfile
 
@@ -135,7 +135,7 @@ Aviso de una operación en un portal de publicación o en el micrositio propio (
 
 Imágenes de la propiedad, en dos resoluciones.
 
-- `id`, `tenantId`, `propertyId`, `url`, `thumbnailUrl`, `mimeType`, `sizeBytes`, `width`, `height`, `sortOrder`, `isPrimary`.
+- `id`, `tenantId`, `propertyId`, `fileId` (obligatorio), `thumbFileId`, `mimeType`, `sizeBytes`, `width`, `height`, `sortOrder`, `isPrimary`.
 - El orden de la galería es `sortOrder` y la portada es `isPrimary`. Ambas versiones del archivo viven en el almacenamiento de objetos; la URL guardada es directa y permanente, sin firma; la lectura anónima del bucket está limitada a las fotos de propiedades (ver `docs/despliegue.md`, «Almacenamiento de imágenes»).
 
 ### PriceHistory
@@ -523,7 +523,7 @@ erDiagram
     BillDocument {
         string channel
         string origin
-        string storageKey
+        string fileId
         string sha256
         string providerKey
         string accountNumber
@@ -558,7 +558,7 @@ erDiagram
 - `ServiceBill`: `id`, `tenantId`, `serviceId`, `period` (primer día del mes), `installmentLabel`, `amount`, `nominalAmount`, `currency`, `dueDate`, `consumption`, `unitConsumptions` (lista de propiedad y consumo), `status` (`Pendiente`, `Pagada`, `Anulada`), `paidBy` (`Inquilino`, `Inmobiliaria`, `Propietario`), `paidAt`, `receiptUrl`, `notes`, `source` (`Manual` o `Automatica`: la cargó una persona o la leyó el sistema de un documento), `documentId` (el documento de donde salió, ADR-0018), `createdById`. Única por `[serviceId, period, installmentLabel]`.
 - `ServiceBillAllocation`: `id`, `tenantId`, `billId`, `contractId`, `ruleId`, `payer`, `amount`, `basis` (texto con el cálculo), `surplus` y `surplusBeneficiary` (parte de `amount` que es la diferencia por el descuento anual y a quién va), `chargePeriod` (mes de la liquidación en que se cobra), `installmentNo`, `installmentsTotal`, `liquidacionId`, `billedAt`. Única por `[billId, contractId, chargePeriod]`. Una parte con `billedAt` ya está en una liquidación y no se rehace.
 - `Service.providerKey` (clave del catálogo de proveedores de boletas, ADR-0018): con ella, `accountNumber` se guarda normalizado según el proveedor. Hay un índice por `[tenantId, providerKey, accountNumber]`.
-- `BillDocument` (ADR-0018): `id`, `tenantId`, `channel` (`Consulta`, `Mail`, `Portal`, `Archivo`), `origin` (remitente, nombre del archivo o conector), `fileName`, `storageKey` (el PDF en el almacenamiento de objetos), `sizeBytes`, `sha256`, `providerKey` (reconocido por las firmas), `accountNumber` (leído, normalizado), `data` (lo leído: boletas con período, cuota, importe, vencimientos, código de pago y consumo, y avisos; sin nombres ni domicilios), `confidence` (0 a 1), `status` (`Recibida`, `Procesada`, `RequiereRevision`, `Rechazada`, `Duplicada`), `reason`, `serviceId`, `createdById`, `reviewedById`, `reviewedAt`, `processedAt`. Único por `[tenantId, sha256]`: el mismo PDF no se procesa dos veces; un mensaje sin adjunto guarda el resumen del identificador del mensaje. La relación con las boletas es `ServiceBill.documentId`.
+- `BillDocument` (ADR-0018): `id`, `tenantId`, `channel` (`Consulta`, `Mail`, `Portal`, `Archivo`), `origin` (remitente, nombre del archivo o conector), `fileName`, `fileId` (el PDF cifrado en el almacén de archivos; nulo si el mensaje no traía adjunto), `sizeBytes`, `sha256`, `providerKey` (reconocido por las firmas), `accountNumber` (leído, normalizado), `data` (lo leído: boletas con período, cuota, importe, vencimientos, código de pago y consumo, y avisos; sin nombres ni domicilios), `confidence` (0 a 1), `status` (`Recibida`, `Procesada`, `RequiereRevision`, `Rechazada`, `Duplicada`), `reason`, `serviceId`, `createdById`, `reviewedById`, `reviewedAt`, `processedAt`. Único por `[tenantId, sha256]`: el mismo PDF no se procesa dos veces; un mensaje sin adjunto guarda el resumen del identificador del mensaje. La relación con las boletas es `ServiceBill.documentId`.
 - `BillFetchRun` (ADR-0018): `id`, `tenantId`, `serviceId`, `providerKey`, `channel`, `startedAt`, `finishedAt`, `result` (`Ok`, `SinNovedad`, `Error`, `Bloqueado`), `errorCode`, `errorMessage`, `documents` (documentos nuevos que dejó el intento).
 - Los modelos de boletas, reglas y partes llevan `tenantId` y están registrados en `TENANT_SCOPED_MODELS`, igual que `BillDocument` y `BillFetchRun`. El renglón de liquidación que sale de una parte lleva `sourceType` `ServiceBillAllocation` y el id de la parte como `sourceId`.
 
@@ -809,7 +809,7 @@ Trabajo de facturación por cuenta del locador (ADR-0017): la factura (o la nota
 
 Libro IVA ventas del período, generado y exportado a Excel para su guarda en almacenamiento de objetos. Hay un registro por tenant y período: regenerar un período reemplaza el archivo anterior.
 
-- `id`, `tenantId`, `period`, `rowCount`, `s3Key`, `fileUrl`, `generatedAt`.
+- `id`, `tenantId`, `period`, `rowCount`, `fileId` (el libro cifrado, obligatorio), `generatedAt`.
 - Único por `(tenantId, period)`. Relación N-1 con `Tenant`.
 
 ## CRM
@@ -884,7 +884,7 @@ erDiagram
 Conversación y archivos asociados al ticket.
 
 - `TicketComment`: `id`, `tenantId`, `ticketId`, `userId`, `personId`, `content`.
-- `TicketAttachment`: `id`, `tenantId`, `commentId`, `url`, `thumbnailUrl`, `mimeType`, `sizeBytes`, `width`, `height`.
+- `TicketAttachment`: `id`, `tenantId`, `commentId`, `fileId` (obligatorio), `thumbFileId`, `mimeType`, `sizeBytes`, `width`, `height`.
 - El adjunto cuelga del comentario, no del ticket: todo archivo entra acompañando un mensaje.
 
 ## Portal del inquilino
@@ -1058,7 +1058,7 @@ Las llaves de una propiedad.
 
 ## Archivos cifrados y registro de accesos
 
-El almacén de archivos privados (ADR-0024) sobre el cifrado de sobre con clave maestra versionada (ADR-0021). Las tablas de negocio que tienen archivos (`PersonDocument`, `TicketAttachment`, `PropertyMedia`, `LibroIvaExport`, `BillDocument`) siguen guardando hoy su dirección (`url`, `s3Key`, `storageKey`) y van pasando a apuntar a `StoredFile`, de a una, en los pedidos siguientes.
+El almacén de archivos privados (ADR-0024) sobre el cifrado de sobre con clave maestra versionada (ADR-0021). Las tablas de negocio que tienen archivos (`PersonDocument`, `TicketAttachment`, `PropertyMedia`, `LibroIvaExport`, `BillDocument`) apuntan a `StoredFile` por `fileId` (obligatorio salvo en las boletas); la limpieza (S9) quitó las direcciones y claves anteriores (`url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey`).
 
 ### StoredFile
 

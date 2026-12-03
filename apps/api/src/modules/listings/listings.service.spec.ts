@@ -282,19 +282,17 @@ describe('ListingsService', () => {
       expect(ad.photos.map((p) => p.id)).toEqual(['m1', 'm2']);
     });
 
-    it('CP-4385 — una foto privada sale sin dirección y con su archivo; una con copia pública, con la dirección pública; una anterior al almacén, con la suya', async () => {
+    it('CP-4385 — una foto privada sale sin dirección y con su archivo; una con copia pública, con la dirección pública', async () => {
       const { service, client, publicMedia } = build();
       publicMedia.publicUrl.mockImplementation((key: string | null | undefined) => (key ? `https://media.test/${key}` : null));
       client.propertyMedia.findMany.mockResolvedValue([
-        { id: 'priv', url: null, fileId: 'f-priv', sortOrder: 0, isPrimary: true, file: { publicKey: null } },
-        { id: 'pub', url: null, fileId: 'f-pub', sortOrder: 1, isPrimary: false, file: { publicKey: 'm/x.jpg' } },
-        { id: 'old', url: 'https://viejo.test/o.jpg', fileId: null, sortOrder: 2, isPrimary: false, file: null },
+        { id: 'priv', fileId: 'f-priv', sortOrder: 0, isPrimary: true, file: { publicKey: null } },
+        { id: 'pub', fileId: 'f-pub', sortOrder: 1, isPrimary: false, file: { publicKey: 'm/x.jpg' } },
       ]);
       const ad = await service.adCopy(PROPERTY_ID, { portal: 'zonaprop' });
       expect(ad.photos).toEqual([
         { id: 'priv', url: null, fileId: 'f-priv', position: 1 },
         { id: 'pub', url: 'https://media.test/m/x.jpg', fileId: 'f-pub', position: 2 },
-        { id: 'old', url: 'https://viejo.test/o.jpg', fileId: null, position: 3 },
       ]);
     });
 

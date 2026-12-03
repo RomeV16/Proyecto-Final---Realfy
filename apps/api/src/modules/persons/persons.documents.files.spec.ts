@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DEFAULT_READ_POLICY, UserRole } from '@realfy/shared';
 import { PersonsService } from './persons.service';
 
@@ -21,7 +21,7 @@ function build(options: { roles?: string[]; person?: Record<string, unknown> | n
         return { id: 'd-1', uploadedAt: new Date('2026-12-01T10:00:00Z'), ...data };
       }),
       findFirst: jest.fn().mockResolvedValue(options.doc === undefined ? { id: 'd-1', personId: 'p-1', fileId: 'f-1', kind: 'Otro' } : options.doc),
-      findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'd-1', personId: 'p-1', fileId: 'f-1', kind: 'Garantia', url: null, fileName: '', mimeType: 'image/jpeg', sizeBytes: 5 }),
+      findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'd-1', personId: 'p-1', fileId: 'f-1', kind: 'Garantia', fileName: '', mimeType: 'image/jpeg', sizeBytes: 5 }),
       update: jest.fn().mockResolvedValue({}),
       delete: jest.fn().mockResolvedValue({}),
     },
@@ -59,7 +59,7 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     );
     expect(created[0]).toMatchObject({ personId: 'p-1', tenantId: 't-1', fileId: 'f-1', kind: 'DniFrente', fileName: '', mimeType: 'image/jpeg', sizeBytes: 1234 });
     expect(created[0]).not.toHaveProperty('url');
-    expect(res).toMatchObject({ fileId: 'f-1', fileName: null, url: null, sharedWith: ['Inquilino'], canOpen: true });
+    expect(res).toMatchObject({ fileId: 'f-1', fileName: null, sharedWith: ['Inquilino'], canOpen: true });
   });
 
   it('CP-4354 — el PDF entra por defecto; con FILES_PDF_UPLOADS=off no llega al almacén', async () => {
@@ -110,15 +110,13 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     const view = await service.updateDocument('p-1', 'd-1', { kind: 'Garantia', sharedWith: ['Inquilino', 'Propietario'] });
     expect(files.setSharedWith).toHaveBeenCalledWith('f-1', ['Inquilino', 'Propietario']);
     expect(client.personDocument.update).toHaveBeenCalledWith({ where: { id: 'd-1' }, data: { kind: 'Garantia' } });
-    expect(view).toMatchObject({ id: 'd-1', kind: 'Garantia', url: null, fileName: null, canOpen: true, sharedWith: ['Inquilino'] });
+    expect(view).toMatchObject({ id: 'd-1', kind: 'Garantia', fileName: null, canOpen: true, sharedWith: ['Inquilino'] });
     client.personDocument.update.mockClear();
     await service.updateDocument('p-1', 'd-1', { kind: 'Otro' });
     expect(client.personDocument.update).not.toHaveBeenCalled();
 
     const gone = build({ doc: null });
     await expect(gone.service.updateDocument('p-1', 'd-9', { kind: 'Otro' })).rejects.toMatchObject({ response: { error: 'DOCUMENT_NOT_FOUND' } });
-    const legacy = build({ doc: { id: 'd-1', personId: 'p-1', fileId: null, kind: 'Otro' } });
-    await expect(legacy.service.updateDocument('p-1', 'd-1', { sharedWith: ['Inquilino'] })).rejects.toBeInstanceOf(ConflictException);
     const deleted = build({ person: { id: 'p-1', deletedAt: new Date() } });
     await expect(deleted.service.updateDocument('p-1', 'd-1', { kind: 'Otro' })).rejects.toBeDefined();
     const nothing = build();
@@ -150,12 +148,14 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     await expect(missing.service.deleteDocument('p-x', 'd-1')).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('CP-4350 — el nombre de una fila anterior al almacén lo ve quien abre archivos; los demás roles ven null (el tipo)', async () => {
-    const legacyDoc = { id: 'd-9', personId: 'p-1', fileId: null, kind: 'Otro', fileName: 'DNI de Fulano.jpg', url: 'http://x/y.jpg' };
-    const person = { id: 'p-1', deletedAt: null, documents: [legacyDoc] };
+  it('CP-4350 — ningún rol ve el nombre original ni una dirección: la fila trae solo el tipo y el vínculo al archivo', async () => {
+    const doc = { id: 'd-9', personId: 'p-1', fileId: 'f-9', kind: 'Otro', fileName: '' };
+    const person = { id: 'p-1', deletedAt: null, documents: [doc] };
     const admin = build();
-    expect((await (admin.service as any).withDocumentViews(person)).documents[0]).toMatchObject({ fileName: 'DNI de Fulano.jpg', url: 'http://x/y.jpg' });
+    const [view] = (await (admin.service as any).withDocumentViews(person)).documents;
+    expect(view).toMatchObject({ fileId: 'f-9', fileName: null, canOpen: true });
+    expect(view).not.toHaveProperty('url');
     const lectura = build({ roles: [UserRole.Lectura] });
-    expect((await (lectura.service as any).withDocumentViews(person)).documents[0]).toMatchObject({ fileName: null, url: null });
+    expect((await (lectura.service as any).withDocumentViews(person)).documents[0]).toMatchObject({ fileName: null, canOpen: false });
   });
 });

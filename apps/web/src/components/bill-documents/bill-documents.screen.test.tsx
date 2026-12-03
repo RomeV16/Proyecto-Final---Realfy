@@ -56,6 +56,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
   ...row(),
   _count: undefined,
   hasFile: true,
+  fileId: 'f-1',
   bills: [],
   data: {
     lines: [{ period: '2026-10-01', installmentLabel: '10/2026', amount: '18500.50', dueDate: '2026-11-10', secondDueDate: null, secondAmount: null, nominalAmount: null, paymentCode: null, consumption: null }],
@@ -193,30 +194,18 @@ describe('BillDocumentsScreen', () => {
 });
 
 describe('BillDocumentDetailScreen', () => {
-  const fileRoute = { '/bills-intake/documents/d1/file': () => ({ url: 'https://storage.demo/d1.pdf', expiresInSeconds: 600 }) };
-
-  it('muestra el PDF en un visor al lado de lo leído', async () => {
-    route({ ...fileRoute, '/bills-intake/documents/d1': () => detail() });
+  it('muestra lo leído y el PDF guardado cifrado, que se baja por la API con un solo enlace, sin visor ni enlace firmado', async () => {
+    route({ '/bills-intake/documents/d1': () => detail({ fileId: 'f-9' }) });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
-    const frame = await screen.findByTitle('PDF de la boleta recibida');
-    expect(frame).toHaveAttribute('src', 'https://storage.demo/d1.pdf');
-    expect(screen.getByRole('link', { name: 'Abrir el PDF en otra pestaña' })).toHaveAttribute('href', 'https://storage.demo/d1.pdf');
+    const download = await screen.findByRole('link', { name: 'Descargar el PDF' });
+    expect(download.getAttribute('href')).toMatch(/\/files\/f-9$/);
+    expect(screen.getByText('Abrilo con el navegador: no hace falta Acrobat.')).toBeInTheDocument();
+    expect(screen.queryByTitle('PDF de la boleta recibida')).not.toBeInTheDocument();
+    expect(apiClient).not.toHaveBeenCalledWith(expect.stringContaining('/file'), expect.anything());
     expect(screen.getByText('La lectura no es lo bastante confiable para cargarla sola.')).toBeInTheDocument();
     expect(screen.getByText('Falta el vencimiento')).toBeInTheDocument();
     expect(screen.getByText('2026-10')).toBeInTheDocument();
     expect(screen.getByText('10/2026')).toBeInTheDocument();
-  });
-
-  it('CP-3980 — un PDF del almacén cifrado se baja por la API con un solo enlace: sin visor ni enlace firmado, y sin pedir el enlace temporal', async () => {
-    const fileHandler = vi.fn(() => ({ url: 'https://storage.demo/no-debe-pedirse.pdf' }));
-    route({ '/bills-intake/documents/d1/file': fileHandler, '/bills-intake/documents/d1': () => detail({ fileId: 'f-9' }) });
-    renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
-    const download = await screen.findByRole('link', { name: 'Descargar el PDF' });
-    expect(download.getAttribute('href')).toMatch(/\/files\/f-9$/);
-    expect(screen.queryByRole('link', { name: 'Abrir el PDF en otra pestaña' })).not.toBeInTheDocument();
-    expect(screen.getByText('Abrilo con el navegador: no hace falta Acrobat.')).toBeInTheDocument();
-    expect(screen.queryByTitle('PDF de la boleta recibida')).not.toBeInTheDocument();
-    expect(fileHandler).not.toHaveBeenCalled();
   });
 
   it('CP-3981 — un PDF que el almacén rechazó queda en revisión sin archivo y dice el motivo en palabras', async () => {
@@ -232,7 +221,6 @@ describe('BillDocumentDetailScreen', () => {
 
   it('CP-1853 (DEF-265) — los avisos de lectura se muestran en palabras, no con el código interno', async () => {
     route({
-      ...fileRoute,
       '/bills-intake/documents/d1': () =>
         detail({ data: { lines: [], warnings: ['NO_AMOUNT', 'NO_BILL_LINE', 'NO_DUE_DATE', 'NO_PERIOD', 'MULTIPLE_PERIODS'] } }),
     });
@@ -245,19 +233,10 @@ describe('BillDocumentDetailScreen', () => {
     expect(screen.queryByText('NO_AMOUNT')).not.toBeInTheDocument();
   });
 
-  it('sin PDF guardado lo dice; si el enlace falla avisa', async () => {
-    route({ '/bills-intake/documents/d1': () => detail({ hasFile: false }) });
-    const first = renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
-    expect(await screen.findByText('Este documento no tiene un PDF guardado.')).toBeInTheDocument();
-    first.unmount();
-    route({
-      '/bills-intake/documents/d1/file': () => {
-        throw new ApiRequestError(404, 'DOCUMENT_FILE_NOT_FOUND', 'x');
-      },
-      '/bills-intake/documents/d1': () => detail(),
-    });
+  it('sin PDF guardado lo dice', async () => {
+    route({ '/bills-intake/documents/d1': () => detail({ hasFile: false, fileId: null }) });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
-    expect(await screen.findByText('No se pudo abrir el PDF')).toBeInTheDocument();
+    expect(await screen.findByText('Este documento no tiene un PDF guardado.')).toBeInTheDocument();
   });
 
   it('un documento inexistente o con error de carga se informa', async () => {
@@ -281,7 +260,6 @@ describe('BillDocumentDetailScreen', () => {
   it('acepta con correcciones: manda el servicio elegido y sólo lo que cambió', async () => {
     const accept = vi.fn(() => detail({ status: 'Procesada', reason: null }));
     route({
-      ...fileRoute,
       '/services': () => ({ items: SERVICES, totalPages: 1 }),
       '/bills-intake/documents/d1/accept': accept,
       '/bills-intake/documents/d1': () => detail({ serviceId: null }),
@@ -306,7 +284,6 @@ describe('BillDocumentDetailScreen', () => {
 
   it('no deja aceptar sin servicio y avisa del período inválido', async () => {
     route({
-      ...fileRoute,
       '/services': () => ({ items: SERVICES, totalPages: 1 }),
       '/bills-intake/documents/d1': () => detail({ serviceId: null, data: { lines: [], warnings: [] } }),
     });
@@ -328,7 +305,6 @@ describe('BillDocumentDetailScreen', () => {
 
   it('muestra el error de la API al aceptar sin cerrar el diálogo', async () => {
     route({
-      ...fileRoute,
       '/services': () => ({ items: SERVICES, totalPages: 1 }),
       '/bills-intake/documents/d1/accept': () => {
         throw new ApiRequestError(409, 'DOCUMENT_NOT_REVIEWABLE', 'x');
@@ -344,7 +320,7 @@ describe('BillDocumentDetailScreen', () => {
 
   it('rechaza con motivo', async () => {
     const reject = vi.fn(() => detail({ status: 'Rechazada' }));
-    route({ ...fileRoute, '/bills-intake/documents/d1/reject': reject, '/bills-intake/documents/d1': () => detail() });
+    route({ '/bills-intake/documents/d1/reject': reject, '/bills-intake/documents/d1': () => detail() });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Rechazar…' }));
     const dialog = await screen.findByRole('dialog');
@@ -359,7 +335,7 @@ describe('BillDocumentDetailScreen', () => {
 
   it('un motivo de más de 500 caracteres no se manda', async () => {
     const reject = vi.fn();
-    route({ ...fileRoute, '/bills-intake/documents/d1/reject': reject, '/bills-intake/documents/d1': () => detail() });
+    route({ '/bills-intake/documents/d1/reject': reject, '/bills-intake/documents/d1': () => detail() });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Rechazar…' }));
     const dialog = await screen.findByRole('dialog');
@@ -371,7 +347,7 @@ describe('BillDocumentDetailScreen', () => {
 
   it('un rol de lectura ve el documento sin poder revisarlo', async () => {
     auth.role = 'Lectura';
-    route({ ...fileRoute, '/bills-intake/documents/d1': () => detail() });
+    route({ '/bills-intake/documents/d1': () => detail() });
     renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
     expect(await screen.findByText('Tenés acceso de lectura: no podés aceptar ni rechazar.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Aceptar…' })).not.toBeInTheDocument();
@@ -379,7 +355,6 @@ describe('BillDocumentDetailScreen', () => {
 
   it('un documento ya resuelto no ofrece revisión y enlaza a las boletas cargadas', async () => {
     route({
-      ...fileRoute,
       '/bills-intake/documents/d1': () =>
         detail({
           status: 'Procesada',
@@ -396,7 +371,6 @@ describe('BillDocumentDetailScreen', () => {
     const accept = vi.fn(() => detail({ status: 'Procesada' }));
     const line = (period: string) => ({ period, installmentLabel: null, amount: '100', dueDate: null, secondDueDate: null, secondAmount: null, nominalAmount: null, paymentCode: null, consumption: null });
     route({
-      ...fileRoute,
       '/bills-intake/documents/d1/accept': accept,
       '/bills-intake/documents/d1': () => detail({ data: { lines: [line('2026-09-01'), line('2026-10-01')], warnings: [] } }),
     });

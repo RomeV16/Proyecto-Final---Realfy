@@ -10,7 +10,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { includeDeleted } from '../common/prisma/soft-delete';
 import { OBJECT_STORAGE, ObjectMissingError, type ObjectStorage, StorageUnavailableError } from '../common/storage/object-storage';
 import { FileIntegrityError, FileKeyUnavailableError } from '../common/file-crypto/errors';
-import { MigrationRowError } from './files-migration.service';
+import { PurgeRowError } from './files-purge.service';
 
 /**
  * Directorio de recuperación: lo único donde `ops:decrypt-file` escribe. Se crea con 0700 si no existe. Va en la carpeta
@@ -54,14 +54,14 @@ export class FileRecoveryService {
 
   async decrypt(options: DecryptFileOptions): Promise<DecryptFileResult> {
     const operator = options.operator?.trim();
-    if (!operator) throw new MigrationRowError('OPERATOR_REQUIRED');
-    if (!UUID.test(options.fileId)) throw new MigrationRowError('FILE_ID_INVALID');
-    if (options.confirm !== options.fileId) throw new MigrationRowError('CONFIRMATION_REQUIRED');
+    if (!operator) throw new PurgeRowError('OPERATOR_REQUIRED');
+    if (!UUID.test(options.fileId)) throw new PurgeRowError('FILE_ID_INVALID');
+    if (options.confirm !== options.fileId) throw new PurgeRowError('CONFIRMATION_REQUIRED');
 
     const out = await this.safeOutput(options.out);
 
     const file = await this.prisma.baseClient.storedFile.findFirst({ where: { id: options.fileId, ...includeDeleted() } });
-    if (!file || file.status !== 'Listo') throw new MigrationRowError('FILE_NOT_FOUND');
+    if (!file || file.status !== 'Listo') throw new PurgeRowError('FILE_NOT_FOUND');
     const actor = { type: 'Operator' as const, id: operator, role: null };
     const entry = (outcome: 'Granted' | 'Denied', reason?: AccessReason) => ({
       tenantId: file.tenantId, resource: 'file' as const, subjectId: file.id, actor, action: 'Download' as const, outcome, reason: reason ?? null,
@@ -72,7 +72,7 @@ export class FileRecoveryService {
     try {
       handle = await openFile(out, 'wx', 0o600);
     } catch {
-      throw new MigrationRowError('OUTPUT_NOT_WRITABLE');
+      throw new PurgeRowError('OUTPUT_NOT_WRITABLE');
     }
     let plain: Buffer | null = null;
     try {
@@ -85,7 +85,7 @@ export class FileRecoveryService {
         const reason: AccessReason =
           err instanceof FileKeyUnavailableError ? 'KEY_UNAVAILABLE' : err instanceof ObjectMissingError || err instanceof StorageUnavailableError ? 'STORAGE' : 'DECRYPT_FAILED';
         await this.accessLog.recordQuietly(entry('Denied', reason));
-        throw new MigrationRowError(reason);
+        throw new PurgeRowError(reason);
       }
       // La fila concedida se escribe antes de entregar el contenido: si no queda registrada, no se entrega nada.
       await this.accessLog.record(entry('Granted'));
@@ -108,17 +108,17 @@ export class FileRecoveryService {
    */
   private async safeOutput(requested: string): Promise<string> {
     const dir = resolve(process.env.FILES_RECOVERY_DIR?.trim() || DEFAULT_RECOVERY_DIR);
-    if (!isAbsolute(requested)) throw new MigrationRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
+    if (!isAbsolute(requested)) throw new PurgeRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
     const out = resolve(requested);
     if (dirname(out) !== dir || out !== requested || !SAFE_NAME.test(out.slice(dir.length + 1))) {
-      throw new MigrationRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
+      throw new PurgeRowError('OUTPUT_OUTSIDE_RECOVERY_DIR');
     }
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const info = await lstat(dir);
       if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) throw new Error('unsafe directory');
     } catch {
-      throw new MigrationRowError('OUTPUT_NOT_WRITABLE');
+      throw new PurgeRowError('OUTPUT_NOT_WRITABLE');
     }
     return out;
   }

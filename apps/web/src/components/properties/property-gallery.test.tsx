@@ -21,21 +21,21 @@ describe('PropertyGallery', () => {
     URL.revokeObjectURL = vi.fn();
   });
 
-  it('CP-4409 — las fotos del almacén cifrado se bajan con la sesión (original en el visor, miniatura en la tira) y las anteriores usan su dirección', async () => {
+  it('CP-4409 — las fotos del almacén cifrado se bajan con la sesión (original en el visor, miniatura en la tira)', async () => {
     renderEs(
       <PropertyGallery
         title="Depto"
         seed="p-1"
         photos={[
           { id: 'm-1', fileId: 'f-1', isPrimary: true, sortOrder: 0 },
-          { id: 'm-2', url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg', isPrimary: false, sortOrder: 1 },
+          { id: 'm-2', fileId: 'f-2', isPrimary: false, sortOrder: 1 },
         ]}
       />,
     );
     await waitFor(() => expect(apiBlob).toHaveBeenCalledWith('/files/f-1?disposition=inline'));
     await waitFor(() => expect(apiBlob).toHaveBeenCalledWith('/files/f-1?disposition=inline&variant=thumb'));
     expect(await screen.findByAltText('Depto — 1')).toBeInTheDocument();
-    expect(screen.getByAltText('Depto — 2')).toHaveAttribute('src', 'https://viejo.test/o.jpg');
+    expect(await screen.findByAltText('Depto — 2')).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Foto siguiente' }));
     expect(screen.getByAltText('Depto — 2')).toBeInTheDocument();
   });

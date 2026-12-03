@@ -16,7 +16,6 @@ import {
 } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { S3Service } from '../../src/common/media/s3.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
@@ -51,7 +50,6 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
   let prisma: PrismaService;
   const previousArcaMock = process.env['ARCA_MOCK'];
   const previousMasterKey = process.env['ARCA_MASTER_KEY'];
-  const stored = new Map<string, Buffer>();
   /** El almacén cifrado de archivos (ADR-0024): un almacenamiento en memoria en lugar del bucket privado. */
   const files = new FakeObjectStorage();
 
@@ -69,16 +67,6 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
     jest.spyOn(objectStorage, 'put').mockImplementation((...args: any[]) => (files.put as any)(...args));
     jest.spyOn(objectStorage, 'get').mockImplementation((...args: any[]) => (files.get as any)(...args));
     jest.spyOn(objectStorage, 'delete').mockImplementation((...args: any[]) => (files.delete as any)(...args));
-    // Los libros anteriores al almacén cifrado conservan su clave en el almacenamiento de objetos anterior.
-    const s3 = app.get(S3Service);
-    jest.spyOn(s3, 'upload').mockImplementation(async (key: string, buffer: Buffer) => {
-      stored.set(key, buffer);
-    });
-    jest.spyOn(s3, 'getObject').mockImplementation(async (key: string) => {
-      const found = stored.get(key);
-      if (!found) throw new Error('missing object');
-      return found;
-    });
   });
 
   afterAll(async () => {
@@ -93,7 +81,6 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
   beforeEach(async () => {
     await cleanDatabase(prisma);
     resetAfipMock();
-    stored.clear();
   });
 
   // ─── Helpers ──────────────────────────────────────────
@@ -782,8 +769,9 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
         expect(generated.fileId).toEqual(expect.any(String));
 
         const row = await rawPrisma().libroIvaExport.findUniqueOrThrow({ where: { id: generated.id } });
-        expect(row).toMatchObject({ s3Key: null, fileUrl: null, fileId: generated.fileId });
-        expect(stored.size).toBe(0);
+        expect(row).toMatchObject({ fileId: generated.fileId });
+        expect(row).not.toHaveProperty('s3Key');
+        expect(row).not.toHaveProperty('fileUrl');
 
         const [file] = await filesOf(tenantId);
         expect(file).toMatchObject({
@@ -864,18 +852,11 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
         expect((await open(one.token, '00000000-0000-4000-8000-000000000000')).status).toBe(404);
       });
 
-      it('CP-3984 — un libro anterior al almacén (con clave y sin archivo cifrado) sigue bajándose por su ruta; por /files/:id no existe', async () => {
+      it('CP-3984 — la descarga del libro exige el rol de facturación: Ventas recibe 403', async () => {
         const { token, tenantId } = await tenantWithAdmin();
-        const issuerId = await createIssuer(token, MONO_CUIT, FiscalCondition.Monotributista);
-        stored.set('fiscal/viejo/libro.xlsx', Buffer.from('planilla anterior'));
-        const old = await rawPrisma().libroIvaExport.create({
-          data: { tenantId, issuerId, period: PERIOD, environment: 'produccion', version: 1, rowCount: 1, s3Key: 'fiscal/viejo/libro.xlsx', fileUrl: '', generatedAt: new Date() },
-        });
-        const list = await http().get('/api/invoices/libro-iva').set(auth(token)).expect(200);
-        expect(list.body).toEqual([expect.objectContaining({ id: old.id, fileId: null })]);
-        const res = await http().get(`/api/invoices/libro-iva/${old.id}/download`).set(auth(token)).buffer(true).parse(binary).expect(200);
-        expect(res.body.toString()).toBe('planilla anterior');
-        expect((await http().get(`/api/invoices/libro-iva/${old.id}/download`).set(auth(await tokenFor(tenantId, UserRole.Ventas)))).status).toBe(403);
+        await emitSome(token);
+        const book = (await generate(token).expect(201)).body[0];
+        expect((await http().get(`/api/invoices/libro-iva/${book.id}/download`).set(auth(await tokenFor(tenantId, UserRole.Ventas)))).status).toBe(403);
       });
 
       it('CP-3984 — regenerar deja la versión anterior con su archivo cifrado, que se sigue abriendo', async () => {

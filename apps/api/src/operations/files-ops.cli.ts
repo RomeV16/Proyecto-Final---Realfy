@@ -12,43 +12,39 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { ReadPolicyModule } from '../common/read-policy/read-policy.module';
 import { TenantContextModule } from '../common/tenant/tenant-context.module';
 import { FileRecoveryService } from './file-recovery.service';
-import { FilesMigrationService, MIGRATION_KINDS, type MigrationKind, errorCode } from './files-migration.service';
+import { FilesPurgeService, errorCode } from './files-purge.service';
 import { FilesOpsModule } from './files-ops.module';
 import { FilesRewrapService } from './files-rewrap.service';
 
-export const MIGRATE_FILES_COMMAND = 'ops:migrate-files';
+export const PURGE_LEGACY_COMMAND = 'ops:purge-legacy-files';
 export const REWRAP_COMMAND = 'ops:rewrap';
 export const DECRYPT_FILE_COMMAND = 'ops:decrypt-file';
-export const FILES_OPS_COMMANDS: readonly string[] = [MIGRATE_FILES_COMMAND, REWRAP_COMMAND, DECRYPT_FILE_COMMAND];
+export const FILES_OPS_COMMANDS: readonly string[] = [PURGE_LEGACY_COMMAND, REWRAP_COMMAND, DECRYPT_FILE_COMMAND];
 
-export const MIGRATE_USAGE = `Uso: node dist/main ${MIGRATE_FILES_COMMAND} <modo> [opciones]
+export const PURGE_USAGE = `Uso: node dist/main ${PURGE_LEGACY_COMMAND} [opciones]
 
-Pasa los archivos anteriores al almacén cifrado (fotos de propiedades y de reclamos, documentos de personas, Libro IVA y
-boletas). Corre dentro del contenedor de la API: usa DATABASE_URL, el almacenamiento y las claves maestras del ambiente
-(no lee ningún .env). Nunca imprime contenidos ni datos personales: solo cantidades, ids y códigos.
+Borra los originales en claro del bucket anterior (S3_BUCKET) de los archivos que ya viven cifrados en el almacén (fotos de
+propiedades y de reclamos, documentos de personas, Libro IVA y boletas), y las miniaturas en claro que los acompañaban.
+Corre dentro del contenedor de la API: usa DATABASE_URL, el almacenamiento y las claves maestras del ambiente (no lee
+ningún .env). Nunca imprime contenidos ni datos personales: solo cantidades, ids y códigos. Corre recién después de
+desplegar la limpieza (S9) y de 7 días sin incidentes.
 
-Modos (uno solo):
-  --env-check        muestra la base, los buckets y la versión de clave del ambiente y no toca nada
-  --dry-run          cuenta y valida lo pendiente sin escribir
-  --apply            cifra y enlaza cada fila (conserva el objeto anterior); pide --base y --huella-base
-  --delete-legacy    borra los objetos en claro de las filas ya migradas, solo si el archivo cifrado se verifica y
-                     tiene al menos --min-age días; pide --base, --huella-base, --operator y --confirm <cantidad>;
-                     con --dry-run solo verifica y no escribe nada
+Sin --confirm es una pasada en seco: verifica cada archivo cifrado y cuenta lo que borraría, sin tocar nada. Con
+--confirm borra, solo lo que se verifica ahora y tiene al menos --min-age días.
 
 Opciones:
-  --env-check        junto con --dry-run, --apply o --delete-legacy: muestra el ambiente y sigue solo si está listo
-  --base <nombre>    el nombre de la base conectada (confirma que se corre donde se cree)
-  --huella-base <h>  la huella de la base (la muestra --env-check): en Railway todas las bases se llaman igual
-  --confirm <n>      con --delete-legacy: la cantidad de filas verificadas que dio el --dry-run del borrado
-  --min-age <días>   con --delete-legacy: no borra el original de un archivo cifrado hace menos de estos días (7)
-  --operator <quién> quién corre el borrado: queda en el registro de accesos
+  --env-check        muestra la base, los buckets y la versión de clave del ambiente y no toca nada
+  --confirm <n>      borra de verdad; <n> es la cantidad de archivos verificados que dio la pasada en seco
+  --base <nombre>    con --confirm: el nombre de la base conectada (confirma que se corre donde se cree)
+  --huella-base <h>  con --confirm: la huella de la base (la muestra --env-check): en Railway todas las bases se llaman igual
+  --operator <quién> con --confirm: quién corre el borrado; queda en el registro de accesos
+  --min-age <días>   no borra el original de un archivo cifrado hace menos de estos días (7)
   --tenant <slug>    una sola inmobiliaria
-  --kind <clase>     ${MIGRATION_KINDS.join(' | ')} (se puede repetir o separar con comas)
-  --batch <n>        filas por pasada (por defecto 50, máximo 500)
+  --batch <n>        archivos por pasada (por defecto 50, máximo 500)
   --json             el informe en JSON
   --ayuda            esta ayuda
 
-Código de salida: 0 bien, 1 alguna fila con error, 2 error de uso o ambiente no listo.`;
+Código de salida: 0 bien, 1 algún archivo con error, 2 error de uso o ambiente no listo.`;
 
 export const REWRAP_USAGE = `Uso: node dist/main ${REWRAP_COMMAND} --from-version <n> --to-version <m> [opciones]
 
@@ -116,9 +112,9 @@ function integer(raw: Raw, name: string, min: number, max: number): number | und
   return n;
 }
 
-export interface MigrateArgs {
-  mode: 'env-check' | 'dry-run' | 'apply' | 'delete-legacy';
+export interface PurgeArgs {
   envCheck: boolean;
+  /** Pasada en seco: sin `--confirm`. */
   dryRun: boolean;
   base: string | null;
   huellaBase: string | null;
@@ -126,37 +122,26 @@ export interface MigrateArgs {
   minAge: number | null;
   operator: string | null;
   tenant: string | null;
-  kinds: MigrationKind[];
   batch: number | null;
   json: boolean;
   help: boolean;
 }
 
-export function parseMigrateArgs(argv: string[]): MigrateArgs {
-  const raw = scan(argv, ['--env-check', '--dry-run', '--apply', '--delete-legacy', '--json', '--ayuda'], ['--base', '--huella-base', '--confirm', '--min-age', '--operator', '--tenant', '--kind', '--batch']);
-  const kinds = (raw.values.get('--kind') ?? []).flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
-  for (const kind of kinds) if (!(MIGRATION_KINDS as readonly string[]).includes(kind)) throw new UsageError(`--kind no admite "${kind}"`);
-  const has = (f: string) => raw.flags.has(f);
-  const help = has('--ayuda');
-  const modes = ['--apply', '--delete-legacy'].filter(has);
-  if (modes.length > 1) throw new UsageError('--apply y --delete-legacy no se combinan');
-  if (!help && has('--apply') && has('--dry-run')) throw new UsageError('--apply y --dry-run no se combinan');
-  if (!help && !has('--env-check') && !has('--dry-run') && modes.length === 0) throw new UsageError('Falta el modo: --env-check, --dry-run, --apply o --delete-legacy');
-  const mode: MigrateArgs['mode'] = has('--delete-legacy') ? 'delete-legacy' : has('--apply') ? 'apply' : has('--dry-run') ? 'dry-run' : 'env-check';
+export function parsePurgeArgs(argv: string[]): PurgeArgs {
+  const raw = scan(argv, ['--env-check', '--json', '--ayuda'], ['--base', '--huella-base', '--confirm', '--min-age', '--operator', '--tenant', '--batch']);
+  const confirm = integer(raw, '--confirm', 0, 100_000_000) ?? null;
   return {
-    mode,
-    envCheck: has('--env-check'),
-    dryRun: has('--dry-run') || (mode === 'env-check'),
+    envCheck: raw.flags.has('--env-check'),
+    dryRun: confirm === null,
     base: one(raw, '--base') ?? null,
     huellaBase: one(raw, '--huella-base') ?? null,
-    confirm: integer(raw, '--confirm', 0, 100_000_000) ?? null,
+    confirm,
     minAge: integer(raw, '--min-age', 0, 3650) ?? null,
     operator: one(raw, '--operator') ?? null,
     tenant: one(raw, '--tenant') ?? null,
-    kinds: kinds as MigrationKind[],
     batch: integer(raw, '--batch', 1, 500) ?? null,
-    json: has('--json'),
-    help,
+    json: raw.flags.has('--json'),
+    help: raw.flags.has('--ayuda'),
   };
 }
 
@@ -269,95 +254,68 @@ const environmentLines = (e: Environment): string[] => [
   e.listo ? 'Ambiente listo.' : `Ambiente NO listo: ${e.motivo}.`,
 ];
 
-function formatMigration(report: Awaited<ReturnType<FilesMigrationService['migrate']>>): string {
-  const lines = [report.dryRun ? 'Migración en seco (no se escribió nada):' : 'Migración de archivos:'];
-  for (const k of report.kinds) {
-    lines.push(
-      `  ${k.kind}: pendientes ${k.pendientes}, migradas ${k.migradas}, ya migradas ${k.yaMigradas}, sin dueño ${k.sinDueno}, con dueño eliminado ${k.conDuenoEliminado.length}, con error ${k.errores}`,
-      ...k.conDuenoEliminado.slice(0, 50).map((id) => `    ${id} OWNER_DELETED (migrada)`),
-      ...k.detalle.slice(0, 50).map((d) => `    ${d.id} ${d.codigo}`),
-      ...(k.detalle.length > 50 ? [`    ... y ${k.detalle.length - 50} más`] : []),
-    );
-  }
-  if (!report.dryRun) lines.push(`Propiedades con copia pública sincronizada: ${report.propiedadesSincronizadas}.`);
-  return `${lines.join('\n')}\n`;
-}
-
-function formatDeleteLegacy(report: Awaited<ReturnType<FilesMigrationService['deleteLegacy']>>): string {
-  const lines = [report.dryRun ? 'Borrado de objetos anteriores, en seco (no se borró nada):' : 'Borrado de objetos anteriores:'];
-  for (const k of report.kinds) {
-    lines.push(
-      `  ${k.kind}: verificadas ${k.verificadas}, objetos ${report.dryRun ? 'a borrar' : 'borrados'} ${k.objetosBorrados}, ya borradas ${k.yaBorradas}, recientes ${k.recientes}, con error ${k.errores}`,
-      ...k.detalle.slice(0, 50).map((d) => `    ${d.id} ${d.codigo}`),
-    );
-  }
+function formatPurge(report: Awaited<ReturnType<FilesPurgeService['purge']>>): string {
+  const lines = [
+    report.dryRun ? 'Purga de originales en claro, en seco (no se borró nada):' : 'Purga de originales en claro:',
+    `  verificados ${report.verificadas}, objetos ${report.dryRun ? 'a borrar' : 'borrados'} ${report.objetosBorrados}, ya borrados ${report.yaBorradas}, recientes ${report.recientes}, con error ${report.errores}`,
+    ...report.detalle.slice(0, 50).map((d) => `    ${d.id} ${d.codigo}`),
+    ...(report.detalle.length > 50 ? [`    ... y ${report.detalle.length - 50} más`] : []),
+  ];
   return `${lines.join('\n')}\n`;
 }
 
 type Write = (text: string) => void;
 
-export async function runMigrateCommand(app: INestApplicationContext, argv: string[], write: Write): Promise<number> {
-  let args: MigrateArgs;
+export async function runPurgeCommand(app: INestApplicationContext, argv: string[], write: Write): Promise<number> {
+  let args: PurgeArgs;
   try {
-    args = parseMigrateArgs(argv);
+    args = parsePurgeArgs(argv);
   } catch (err) {
     if (!(err instanceof UsageError)) throw err;
-    write(`${err.message}\n\n${MIGRATE_USAGE}\n`);
+    write(`${err.message}\n\n${PURGE_USAGE}\n`);
     return 2;
   }
   if (args.help) {
-    write(`${MIGRATE_USAGE}\n`);
+    write(`${PURGE_USAGE}\n`);
     return 0;
   }
   const env = await environment(app);
-  if (args.mode === 'env-check') {
+  if (args.envCheck) {
     write(args.json ? `${JSON.stringify(env, null, 2)}\n` : `${environmentLines(env).join('\n')}\n`);
     return env.listo ? 0 : 2;
   }
-  if (args.envCheck) write(`${environmentLines(env).join('\n')}\n\n`);
   if (!env.listo) {
     write(`Ambiente no listo: ${env.motivo}. No se hizo nada.\n`);
     return 2;
   }
-  const writes = args.mode === 'apply' || (args.mode === 'delete-legacy' && !args.dryRun);
-  if (writes) {
+  if (!args.dryRun) {
     // No se imprime lo esperado: se copia de `--env-check`, a propósito.
     if (args.base !== env.base || args.huellaBase !== env.huellaBase) {
       write('--base y --huella-base no coinciden con la base conectada (los muestra --env-check). No se hizo nada.\n');
       return 2;
     }
-    if (args.mode === 'delete-legacy' && !args.operator?.trim()) {
+    if (!args.operator?.trim()) {
       write('El borrado pide --operator <quién>: queda en el registro de accesos. No se hizo nada.\n');
-      return 2;
-    }
-    if (args.mode === 'delete-legacy' && args.confirm === null) {
-      write('El borrado pide --confirm <cantidad de filas verificadas del --delete-legacy --dry-run>. No se hizo nada.\n');
       return 2;
     }
   }
   const options = {
-    dryRun: !writes, tenantSlug: args.tenant, kinds: args.kinds, batch: args.batch ?? undefined,
+    dryRun: args.dryRun, tenantSlug: args.tenant, batch: args.batch ?? undefined,
     operator: args.operator?.trim() ?? null, minAgeDays: args.minAge ?? undefined,
   };
   try {
-    if (args.mode === 'delete-legacy') {
-      const service = app.get(FilesMigrationService);
-      if (writes) {
-        // La cantidad a confirmar sale de una pasada en seco con los mismos filtros: quien borra vio lo que se borra.
-        const seco = await service.deleteLegacy({ ...options, dryRun: true });
-        if (seco.kinds.reduce((n, k) => n + k.verificadas, 0) !== args.confirm) {
-          write('--confirm no coincide con las filas verificadas por el --delete-legacy --dry-run actual. No se hizo nada.\n');
-          return 2;
-        }
+    const service = app.get(FilesPurgeService);
+    if (!args.dryRun) {
+      // La cantidad a confirmar sale de una pasada en seco con los mismos filtros: quien borra vio lo que se borra.
+      const seco = await service.purge({ ...options, dryRun: true });
+      if (seco.verificadas !== args.confirm) {
+        write('--confirm no coincide con los archivos verificados por la pasada en seco actual. No se hizo nada.\n');
+        return 2;
       }
-      const report = await service.deleteLegacy(options);
-      write(args.json ? `${JSON.stringify(report, null, 2)}\n` : formatDeleteLegacy(report));
-      return report.kinds.some((k) => k.errores > 0) ? 1 : 0;
     }
-    const report = await app.get(FilesMigrationService).migrate(options);
-    write(args.json ? `${JSON.stringify(report, null, 2)}\n` : formatMigration(report));
-    // Algo sin migrar (error o dueño inexistente) deja la salida en 1: no se puede dar por terminada.
-    return report.kinds.some((k) => k.errores > 0 || k.sinDueno > 0) ? 1 : 0;
+    const report = await service.purge(options);
+    write(args.json ? `${JSON.stringify(report, null, 2)}\n` : formatPurge(report));
+    return report.errores > 0 ? 1 : 0;
   } catch (err) {
     write(`${errorCode(err)}\n`);
     return 2;
@@ -447,7 +405,7 @@ export async function filesOpsCli(command: string, argv: string[], write: Write 
   process.env.PII_BACKFILL = 'off';
   const app = await NestFactory.createApplicationContext(FilesOpsCliModule, { logger: ['error', 'warn'], abortOnError: false });
   try {
-    if (command === MIGRATE_FILES_COMMAND) return await runMigrateCommand(app, argv, write);
+    if (command === PURGE_LEGACY_COMMAND) return await runPurgeCommand(app, argv, write);
     if (command === REWRAP_COMMAND) return await runRewrapCommand(app, argv, write);
     return await runDecryptCommand(app, argv, write);
   } finally {

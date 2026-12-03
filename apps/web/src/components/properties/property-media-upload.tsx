@@ -16,8 +16,6 @@ import { EmptyState } from '@/components/ui/empty-state';
 
 interface MediaItem {
   id: string;
-  url?: string | null;
-  thumbnailUrl?: string | null;
   fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;

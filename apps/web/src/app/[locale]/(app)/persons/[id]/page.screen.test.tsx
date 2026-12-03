@@ -80,10 +80,10 @@ function person(overrides: Record<string, unknown> = {}) {
     documents: [
       {
         id: 'd-1',
-        fileName: 'dni-prueba.pdf',
+        kind: 'DniFrente',
+        fileId: 'f-1',
         sizeBytes: 2048,
         mimeType: 'application/pdf',
-        url: 'https://archivos.prueba.test/dni.pdf',
         uploadedAt: '2026-11-01T15:00:00.000Z',
       },
     ],
@@ -208,7 +208,7 @@ describe('PersonDetailPage', () => {
     expect(screen.getByText('Nota ficticia de la persona')).toBeInTheDocument();
     expect(await screen.findByText('Depto de prueba')).toBeInTheDocument();
     expect(await screen.findByText(/Marta Ficticia/)).toBeInTheDocument();
-    expect(screen.getByText('dni-prueba.pdf')).toBeInTheDocument();
+    expect(screen.getAllByText('DNI (frente)').some((el) => el.tagName !== 'OPTION')).toBe(true);
     expect(screen.getByText(/2,0 KB|2\.0 KB/)).toBeInTheDocument();
     expect(screen.getByText(/KB · .*2026/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Volver a personas' }).getAttribute('href')).toBe(
@@ -244,7 +244,7 @@ describe('PersonDetailPage', () => {
     expect(screen.getAllByRole('status').some((el) => /solo para consulta/.test(el.textContent ?? ''))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
-    expect(screen.getByText('dni-prueba.pdf')).toBeInTheDocument();
+    expect(screen.getAllByText('DNI (frente)').some((el) => el.tagName !== 'OPTION')).toBe(true);
     expect(await screen.findByText('62.5')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Puntuar|Editar puntuación/ })).not.toBeInTheDocument();
   });
@@ -550,10 +550,10 @@ describe('PersonDetailPage', () => {
   it('CP-2104 — sube un documento con el cliente de la API y muestra su tamaño y fecha', async () => {
     const created = {
       id: 'd-2',
-      fileName: 'contrato-prueba.pdf',
+      kind: 'ContratoFirmado',
+      fileId: 'f-2',
       sizeBytes: 3 * 1024 * 1024,
       mimeType: 'application/pdf',
-      url: 'https://archivos.prueba.test/c.pdf',
       uploadedAt: '2026-11-01T15:00:00.000Z',
     };
     mockApi({ mutate: () => created });
@@ -561,7 +561,8 @@ describe('PersonDetailPage', () => {
     const input = document.getElementById('doc-upload') as HTMLInputElement;
     const file = new File(['x'], 'contrato-prueba.pdf', { type: 'application/pdf' });
     fireEvent.change(input, { target: { files: [file] } });
-    expect(await screen.findByText('contrato-prueba.pdf')).toBeInTheDocument();
+    await screen.findByText(/3,0 MB|3\.0 MB/);
+    expect(screen.getAllByText('Contrato firmado').some((el) => el.tagName !== 'OPTION')).toBe(true);
     expect(screen.getByText(/3,0 MB|3\.0 MB/)).toBeInTheDocument();
     const call = apiClient.mock.calls.find(([path]) => path === '/persons/pe-1/documents');
     expect(call?.[1].method).toBe('POST');

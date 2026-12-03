@@ -1,6 +1,6 @@
--- Verificación que corre siempre. S8 no cambia el esquema: lo que se verifica es el estado desde el que parte `ops:migrate-files` y el que deja. Vale igual
--- antes de correrlo (las filas anteriores conservan su dirección y no tienen archivo) que después (cada fila enlazada
--- apunta a un archivo listo de su inmobiliaria, y ningún archivo queda a medias). Lo que se escribe para probar queda
+-- Verificación que corre siempre: el estado que deja la migración de los archivos anteriores (S8) y que sigue vigente
+-- hasta que `ops:purge-legacy-files` quita la clave de origen: cada fila enlazada apunta a un archivo listo de su
+-- inmobiliaria, ningún archivo queda a medias y la clave de origen no se repite. Lo que se escribe para probar queda
 -- dentro de una transacción que se deshace.
 BEGIN;
 
@@ -28,27 +28,27 @@ CREATE FUNCTION pg_temp.archivo(id text, legacy text, status text DEFAULT 'Listo
     status, 'image/jpeg', repeat('a', 64), '00', 'hex')
 $$;
 
--- Los objetos anteriores que todavía no se migraron no tienen archivo; los migrados lo tienen listo y de su inmobiliaria.
+-- Cada fila enlazada apunta a un archivo listo de su inmobiliaria.
 WITH enlaces AS (
-  SELECT 'person_documents' AS tabla, "id", "tenantId", "fileId", "url" AS direccion FROM "person_documents"
-  UNION ALL SELECT 'property_media', "id", "tenantId", "fileId", "url" FROM "property_media"
-  UNION ALL SELECT 'property_media', "id", "tenantId", "thumbFileId", "thumbnailUrl" FROM "property_media" WHERE "thumbFileId" IS NOT NULL
-  UNION ALL SELECT 'ticket_attachments', "id", "tenantId", "fileId", "url" FROM "ticket_attachments"
-  UNION ALL SELECT 'ticket_attachments', "id", "tenantId", "thumbFileId", "thumbnailUrl" FROM "ticket_attachments" WHERE "thumbFileId" IS NOT NULL
-  UNION ALL SELECT 'libro_iva_exports', "id", "tenantId", "fileId", COALESCE("s3Key", "fileUrl") FROM "libro_iva_exports"
-  UNION ALL SELECT 'bill_documents', "id", "tenantId", "fileId", "storageKey" FROM "bill_documents"
+  SELECT 'person_documents' AS tabla, "id", "tenantId", "fileId" FROM "person_documents"
+  UNION ALL SELECT 'property_media', "id", "tenantId", "fileId" FROM "property_media"
+  UNION ALL SELECT 'property_media', "id", "tenantId", "thumbFileId" FROM "property_media" WHERE "thumbFileId" IS NOT NULL
+  UNION ALL SELECT 'ticket_attachments', "id", "tenantId", "fileId" FROM "ticket_attachments"
+  UNION ALL SELECT 'ticket_attachments', "id", "tenantId", "thumbFileId" FROM "ticket_attachments" WHERE "thumbFileId" IS NOT NULL
+  UNION ALL SELECT 'libro_iva_exports', "id", "tenantId", "fileId" FROM "libro_iva_exports"
+  UNION ALL SELECT 'bill_documents', "id", "tenantId", "fileId" FROM "bill_documents" WHERE "fileId" IS NOT NULL
 )
 SELECT 'fila enlazada a un archivo que no está listo o es de otra inmobiliaria', e.tabla || ' ' || e."id"
 FROM enlaces e
 LEFT JOIN "stored_files" f ON f."id" = e."fileId"
-WHERE e."fileId" IS NOT NULL AND (f."id" IS NULL OR f."status" <> 'Listo' OR f."tenantId" <> e."tenantId")
+WHERE f."id" IS NULL OR f."status" <> 'Listo' OR f."tenantId" <> e."tenantId"
 
 UNION ALL
--- `Pendiente` solo existe mientras la migración copia un objeto, y cada copia termina en su transacción.
+-- `Pendiente` solo existe mientras se copia un objeto, y cada copia termina en su transacción.
 SELECT 'archivo a medias', "id" FROM "stored_files" WHERE "status" = 'Pendiente'
 
 UNION ALL
--- Un archivo con objeto anterior de origen tiene que estar enlazado a una fila de negocio: si no, quedó huérfano.
+-- Un archivo con objeto anterior de origen (todavía sin purgar) tiene que estar enlazado a una fila de negocio: si no, quedó huérfano.
 SELECT 'archivo migrado sin fila de negocio', f."id"
 FROM "stored_files" f
 WHERE f."legacyObjectKey" IS NOT NULL
@@ -56,15 +56,7 @@ WHERE f."legacyObjectKey" IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM "property_media" m WHERE m."fileId" = f."id" OR m."thumbFileId" = f."id")
   AND NOT EXISTS (SELECT 1 FROM "ticket_attachments" a WHERE a."fileId" = f."id" OR a."thumbFileId" = f."id")
   AND NOT EXISTS (SELECT 1 FROM "libro_iva_exports" l WHERE l."fileId" = f."id")
-  AND NOT EXISTS (SELECT 1 FROM "bill_documents" b WHERE b."fileId" = f."id")
-
-UNION ALL
--- Una fila de documento, foto o adjunto siempre tiene dirección anterior o archivo.
-SELECT 'fila sin dirección ni archivo', 'person_documents ' || "id" FROM "person_documents" WHERE "url" IS NULL AND "fileId" IS NULL
-UNION ALL
-SELECT 'fila sin dirección ni archivo', 'property_media ' || "id" FROM "property_media" WHERE "url" IS NULL AND "fileId" IS NULL
-UNION ALL
-SELECT 'fila sin dirección ni archivo', 'ticket_attachments ' || "id" FROM "ticket_attachments" WHERE "url" IS NULL AND "fileId" IS NULL;
+  AND NOT EXISTS (SELECT 1 FROM "bill_documents" b WHERE b."fileId" = f."id");
 
 -- La reanudación depende de que el mismo objeto anterior no pueda tener dos archivos: la clave de origen es única.
 INSERT INTO "stored_files" ("id","tenantId","ownerType","ownerId","purpose","dataClass","variant","objectKey","status","mimeType","sizeBytes","storedBytes","storedSha256","dekWrapped","legacyObjectKey")

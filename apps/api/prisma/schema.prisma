@@ -735,30 +735,26 @@ model PropertyListing {
 }
 
 model PropertyMedia {
-  id           String   @id @default(uuid())
-  propertyId   String
-  /// Dirección directa de una foto anterior al almacén cifrado (ADR-0024). Las fotos nuevas no la llevan: apuntan a
-  /// `fileId` y se leen por `GET /files/:id`. Se elimina cuando se migren las existentes (S9).
-  url          String?
-  thumbnailUrl String?
-  /// Original y miniatura en el almacén cifrado (`StoredFile`).
-  fileId       String?  @unique
-  thumbFileId  String?  @unique
-  mimeType     String
-  sizeBytes    Int?
-  width        Int?
-  height       Int?
-  sortOrder    Int      @default(0)
-  isPrimary    Boolean  @default(false)
-  tenantId     String
-  createdAt    DateTime @default(now())
+  id          String    @id @default(uuid())
+  propertyId  String
+  /// Original y miniatura en el almacén cifrado (`StoredFile`); se leen por `GET /files/:id`.
+  fileId      String    @unique
+  thumbFileId String?   @unique
+  mimeType    String
+  sizeBytes   Int?
+  width       Int?
+  height      Int?
+  sortOrder   Int       @default(0)
+  isPrimary   Boolean   @default(false)
+  tenantId    String
+  createdAt   DateTime  @default(now())
   /// Eliminación lógica (ADR-0020): quitar una foto escribe estas columnas y da de baja su archivo (`StoredFile`); el
   /// objeto queda. `deletedById` es el usuario, sin clave foránea.
-  deletedAt    DateTime?
-  deletedById  String?
+  deletedAt   DateTime?
+  deletedById String?
 
   property  Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
-  file      StoredFile? @relation("PropertyMediaFile", fields: [fileId], references: [id], onDelete: Restrict)
+  file      StoredFile  @relation("PropertyMediaFile", fields: [fileId], references: [id], onDelete: Restrict)
   thumbFile StoredFile? @relation("PropertyMediaThumb", fields: [thumbFileId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -985,28 +981,25 @@ enum PersonDocumentKind {
   Otro
 }
 
-/// Documento de una persona. El contenido vive cifrado en el almacén de archivos (`fileId`, ADR-0024). `url` solo
-/// lo tienen las filas anteriores al almacén, hasta que se migren (S8); desde S3 nada nuevo la escribe.
+/// Documento de una persona. El contenido vive cifrado en el almacén de archivos (`fileId`, ADR-0024).
 model PersonDocument {
   id         String             @id @default(uuid())
   personId   String
   tenantId   String
-  /// Filas anteriores: el nombre que subió el usuario. Desde el almacén, un rótulo neutro: el nombre original va
-  /// cifrado en el archivo y solo lo ve quien puede abrirlo.
+  /// Un rótulo neutro: el nombre original va cifrado en el archivo y solo lo ve quien puede abrirlo.
   fileName   String
-  url        String?
   mimeType   String
   sizeBytes  Int?
   kind       PersonDocumentKind @default(Otro)
-  fileId     String?            @unique
+  fileId     String             @unique
   uploadedAt DateTime           @default(now())
   /// Eliminación lógica (ADR-0020): quitar un documento escribe estas columnas y da de baja su archivo (`StoredFile`);
   /// el objeto queda. `deletedById` es el usuario, sin clave foránea.
   deletedAt   DateTime?
   deletedById String?
 
-  person Person      @relation(fields: [personId], references: [id], onDelete: Restrict)
-  file   StoredFile? @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  person Person     @relation(fields: [personId], references: [id], onDelete: Restrict)
+  file   StoredFile @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([personId])
@@ -1726,7 +1719,6 @@ model Liquidacion {
   total                              Decimal           @db.Decimal(15, 2)
   currency                           Currency          @default(ARS)
   notes                              String?
-  pdfUrl                             String?
   sentAt                             DateTime?
   paidAt                             DateTime?
   /// «Cerrar sin cobro»: una liquidación sin nada que cobrar quedó Pagada sin pago (no es puntual ni tardía).
@@ -2012,7 +2004,6 @@ model OwnerStatement {
   debits      Decimal              @db.Decimal(15, 2)
   payouts     Decimal              @db.Decimal(15, 2)
   closing     Decimal              @db.Decimal(15, 2)
-  pdfUrl      String?
   sentAt      DateTime?
   issuedAt    DateTime?
   annulledAt  DateTime?
@@ -2555,9 +2546,6 @@ model BillDocument {
   /// Remitente del mail, nombre del archivo subido o clave del conector.
   origin        String?
   fileName      String?
-  /// Documentos anteriores al almacén cifrado (ADR-0024): clave del PDF en el almacenamiento de objetos. Los nuevos
-  /// la dejan en `null` y apuntan a `StoredFile` por `fileId`; se retira cuando se migre lo existente.
-  storageKey    String?
   /// Archivo cifrado del PDF (`StoredFile`, sin clave foránea); nulo si el mensaje no traía adjunto o se rechazó.
   fileId        String?            @unique
   sizeBytes     Int?
@@ -2893,7 +2881,6 @@ model OwnerRendicion {
   deductionTotal   Decimal         @db.Decimal(15, 2)
   netDeposit       Decimal         @db.Decimal(15, 2)
   currency         Currency        @default(ARS)
-  pdfUrl           String?
   sentAt           DateTime?
   depositedAt      DateTime?
   notes            String?
@@ -3113,21 +3100,17 @@ model TicketComment {
 }
 
 model TicketAttachment {
-  id           String   @id @default(uuid())
-  tenantId     String
-  commentId    String
-  /// Adjuntos anteriores al almacén cifrado (ADR-0024): una dirección del almacenamiento. Los nuevos la dejan en
-  /// `null` y apuntan a `StoredFile` por `fileId`; la columna se retira cuando se migre lo existente.
-  url          String?
-  thumbnailUrl String?
+  id          String   @id @default(uuid())
+  tenantId    String
+  commentId   String
   /// Archivo cifrado del original y de su miniatura (`StoredFile`, sin clave foránea, como `uploadedById`).
-  fileId       String?  @unique
-  thumbFileId  String?  @unique
-  mimeType     String
-  sizeBytes    Int?
-  width        Int?
-  height       Int?
-  createdAt    DateTime @default(now())
+  fileId      String   @unique
+  thumbFileId String?  @unique
+  mimeType    String
+  sizeBytes   Int?
+  width       Int?
+  height      Int?
+  createdAt   DateTime @default(now())
 
   comment TicketComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
 
@@ -3204,16 +3187,16 @@ model PortalAccessReview {
 }
 
 model PortalRefreshToken {
-  id        String   @id @default(uuid())
-  token     String   @unique
-  personId  String
-  tenantId  String
-  expiresAt DateTime
-  isRevoked Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id          String    @id @default(uuid())
+  token       String    @unique
+  personId    String
+  tenantId    String
+  expiresAt   DateTime
+  isRevoked   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
   // Cuándo se rotó este token (la gracia de 10 s se mide desde acá) y cuándo la usó una segunda pestaña (una sola vez).
-  rotatedAt    DateTime?
-  graceUsedAt  DateTime?
+  rotatedAt   DateTime?
+  graceUsedAt DateTime?
 
   person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
@@ -3470,7 +3453,6 @@ model Comprobante {
   fchVtoPago               DateTime?
   periodoAsocDesde         DateTime?
   periodoAsocHasta         DateTime?
-  pdfUrl                   String?
   originalComprobanteId    String?
   ivaArray                 Json?
   tributos                 Json?
@@ -3524,12 +3506,8 @@ model LibroIvaExport {
   /// Cada generación es una versión nueva; el archivo anterior se conserva.
   version       Int             @default(1)
   rowCount      Int
-  /// Libros anteriores al almacén cifrado (ADR-0024): clave y dirección del almacenamiento. Los nuevos las dejan en
-  /// `null` y apuntan a `StoredFile` por `fileId`; las columnas se retiran cuando se migre lo existente.
-  s3Key         String?
-  fileUrl       String?
   /// Archivo cifrado del libro (`StoredFile`, sin clave foránea, como `uploadedById`).
-  fileId        String?         @unique
+  fileId        String          @unique
   /// Con fecha de presentación el proceso automático no lo regenera y a mano exige confirmar.
   presentedAt   DateTime?
   presentedById String?
@@ -3991,15 +3969,15 @@ enum LiquidacionGenerationStatus {
 /// progreso y su resultado. Una sola activa (Pendiente o EnCurso) por inmobiliaria y mes: un segundo pedido
 /// devuelve la misma. Una EnCurso con el latido vencido (el servidor se reinició) la retoma otro proceso.
 model LiquidacionGenerationJob {
-  id          String                       @id @default(uuid())
+  id          String                      @id @default(uuid())
   tenantId    String
   year        Int
   month       Int
-  status      LiquidacionGenerationStatus  @default(Pendiente)
+  status      LiquidacionGenerationStatus @default(Pendiente)
   /// Contratos a liquidar y contratos ya tratados (el avance que ve la pantalla).
   total       Int?
-  processed   Int                          @default(0)
-  attempts    Int                          @default(0)
+  processed   Int                         @default(0)
+  attempts    Int                         @default(0)
   requestedBy String?
   /// El resumen de la generación (el mismo que devolvía el pedido síncrono), al terminar.
   result      Json?
@@ -4007,8 +3985,8 @@ model LiquidacionGenerationJob {
   heartbeatAt DateTime?
   startedAt   DateTime?
   finishedAt  DateTime?
-  createdAt   DateTime                     @default(now())
-  updatedAt   DateTime                     @updatedAt
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
 
   @@index([tenantId, year, month, status])
   @@index([status, heartbeatAt])
@@ -4617,7 +4595,7 @@ model StoredFile {
   status             FileStatus       @default(Listo)
   /// `v1/<tenantId>/<id>`: sin nombre, tipo, persona ni extensión.
   objectKey          String           @unique
-  /// Solo durante la migración de lo existente: la clave del objeto en claro de origen.
+  /// Solo hasta `ops:purge-legacy-files`: la clave del objeto en claro de origen. Queda en `null` al purgarlo.
   legacyObjectKey    String?          @unique
   /// Detectado por contenido, nunca el declarado por el cliente.
   mimeType           String

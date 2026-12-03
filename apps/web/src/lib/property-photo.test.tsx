@@ -5,7 +5,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 const { apiBlob } = vi.hoisted(() => ({ apiBlob: vi.fn() }));
 vi.mock('./api-client', () => ({ apiBlob: (...a: unknown[]) => apiBlob(...a) }));
 
-import { hasPhoto, legacyPhotoUrl, photoFilePath, usePhotoSrc } from './property-photo';
+import { hasPhoto, photoFilePath, usePhotoSrc } from './property-photo';
 
 describe('fotos de propiedades del almacén cifrado', () => {
   let revoked: string[];
@@ -28,24 +28,14 @@ describe('fotos de propiedades del almacén cifrado', () => {
     expect(photoFilePath('a/b', 'full')).toBe('/files/a%2Fb?disposition=inline');
   });
 
-  it('CP-4405 — una foto anterior al almacén usa su dirección directa; la miniatura cae a la original', () => {
-    const photo = { url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg' };
-    expect(legacyPhotoUrl(photo, 'full')).toBe('https://viejo.test/o.jpg');
-    expect(legacyPhotoUrl(photo, 'thumb')).toBe('https://viejo.test/t.jpg');
-    expect(legacyPhotoUrl({ url: 'https://viejo.test/o.jpg' }, 'thumb')).toBe('https://viejo.test/o.jpg');
-    expect(legacyPhotoUrl({}, 'full')).toBeNull();
-    expect(legacyPhotoUrl(null, 'full')).toBeNull();
-  });
-
   it('CP-4405 — hasPhoto distingue una foto con archivo o dirección de una vacía', () => {
     expect(hasPhoto({ fileId: 'f' })).toBe(true);
     expect(hasPhoto({ url: 'u' })).toBe(true);
-    expect(hasPhoto({ thumbnailUrl: 't' })).toBe(true);
     expect(hasPhoto({ url: null, fileId: null })).toBe(false);
     expect(hasPhoto(undefined)).toBe(false);
   });
 
-  it('CP-4406 — una foto anterior no baja nada: devuelve su dirección al instante', () => {
+  it('CP-4406 — una foto con dirección pública no baja nada: devuelve su dirección al instante', () => {
     const { result } = renderHook(() => usePhotoSrc({ url: 'https://viejo.test/o.jpg' }, 'full'));
     expect(result.current).toBe('https://viejo.test/o.jpg');
     expect(apiBlob).not.toHaveBeenCalled();
