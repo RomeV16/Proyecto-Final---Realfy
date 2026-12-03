@@ -25,9 +25,12 @@ UNION ALL
 SELECT 'emisor sin copiar', c."id"
 FROM "comprobantes" c
 JOIN "arca_issuers" i ON i."id" = c."issuerId"
-WHERE c."issuerCuit" IS DISTINCT FROM i."cuit"
+-- Sin los `nd-*`: seed-sin-cobro-notas-de-debito.sql los inserta después de esta migración, con el esquema nuevo y sin
+-- copiar el emisor (los verifica la 50).
+WHERE c."id" NOT LIKE 'nd-%'
+  AND (c."issuerCuit" IS DISTINCT FROM i."cuit"
    OR c."issuerName" IS DISTINCT FROM i."businessName"
-   OR c."issuerFiscalCondition" IS DISTINCT FROM i."fiscalCondition"
+   OR c."issuerFiscalCondition" IS DISTINCT FROM i."fiscalCondition")
 
 UNION ALL
 SELECT 'comprobante con renglones inventados', c."id"

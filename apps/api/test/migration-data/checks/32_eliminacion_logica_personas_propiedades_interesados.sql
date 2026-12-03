@@ -94,15 +94,16 @@ WHERE ("id" = 'lead-1' AND "deletedVia" IS DISTINCT FROM 'p15')
    OR ("id" IN ('lead-2', 'lead-3', 'lead-4', 'lead-5') AND "deletedVia" IS NOT NULL)
    OR ("id" IN ('lead-3', 'lead-5') AND ("deletedAt" IS NOT NULL OR "isActive" = false))
 
--- Ninguna fila se pierde ni se duplica.
+-- Ninguna fila se pierde ni se duplica. Se cuentan solo las filas de seed.sql (p01..p18, pb1, pb2, prop-1..prop-5, prop-b1):
+-- las semillas posteriores insertan personas y propiedades después de que esta migración ya corrió.
 UNION ALL
 SELECT 'conteo inesperado', c.tabla || ': esperado ' || c.esperado || ', hay ' || c.hay
 FROM (
-  SELECT 'persons' AS tabla, 20 AS esperado, (SELECT count(*) FROM "persons") AS hay
-  UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties")
+  SELECT 'persons' AS tabla, 20 AS esperado, (SELECT count(*) FROM "persons" WHERE "id" ~ '^pb?[0-9]{1,2}$') AS hay
+  UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties" WHERE "id" ~ '^prop-b?[0-9]$')
   UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")
-  UNION ALL SELECT 'eliminadas', 6, (SELECT count(*) FROM "persons" WHERE "deletedAt" IS NOT NULL)
-  UNION ALL SELECT 'propiedades eliminadas', 2, (SELECT count(*) FROM "properties" WHERE "deletedAt" IS NOT NULL)
+  UNION ALL SELECT 'eliminadas', 6, (SELECT count(*) FROM "persons" WHERE "id" ~ '^pb?[0-9]{1,2}$' AND "deletedAt" IS NOT NULL)
+  UNION ALL SELECT 'propiedades eliminadas', 2, (SELECT count(*) FROM "properties" WHERE "id" ~ '^prop-b?[0-9]$' AND "deletedAt" IS NOT NULL)
   UNION ALL SELECT 'interesados eliminados', 3, (SELECT count(*) FROM "leads" WHERE "deletedAt" IS NOT NULL)
 ) c
 WHERE c.esperado <> c.hay;

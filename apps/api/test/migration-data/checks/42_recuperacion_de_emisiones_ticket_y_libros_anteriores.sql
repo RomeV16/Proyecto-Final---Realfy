@@ -15,7 +15,8 @@ UNION ALL
 -- Los receptores de los comprobantes existentes no se tocan al volver anulables esas dos columnas.
 SELECT 'receptor vaciado', c."id"
 FROM "comprobantes" c
-WHERE c."receptorName" IS NULL OR c."receptorFiscalCondition" IS NULL
+-- Sin los `nd-*`: seed-sin-cobro-notas-de-debito.sql los inserta después de esta migración, sin receptor.
+WHERE c."id" NOT LIKE 'nd-%' AND (c."receptorName" IS NULL OR c."receptorFiscalCondition" IS NULL)
 
 UNION ALL
 -- Nada de lo que ya existe nace marcado como pendiente de una nota de crédito.
