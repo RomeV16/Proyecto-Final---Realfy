@@ -1,4 +1,4 @@
--- migracion: 20261203040500_retira_urls_de_archivos
+-- migracion: 20261203061500_retira_urls_de_archivos
 -- La migración que retira las direcciones y claves de los archivos anteriores al almacén cifrado: las columnas ya no
 -- existen, `fileId` es obligatorio donde el archivo es el contenido de la fila, ninguna fila se perdió y la clave del
 -- original en claro quedó en `stored_files.legacyObjectKey` para la purga. Devuelve filas SOLO si algo salió mal. Lo que se

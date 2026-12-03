@@ -123,7 +123,7 @@ reinicios. Por eso:
 1. **Antes de desplegar**, correr en solo lectura contra la base del ambiente la consulta de la guarda
    (`apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`, por ejemplo `psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`): tiene que dar cero filas. Es la misma
    consulta que usa la migración; el «pendientes 0» de `ops:migrate-files --dry-run` no es equivalente.
-2. Si igual se negó: **primero** `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente, recién
+2. Si igual se negó: **primero** `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente, recién
    después volver a la versión anterior, completar `ops:migrate-files --apply` (S8), repetir la consulta y desplegar
    de nuevo (orden completo en `operacion-piloto.md`, «Archivos anteriores al almacén cifrado»).
 

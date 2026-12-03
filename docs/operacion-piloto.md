@@ -243,7 +243,7 @@ Ninguno imprime contenidos ni datos personales: solo cantidades, ids y códigos.
 |---|---|---|
 | S8 apply | la anterior a la limpieza (la que trae `ops:migrate-files`) | Cifra cada objeto en claro, enlaza la fila (`fileId`) y anota la clave de origen en `stored_files.legacyObjectKey`. Conserva el objeto y la dirección anterior. |
 | Verificar | la misma | Una segunda pasada en seco da «pendientes 0»; se abre un documento, una foto y una boleta por la aplicación. |
-| S9 | la de la limpieza | La migración `retira_urls_de_archivos` quita `url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey` y los `pdfUrl`, y hace obligatorio `fileId`. **Se niega a correr** (`RAISE EXCEPTION`, la base queda intacta) si queda una fila con dirección anterior y sin archivo cifrado listo, pero Prisma deja la migración como fallida (P3009) y bloquea todo arranque, también el de la versión anterior, hasta `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos`. Por eso se corre antes la consulta de la guarda (paso 5). |
+| S9 | la de la limpieza | La migración `retira_urls_de_archivos` quita `url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey` y los `pdfUrl`, y hace obligatorio `fileId`. **Se niega a correr** (`RAISE EXCEPTION`, la base queda intacta) si queda una fila con dirección anterior y sin archivo cifrado listo, pero Prisma deja la migración como fallida (P3009) y bloquea todo arranque, también el de la versión anterior, hasta `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos`. Por eso se corre antes la consulta de la guarda (paso 5). |
 | Purga | la de la limpieza | `ops:purge-legacy-files`, después de **7 días sin incidentes** con S9 en uso. Borra los originales en claro. |
 
 El comando `ops:migrate-files` solo existe en la versión anterior a la limpieza: después de S9 no hay con qué leer las
@@ -284,7 +284,7 @@ queda solo en la purga de S9, que verifica antes de borrar.
 6. **Desplegar S9**, en una ventana tranquila: mientras la instancia nueva no pasa el healthcheck, la anterior responde
    500 en las pantallas que leen las columnas ya retiradas. La migración corre sola al arrancar la API. Si se niega, el
    mensaje dice cuántas filas de cada tabla siguen sin archivo (`person_documents=…`) y hay que, en este orden:
-   (a) `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente (sin esto ningún arranque, tampoco
+   (a) `prisma migrate resolve --rolled-back 20261203061500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente (sin esto ningún arranque, tampoco
    el de la versión anterior, aplica migraciones); (b) volver a la versión anterior; (c) repetir desde el paso 3.
 7. **Purgar los originales en claro, más adelante**: después de **7 días sin incidentes** con S9 en uso (el comando se
    niega a tocar un archivo cifrado de menos de `--min-age` días, 7 por defecto),
