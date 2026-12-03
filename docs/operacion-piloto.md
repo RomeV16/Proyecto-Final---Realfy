@@ -314,12 +314,12 @@ Solo cuando la aplicación no puede abrir un archivo, a pedido escrito de la inm
 personas presentes:
 
 ```
-ops:decrypt-file --file <id> --out /tmp/realfy-recuperacion/recuperado.pdf --confirm <id> --operator <quién>
+ops:decrypt-file --file <id> --out ~/realfy-recuperacion/recuperado.pdf --confirm <id> --operator <quién>
 ```
 
 - `--confirm` tiene que repetir el id del archivo: sin eso, o sin `--operator`, no hace nada.
 - El destino tiene que ser un archivo directo del directorio de recuperación (`FILES_RECOVERY_DIR`, por defecto
-  `/tmp/realfy-recuperacion`, que se crea con permiso 0700): no admite rutas relativas, `..` ni subcarpetas. No puede
+  `~/realfy-recuperacion`, que se crea con permiso 0700): no admite rutas relativas, `..` ni subcarpetas. No puede
   existir (nunca pisa nada) y se crea con permiso 0600.
 - Deja una fila `Operator` `Download` en el registro de accesos (concedida, o rechazada con el motivo si el objeto no
   verifica), antes de entregar el contenido; si el registro no se puede escribir, no entrega nada.

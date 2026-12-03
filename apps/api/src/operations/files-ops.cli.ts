@@ -72,7 +72,7 @@ Solo dentro del contenedor, con dos personas presentes. Queda una fila Operator 
 
   --file <id>        el archivo (su id)
   --out <ruta>       destino: ruta absoluta dentro del directorio de recuperación (FILES_RECOVERY_DIR, por defecto
-                     /tmp/realfy-recuperacion, 0700); no puede existir; se crea con permiso 0600
+                     ~/realfy-recuperacion, 0700); no puede existir; se crea con permiso 0600
   --confirm <id>     repetir el id del archivo, a propósito
   --operator <quién> quién lo pide (queda en el registro)
   --ayuda            esta ayuda

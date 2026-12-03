@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type FileHandle, lstat, mkdir, open as openFile, rm } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { FileCryptoService, type FileRef } from '../common/file-crypto/file-crypto.service';
 import type { AccessReason } from '../common/files/access-log.service';
@@ -11,8 +12,11 @@ import { OBJECT_STORAGE, ObjectMissingError, type ObjectStorage, StorageUnavaila
 import { FileIntegrityError, FileKeyUnavailableError } from '../common/file-crypto/errors';
 import { MigrationRowError } from './files-migration.service';
 
-/** Directorio de recuperación: lo único donde `ops:decrypt-file` escribe. Se crea con 0700 si no existe. */
-export const DEFAULT_RECOVERY_DIR = '/tmp/realfy-recuperacion';
+/**
+ * Directorio de recuperación: lo único donde `ops:decrypt-file` escribe. Se crea con 0700 si no existe. Va en la carpeta
+ * del usuario del proceso y no en `/tmp`, donde cualquiera puede escribir y anticipar el nombre.
+ */
+export const DEFAULT_RECOVERY_DIR = join(homedir(), 'realfy-recuperacion');
 const SAFE_NAME = /^[A-Za-z0-9._-]{1,120}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
