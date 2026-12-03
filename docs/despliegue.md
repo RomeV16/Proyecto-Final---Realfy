@@ -431,11 +431,13 @@ archivos con claves de datos nuevas: volver a envolver solo protege lo que viene
    `DATA_MASTER_KEY_V1`. Al arrancar se crea el testigo de la 2; lo nuevo se
    envuelve con la 2 y la 1 sigue abriendo lo anterior.
 3. Comparar en el registro la huella de la versión 2 con la de su custodia.
-4. Volver a envolver las claves de datos guardadas con la versión 2. Cada sobre
-   se vuelve a envolver sin recifrar el archivo, y el sobre nuevo se comprueba
-   antes de guardarlo. La escritura es de comparar e intercambiar sobre el sobre
-   leído, para no pisar un cambio de dueño simultáneo (ADR-0021). El recorrido
-   por lotes llega con el almacén de archivos.
+4. Rotar todo con un solo comando, `rotar-clave-de-datos --a 2` (ver «Rotación de la
+   clave maestra de datos (PR8a)»): vuelve a sellar los campos cifrados de personas y
+   cuentas, los valores sellados de la auditoría y los índices ciegos, y vuelve a
+   envolver las claves de datos de los archivos (lo mismo que `ops:rewrap`). Cada
+   sobre de archivo se vuelve a envolver sin recifrar el archivo, y el sobre nuevo se
+   comprueba antes de guardarlo. La escritura es de comparar e intercambiar sobre el
+   sobre leído, para no pisar un cambio de dueño simultáneo (ADR-0021).
 5. Cuando ningún archivo use la versión 1 (la consulta de arriba da 0), quitar
    `DATA_MASTER_KEY_V1` del servicio. La API se niega a quedar lista si falta una
    versión que todavía envuelve archivos (también eliminados), así que quitarla
@@ -627,6 +629,96 @@ SELECT
 - **Revisión de la auditoría sellada.** Un valor sellado que no abre, o un texto en claro dentro de una fila ya sellada, aparece
   en `GET /audit-logs` como `{ "$unreadable": true }` y deja una fila `audit.sealed` / `DECRYPT_FAILED` en el registro de accesos
   sensibles; hay que revisarlo como un incidente de seguridad.
+
+### Rotación de la clave maestra de datos (PR8a)
+
+Se rota cuando hay que retirar una versión de la clave (por antigüedad, por un cambio de custodia o porque se filtró). El comando
+`rotar-clave-de-datos` lo hace todo en un solo recorrido, para que quede una sola clave en uso: los campos cifrados de personas y
+cuentas, los valores sellados de la auditoría, los índices ciegos de cada inmobiliaria, las bajas de comunicaciones de personas
+suprimidas (HMAC) y las claves de datos de los archivos (la misma nueva envoltura de `ops:rewrap`, que no toca ningún objeto del
+bucket). Los datos asociados de cada valor no cambian: lo que sale de la API es lo mismo.
+
+**Antes (en la máquina de quien opera):**
+
+1. Generar `DATA_MASTER_KEY_V<N>` y dejarla en custodia con su huella (ver «Clave maestra de datos»).
+2. Copia cifrada de la base (#251) y ensayo sobre ella: `rotar-clave-de-datos --a <N>` en seco y después con `--aplicar`, y
+   `--verificar` dos veces. La rotación no es reversible sin esa copia (los valores viejos dejan de existir en la base).
+3. Contar las bajas de comunicaciones que no se podrán recalcular (ver «Bajas de comunicaciones» abajo) y revisar las que
+   están mal formadas:
+
+   ```sql
+   SELECT count(*) FILTER (WHERE address ~ '^hmac:[0-9]{1,5}:[0-9a-f]{32}$') AS bajas_hmac,
+          count(*) FILTER (WHERE address LIKE 'hmac:%' AND address !~ '^hmac:[0-9]{1,5}:[0-9a-f]{32}$') AS mal_formadas
+   FROM contact_consents;
+   ```
+4. `cifrar-datos-personales --verificar` en 0 antes de aplicar: una discrepancia previa es justo lo que puede trabar la
+   reindexación de una inmobiliaria.
+
+**En el ambiente:**
+
+1. Cargar `DATA_MASTER_KEY_V<N>` junto a la anterior y `DATA_MASTER_KEY_ACTIVE=<N>`; desplegar. Al arrancar se sella el testigo de
+   la versión N (`files: ready`). Lo nuevo ya se cifra con la N; lo anterior sigue abriendo con su versión.
+2. Ver el ambiente y copiar la base y su huella (no se escriben a mano). **La huella de la clave nueva se compara con la de la
+   custodia (los dos gestores), no con la de este comando:** es el paso que evita rotar con una clave pegada mal o generada dos
+   veces. Se pasa a `--aplicar` como `--huella-clave`, y el comando se niega si no coincide con la cargada:
+
+   ```bash
+   railway ssh --service api 'cd /app && node apps/api/dist/main.js rotar-clave-de-datos --env-check' </dev/null
+   ```
+
+3. Informe en seco (no escribe): cuántas personas, cuentas, registros de auditoría, inmobiliarias, bajas y archivos siguen con otra
+   versión.
+
+   ```bash
+   railway ssh --service api 'cd /app && node apps/api/dist/main.js rotar-clave-de-datos --a <N>' </dev/null
+   ```
+
+4. Aplicar, con la base, su huella, la huella de la clave nueva **de la custodia** y quién lo corre (queda en el registro de
+   accesos de cada archivo). También se puede dar la huella de la custodia en `DATA_KEY_CUSTODY_FINGERPRINT`:
+
+   ```bash
+   railway ssh --service api 'cd /app && node apps/api/dist/main.js rotar-clave-de-datos --a <N> --aplicar --base <nombre> --huella-base <huella> --huella-clave <huella de la custodia> --operator <quién>' </dev/null
+   ```
+
+   Es reanudable: se puede cortar (o puede fallar una fila) y volver a correr; solo toca lo que sigue en otra versión. Sale con 0
+   cuando nada queda en otra versión y sin errores, con 1 si quedan pendientes o errores, con 2 por un error de uso, una base o una
+   huella de clave que no coinciden o un destino que no es la versión activa.
+5. Verificar dos veces, sin escribir: `rotar-clave-de-datos --a <N> --verificar`. Si algún escritor leyó la versión vieja del
+   índice mientras se rotaba, la verificación nombra la ficha (`persons <id> cuitBidx`), dice cuántas son y con qué comando se
+   corrigen: volver a correr `--aplicar`, que revisa también las inmobiliarias ya rotadas y corrige solo las fichas cuyo índice
+   no es el que les corresponde (`fichas con el índice de otra versión que se corrigieron`). Después se verifica de nuevo hasta
+   que dé 0.
+6. Retirar la versión vieja **solo cuando el informe de `--aplicar` muestra `versiones en uso: V<N>`**: la variable
+   `DATA_MASTER_KEY_V<anterior>` se quita del servicio y se despliega. La custodia conserva esa clave mientras haya copias de la
+   base o del almacenamiento envueltas con ella (plan de seguridad §3.3). Si la API arranca sin una versión que sigue en uso, la
+   salud da 503 (`key-missing`) y Railway no pasa al despliegue nuevo.
+
+**Cómo funciona, y qué mirar:**
+
+- Los campos y la auditoría se vuelven a sellar por lotes (200 filas, 100 de auditoría) con la fila tomada `FOR NO KEY UPDATE`.
+  Cada valor se abre antes de sellarlo: uno que no abre queda como error (tabla, id y campo, nunca el valor) y no se toca.
+- Cada inmobiliaria se reindexa en **una** transacción con su fila de `tenants` tomada `FOR UPDATE`: los escritores la toman
+  `FOR KEY SHARE`, así que esperan unos segundos y nunca calculan un índice con la versión vieja a medias. Si algo falla, esa
+  inmobiliaria queda entera en la versión vieja. Una inmobiliaria muy grande puede tardar; el tope de la transacción es de 10 minutos.
+  Mientras dura, **todas** las escrituras de esa inmobiliaria esperan (la clave foránea a `tenants` toma el mismo bloqueo, también la
+  auditoría de cada pedido): se corre fuera de horario. Si el informe trae `tenants <id>` como error, se vuelve a correr; el error
+  nombra además la ficha (`persons <id> indice`) cuando una sola causó la falla.
+- **No toca `ARCA_MASTER_KEY`** (la clave de los certificados de ARCA): es otra clave. Se rota con la imagen anterior ya retirada
+  del servicio: Railway mantiene unos segundos el despliegue viejo, con la versión activa anterior.
+- **Bajas de comunicaciones.** La baja de una persona suprimida solo guarda el HMAC de su dirección (`hmac:<versión>:<hex>`): no
+  se puede volver a calcular si la dirección no existe en ninguna ficha. El comando las reescribe con la versión N cuando la
+  dirección sigue en una ficha o en una baja que la guarda en claro; las demás conservan su versión, **se siguen respetando**
+  (la consulta prueba el HMAC de todas las versiones configuradas) y se cuentan en `bajas de comunicaciones sin dirección conocida`.
+  Mientras haya alguna, esa versión de la clave sigue en `versiones en uso` y **no se puede retirar**: toda supresión de una
+  persona deja una, así que con una sola supresión en la inmobiliaria la versión vieja queda configurada (y en custodia). Es un
+  costo conocido (ADR-0027, apéndice de PR8a): después de rotar se retira la clave vieja solo si ese número es 0; si no, la
+  variable sigue en el servicio. Si la rotación se hizo porque la clave vieja se filtró, esa clave sigue cargada: hay que
+  tenerlo en cuenta al decidir la rotación. El comando sale con 0 igual (esas bajas no cuentan como pendientes): lo que dice
+  si la versión vieja se puede retirar es `versiones en uso`, no el código de salida.
+- Una fila que empieza con `hmac:` pero no tiene el formato completo (`hmac:<versión>:<32 hexadecimales>`) no es una baja: no
+  cuenta como versión en uso, no se toca y el informe la cuenta (`filas de bajas con formato inválido`). Hay que revisarla a mano.
+- Sale con 1 (no con error de uso) si algún archivo no se verifica: el objeto cifrado tiene que coincidir con su hash y abrir con
+  el sobre nuevo.
 
 ### Almacén de archivos cifrados
 

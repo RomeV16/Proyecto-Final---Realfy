@@ -9,7 +9,7 @@ import { identityKeys } from './identity-keys';
 import { PII_COLUMNS, type PiiField, fieldRef } from './pii-columns';
 import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
 import { sealChanges } from '../audit/audit.service';
-import { type AuditOpenOptions, type Json, type UnreadableSealedValue, openAudit } from './audit-seal';
+import { type AuditOpenOptions, type Json, type UnreadableSealedValue, openAudit, sealAudit } from './audit-seal';
 import { BANK_PLAIN_KEYS, IDENTITY_PLAIN_KEYS } from './pii-plain-keys';
 
 export { PII_COLUMNS, fieldRef, type PiiField };
@@ -189,6 +189,23 @@ export class PiiService {
     options?: AuditOpenOptions,
   ): Json {
     return openAudit(this.keys, tenantId, auditId, changes as Json, onUnreadable, options);
+  }
+
+  /** Vuelve a sellar un campo con otra versión de la clave (la rotación): abre con la versión de su cabecera y sella con `version`. */
+  reseal(field: PiiField, tenantId: string, rowId: string, sealed: Uint8Array, version: number): Bytes {
+    const ref = fieldRef(field, tenantId, rowId);
+    return bytes(sealField(this.keys, ref, openField(this.keys, ref, sealed), { version }));
+  }
+
+  /**
+   * Vuelve a sellar con `version` los valores sellados de un registro de auditoría. Si algún sellado no abre, o si queda un
+   * texto en claro bajo una clave sensible, devuelve `null` y no hay nada que escribir: la rotación no puede dejar ese registro peor.
+   */
+  resealAudit(tenantId: string, auditId: string, entity: string, changes: unknown, version: number): Json | null {
+    let unreadable = false;
+    const opened = openAudit(this.keys, tenantId, auditId, changes as Json, () => (unreadable = true), { sealedRow: true, entityType: entity });
+    if (unreadable) return null;
+    return sealAudit(this.keys, tenantId, auditId, opened, { entityType: entity, version });
   }
 
   /** Si un valor se puede sellar (el relleno lo usa para decir qué campo de una fila no se pudo cifrar). */

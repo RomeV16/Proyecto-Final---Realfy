@@ -193,10 +193,15 @@ export class ImportExportService {
           await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
           const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest, undefined, undefined, canRead);
           const warnings = [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))];
-          await createPersonWithRoles(this.prisma.client, this.pii, tenantId, rest, {
-            bank,
-            extra: dniWarnings.length > 0 ? { dniShared: true } : undefined,
-          });
+          // La versión del índice ciego se lee y la ficha se inserta en la misma transacción: la lectura toma la fila de la
+          // inmobiliaria `FOR KEY SHARE` y la conserva hasta el final, así una rotación de la clave espera y nunca queda un
+          // índice calculado con la versión vieja.
+          await this.prisma.client.$transaction((tx: any) =>
+            createPersonWithRoles(tx, this.pii, tenantId, rest, {
+              bank,
+              extra: dniWarnings.length > 0 ? { dniShared: true } : undefined,
+            }),
+          );
           for (const field of new Set(warnings.map((w) => w.field))) {
             errors.push({
               row: i + 1,

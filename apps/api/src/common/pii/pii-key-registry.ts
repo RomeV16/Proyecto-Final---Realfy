@@ -85,6 +85,11 @@ export class PiiKeyRegistry {
     return key;
   }
 
+  /** Versiones cuyas subclaves están cargadas. */
+  versions(): number[] {
+    return [...this.fields.keys()];
+  }
+
   /** Versión más alta configurada; una cabecera con una mayor no es un problema de clave sino un dato manipulado. */
   highestVersion(): number {
     return Math.max(0, ...this.fields.keys());

@@ -10,6 +10,9 @@ import { piiKeyRegistry } from '../pii/pii-key-registry';
  */
 export const OPT_OUT_HASH_PREFIX = 'hmac:';
 
+/** El formato completo de una baja guardada como HMAC, para SQL (`~`): una dirección que solo empieza con `hmac:` no es una baja. */
+export const OPT_OUT_HASH_PATTERN = '^hmac:[0-9]{1,5}:[0-9a-f]{32}$';
+
 /** Versión de la clave de índice de la inmobiliaria. */
 export async function tenantIndexVersion(db: any, tenantId: string): Promise<number> {
   const rows: { v: number }[] = await db.$queryRaw`SELECT "piiIndexKeyVersion"::int AS v FROM tenants WHERE id = ${tenantId}`;
@@ -31,7 +34,7 @@ export function optOutAddressHash(tenantId: string, version: number, channel: Me
   }
 }
 
-/** Las formas con que puede estar guardada una dirección en la baja: en claro (filas existentes) y el HMAC. */
+/** Las formas con que puede estar guardada una dirección en la baja: en claro (filas existentes) y el HMAC de cada versión de clave. */
 export async function consentAddressForms(
   db: any,
   tenantId: string | null,
@@ -42,8 +45,13 @@ export async function consentAddressForms(
   const normalized = normalizeAddress(channel, address);
   if (normalized && normalized !== address) forms.push(normalized);
   if (tenantId && normalized && piiKeyRegistry.ready) {
-    const hashed = optOutAddressHash(tenantId, await tenantIndexVersion(db, tenantId), channel, normalized);
-    if (hashed) forms.push(hashed);
+    // La versión de la inmobiliaria y todas las configuradas: una baja que una rotación no pudo volver a calcular (su dirección
+    // ya no está en ninguna ficha) conserva el HMAC de la versión con que se guardó.
+    const versions = new Set([await tenantIndexVersion(db, tenantId), ...piiKeyRegistry.versions()]);
+    for (const version of versions) {
+      const hashed = optOutAddressHash(tenantId, version, channel, normalized);
+      if (hashed) forms.push(hashed);
+    }
   }
   return forms;
 }

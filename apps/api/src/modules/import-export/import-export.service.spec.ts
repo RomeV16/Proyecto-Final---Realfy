@@ -5,12 +5,13 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 
 function createMockPrismaService() {
-  return {
-    client: {
-      property: { create: jest.fn().mockResolvedValue({ id: 'prop-1' }) },
-      person: { create: jest.fn().mockResolvedValue({ id: 'person-1' }) },
-    },
-  } as unknown as PrismaService;
+  const client: Record<string, unknown> = {
+    property: { create: jest.fn().mockResolvedValue({ id: 'prop-1' }) },
+    person: { create: jest.fn().mockResolvedValue({ id: 'person-1' }) },
+  };
+  // La ficha se guarda en una transacción (la versión del índice y el alta van juntas): el doble ejecuta la función con el mismo cliente.
+  client.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(client));
+  return { client } as unknown as PrismaService;
 }
 
 function createMockTenantContext() {

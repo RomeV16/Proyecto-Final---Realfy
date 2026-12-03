@@ -8278,5 +8278,48 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** las consultas se agregaron con el recálculo de marcas de identidad sin el comentario que la política exige.
 - **Corrección:** cada consulta lleva `-- incluye eliminados: <motivo>`; el comportamiento no cambia.
 - **Prueba de regresión:** CP-1575.
+
+## DEF-836 — Después de rotar la clave, la consulta de bajas de comunicaciones no encontraba las bajas de otra versión
+
+- **Requisito afectado:** rotación de la clave maestra de datos; consentimiento de mensajes (Ley 25.326, art. 16).
+- **Casos que lo detectan:** CP-4806, CP-4811.
+- **Severidad:** alta (una baja dejaba de respetarse).
+- **Resultado obtenido:** la baja de una persona suprimida guarda solo el HMAC de la dirección con la versión de la clave de la inmobiliaria; al pasar la inmobiliaria a la versión nueva, la consulta calculaba solo ese HMAC y no encontraba las bajas guardadas con la versión vieja, que no se pueden volver a calcular sin la dirección.
+- **Causa raíz:** el diseño suponía que todo valor derivado de la clave se podía volver a calcular al rotar.
+- **Corrección:** el comando reescribe las bajas cuya dirección todavía existe en una ficha y la consulta prueba el HMAC de todas las versiones configuradas.
+- **Prueba de regresión:** CP-4806, CP-4811.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban o no existían. Ejecutado en local (3 dic).
+
+## DEF-837 — La versión de la clave de las bajas de comunicaciones no contaba como versión en uso
+
+- **Requisito afectado:** retiro de una versión de la clave maestra (ADR-0021, ADR-0027).
+- **Casos que lo detectan:** CP-4806.
+- **Severidad:** media.
+- **Resultado obtenido:** se podía retirar `DATA_MASTER_KEY_V<n>` mientras quedaban bajas guardadas como `hmac:<n>:…`, que dejaban de respetarse sin ningún aviso.
+- **Causa raíz:** `KEY_VERSIONS_IN_USE` no leía la versión de esos HMAC.
+- **Corrección:** `KEY_VERSIONS_IN_USE` suma la versión de las bajas `hmac:`; con una baja sin dirección conocida la salud da 503 (`key-missing`) si falta esa versión, y el informe del comando la cuenta.
+- **Prueba de regresión:** CP-4806.
 - **Evidencia rojo/verde:** antes del cambio el caso fallaba. Ejecutado en local (3 dic).
+
+## DEF-838 — Una ficha escrita con el índice de la versión vieja mientras se rotaba no tenía arreglo
+
+- **Requisito afectado:** rotación de la clave maestra de datos; identidad de personas por índice ciego (ADR-0027).
+- **Casos que lo detectan:** CP-4814, CP-4817.
+- **Severidad:** media.
+- **Resultado obtenido:** la importación por archivo leía la versión del índice de la inmobiliaria fuera de la transacción de la alta; si la rotación terminaba entre la lectura y el `INSERT`, la ficha quedaba con el índice de la versión vieja en una inmobiliaria ya rotada. `--aplicar` salteaba esa inmobiliaria y ninguna herramienta lo corregía, aunque el procedimiento decía que la segunda verificación lo hacía.
+- **Causa raíz:** la corrección dependía de que el escritor leyera la versión dentro de su transacción; la importación por archivo no lo hacía, y la rotación no revisaba las inmobiliarias ya marcadas como rotadas.
+- **Corrección:** la importación lee la versión y guarda la ficha en una sola transacción; `--aplicar` busca en las inmobiliarias ya rotadas las fichas con un índice distinto del que les corresponde y las corrige con la fila de la inmobiliaria tomada; `--verificar` las nombra y dice con qué comando se corrigen.
+- **Prueba de regresión:** CP-4814, CP-4817.
+- **Evidencia rojo/verde:** antes del cambio la verificación seguía en 1 después de volver a aplicar. Ejecutado en local (3 dic).
+
+## DEF-839 — Una fila mal formada de las bajas de comunicaciones dejaba la API sin versión de clave
+
+- **Requisito afectado:** retiro de una versión de la clave maestra (ADR-0021, ADR-0027).
+- **Casos que lo detectan:** CP-4815, CP-4818.
+- **Severidad:** media.
+- **Resultado obtenido:** una dirección como `hmac:9:a@b.co` se contaba como versión 9 en uso; sin esa clave la salud daba 503 `key-missing` en todas las inmobiliarias.
+- **Causa raíz:** `KEY_VERSIONS_IN_USE` y la rotación aceptaban cualquier dirección que empezara con `hmac:<n>:` y no el formato completo `hmac:<n>:<32 hexadecimales>`.
+- **Corrección:** los tres lugares usan el formato completo (`OPT_OUT_HASH_PATTERN`); las filas mal formadas se ignoran y el informe las cuenta.
+- **Prueba de regresión:** CP-4815, CP-4818.
+- **Evidencia rojo/verde:** antes del cambio la API quedaba con 503. Ejecutado en local (3 dic).
 
