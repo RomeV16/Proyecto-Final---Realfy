@@ -8090,6 +8090,6 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Resultado obtenido:** la migración deja `piiIndexKeyVersion = 1` en cada inmobiliaria; esa versión figuraba «en uso» sin testigo (la tabla `encryption_key_checks` estaba vacía), el arranque la trataba como clave equivocada y la salud respondía 503 con los archivos deshabilitados y el relleno de datos cifrados detenido.
 - **Resultado esperado:** sin ningún dato cifrado no hay nada que la clave haya envuelto: el arranque sella el testigo como en una instalación nueva. Con datos cifrados y sin testigo (o con un testigo que no abre) sigue cerrado.
 - **Causa raíz:** la lista de versiones en uso sumaba siempre la versión de índice ciego de las inmobiliarias, aunque no hubiera ningún valor ni archivo cifrado.
-- **Corrección:** la versión de índice ciego solo cuenta cuando hay algún dato cifrado.
-- **Prueba de regresión:** CP-4790, CP-4791 y CP-4792 (CP-4792 verifica que el cierre con datos cifrados se mantiene).
+- **Corrección:** la versión de índice ciego solo cuenta cuando hay algún dato cifrado, valores de índice ciego en personas o bajas con dirección `hmac:` (con otra clave dejarían de coincidir).
+- **Prueba de regresión:** CP-4790 a CP-4794 (CP-4792 a CP-4794 verifican que el cierre con datos cifrados se mantiene).
 - **Estado:** corregido (3 dic).

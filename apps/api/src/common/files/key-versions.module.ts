@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
  * sobre (bytes 5 y 6) y no de una columna aparte (ADR-0021). Incluye los archivos eliminados en forma lógica: se
  * pueden restaurar y siguen necesitando su clave. Suma las de los campos cifrados de personas y cuentas (cabecera del valor,
  * mismos bytes 5 y 6), también de las eliminadas. La versión de índice ciego de cada inmobiliaria solo cuenta cuando hay
- * algún dato cifrado: sola (un ambiente que migró desde antes del cifrado, con la versión 1 por defecto) no envuelve
+ * algún dato cifrado, índice ciego o baja con dirección `hmac:`: sola (un ambiente que migró desde antes del cifrado, con la versión 1 por defecto) no envuelve
  * nada y no debe exigir un testigo que todavía no existe; ahí el primer arranque lo sella como en una instalación nueva.
  */
 export function keyVersionsInUse(prisma: Pick<PrismaService, 'baseClient'>): KeyVersionsInUse {
@@ -21,7 +21,16 @@ export function keyVersionsInUse(prisma: Pick<PrismaService, 'baseClient'>): Key
       UNION SELECT (get_byte("aliasEnc", 5) * 256 + get_byte("aliasEnc", 6))::int FROM "person_bank_accounts" WHERE length("aliasEnc") >= 7
       UNION SELECT (get_byte("holderEnc", 5) * 256 + get_byte("holderEnc", 6))::int FROM "person_bank_accounts" WHERE length("holderEnc") >= 7`;
     const wrapped = rows.map((row) => row.v);
-    if (wrapped.length === 0) return [];
+    if (wrapped.length === 0) {
+      // Los índices ciegos de las personas y las bajas con dirección `hmac:` se calculan con la clave de la inmobiliaria:
+      // con otra clave dejarían de coincidir (y se escribiría a quien se dio de baja), así que también la exigen.
+      const [evidence] = await prisma.baseClient.$queryRaw<Array<{ used: boolean }>>`
+        SELECT (
+          EXISTS (SELECT 1 FROM "persons" WHERE "cuitBidx" IS NOT NULL OR "dniBidx" IS NOT NULL OR "cuilDniBidx" IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM "contact_consents" WHERE "address" LIKE 'hmac:%')
+        ) AS used`;
+      if (!evidence?.used) return [];
+    }
     const indexes = await prisma.baseClient.$queryRaw<Array<{ v: number }>>`
       SELECT DISTINCT "piiIndexKeyVersion"::int AS v FROM "tenants"`;
     return [...wrapped, ...indexes.map((row) => row.v)];

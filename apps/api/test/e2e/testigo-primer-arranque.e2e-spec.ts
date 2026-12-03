@@ -84,4 +84,30 @@ describe('Testigo de la clave en el primer arranque (e2e)', () => {
       await rawPrisma().person.delete({ where: { id: person.id } });
     }
   });
+
+  it('CP-4793 una baja con dirección hmac: sin testigo sigue cerrado y no escribe testigo', async () => {
+    const consent = await rawPrisma().contactConsent.create({
+      data: { tenantId, channel: 'Email', address: `hmac:1:${'a'.repeat(64)}`, status: 'OptOut', source: 'Manual' },
+    });
+    const app = await instance(production);
+    try {
+      expect((await request(app.getHttpServer()).get('/api/health')).status).toBe(503);
+      expect(await rawPrisma().encryptionKeyCheck.count()).toBe(0);
+    } finally {
+      await app.close();
+      await rawPrisma().contactConsent.delete({ where: { id: consent.id } });
+    }
+  });
+
+  it('CP-4794 un valor de índice ciego de una persona sin testigo sigue cerrado', async () => {
+    const person = await rawPrisma().person.create({ data: { tenantId, firstName: 'Beto', lastName: 'Gómez', dniBidx: 'b'.repeat(64) }, select: { id: true } });
+    const app = await instance(production);
+    try {
+      expect((await request(app.getHttpServer()).get('/api/health')).status).toBe(503);
+      expect(await rawPrisma().encryptionKeyCheck.count()).toBe(0);
+    } finally {
+      await app.close();
+      await rawPrisma().person.delete({ where: { id: person.id } });
+    }
+  });
 });
