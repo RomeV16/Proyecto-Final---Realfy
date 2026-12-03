@@ -131,8 +131,10 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     return pid;
   }
 
+  /** La ficha como valor plano: el cliente de pruebas le agrega propiedades que no se comparan (una función nueva en cada lectura). */
+  const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
   const snapshot = async (pid: string) => ({
-    person: await db().person.findFirst({ where: { id: pid } }),
+    person: plain(await db().person.findFirst({ where: { id: pid } })),
     docs: await db().personDocument.count({ where: { personId: pid } }),
     accounts: await db().personBankAccount.count({ where: { personId: pid } }),
     files: await db().storedFile.count({ where: { tenantId } }),
@@ -295,7 +297,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const sibling = await seedFull();
     const foreign = await seedFull(otherTenantId, otherToken);
     const siblingBefore = await snapshot(sibling.pid);
-    const foreignBefore = { docs: await db().personDocument.count({ where: { personId: foreign.pid } }), person: await db().person.findFirst({ where: { id: foreign.pid } }) };
+    const foreignBefore = { docs: await db().personDocument.count({ where: { personId: foreign.pid } }), person: plain(await db().person.findFirst({ where: { id: foreign.pid } })) };
     const report = await dry(pid);
     await apply(pid, report.code);
     const siblingAfter = await snapshot(sibling.pid);
@@ -303,7 +305,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     expect(await db().storedFile.count({ where: { id: { in: [sibling.doc.fileId, sibling.photo.id, sibling.photo.thumbnailId as string] } } })).toBe(3);
     expect(await db().auditLog.count({ where: { entityId: sibling.pid, changes: { equals: { redacted: true } } } })).toBe(0);
     expect(await db().personDocument.count({ where: { personId: foreign.pid } })).toBe(foreignBefore.docs);
-    expect(await db().person.findFirst({ where: { id: foreign.pid } })).toEqual(foreignBefore.person);
+    expect(plain(await db().person.findFirst({ where: { id: foreign.pid } }))).toEqual(foreignBefore.person);
     // Pedirla con la inmobiliaria equivocada no encuentra a la persona.
     expect(await service.run({ tenantSlug: 'borrado-b', personId: sibling.pid, apply: false })).toEqual({ kind: 'not-found' });
   });

@@ -473,7 +473,8 @@ El CUIT, el DNI, el CBU, el alias y el titular se guardan además cifrados, con 
 en claro: no cambia nada de lo que ve el usuario. La migración solo agrega columnas e índices no únicos.
 
 - **Relleno.** La API cifra lo que ya estaba guardado en claro (y repone lo que un escritor anterior al código nuevo dejó sin
-  cifrar: un disparador de la base vacía el cifrado de una fila cuando alguien cambia el texto sin tocarlo). Corre al
+  cifrar: un disparador de la base vacía el cifrado de una fila cuando alguien cambia el texto sin tocarlo; solo hasta el retiro del texto
+  en claro, que quita ese disparador). Corre al
   arrancar, cada 10 minutos y a mano. Es idempotente, trabaja por lotes de 200 filas con transacciones cortas (`FOR NO KEY UPDATE SKIP LOCKED`), no bloquea las
   ediciones y se puede cortar y reanudar. Dos procesos a la vez no se pisan. Sin la clave maestra de datos no corre y la API
   sigue atendiendo (la salud ya da 503 por `files`). `PII_BACKFILL=off` lo apaga en el arranque y en el intervalo.
@@ -505,8 +506,8 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
 - **Guarda de escritura (`PII_STRICT_WRITES`).** Desde el retiro del texto en claro (PR5) corre siempre: un escritor que nombre
   una columna en claro falla con un error propio; solo `off` la apaga y el cliente de Prisma la rechaza igual. (Antes avisaba
   en el registro y `1` fallaba.) `PII_WRITE_WITHOUT_KEY=pending` ya no existe: sin clave, toda escritura con dato personal da 503.
-- **Vuelta atrás.** Volver al código anterior es seguro: escribe en claro y el disparador vacía el cifrado de esas filas; el
-  próximo relleno las corrige.
+- **Vuelta atrás.** Volver al código anterior es seguro mientras no se haya desplegado el retiro del texto en claro (PR5): escribe
+  en claro y el disparador vacía el cifrado de esas filas; el próximo relleno las corrige. PR5 quita ese disparador.
 
 ### Identidad sobre los índices ciegos: únicos de CUIT y DNI (PR3)
 
@@ -571,41 +572,58 @@ COMMIT;
 
 ### Retiro del texto en claro y auditoría sellada (PR5)
 
-**No desplegar hasta tener PR3 en demo y piloto, `cifrar-datos-personales --verificar` en 0 en los dos y una copia cifrada de la
-base (#251) con el ensayo completo hecho sobre ella.** Se despliega primero en demo. Después de PR5, el CUIT, el DNI, el CBU, el
+**No desplegar hasta tener PR3 en demo y piloto (con el arreglo de `lockedIdentity`, commit `11cc1f35`, «lockedIdentity lee las copias
+cifradas cuando el texto en claro está vacío»), `cifrar-datos-personales --verificar` con 0 pendientes y 0 discrepancias en los dos,
+corrido con la imagen de PR3 justo antes de desplegar (no el día anterior), y una copia cifrada de la base (#251) con el ensayo
+completo hecho sobre ella.** Se despliega primero en demo. Después de PR5, el CUIT, el DNI, el CBU, el
 alias y el titular solo existen cifrados y la auditoría guarda esos valores sellados.
 
-- **Consulta previa (solo lectura)** sobre la base (o su copia). Todo tiene que dar 0 salvo los dos últimos, que son informativos.
-  Si alguno de los primeros no da 0, la migración se niega a correr (ver abajo): hay que dejar que termine el relleno de PR3.
+- **Consulta previa (solo lectura)** sobre la base (o su copia). Todo tiene que dar 0 salvo el último, que es informativo
+  (los demás cuentan lo que la guarda cuenta: copia cifrada ausente o con la forma de un sobre inválida, y datos bancarios reales
+  sin cuenta; un valor vacío o de solo espacios no cuenta). Si alguno de los primeros no da 0, la migración se niega a correr (ver abajo): hay que dejar que termine el relleno de PR3.
 
 ```sql
 -- Solo lectura. Lo que impediría la migración del retiro del texto en claro y lo que va a sellar el relleno de la auditoría.
 SELECT
-  (SELECT count(*) FROM persons WHERE (cuit IS NOT NULL AND "cuitEnc" IS NULL) OR (dni IS NOT NULL AND "dniEnc" IS NULL)) AS personas_sin_cifrar,
-  (SELECT count(*) FROM person_bank_accounts WHERE (cbu IS NOT NULL AND "cbuEnc" IS NULL) OR (alias IS NOT NULL AND "aliasEnc" IS NULL)
-     OR (holder IS NOT NULL AND "holderEnc" IS NULL)) AS cuentas_sin_cifrar,
-  (SELECT count(*) FROM persons p WHERE (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
+  -- sobre válido: marca RFYV, al menos 67 bytes y bloques de 32 (7 de cabecera, 12 de nonce, bloques y 16 de etiqueta)
+  (SELECT count(*) FROM persons WHERE
+     (cuit IS NOT NULL AND ("cuitEnc" IS NULL OR length("cuitEnc") < 67 OR substring("cuitEnc" from 1 for 4) <> 'RFYV'::bytea OR (length("cuitEnc") - 35) % 32 <> 0))
+  OR (dni IS NOT NULL AND ("dniEnc" IS NULL OR length("dniEnc") < 67 OR substring("dniEnc" from 1 for 4) <> 'RFYV'::bytea OR (length("dniEnc") - 35) % 32 <> 0))) AS personas_sin_cifrar,
+  (SELECT count(*) FROM person_bank_accounts WHERE
+     (cbu IS NOT NULL AND ("cbuEnc" IS NULL OR length("cbuEnc") < 67 OR substring("cbuEnc" from 1 for 4) <> 'RFYV'::bytea OR (length("cbuEnc") - 35) % 32 <> 0))
+  OR (alias IS NOT NULL AND ("aliasEnc" IS NULL OR length("aliasEnc") < 67 OR substring("aliasEnc" from 1 for 4) <> 'RFYV'::bytea OR (length("aliasEnc") - 35) % 32 <> 0))
+  OR (holder IS NOT NULL AND ("holderEnc" IS NULL OR length("holderEnc") < 67 OR substring("holderEnc" from 1 for 4) <> 'RFYV'::bytea OR (length("holderEnc") - 35) % 32 <> 0))) AS cuentas_sin_cifrar,
+  (SELECT count(*) FROM persons p WHERE (NULLIF(btrim(p.cbu), '') IS NOT NULL OR NULLIF(btrim(p."bankAlias"), '') IS NOT NULL OR NULLIF(btrim(p."bankName"), '') IS NOT NULL)
      AND NOT EXISTS (SELECT 1 FROM person_bank_accounts a WHERE a."personId" = p.id)) AS deprecadas_sin_cuenta,
   (SELECT count(*) FROM audit_logs) AS registros_de_auditoria_a_sellar;
 ```
 
 - **Qué hace la migración** (`retiro_del_texto_en_claro`): quita los disparadores de transición, comprueba lo de arriba y, solo si
-  da 0, vacía el texto donde hay cifrado y las columnas bancarias deprecadas de las personas con cuenta, instala el disparador que
+  da 0, vacía el texto donde hay una copia cifrada válida y las columnas bancarias deprecadas (las de personas con cuenta y las en blanco), instala el disparador que
   no deja texto junto a un cifrado y agrega `audit_logs.piiKeyVersion` con sus dos índices parciales. Si la comprobación falla,
   la migración entera se deshace, no cambia nada y el mensaje dice cuántas filas faltan: se espera al relleno de PR3
-  (`--verificar` en 0) y se vuelve a desplegar. Prisma deja la migración como fallida; para reintentar:
-  `prisma migrate resolve --rolled-back 20261203025700_retiro_del_texto_en_claro` y `migrate deploy`. El ensayo de migraciones
-  (verificación 90 con `seed-zzz-retiro-del-texto-en-claro.sql`) apaga la guarda en su base descartable creando la tabla
-  marcadora `realfy_ensayo_conservar_texto`; en un ambiente real esa tabla no existe y no debe crearse.
+  (`--verificar` en 0) y se vuelve a desplegar. Prisma deja la migración como fallida y **cualquier arranque posterior, también el de la imagen anterior, se corta con `P3009`** hasta que se la resuelva: por eso la consulta previa de arriba (la misma comprobación de la guarda, de solo lectura) se corre siempre antes de desplegar, y si la migración se negó hay que correr `prisma migrate resolve --rolled-back 20261203062700_retiro_del_texto_en_claro` **antes** de volver a desplegar o de volver atrás. Para reintentar:
+  `prisma migrate resolve --rolled-back 20261203062700_retiro_del_texto_en_claro` y `migrate deploy`. El ensayo de migraciones
+  (verificación 91) no tiene atajos: su semilla `seed-zzz-retiro-del-texto-en-claro.sql` deja a los datos sintéticos copias cifradas
+  ficticias, con la forma de un sobre, y las cuentas que faltaban, así que la guarda pasa por sus propios medios. Para una persona
+  con un dato bancario real y sin cuenta (la guarda lo cuenta como `deprecadas_sin_cuenta`), se crea la cuenta por la API y se
+  reintenta.
 - **Después de arrancar.** El relleno de la API sella la auditoría anterior en lotes y en segundo plano (no frena la salud:
   `/api/health` no cuenta la auditoría). `cifrar-datos-personales --verificar` ya informa también `registros de auditoría`
   pendientes y comprueba que lo sellado abre; sale con 0 solo cuando no queda nada pendiente. Los registros viejos del piloto se
   sellan una sola vez; un lote de 100 por transacción.
-- **Límite de la vuelta atrás.** PR5 → PR3: seguro. PR3 lee lo cifrado, y lo que escriba en claro lo vacía
-  `realfy_pii_plaintext_null` (las filas nuevas de auditoría quedan sin `piiKeyVersion` y las sella el relleno al volver a PR5). PR5
+- **Límite de la vuelta atrás.** PR5 → PR3 (con la migración ya aplicada con éxito): seguro **solo con el arreglo de `lockedIdentity` (commit `11cc1f35`)**: sin él, una
+  edición de DNI o de tipo atendida por PR3 sobre una ficha sin texto en claro borra el CUIT o el DNI. PR3 lee lo cifrado, y lo que escriba en claro lo vacía
+  `realfy_pii_plaintext_null` (las filas nuevas de auditoría quedan sin `piiKeyVersion` y las sella el relleno al volver a PR5, siempre que se creen dentro de la hora
+  siguiente a la migración: ver «Auditoría sin revisar» abajo). Con PR3 en marcha, su `--verificar` informa todas las filas como
+  discrepancias (compara con el texto, que ahora es `NULL`) y `GET /audit-logs` muestra los `{"$sealed": …}` sin abrir. PR5
   → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa.
 - **Sin clave.** Con el texto en claro retirado, sin `DATA_MASTER_KEY_V<n>` no se puede leer un documento (503
   `DATA_KEY_UNAVAILABLE`) ni escribir uno ni registrar un cambio que lo lleve (503). La salud de `files` ya frena el despliegue.
+- **Auditoría sin revisar (`piiKeyVersion` en `NULL`).** Es el estado de lo que existía antes del retiro: el relleno lo sella con la
+  clave real. Una fila `NULL` creada más de una hora después de aplicada la migración no se sella ni se muestra como vieja: el
+  relleno la informa como fallida (sin su valor) y `GET /audit-logs` la trata como sellada manipulada. Las altas nuevas escriben
+  siempre la versión de la clave o `0`.
 - **Revisión de la auditoría sellada.** Un valor sellado que no abre, o un texto en claro dentro de una fila ya sellada, aparece
   en `GET /audit-logs` como `{ "$unreadable": true }` y deja una fila `audit.sealed` / `DECRYPT_FAILED` en el registro de accesos
   sensibles; hay que revisarlo como un incidente de seguridad.

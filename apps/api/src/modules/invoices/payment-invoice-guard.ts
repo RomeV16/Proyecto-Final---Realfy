@@ -153,6 +153,7 @@ export async function clearRequiresCreditNote(
       action: 'UPDATE',
       entity: 'Comprobante',
       entityId: original.id,
+      piiKeyVersion: 0, // sin datos personales: nace revisado, no queda pendiente de sellado
       changes: { operation: 'comprobante.credit-note-issued', creditNoteId: creditNote.id },
     },
   });

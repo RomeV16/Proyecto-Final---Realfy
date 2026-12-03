@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
 import { type BaseTransactionClient, PrismaService } from '../prisma/prisma.service';
+import { auditSealCutoff } from './audit-seal-cutoff';
 import { identityKeys } from './identity-keys';
 import { type IdentityColumns, type PiiField, PiiService } from './pii.service';
 
@@ -372,6 +373,10 @@ export class PiiBackfillService implements OnApplicationBootstrap {
    * versión de la clave si había algo que sellar, con 0 si no. Va por lotes, con las filas tomadas `SKIP LOCKED`.
    */
   private async fillAudit(batchSize: number, budget: { left: number }, done: Done) {
+    // Solo se sella lo que ya existía cuando se aplicó el retiro: una fila `NULL` posterior al corte no es una fila vieja
+    // sin revisar, es lo que dejaría quien bajó un sellado a texto (ver `audit-seal-cutoff.ts`). No se sella con la clave
+    // real (eso la legitimaría): se informa y la pantalla de auditoría la trata como una fila sellada manipulada.
+    const cutoff = await auditSealCutoff(this.prisma.baseClient);
     let cursor = '';
     while (budget.left > 0) {
       const limit = Math.min(batchSize, budget.left);
@@ -381,6 +386,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
           const batch = await tx.$queryRaw<Array<{ id: string; tenantId: string; entity: string; changes: unknown }>>`
             SELECT id, "tenantId", entity, changes FROM "audit_logs"
             WHERE "piiKeyVersion" IS NULL AND id > ${cursor}
+              AND (${cutoff}::timestamp IS NULL OR "createdAt" <= ${cutoff}::timestamp)
             ORDER BY id LIMIT ${limit}
             FOR NO KEY UPDATE SKIP LOCKED`;
           for (const row of batch) {
@@ -404,9 +410,24 @@ export class PiiBackfillService implements OnApplicationBootstrap {
         },
         { timeout: 60_000 },
       );
-      if (rows.length === 0) return;
+      if (rows.length === 0) {
+        await this.reportTamperedAudit(cutoff, done);
+        return;
+      }
       cursor = rows[rows.length - 1].id;
       budget.left -= rows.length;
+    }
+  }
+
+  /** Las filas de auditoría sin revisar creadas después del corte: se informan por id, sin sellarlas y sin sus valores. */
+  private async reportTamperedAudit(cutoff: Date | null, done: Done) {
+    if (!cutoff) return;
+    const rows = await this.prisma.baseClient.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "audit_logs" WHERE "piiKeyVersion" IS NULL AND "createdAt" > ${cutoff}::timestamp ORDER BY id LIMIT 100`;
+    for (const row of rows) {
+      done.failed++;
+      done.failures.push({ table: 'audit_logs', id: row.id, field: 'changes' });
+      this.logger.warn(`El registro de auditoría ${row.id} quedó sin sellar después del retiro del texto en claro: no se sella, se trata como manipulado.`);
     }
   }
 

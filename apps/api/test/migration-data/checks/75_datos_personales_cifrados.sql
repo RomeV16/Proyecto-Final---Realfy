@@ -2,7 +2,7 @@
 -- Datos personales cifrados, fase de expansión (ADR-0027): agrega columnas, índices no únicos y la versión de índice de cada
 -- inmobiliaria. El cifrado queda en NULL (lo repone el relleno de la API, que no corre en el ensayo) y las inmobiliarias
 -- quedan en la versión 1. Los disparadores de transición que creó esa migración los quita el retiro del texto en claro
--- (verificación 90), así que acá ya no se prueban. Devuelve filas SOLO si algo salió mal.
+-- (verificación 91), así que acá ya no se prueban. Devuelve filas SOLO si algo salió mal.
 
 SELECT 'falta una columna' AS problema, t.tabla || '.' || t.columna AS detalle
 FROM (VALUES

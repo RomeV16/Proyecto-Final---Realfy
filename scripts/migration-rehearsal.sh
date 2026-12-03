@@ -183,10 +183,6 @@ for extra in "$DATA"/seed-*.sql; do
   "${PSQL[@]}" -f "$extra"
 done
 
-# Los datos sintéticos nunca se cifraron (no hay clave ni API en el ensayo): la migración del retiro del texto en claro,
-# que en un despliegue se niega a correr con texto sin cifrar, conserva ese texto en esta base de ensayo (lo pide la tabla marcadora).
-"${PSQL[@]}" -c 'CREATE TABLE realfy_ensayo_conservar_texto (nota text)'
-
 echo "== 3/4 Migraciones posteriores sobre esos datos"
 "$PRISMA" migrate deploy --schema "$API/prisma/schema.prisma" >"$TMP/deploy-head.log" 2>&1 || { cat "$TMP/deploy-head.log"; exit 1; }
 tail -n 3 "$TMP/deploy-head.log"

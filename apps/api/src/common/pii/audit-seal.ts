@@ -26,6 +26,7 @@ export const SEALED_KEYS: ReadonlySet<string> = new Set([
   'cuit',
   'dni',
   'cbu',
+  'bankAccountCbu',
   'alias',
   'holder',
   'bankAlias',

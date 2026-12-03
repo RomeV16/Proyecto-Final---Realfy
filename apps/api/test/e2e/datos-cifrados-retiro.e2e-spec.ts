@@ -21,15 +21,18 @@ const HOLDER = 'Titular Centinela Retiro';
 /** Cada forma en que el valor podría aparecer en una fila serializada. */
 const NEEDLES = [CUIT, '20123456786', DNI, CBU, ALIAS, HOLDER];
 
-const MIGRATION = join(__dirname, '..', '..', 'prisma', 'migrations', '20261203025700_retiro_del_texto_en_claro', 'migration.sql');
-/** El bloque `DO` de la guarda de la migración, tal como corre en un despliegue. */
-const guardSql = (): string => {
-  const sql = readFileSync(MIGRATION, 'utf8');
+const MIGRATION = join(__dirname, '..', '..', 'prisma', 'migrations', '20261203062700_retiro_del_texto_en_claro', 'migration.sql');
+/** La guarda de la migración (el bloque `DO`), tal como corre en un despliegue; usa la función `realfy_pii_envelope_ok`, que la migración ya dejó en esta base. */
+const migrationSql = (): string => readFileSync(MIGRATION, 'utf8');
+const guardStatements = (): string[] => {
+  const sql = migrationSql();
   const start = sql.indexOf('DO $$');
   const end = sql.indexOf('END $$;', start);
   if (start < 0 || end < 0) throw new Error('la migración no tiene la guarda');
-  return sql.slice(start, end + 'END $$;'.length);
+  return [sql.slice(start, end + 'END $$;'.length)];
 };
+/** Una copia cifrada ficticia con la forma de un sobre (67 bytes): no abre, pero la guarda la acepta. */
+const FAKE_ENVELOPE = "decode('5246595601000100' || repeat('00', 59), 'hex')";
 
 /**
  * Retiro del texto en claro de los datos personales y auditoría sellada (ADR-0027): las columnas en claro quedan vacías y
@@ -281,23 +284,104 @@ describe('Datos personales cifrados: retiro del texto en claro (e2e)', () => {
       await raw().$executeRaw`UPDATE audit_logs SET "piiKeyVersion" = 9 WHERE id = ${row.id}`;
       expect(await app.get<KeyVersionsInUse>(KEY_VERSIONS_IN_USE)()).toContain(9);
     });
+
+    it('CP-4780 — un texto en claro bajo una clave sensible en una fila sellada sale como ilegible en GET /audit-logs y deja una fila audit.sealed en el registro de accesos sensibles', async () => {
+      const created = await createPerson();
+      const [row] = await auditOf(created.id);
+      expect(row.piiKeyVersion).toBe(1);
+      const FAKE = '20-11111111-2';
+      await raw().$executeRaw`UPDATE audit_logs SET changes = jsonb_set(changes, '{cuit}', ${JSON.stringify(FAKE)}::jsonb) WHERE id = ${row.id}`;
+      const shown = (await http().get('/api/audit-logs?entity=Person').set(auth(token)).expect(200)).body.items.find((i: any) => i.id === row.id);
+      expect(shown.changes.cuit).toEqual({ $unreadable: true });
+      expect(shown.changes.dni).toBe(DNI);
+      expect(JSON.stringify(shown)).not.toContain(FAKE);
+      const logs = await raw().$queryRaw<Array<{ resource: string; reason: string | null; outcome: string }>>`
+        SELECT resource, reason, outcome FROM sensitive_access_logs WHERE "subjectId" = ${row.id}`;
+      expect(logs).toEqual([{ resource: 'audit.sealed', reason: 'DECRYPT_FAILED', outcome: 'Denied' }]);
+    });
+
+    it('CP-4781 — una fila de auditoría sin revisar creada después del corte no se sella con la clave real: el relleno la informa, queda como estaba y la pantalla la muestra como manipulada', async () => {
+      const id = randomUUID();
+      const FAKE_CBU = '0110599520000099999999';
+      await raw().$executeRaw`INSERT INTO audit_logs (id, "tenantId", action, entity, "entityId", changes, "createdAt")
+        VALUES (${id}, ${tenantId}, 'UPDATE'::"AuditAction", 'Person', ${randomUUID()}, ${JSON.stringify({ after: { cbu: FAKE_CBU, firstName: 'Ana' } })}::jsonb, now() + interval '2 hours')`;
+      const before = (await raw().$queryRaw<Array<{ changes: unknown }>>`SELECT changes FROM audit_logs WHERE id = ${id}`)[0].changes;
+
+      const report = await backfill.run();
+      expect(report.failures).toContainEqual({ table: 'audit_logs', id, field: 'changes' });
+      expect(report.failed).toBeGreaterThanOrEqual(1);
+      const [after] = await raw().$queryRaw<Array<{ changes: unknown; piiKeyVersion: number | null }>>`SELECT changes, "piiKeyVersion" FROM audit_logs WHERE id = ${id}`;
+      expect(after.piiKeyVersion).toBeNull();
+      expect(after.changes).toEqual(before);
+      expect(await backfill.countPendingAudit()).toBeGreaterThanOrEqual(1);
+
+      const shown = (await http().get('/api/audit-logs?entity=Person').set(auth(token)).expect(200)).body.items.find((i: any) => i.id === id);
+      expect(shown.changes.after.cbu).toEqual({ $unreadable: true });
+      expect(shown.changes.after.firstName).toBe('Ana');
+      expect(JSON.stringify(shown)).not.toContain(FAKE_CBU);
+      const logged = await raw().$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM sensitive_access_logs WHERE "subjectId" = ${id} AND resource = 'audit.sealed'`;
+      expect(Number(logged[0].n)).toBe(1);
+    });
+
+    it('CP-4783 — un lote de contratos con un CBU de locador que no existe no deja el CBU en la respuesta, en import_row_logs ni en la auditoría', async () => {
+      const MISSING_CBU = '0110599520000012345678';
+      const res = await http()
+        .post('/api/import/batches')
+        .set(auth(token))
+        .send({
+          dryRun: false,
+          persons: [
+            { externalRef: 'P-LOC', firstName: 'Luz', lastName: 'Locadora', dni: '10000001', roles: ['Propietario'], bankAccounts: [{ currency: 'ARS', cbu: CBU, isDefault: true }] },
+            { externalRef: 'P-INQ', firstName: 'Ines', lastName: 'Inquilina', dni: '20000001', roles: ['Inquilino'] },
+          ],
+          properties: [{ externalRef: 'U-1', type: 'Departamento', street: 'Calle Falsa', number: '123', city: 'Cordoba', owners: [{ personExternalRef: 'P-LOC', sharePct: 100 }] }],
+          contracts: [
+            {
+              externalRef: 'C-1',
+              propertyExternalRef: 'U-1',
+              status: 'Activo',
+              startDate: '2026-01-01',
+              endDate: '2028-12-31',
+              rentAmount: 110000,
+              currency: 'ARS',
+              initialRent: 100000,
+              tenants: ['P-INQ'],
+              lessors: [{ personExternalRef: 'P-LOC', payoutPct: 100, bankAccountCbu: MISSING_CBU }],
+              terms: { adjustmentType: 'IPC', adjustmentPeriod: 'Trimestral', dueDay: 10 },
+              commission: { type: 'FixedPercent', percentage: 7, adminFee: 0 },
+            },
+          ],
+        })
+        .expect(201);
+      const contractRow = res.body.rows.find((r: any) => r.externalRef === 'C-1');
+      expect(contractRow.errors[0]).toMatchObject({ code: 'REFERENCE_NOT_FOUND', field: 'lessors[0].bankAccountCbu' });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const dumps = [
+        JSON.stringify(res.body),
+        ...(await raw().$queryRaw<Array<{ t: string }>>`SELECT to_jsonb(t)::text AS t FROM import_row_logs t`).map((r) => r.t),
+        ...(await raw().$queryRaw<Array<{ t: string }>>`SELECT to_jsonb(t)::text AS t FROM audit_logs t`).map((r) => r.t),
+      ].join('\n');
+      expect(dumps).not.toContain(MISSING_CBU);
+      expect(dumps).not.toContain(CBU);
+    });
   });
 
   describe('la migración y la guarda de escritura', () => {
-    it('CP-4773 — la migración se niega a correr con texto sin copia cifrada, con un mensaje claro, y no cambia nada; con cifrado completo corre', async () => {
-      const refused = async (setup: (tx: any) => Promise<void>) =>
-        raw()
-          .$transaction(async (tx: any) => {
-            await setup(tx);
-            await tx.$executeRawUnsafe(guardSql());
-          })
-          .then(() => null, (err: Error) => err.message);
+    const refused = async (setup: (tx: any) => Promise<void>) =>
+      raw()
+        .$transaction(async (tx: any) => {
+          await setup(tx);
+          for (const statement of guardStatements()) await tx.$executeRawUnsafe(statement);
+        })
+        .then(() => null, (err: Error) => err.message);
 
+    it('CP-4773 — la migración se niega a correr con texto sin copia cifrada, con un mensaje claro, y no cambia nada; con cifrado completo corre, y no hay atajo para saltearla', async () => {
       const noEnc = await refused(async (tx) => {
         await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, "updatedAt") VALUES (${randomUUID()}, ${tenantId}, 'Sin', 'Cifrado', ${CUIT}, now())`;
       });
-      expect(noEnc).toMatch(/1 personas y 0 cuentas bancarias todavía no tienen su copia cifrada/);
+      expect(noEnc).toMatch(/1 personas y 0 cuentas bancarias todavía no tienen su copia cifrada válida/);
       expect(noEnc).toContain('cifrar-datos-personales');
+      expect(noEnc).toContain('0 pendientes y 0 discrepancias');
 
       const noEncAccount = await refused(async (tx) => {
         const personId = randomUUID();
@@ -315,17 +399,78 @@ describe('Datos personales cifrados: retiro del texto en claro (e2e)', () => {
       expect(await refused(async () => undefined)).toBeNull();
       await createPerson();
       expect(await refused(async () => undefined)).toBeNull();
-      // La tabla marcadora del ensayo la apaga (acá dentro de una transacción que se deshace).
-      const rehearsal = await raw()
-        .$transaction(async (tx: any) => {
-          await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, "updatedAt") VALUES (${randomUUID()}, ${tenantId}, 'Sin', 'Cifrado', ${CUIT}, now())`;
-          await tx.$executeRawUnsafe('CREATE TABLE realfy_ensayo_conservar_texto (nota text)');
-          await tx.$executeRawUnsafe(guardSql());
-          throw new Error('la guarda no se opuso');
-        })
-        .then(() => 'ok', (err: Error) => err.message);
-      expect(rehearsal).toBe('la guarda no se opuso');
+      // Ni la tabla marcadora que usaba el ensayo ni nada parecido la apagan: el atajo ya no existe.
+      const withMarker = await refused(async (tx) => {
+        await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, "updatedAt") VALUES (${randomUUID()}, ${tenantId}, 'Sin', 'Cifrado', ${CUIT}, now())`;
+        await tx.$executeRawUnsafe('CREATE TABLE realfy_ensayo_conservar_texto (nota text)');
+      });
+      expect(withMarker).toMatch(/todavía no tienen su copia cifrada válida/);
       expect((await plaintextCounts()).persons).toBe(0);
+    });
+
+    it('CP-4779 — la guarda también comprueba la forma del sobre (vacío, truncado, otra marca, largo que no es de bloques) y deja pasar un valor en blanco en las columnas deprecadas', async () => {
+      const withEnc = (enc: string) => async (tx: any) => {
+        await tx.$executeRawUnsafe(
+          `INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, "cuitEnc", "updatedAt") VALUES ('${randomUUID()}', '${tenantId}', 'Sobre', 'Raro', '${CUIT}', ${enc}, now())`,
+        );
+      };
+      expect(await refused(withEnc("''::bytea"))).toMatch(/1 personas y 0 cuentas bancarias/);
+      expect(await refused(withEnc("decode('52465956010001', 'hex')"))).toMatch(/1 personas y 0 cuentas bancarias/);
+      expect(await refused(withEnc("decode('584646' || repeat('00', 64), 'hex')"))).toMatch(/1 personas y 0 cuentas bancarias/);
+      expect(await refused(withEnc("decode('5246595601000100' || repeat('00', 60), 'hex')"))).toMatch(/1 personas y 0 cuentas bancarias/);
+      expect(await refused(withEnc(FAKE_ENVELOPE))).toBeNull();
+      // Una cuenta con un sobre inválido en una sola columna.
+      const badAccount = await refused(async (tx) => {
+        const personId = randomUUID();
+        await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", "updatedAt") VALUES (${personId}, ${tenantId}, 'Sobre', 'Cuenta', now())`;
+        await tx.$executeRawUnsafe(
+          `INSERT INTO person_bank_accounts (id, "tenantId", "personId", currency, cbu, "cbuEnc", alias, "aliasEnc", "updatedAt")
+           VALUES ('${randomUUID()}', '${tenantId}', '${personId}', 'ARS'::"Currency", '${CBU}', ${FAKE_ENVELOPE}, 'a.b', '\\x01', now())`,
+        );
+      });
+      expect(badAccount).toMatch(/0 personas y 1 cuentas bancarias/);
+      // Un valor vacío o de solo espacios en las columnas deprecadas, sin cuenta, no frena: no hay ningún dato que perder.
+      const blank = await refused(async (tx) => {
+        await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cbu, "bankAlias", "bankName", "updatedAt") VALUES (${randomUUID()}, ${tenantId}, 'En', 'Blanco', '', '   ', ' ', now())`;
+      });
+      expect(blank).toBeNull();
+    });
+
+    it('CP-4784 — si la guarda falla, la migración entera se deshace: los disparadores de transición quedan en su lugar (el DROP va antes de la guarda y vuelve atrás con ella)', async () => {
+      const early = readFileSync(join(__dirname, '..', '..', 'prisma', 'migrations', '20261202005006_datos_personales_cifrados', 'migration.sql'), 'utf8');
+      const from = early.indexOf('CREATE FUNCTION realfy_pii_stale_persons');
+      const to = early.indexOf('FOR EACH ROW EXECUTE FUNCTION realfy_pii_stale_person_bank_accounts();') + 'FOR EACH ROW EXECUTE FUNCTION realfy_pii_stale_person_bank_accounts();'.length;
+      expect(from).toBeGreaterThan(0);
+      // Las sentencias del arranque de la migración (los DROP que hay antes de la guarda) y la guarda, en una sola transacción.
+      const sql = migrationSql();
+      const prefix = sql.slice(sql.indexOf('DROP TRIGGER persons_pii_stale'), sql.indexOf('CREATE FUNCTION realfy_pii_envelope_ok'));
+      const drops = prefix.split(';').map((statement) => statement.replace(/^(\s*--.*\n)+/gm, '').trim()).filter(Boolean);
+      expect(drops).toHaveLength(4);
+      const triggers = async () =>
+        (await raw().$queryRaw<Array<{ tgname: string }>>`SELECT tgname FROM pg_trigger WHERE tgname IN ('persons_pii_stale', 'person_bank_accounts_pii_stale') AND NOT tgisinternal ORDER BY tgname`).map((r) => r.tgname);
+      expect(await triggers()).toEqual([]);
+      // Se vuelven a crear los disparadores de transición (esta base ya pasó por la migración) y se corre el arranque de la migración
+      // con una fila sin cifrar: la guarda falla y los DROP vuelven atrás.
+      try {
+        const [persons, accounts] = [early.slice(from, early.indexOf('CREATE FUNCTION realfy_pii_stale_person_bank_accounts')), early.slice(early.indexOf('CREATE FUNCTION realfy_pii_stale_person_bank_accounts'), to)];
+        for (const block of [persons, accounts]) for (const statement of block.split(/;\s*\n(?=CREATE)/)) await raw().$executeRawUnsafe(statement.trim().replace(/;$/, ''));
+        expect(await triggers()).toEqual(['person_bank_accounts_pii_stale', 'persons_pii_stale']);
+        const failure = await raw()
+          .$transaction(async (tx: any) => {
+            await tx.$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, "updatedAt") VALUES (${randomUUID()}, ${tenantId}, 'Sin', 'Cifrado', ${CUIT}, now())`;
+            for (const statement of drops) await tx.$executeRawUnsafe(statement);
+            for (const statement of guardStatements()) await tx.$executeRawUnsafe(statement);
+          })
+          .then(() => null, (err: Error) => err.message);
+        expect(failure).toMatch(/todavía no tienen su copia cifrada válida/);
+        expect(await triggers()).toEqual(['person_bank_accounts_pii_stale', 'persons_pii_stale']);
+      } finally {
+        await raw().$executeRawUnsafe('DROP TRIGGER IF EXISTS persons_pii_stale ON "persons"');
+        await raw().$executeRawUnsafe('DROP TRIGGER IF EXISTS person_bank_accounts_pii_stale ON "person_bank_accounts"');
+        await raw().$executeRawUnsafe('DROP FUNCTION IF EXISTS realfy_pii_stale_persons()');
+        await raw().$executeRawUnsafe('DROP FUNCTION IF EXISTS realfy_pii_stale_person_bank_accounts()');
+      }
+      expect(await triggers()).toEqual([]);
     });
 
     it('CP-4774 — el disparador deja el texto vacío donde hay cifrado, también si una imagen anterior lo escribe, y no toca una fila sin cifrado', async () => {

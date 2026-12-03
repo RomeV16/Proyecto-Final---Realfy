@@ -85,7 +85,8 @@ async function resolveLessors(db: Db, ctx: ImportContext, row: ImportContractRow
       const accounts = await db.personBankAccount.findMany({ where: { tenantId: ctx.tenantId, personId }, select: { id: true, cbu: true } });
       const account = accounts.find((a: { cbu: string | null }) => a.cbu === l.bankAccountCbu || (wanted !== null && cbuKey(a.cbu) === wanted));
       if (!account) {
-        throw new ImportRowError('REFERENCE_NOT_FOUND', `The lessor has no bank account with CBU ${l.bankAccountCbu}`, `${field}.bankAccountCbu`, { kind: 'lessorBankAccount', cbu: l.bankAccountCbu });
+        // Ni el mensaje ni el detalle repiten el CBU: se guardan en import_row_logs.errors, que no está sellado.
+        throw new ImportRowError('REFERENCE_NOT_FOUND', `The lessor has no bank account with CBU ending ${l.bankAccountCbu.slice(-4)}`, `${field}.bankAccountCbu`, { kind: 'lessorBankAccount' });
       }
       bankAccountId = account.id;
     }

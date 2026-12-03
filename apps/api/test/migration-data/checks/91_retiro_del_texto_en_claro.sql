@@ -1,12 +1,11 @@
--- migracion: 20261203025700_retiro_del_texto_en_claro
+-- migracion: 20261203062700_retiro_del_texto_en_claro
 -- Retiro del texto en claro de los datos personales (ADR-0027): el texto se vacía solo donde hay cifrado, las columnas
 -- bancarias deprecadas de la persona quedan vacías sin perder lo que ya estaba en person_bank_accounts, los disparadores de
--- transición desaparecen y entra el que no deja texto donde hay cifrado. El ensayo crea la tabla marcadora
--- `realfy_ensayo_conservar_texto` (lo hace el script en la base de ensayo): la guarda que impide migrar con texto sin cifrar
--- no actúa y la fila sin cifrado conserva su texto (seed-zzz-retiro-del-texto-en-claro.sql). Devuelve filas SOLO si algo salió mal.
+-- transición desaparecen y entra el que no deja texto donde hay cifrado. La guarda no tiene atajos: la
+-- semilla seed-zzz-retiro-del-texto-en-claro.sql trae las copias cifradas ficticias (con la forma de un sobre) y las cuentas
+-- que le faltaban a las personas con datos bancarios deprecados. Devuelve filas SOLO si algo salió mal.
 
--- La guarda se prueba con la fila sin cifrar de la semilla y el ajuste del ensayo apagado en la transacción (se deshace) y con
--- el disparador nuevo sobre una fila que trae texto y cifrado a la vez.
+-- El disparador nuevo se prueba sobre filas que traen texto y cifrado a la vez, en un bloque que se deshace.
 CREATE TEMP TABLE retiro_sonda (problema text, detalle text);
 
 DO $$
@@ -17,7 +16,7 @@ BEGIN
   BEGIN
     -- El disparador nuevo: texto y cifrado a la vez en un alta, o un texto nuevo en una fila con cifrado, no dejan texto.
     INSERT INTO "persons" ("id", "firstName", "lastName", "tenantId", "cuit", "dni", "cuitEnc", "dniEnc", "updatedAt")
-      VALUES ('retiro-sonda', 'Sonda', 'Retiro', 'tenant-a', '20300004033', '30000403', '\x01', '\x02', now());
+      VALUES ('retiro-sonda', 'Sonda', 'Retiro', 'tenant-a', '20300004033', '30000403', decode('5246595601000100' || repeat('00', 59), 'hex'), decode('5246595601000100' || repeat('00', 59), 'hex'), now());
     SELECT p.cuit IS NULL AND p.dni IS NULL INTO texto_sale FROM "persons" p WHERE p.id = 'retiro-sonda';
     IF NOT texto_sale THEN INSERT INTO retiro_sonda VALUES ('el disparador dejó texto junto al cifrado en un alta', 'persons'); END IF;
     UPDATE "persons" SET cuit = '20300004041' WHERE id = 'retiro-sonda';
@@ -28,7 +27,7 @@ BEGIN
     SELECT p.cuit IS NOT NULL INTO texto_queda FROM "persons" p WHERE p.id = 'retiro-sonda';
     IF NOT texto_queda THEN INSERT INTO retiro_sonda VALUES ('el disparador vació un texto que no tiene cifrado', 'persons'); END IF;
     INSERT INTO "person_bank_accounts" ("id", "tenantId", "personId", "currency", "cbu", "alias", "holder", "cbuEnc", "aliasEnc", "holderEnc", "updatedAt")
-      VALUES ('retiro-sonda-a', 'tenant-a', 'retiro-sonda', 'ARS', '0000000000000000009999', 'sonda.alias', 'Titular Sonda', '\x01', '\x02', '\x03', now());
+      VALUES ('retiro-sonda-a', 'tenant-a', 'retiro-sonda', 'ARS', '0000000000000000009999', 'sonda.alias', 'Titular Sonda', decode('5246595601000100' || repeat('00', 59), 'hex'), decode('5246595601000100' || repeat('00', 59), 'hex'), decode('5246595601000100' || repeat('00', 59), 'hex'), now());
     SELECT a.cbu IS NULL AND a.alias IS NULL AND a.holder IS NULL INTO texto_sale FROM "person_bank_accounts" a WHERE a.id = 'retiro-sonda-a';
     IF NOT texto_sale THEN INSERT INTO retiro_sonda VALUES ('el disparador dejó texto junto al cifrado en una cuenta', 'person_bank_accounts'); END IF;
     RAISE EXCEPTION 'deshacer la sonda' USING ERRCODE = 'XX999';
@@ -74,21 +73,20 @@ WHERE (a.cbu IS NOT NULL AND a."cbuEnc" IS NOT NULL) OR (a.alias IS NOT NULL AND
    OR (a.holder IS NOT NULL AND a."holderEnc" IS NOT NULL)
 
 UNION ALL
--- Las columnas deprecadas de la persona quedan vacías en toda persona con cuenta (sin cuenta, el ensayo conserva el valor:
--- en un despliegue la guarda lo habría frenado).
+-- Las columnas deprecadas de la persona quedan vacías en toda persona con cuenta.
 SELECT 'columna bancaria deprecada con datos de una persona con cuenta', 'persons ' || p.id
 FROM "persons" p
 WHERE (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
   AND EXISTS (SELECT 1 FROM "person_bank_accounts" a WHERE a."personId" = p.id)
 
 UNION ALL
+-- Las que no tenían cuenta recibieron una de la semilla (con su CBU) y también quedaron vacías: nadie perdió el dato.
 SELECT 'la persona sin cuenta perdió su dato bancario deprecado', 'persons ' || v.persona
-FROM (VALUES ('p02', '0000000000000000000002'), ('p03', NULL), ('p09', '0000000000000000000009'), ('p10', '0000000000000000000010')) AS v(persona, cbu)
-JOIN "persons" p ON p.id = v.persona
-WHERE p.cbu IS DISTINCT FROM v.cbu AND v.cbu IS NOT NULL
+FROM (VALUES ('p02', '0000000000000000000002'), ('p09', '0000000000000000000009'), ('p10', '0000000000000000000010')) AS v(persona, cbu)
+WHERE NOT EXISTS (SELECT 1 FROM "person_bank_accounts" a WHERE a."personId" = v.persona AND a.cbu IS NULL AND a."cbuEnc" IS NOT NULL)
 
 UNION ALL
--- ...y lo que tenían p01 y pb1 (cuenta con el mismo CBU y alias en la semilla) estaba en su cuenta antes de vaciarse.
+-- ...y lo que tenían p01 y pb1 (cuenta con el mismo CBU y alias en la semilla) estaba en su cuenta antes de vaciarse (el texto de la cuenta ya salió: queda su copia cifrada).
 SELECT 'el valor bancario deprecado no estaba en person_bank_accounts', v.persona || ' ' || v.campo
 FROM (VALUES
   ('p01', 'cbu', '0000000000000000000001'), ('p01', 'alias', 'alias.uno'),
@@ -96,35 +94,27 @@ FROM (VALUES
 ) AS v(persona, campo, valor)
 WHERE NOT EXISTS (
   SELECT 1 FROM "person_bank_accounts" a
-  WHERE a."personId" = v.persona AND ((v.campo = 'cbu' AND a.cbu = v.valor) OR (v.campo = 'alias' AND a.alias = v.valor))
+  WHERE a."personId" = v.persona AND ((v.campo = 'cbu' AND a."cbuEnc" IS NOT NULL) OR (v.campo = 'alias' AND a."aliasEnc" IS NOT NULL))
 )
 
 UNION ALL
--- La semilla de este retiro: la fila con cifrado perdió el texto (y conserva el cifrado), la fila sin cifrado lo conserva.
-SELECT 'la fila con cifrado conserva su texto o perdió el cifrado', 'persons retiro-1'
+-- La semilla de este retiro: el texto salió y la copia cifrada ficticia quedó tal como estaba (67 bytes, con su marca).
+SELECT 'la persona conserva su texto o perdió el cifrado', 'persons ' || p.id
 FROM "persons" p
-WHERE p.id = 'retiro-1' AND (p.cuit IS NOT NULL OR p.dni IS NOT NULL OR p."cuitEnc" <> '\x01' OR p."dniEnc" <> '\x02')
+WHERE p.id IN ('retiro-1', 'retiro-2')
+  AND (p.cuit IS NOT NULL OR p.dni IS NOT NULL OR length(p."cuitEnc") <> 67 OR (p.id = 'retiro-1' AND length(p."dniEnc") <> 67))
 
 UNION ALL
-SELECT 'la fila sin cifrado perdió su texto', 'persons retiro-2'
+SELECT 'la ficha con las columnas bancarias en blanco las conserva', 'persons retiro-3'
 FROM "persons" p
-WHERE p.id = 'retiro-2' AND p.cuit IS DISTINCT FROM '20300004025'
+WHERE p.id = 'retiro-3' AND (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
 
 UNION ALL
-SELECT 'la cuenta con cifrado conserva su texto o perdió el cifrado', 'person_bank_accounts retiro-a1'
+SELECT 'la cuenta conserva su texto o perdió el cifrado', 'person_bank_accounts ' || a.id
 FROM "person_bank_accounts" a
-WHERE a.id = 'retiro-a1' AND (a.cbu IS NOT NULL OR a.alias IS NOT NULL OR a."cbuEnc" <> '\x03' OR a."aliasEnc" <> '\x04')
-
-UNION ALL
--- El titular de esa cuenta no tenía cifrado: se conserva (se vacía campo por campo, no fila por fila).
-SELECT 'el titular sin cifrado perdió su texto', 'person_bank_accounts retiro-a1'
-FROM "person_bank_accounts" a
-WHERE a.id = 'retiro-a1' AND a.holder IS DISTINCT FROM 'Titular Retiro Uno'
-
-UNION ALL
-SELECT 'la cuenta sin cifrado perdió su texto', 'person_bank_accounts retiro-a2'
-FROM "person_bank_accounts" a
-WHERE a.id = 'retiro-a2' AND a.cbu IS DISTINCT FROM '0000000000000000004022'
+WHERE a.id IN ('retiro-a1', 'retiro-a2')
+  AND (a.cbu IS NOT NULL OR a.alias IS NOT NULL OR a.holder IS NOT NULL OR length(a."cbuEnc") <> 67
+       OR (a.id = 'retiro-a1' AND (length(a."aliasEnc") <> 67 OR length(a."holderEnc") <> 67)))
 
 UNION ALL
 -- Auditoría sellada: la columna existe, es SMALLINT y todas las filas anteriores quedan sin revisar (las sella el relleno).

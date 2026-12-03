@@ -352,9 +352,15 @@ legal, quién accede y qué derechos tienen los titulares está en
 `privacidad-datos.md`. En la operación: nada de capturas, exportaciones ni
 cifras reales fuera del ambiente, y nunca dentro del repositorio.
 
-El CUIT, el DNI, el CBU, el alias y el titular se guardan cifrados (ADR-0027) y
-no existen en claro en la base: con una copia de la base sin la clave maestra no
-se leen. Quien opera tiene que saber:
+El CUIT, el DNI, el CBU, el alias y el titular de las fichas de personas y de sus
+cuentas se guardan cifrados (ADR-0027) y no existen en claro en esas tablas ni en
+la auditoría: con una copia de la base sin la clave maestra no se leen ahí. **Siguen
+en claro** el documento y el nombre del receptor de los comprobantes
+(`comprobantes.docNro`, `receptorName`), el CUIT del emisor (`comprobantes.issuerCuit`,
+`arca_issuers.cuit`), los pedidos y respuestas a ARCA (`arca_request_logs`), el pedido
+validado de los intentos de emisión (`emission_attempts.payload`) y el CUIT de la
+inmobiliaria (`tenants.cuit`): una copia de la base los revela y se cuida como los
+datos reales. Quien opera tiene que saber:
 
 - Sin `DATA_MASTER_KEY_V<n>` la API no lee ni escribe esos datos (503
   `DATA_KEY_UNAVAILABLE`) y la salud da 503. La clave y su custodia son parte de
@@ -365,8 +371,16 @@ se leen. Quien opera tiene que saber:
   abre queda como `{ "$unreadable": true }` y deja una fila `audit.sealed` en el
   registro de accesos sensibles: se revisa como un incidente.
 - Antes de desplegar el retiro del texto en claro se hace la copia previa, el
-  ensayo sobre ella y la consulta de solo lectura de `despliegue.md`; la
-  migración se niega a correr si falta alguna copia cifrada.
+  ensayo sobre ella y la consulta de solo lectura de `despliegue.md`, y justo
+  antes de desplegar se corre `cifrar-datos-personales --verificar` con la imagen
+  anterior: tiene que dar **0 pendientes y 0 discrepancias**. La migración se
+  niega a correr si falta alguna copia cifrada o si no tiene la forma de un sobre
+  válido, y no tiene atajos. La consulta de `despliegue.md` es esa misma comprobación en
+  solo lectura: se corre antes, siempre. Si la migración llega a negarse, Prisma la deja
+  como fallida y todo arranque posterior (también el de la imagen anterior) se corta con
+  `P3009`: hay que correr `prisma migrate resolve --rolled-back
+  20261203062700_retiro_del_texto_en_claro` antes de volver a desplegar. Volver atrás no
+  es inmediato sin ese paso.
 - Volver más atrás que la versión que lee lo cifrado (PR3) no se puede sin
   restaurar la copia previa.
 

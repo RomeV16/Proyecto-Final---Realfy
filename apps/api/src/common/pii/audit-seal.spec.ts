@@ -42,8 +42,15 @@ describe('sellado de la auditoría', () => {
       }
     });
 
+    it('CP-4782 — el CBU de un locador de una importación de contratos (bankAccountCbu) también se sella', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { body: { lessors: [{ personExternalRef: 'P', bankAccountCbu: '0110599520000012345678' }] } } as Json) as any;
+      expect(sealed.body.lessors[0].bankAccountCbu.$sealed).toEqual(expect.any(String));
+      expect(JSON.stringify(sealed)).not.toContain('0110599520000012345678');
+      expect(sealed.body.lessors[0].personExternalRef).toBe('P');
+    });
+
     it('las claves sensibles son las del plan', () => {
-      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAlias', 'cbu', 'cuil', 'cuit', 'dni', 'docNro', 'holder', 'holderName', 'issuerCuit']);
+      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAccountCbu', 'bankAlias', 'cbu', 'cuil', 'cuit', 'dni', 'docNro', 'holder', 'holderName', 'issuerCuit']);
     });
 
     it('no modifica el original', () => {

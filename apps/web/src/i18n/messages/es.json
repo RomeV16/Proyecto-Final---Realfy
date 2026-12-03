@@ -421,7 +421,7 @@
    "CSV_POSSIBLE_DUPLICATE": "Se importó, pero otra persona tiene el mismo dato (correo, teléfono o DNI): revisá si es la misma y unilas desde Calidad de datos.",
    "CSV_DB_ERROR": "No se pudo guardar la fila por un error interno.",
    "VALIDATION_ERROR": "{kind, select, ownerRepeated {El titular «{ref}» está repetido en la fila.} other {La fila no pasa la validación.}}",
-   "REFERENCE_NOT_FOUND": "{kind, select, lessorBankAccount {El locador no tiene una cuenta bancaria con el CBU {cbu}.} externalRef {No se encontró la referencia «{ref}».} other {No se encontró la referencia indicada.}}",
+   "REFERENCE_NOT_FOUND": "{kind, select, lessorBankAccount {El locador no tiene una cuenta bancaria con el CBU indicado.} externalRef {No se encontró la referencia «{ref}».} other {No se encontró la referencia indicada.}}",
    "REFERENCE_INACTIVE": "{kind, select, deleted {La referencia «{ref}» está eliminada y no se puede usar.} linkedDeleted {La referencia está eliminada y no se puede volver a vincular.} other {La referencia está eliminada.}}",
    "EXTERNAL_REF_DELETED": "La referencia «{ref}» está eliminada ({id}): restaurala en lugar de importarla otra vez.",
    "DUPLICATE_IN_BATCH": "{kind, select, row {La fila «{key}» aparece más de una vez en el lote.} other {La referencia «{key}» aparece más de una vez en el lote.}}",

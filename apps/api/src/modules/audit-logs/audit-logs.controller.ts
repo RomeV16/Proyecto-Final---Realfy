@@ -16,6 +16,7 @@ import { entityAliases } from '../../common/audit/audit-entity';
 import { AUDIT_MASKABLE_RESOURCES, maskAuditChanges } from '../../common/audit/audit-mask';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
+import { auditSealCutoff } from '../../common/pii/audit-seal-cutoff';
 import { PiiService } from '../../common/pii/pii.service';
 import { AccessLogService } from '../../common/files/access-log.service';
 
@@ -129,10 +130,14 @@ export class AuditLogsController {
     ]);
 
     const unreadable = new Set<string>();
+    // Una fila sin revisar (`NULL`) creada después del corte no es una fila vieja: se trata como sellada, así un texto en claro
+    // bajo una clave sensible sale como ilegible y queda en el registro de accesos sensibles en lugar de mostrarse como válido.
+    const cutoff = items.some((row: any) => row.piiKeyVersion == null) ? await auditSealCutoff(this.prisma.baseClient) : null;
     const shown = items.map((row: any) => {
       const { piiKeyVersion, ...rest } = row;
+      const sealedRow = piiKeyVersion != null || (cutoff !== null && row.createdAt > cutoff);
       // Primero se tapa lo que el rol no puede leer (sin descifrarlo) y recién después se abre lo sellado que queda.
-      const changes = this.openChanges(row, piiKeyVersion != null, maskAuditChanges(row.entity, row.changes, restricted), unreadable);
+      const changes = this.openChanges(row, sealedRow, maskAuditChanges(row.entity, row.changes, restricted), unreadable);
       return { ...rest, changes };
     });
     await this.reportUnreadable(req.user, unreadable);

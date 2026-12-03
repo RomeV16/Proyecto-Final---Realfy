@@ -421,7 +421,7 @@
    "CSV_POSSIBLE_DUPLICATE": "The row was imported, but another person has the same detail (email, phone or DNI): check whether it is the same person and merge them from Data quality.",
    "CSV_DB_ERROR": "The row could not be saved because of an internal error.",
    "VALIDATION_ERROR": "{kind, select, ownerRepeated {The owner \"{ref}\" is repeated in the row.} other {The row does not pass validation.}}",
-   "REFERENCE_NOT_FOUND": "{kind, select, lessorBankAccount {The lessor has no bank account with CBU {cbu}.} externalRef {The reference \"{ref}\" was not found.} other {The reference was not found.}}",
+   "REFERENCE_NOT_FOUND": "{kind, select, lessorBankAccount {The lessor has no bank account with the given CBU.} externalRef {The reference \"{ref}\" was not found.} other {The reference was not found.}}",
    "REFERENCE_INACTIVE": "{kind, select, deleted {The reference \"{ref}\" is deleted and cannot be used.} linkedDeleted {The reference is deleted and cannot be linked again.} other {The reference is deleted.}}",
    "EXTERNAL_REF_DELETED": "The reference \"{ref}\" is deleted ({id}): restore it instead of importing it again.",
    "DUPLICATE_IN_BATCH": "{kind, select, row {The row \"{key}\" appears more than once in the batch.} other {The reference \"{key}\" appears more than once in the batch.}}",
