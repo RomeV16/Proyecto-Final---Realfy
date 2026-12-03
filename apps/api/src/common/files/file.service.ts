@@ -28,8 +28,11 @@ export interface StoreFileInput {
   originalName?: string | null;
   uploadedByPersonId?: string | null;
   sharedWith?: PortalAudience[];
-  /** `mail`: el PDF llegó por el buzón de boletas (remitente externo): cupo propio, aparte del personal. */
-  channel?: 'mail';
+  /**
+   * `mail`: el PDF llegó por el buzón de boletas (remitente externo): cupo propio, aparte del personal.
+   * `migration`: lo guarda el comando de migración de archivos anteriores, que no tiene usuario ni cupo por minuto.
+   */
+  channel?: 'mail' | 'migration';
 }
 
 export interface StoredFileIds {
@@ -132,7 +135,7 @@ export class FileService {
     const { rule, sniffed } = this.validate(input.purpose, input.content);
     if (sniffed.kind === 'pdf') {
       // Cada PDF ocupa un hilo de revisión: primero el límite por minuto (429), después el hilo (503 si está lleno).
-      this.uploadLimiter.take(tenantId, this.actorKey(input));
+      if (input.channel !== 'migration') this.uploadLimiter.take(tenantId, this.actorKey(input));
       if (rule.pdf.maxDecodedBytes) {
         try {
           await assertDecodedWithinBudget(input.content, rule.pdf.maxDecodedBytes);

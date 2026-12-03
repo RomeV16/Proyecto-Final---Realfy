@@ -37,6 +37,12 @@ const DIRECT = [
   `\\bnew\\s+(?!ImportRowError)\\w+Error\\(\\s*${CODE}`,
 ];
 
+/**
+ * Servicios que solo usa la línea de comandos del operador (`files-ops.cli.ts`; `FilesOpsModule` no tiene controladores): sus
+ * códigos salen en la terminal de quien opera y nunca llegan a una pantalla.
+ */
+const SOLO_OPERADOR = new Set(['operations/file-recovery.service.ts', 'operations/files-migration.service.ts', 'operations/files-rewrap.service.ts']);
+
 function builderPattern(builders: string[]): RegExp {
   return new RegExp(`\\b(?:${builders.join('|')})\\(\\s*(?:[\\w.]+,\\s*)?${CODE}`, 'g');
 }
@@ -60,7 +66,9 @@ function emittedCodes(): Map<string, string> {
   const add = (code: string, where: string) => {
     if (!found.has(code)) found.set(code, where);
   };
-  const apiFiles = sources(API_SRC).map((file) => ({ file, text: readFileSync(file, 'utf8') }));
+  const apiFiles = sources(API_SRC)
+    .filter((file) => !SOLO_OPERADOR.has(path.relative(API_SRC, file)))
+    .map((file) => ({ file, text: readFileSync(file, 'utf8') }));
   const builders = new Set(FIXED_BUILDERS);
   for (const { text } of apiFiles) for (const match of text.matchAll(BUILDER_DECLARATION)) builders.add(match[1]);
   const emit = [builderPattern([...builders]), ...DIRECT.map((source) => new RegExp(source, 'g'))];

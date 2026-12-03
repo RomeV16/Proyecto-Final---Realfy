@@ -15,6 +15,7 @@ import { FileCryptoModule } from './common/file-crypto/file-crypto.module';
 import { FilesModule } from './common/files/files.module';
 import { KeyVersionsModule } from './common/files/key-versions.module';
 import { PiiModule } from './common/pii/pii.module';
+import { FilesOpsModule } from './operations/files-ops.module';
 import { FilesHttpModule } from './modules/files/files.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
@@ -107,6 +108,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     FileCryptoModule,
     KeyVersionsModule,
     PiiModule,
+    FilesOpsModule,
     FilesModule,
     CommonEmailModule,
     CommonMessagingModule,

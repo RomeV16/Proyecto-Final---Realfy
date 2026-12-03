@@ -103,6 +103,13 @@ export class PublicMediaService {
     return wanted;
   }
 
+  /** Solo lectura: cuántas fotos de la propiedad deberían tener copia pública y todavía no la tienen. */
+  async missingCopies(propertyId: string): Promise<number> {
+    const wanted = await this.wantedFiles(propertyId);
+    if (wanted.size === 0) return 0;
+    return this.prisma.client.storedFile.count({ where: { id: { in: [...wanted] }, status: 'Listo', publicKey: null } });
+  }
+
   /** Deja las copias públicas de una propiedad como corresponde a su estado actual. Dentro del contexto de la inmobiliaria. */
   async syncProperty(propertyId: string, options: PublicMediaSyncOptions = {}): Promise<PublicMediaSyncResult> {
     const tenantId = this.tenantContext.getTenantId();
