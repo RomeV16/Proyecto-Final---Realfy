@@ -146,7 +146,7 @@ describe('TicketDetailPage', () => {
     auth.role = 'Admin';
   });
 
-  it('CP-3917 muestra la ficha, fechas formateadas y el enlace con prefijo de idioma, y las fotos anteriores y las cifradas por su camino', async () => {
+  it('CP-3917 muestra la ficha, fechas formateadas y el enlace con prefijo de idioma, y las fotos por su archivo', async () => {
     mockApi();
     await renderPage();
     expect(screen.getByText('Descripción ficticia del problema')).toBeInTheDocument();
@@ -157,9 +157,9 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText(/02\/11\/2026/)).toBeInTheDocument();
     expect(screen.getByText('Primer comentario ficticio')).toBeInTheDocument();
     expect(screen.getByText('Luis Inventado')).toBeInTheDocument();
-    // El adjunto anterior conserva su dirección; el cifrado se pide a la API, sin dirección del almacenamiento.
+    // Los adjuntos se piden a la API por su archivo, sin dirección del almacenamiento.
     const photos = screen.getAllByAltText('Foto adjunta');
-    expect(photos[0].getAttribute('src')).toBe('https://archivos.prueba.test/t.png');
+    expect(photos[0].getAttribute('src')).toBe(`${API_BASE_URL}/files/f-a1?variant=thumb&disposition=inline`);
     expect(photos[1].getAttribute('src')).toBe(`${API_BASE_URL}/files/f-9?variant=thumb&disposition=inline`);
     expect(photos[1].closest('a')?.getAttribute('href')).toBe(`${API_BASE_URL}/files/f-9?disposition=inline`);
     expect(screen.getByRole('link', { name: 'Volver a tickets' }).getAttribute('href')).toBe(
