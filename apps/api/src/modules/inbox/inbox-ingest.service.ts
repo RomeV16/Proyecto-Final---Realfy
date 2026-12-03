@@ -11,6 +11,7 @@ import {
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { sameEmail } from '../../common/auth/login-email';
 import { findStaff } from '../../common/auth/find-staff';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { normalizePhone as nationalPhone } from '../data-quality/normalize';
@@ -242,7 +243,7 @@ export class InboxIngestService {
       const email = normalizeEmail(address);
       if (!email) return null;
       const person = await db.person.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' } },
+        where: { email: sameEmail(email) },
         orderBy: { id: 'asc' },
         select: { id: true },
       });

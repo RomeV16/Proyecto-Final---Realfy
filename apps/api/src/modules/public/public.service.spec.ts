@@ -24,7 +24,8 @@ function build(opts: { publication?: Record<string, unknown>; published?: Array<
     },
     pipeline: { findMany: jest.fn().mockResolvedValue([{ id: 'pl', type: 'Alquiler', stages: [{ id: 'st' }] }]) },
     person: {
-      findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ tenantId: TENANT }),
+      // La búsqueda por correo no encuentra a nadie; `ensureRole` encuentra la persona recién creada.
+      findFirst: jest.fn(async (args: any) => (args?.where?.email ? null : { tenantId: TENANT })),
       create: jest.fn().mockResolvedValue({ id: 'person' }),
     },
     personRoleAssignment: { upsert: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
@@ -244,6 +245,41 @@ describe('PublicService (micrositio)', () => {
       const { service, inbox } = build();
       await service.createInquiry(TENANT, { firstName: 'A', lastName: 'B', phone: '351 555-0101', message: 'x' });
       expect(inbox.receive.mock.calls[0][1].address).toBe('5493515550101');
+    });
+
+    it('CP-4725: el correo se busca escapado, sin que _ ni % valgan como comodín', async () => {
+      const { service, baseClient } = build();
+      await service.createInquiry(TENANT, { ...valid, email: '____@gmail.com', website: '' });
+      const where = baseClient.person.findFirst.mock.calls[0][0].where;
+      expect(where.email).toEqual({ equals: '\\_\\_\\_\\_@gmail.com', mode: 'insensitive' });
+    });
+
+    it('CP-4722: con el correo de una persona existente la consulta se cuelga de ella (la más antigua, sin mirar el nombre) y no se crea ni se toca nada', async () => {
+      const { service, baseClient, inbox } = build();
+      baseClient.person.findFirst.mockImplementation(async (args: any) => (args?.where?.email ? { id: 'vieja' } : { tenantId: TENANT }));
+      baseClient.person.update = jest.fn();
+      await expect(service.createInquiry(TENANT, { ...valid, email: 'LUCIA@Correo.test', firstName: 'Otro', lastName: 'Nombre', website: '' })).resolves.toEqual({ id: 'lead-1' });
+      const where = baseClient.person.findFirst.mock.calls[0][0];
+      expect(where).toMatchObject({ where: { tenantId: TENANT, mergedIntoId: null, email: { equals: 'lucia@correo.test', mode: 'insensitive' } } });
+      expect(where.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }]);
+      expect(baseClient.person.create).not.toHaveBeenCalled();
+      expect(baseClient.person.update).not.toHaveBeenCalled();
+      expect(baseClient.personRoleAssignment.upsert).not.toHaveBeenCalled();
+      expect(baseClient.lead.create.mock.calls[0][0].data.personId).toBe('vieja');
+      expect(inbox.receive.mock.calls[0][1]).toMatchObject({ personId: 'vieja', leadId: 'lead-1' });
+    });
+
+    it('CP-4723: el teléfono solo nunca vincula: se crea una persona nueva con el rol Lead, y la respuesta es la misma', async () => {
+      const { service, baseClient } = build();
+      const linked = build();
+      linked.baseClient.person.findFirst.mockImplementation(async (args: any) => (args?.where?.email ? { id: 'vieja' } : { tenantId: TENANT }));
+      const withPhone = await service.createInquiry(TENANT, { firstName: 'A', lastName: 'B', phone: '351 555-0101', message: 'x' });
+      const withEmail = await linked.service.createInquiry(TENANT, { ...valid, website: '' });
+      expect(baseClient.person.findFirst.mock.calls.some(([a]: any[]) => a?.where?.phone || a?.where?.OR)).toBe(false);
+      expect(baseClient.person.create).toHaveBeenCalledTimes(1);
+      expect(baseClient.personRoleAssignment.upsert.mock.calls[0][0].create).toMatchObject({ role: 'Lead' });
+      // Con o sin coincidencia, la misma forma de respuesta: solo el id del interesado nuevo.
+      expect(Object.keys(withPhone)).toEqual(Object.keys(withEmail));
     });
 
     it('si la bandeja falla, el formulario igual responde: la consulta ya quedó como interés', async () => {

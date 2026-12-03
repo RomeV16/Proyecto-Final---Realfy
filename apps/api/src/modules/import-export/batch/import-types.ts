@@ -34,6 +34,10 @@ export interface ImportContext {
   audit: AuditService;
   /** Escritura doble del cifrado de datos personales (CUIT, DNI, cuentas). */
   pii: PiiService;
+  /** Si quien importa puede leer documentos (política de lectura): si no, un choque de CUIT o DNI no dice de quién es. */
+  canReadDocuments?: boolean;
+  /** Adoptar a la persona viva sin referencia externa que tiene el mismo CUIT o DNI (apagado por defecto). */
+  linkByIdentity?: boolean;
   /** Recalcula las partes de las boletas de un servicio desde una fecha (tras cambiar sus reglas). */
   reallocateService?: (db: Db, serviceId: string, from: Date) => Promise<unknown>;
 }
@@ -42,9 +46,11 @@ export type UpsertAction = 'Creado' | 'Actualizado' | 'SinCambios';
 
 /** Algo que la fila hizo y conviene saber, sin ser un error (por ejemplo, una entrega deducida). */
 export interface ImportRowNotice {
-  code: 'EXPIRED_DELIVERY_DEDUCED';
+  code: 'EXPIRED_DELIVERY_DEDUCED' | 'POSSIBLE_DUPLICATE';
   message: string;
   field?: string;
+  /** Las personas con las que coincide (solo para quien puede leer documentos). */
+  personIds?: string[];
 }
 
 export interface RowOutcome {

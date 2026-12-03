@@ -7,14 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertNotDeleted, assertPersonsActive } from '../../common/errors/assert-active';
-import { randomUUID } from 'node:crypto';
 import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { ensureRole } from '../persons/person-roles.service';
-import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
+import { splitBankShortcut } from '../persons/person-bank-fields';
+import { createPersonWithRoles } from '../persons/person-create';
 import {
   assertCuitAvailable,
   guardBlindDocumentWrites,
@@ -34,7 +34,6 @@ import {
   ProviderFilterSchema,
   PersonRole,
   canReadResource,
-  personName,
   normalizeSearch,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -105,24 +104,8 @@ export class ProvidersService {
     let result;
     try {
       result = await this.prisma.client.$transaction(async (tx: any) => {
-        const personId = randomUUID();
-        const identity = await this.pii.withIdentity(tx, tenantId, personId, null, personFields);
-        const person = await tx.person.create({
-          data: {
-            ...identity,
-            id: personId,
-            tenantId,
-            bankAccounts: await defaultAccountForCreate(
-              this.pii,
-              tenantId,
-              bank,
-              personName(personFields as { firstName: string; lastName: string }),
-            ),
-          },
-        });
-
-        // Assign Proveedor role
-        await ensureRole(tx, person.id, PersonRole.Proveedor);
+        // La persona con su rol de proveedor, por la misma escritura que el alta de una persona.
+        const person = await createPersonWithRoles(tx, this.pii, tenantId, personFields, { bank, roles: [PersonRole.Proveedor] });
 
         const profile = await tx.providerProfile.create({
           data: {

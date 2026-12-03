@@ -578,6 +578,12 @@ cargarla otra vez.
 
 Toda restauración queda en la auditoría, con quién y cuándo.
 
+**Consultas del sitio web.** Cuando alguien escribe desde el formulario del micrositio con
+el correo de una persona que ya existe, la consulta se cuelga de esa persona (la más antigua
+con ese correo) y su ficha no cambia; si escribió otro nombre u otro teléfono, el interesado y la consulta de la bandeja muestran el aviso *Datos enviados distintos a la ficha* con lo que envió. Con solo el mismo teléfono se crea una persona nueva
+como interesado, porque el teléfono se comparte entre familiares; *Calidad de datos* la
+muestra después como posible duplicado. Quien consulta no ve nunca si la persona existía.
+
 **Plantillas y envíos programados.** Eliminar una plantilla de contrato, una plantilla
 de correo o un envío programado tampoco los borra: quedan guardados con quién y cuándo
 los eliminó, pero no tienen restauración en la pantalla. Dejan de aparecer y de usarse
@@ -2503,6 +2509,16 @@ cuántas filas son válidas y detalla el error de cada fila rechazada, así que
 conviene corregir el archivo y volver a subirlo antes de confirmar. Es una
 operación de Admin y Gerente. La exportación de propiedades y personas a CSV y
 Excel está además disponible para Ventas.
+
+**Duplicados al importar personas.** Cada fila pasa por el mismo control que el alta
+manual. Si el CUIT o el DNI (también el que trae un CUIL) ya es de otra persona, la fila
+se omite y el detalle dice cuál (si tu rol no puede ver los documentos, solo que se lo
+pidas a un Admin o a un Gerente); si es de una persona eliminada, el aviso pide
+restaurarla en lugar de importarla otra vez. Dos filas del mismo archivo con el mismo
+CUIT o DNI también chocan: la segunda se omite. Un correo o teléfono que ya tiene otra
+persona no frena la fila: se importa y queda un aviso para revisar si es la misma y
+unirlas desde *Calidad de datos*; el aviso queda en el detalle de la importación. Al unir dos personas, el DNI y el CUIT quedan en la que
+se conserva y se liberan en la unida.
 
 **Reportes** (`/reports`) ofrece seis reportes: estado de cuenta del locador
 (desde la cuenta corriente, con las rendiciones históricas marcadas como tales),

@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { PublicMediaService } from '../../common/files/public-media.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { ensureRole } from '../persons/person-roles.service';
+import { createPersonWithRoles } from '../persons/person-create';
+import { normalizePhone as nationalPhone } from '../data-quality/normalize';
+import { sameEmail } from '../../common/auth/login-email';
+import { PiiService } from '../../common/pii/pii.service';
 import { randomUUID } from 'node:crypto';
 import {
   MICROSITE_PORTAL_KEY,
@@ -61,6 +64,8 @@ const PUBLIC_MEDIA_SELECT = {
   thumbFile: { select: { publicKey: true } },
 } as const;
 
+const fold = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 @Injectable()
 export class PublicService {
   private readonly logger = new Logger(PublicService.name);
@@ -69,6 +74,7 @@ export class PublicService {
     private readonly prisma: PrismaService,
     private readonly inbox: InboxIngestService,
     private readonly publicMedia: PublicMediaService,
+    private readonly pii: PiiService = new PiiService(),
   ) {}
 
   // ─── Properties: List ─────────────────────────────────
@@ -238,11 +244,11 @@ export class PublicService {
       });
     if (!(await this._resolvePipeline(tenantId, operationType))) throw noPipeline();
 
-    const personId = await this._findOrCreatePerson(tenantId, validated);
     const assignedToUserId = await this._roundRobinAssign(tenantId);
 
     // El embudo se resuelve otra vez con el elegido tomado vivo (FOR SHARE): si se eliminó a la vez, o se eliminó
     // la etapa, se vuelve a elegir; la consulta nunca queda en un embudo o una etapa eliminados (ADR-0020).
+    let personId = '';
     const lead = await this.prisma.baseClient.$transaction(async (tx: any) => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const pipeline = await this._resolvePipeline(tenantId, operationType, tx);
@@ -251,10 +257,15 @@ export class PublicService {
           (await lockLivePipeline(tx, pipeline.id, tenantId)) &&
           (await tx.pipelineStage.findFirst({ where: { id: pipeline.stageId, pipelineId: pipeline.id } }));
         if (!live) continue;
+        // La persona se busca o se crea dentro de esta transacción: si el embudo desapareció o algo falla, no queda suelta.
+        const who = await this._findOrCreatePerson(tx, tenantId, validated);
+        personId = who.personId;
         return tx.lead.create({
           data: {
             tenantId,
-            personId,
+            personId: who.personId,
+            submittedName: who.submittedName,
+            submittedPhone: who.submittedPhone,
             pipelineId: pipeline.id,
             currentStageId: pipeline.stageId,
             propertyId: property?.id ?? null,
@@ -446,39 +457,56 @@ export class PublicService {
 
   // ─── Private: find-or-create the person behind the inquiry ─────────────
 
+  /**
+   * La persona detrás de una consulta del formulario público (decisión del responsable de producto, 2026-11-29):
+   * - si hay una persona viva y no unida con el mismo correo (sin importar mayúsculas), la consulta se cuelga de la más
+   *   antigua, sin importar el nombre; el correo es la única llave;
+   * - el teléfono solo nunca vincula (se comparte entre familiares), y el CUIT y el DNI no entran: el formulario no los pide;
+   * - la ficha existente no se modifica en nada (ni datos ni roles); el nombre o el teléfono enviados que difieran de la
+   *   ficha quedan en el interesado (`submittedName`, `submittedPhone`) para que el personal los vea;
+   * - en cualquier otro caso se crea una persona nueva con el rol Lead, dentro de la transacción del
+   *   interesado (si esta falla no queda una persona suelta). La calidad de datos muestra
+   *   después a la que comparta teléfono con otra como posible duplicado.
+   *
+   * Quien consulta no puede saber cuál fue el caso: la respuesta de `createInquiry` es la misma (el id del interesado, que
+   * siempre es nuevo) y en los dos casos se escribe el interesado antes de responder.
+   */
   private async _findOrCreatePerson(
+    tx: any,
     tenantId: string,
     data: { firstName: string; lastName: string; email?: string; phone?: string },
-  ): Promise<string> {
-    const orConditions: any[] = [];
-    if (data.email) orConditions.push({ email: data.email });
-    if (data.phone) orConditions.push({ phone: data.phone });
-
-    if (orConditions.length > 0) {
-      const existing = await this.prisma.baseClient.person.findFirst({
-        // Una persona eliminada (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
-        // La extensión, montada también en `baseClient`, ya la deja afuera.
-        where: { tenantId, OR: orConditions },
+  ): Promise<{ personId: string; submittedName: string | null; submittedPhone: string | null }> {
+    const email = normalizeEmail(data.email);
+    if (email) {
+      const existing = await tx.person.findFirst({
+        // La extensión, montada también en `baseClient`, deja afuera a las eliminadas; las unidas con otra tampoco cuentan.
+        // `sameEmail` escapa `%` y `_`: el correo no es un patrón (DEF-823).
+        where: { tenantId, mergedIntoId: null, email: sameEmail(email) },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true },
+        select: { id: true, firstName: true, lastName: true, phone: true },
       });
-      if (existing) return existing.id;
+      if (existing) {
+        // Lo enviado que difiere de la ficha queda en el interesado; la ficha no se toca (DEF-825).
+        const name = `${data.firstName} ${data.lastName}`.trim();
+        const sameName = fold(name) === fold(`${existing.firstName} ${existing.lastName}`);
+        const phone = data.phone?.trim() || null;
+        const samePhone = !phone || (nationalPhone(phone) ?? phone) === (nationalPhone(existing.phone) ?? existing.phone);
+        return {
+          personId: existing.id,
+          submittedName: sameName ? null : name,
+          submittedPhone: samePhone ? null : phone,
+        };
+      }
     }
 
-    const person = await this.prisma.baseClient.person.create({
-      data: {
-        tenantId,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email ?? null,
-        phone: data.phone ?? null,
-      },
-      select: { id: true },
-    });
-
-    await ensureRole(this.prisma.baseClient, person.id, PersonRole.Lead);
-
-    return person.id;
+    const person = await createPersonWithRoles(
+      tx,
+      this.pii,
+      tenantId,
+      { firstName: data.firstName, lastName: data.lastName, email: data.email ?? null, phone: data.phone ?? null },
+      { roles: [PersonRole.Lead] },
+    );
+    return { personId: person.id, submittedName: null, submittedPhone: null };
   }
 
   // ─── Private: round-robin assignment among active users with Ventas among their roles ─────────

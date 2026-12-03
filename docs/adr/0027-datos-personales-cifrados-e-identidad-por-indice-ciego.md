@@ -70,3 +70,7 @@ El relleno impide distinguir un DNI de 7 dígitos de uno de 8 por el largo. El v
 - Rotar la clave del índice exige recalcular todos los índices de una inmobiliaria en una transacción; no hace falta nada de eso hasta que existan las columnas.
 - Los valores sellados de la auditoría y los campos cifrados se leen con la clave de su versión: mientras haya uno, esa versión de la clave maestra no se puede retirar.
 - Qué cumple y qué no: protege contra quien tiene solo la base o una copia. No protege contra quien tiene la base y la clave, ni contra quien administra el servicio en ejecución (ADR-0014).
+
+## Adenda (P3): caminos que escriben identidad
+
+Los importadores (por lotes y por CSV), el alta de proveedores y la unión escriben CUIT y DNI solo por `PiiService` (`createPersonWithRoles`, `withIdentity`, `identityData`), así que con `PII_STRICT_WRITES=1` no hay escritura de documentos que se salte el cifrado. La unión vacía también el DNI de la unida (texto, cifrado y los dos índices). El formulario público y el alta de interesados no escriben documentos: crean la persona por la misma función, que no toca la identidad si el dato no viene. El control de duplicados de las filas importadas sigue comparando sobre las columnas en claro, como el alta; pasa a los índices ciegos con el resto de las lecturas.

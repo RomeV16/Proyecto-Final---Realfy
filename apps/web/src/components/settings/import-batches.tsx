@@ -42,6 +42,14 @@ interface ImportRow {
   rowNumber: number;
   action: string;
   errors: RowError[] | null;
+  notices?: RowNotice[] | null;
+}
+
+/** Aviso que dejó la fila sin ser un error (posible duplicado, entrega deducida). */
+interface RowNotice {
+  code: string;
+  message: string;
+  field?: string;
 }
 
 const ROW_LIMIT = 500;
@@ -113,6 +121,10 @@ export function ImportBatchList() {
 export function ImportBatchDetail({ id }: { id: string }) {
   const t = useTranslations('importBatches');
   const translateRow = useRowErrorTranslator();
+  const noticeText = (n: RowNotice): string =>
+    n.code === 'POSSIBLE_DUPLICATE' && n.field && t.has(`detail.notices.fields.${n.field}`)
+      ? t('detail.notices.POSSIBLE_DUPLICATE', { field: t(`detail.notices.fields.${n.field}`) })
+      : n.message;
   const canView = useCan('imports.manage');
   const [action, setAction] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -158,13 +170,20 @@ export function ImportBatchDetail({ id }: { id: string }) {
       key: 'detail',
       header: t('columns.detail'),
       render: (r) =>
-        r.errors?.length ? (
+        r.errors?.length || r.notices?.length ? (
           <ul className="space-y-1 text-sm">
-            {r.errors.map((e, i) => (
+            {(r.errors ?? []).map((e, i) => (
               <li key={i}>
                 <span className="font-mono text-xs text-red-700">{e.code}</span>
                 {e.field ? <span className="text-slate-500"> · {e.field}</span> : null}
                 <span className="block whitespace-pre-line text-slate-600">{translateRow(e) ?? e.message}</span>
+              </li>
+            ))}
+            {(r.notices ?? []).map((n, i) => (
+              <li key={`n${i}`}>
+                <span className="font-mono text-xs text-amber-700">{n.code}</span>
+                {n.field ? <span className="text-slate-500"> · {n.field}</span> : null}
+                <span className="block whitespace-pre-line text-slate-600">{noticeText(n)}</span>
               </li>
             ))}
           </ul>

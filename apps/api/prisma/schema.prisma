@@ -1066,6 +1066,10 @@ model Lead {
   source           LeadSource
   status           LeadStatus @default(Nuevo)
   notes            String?
+  /// Nombre y teléfono enviados por el formulario público cuando difieren de la ficha a la que se vinculó por correo;
+  /// la ficha no se modifica. Quedan para que el personal los vea (DEF-825).
+  submittedName    String?
+  submittedPhone   String?
   budget           Decimal?   @db.Decimal(15, 2)
   budgetCurrency   Currency   @default(ARS)
   lostReason       String?
@@ -3790,6 +3794,8 @@ model ImportRowLog {
   action      ImportRowAction
   entityId    String?
   errors      Json?
+  /// Avisos que la fila dejó sin ser errores (posible duplicado, entrega deducida).
+  notices     Json?
   createdAt   DateTime        @default(now())
 
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)

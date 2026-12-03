@@ -1,5 +1,6 @@
 'use client';
 
+import { SubmittedDataBadge } from '@/components/leads/submitted-data-badge';
 import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import type { QuickReply } from '@realfy/shared';
@@ -177,6 +178,7 @@ export function ConversationThread({
           )}
           {!c.person && !c.lead && !c.related && <span>{t('thread.noLinks')}</span>}
         </p>
+        {c.lead && <SubmittedDataBadge submittedName={c.lead.submittedName} submittedPhone={c.lead.submittedPhone} />}
       </header>
 
       <ol aria-label={t('thread.messages')} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">

@@ -155,9 +155,11 @@ export class PersonMergeService {
       const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${todayIsoInAR()}`;
       const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
-        // Sin CUIT, pero con su DNI: el índice del DNI depende del CUIL, así que se vuelve a calcular completo.
+        // Sin CUIT y sin DNI: los dos documentos quedan libres para la persona que se conserva (la que reemplaza a la
+        // unida), en claro, cifrados y en sus índices; los originales siguen en el `before` de la auditoría. El
+        // `FOR NO KEY UPDATE` de `lockedIdentity` espera a una edición que esté escribiendo esa ficha.
         const current = await this.pii.lockedIdentity(tx, m.id, m);
-        const identity = await this.pii.identityData(tx, m.tenantId, m.id, { cuit: null, dni: current?.dni, personType: current?.personType });
+        const identity = await this.pii.identityData(tx, m.tenantId, m.id, { cuit: null, dni: null, personType: current?.personType });
         await tx.person.update({
           where: { id: m.id },
           data: {
@@ -200,7 +202,7 @@ export class PersonMergeService {
           entity: 'Person',
           entityId: m.id,
           before: pick(m),
-          after: { isActive: false, cuit: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
+          after: { isActive: false, cuit: null, dni: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
           metadata: { operation: 'persons.merge' },
         });
       }

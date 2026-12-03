@@ -42,6 +42,8 @@ export const IMPORT_ERROR_CODES = [
   'EXTERNAL_REF_DELETED',
   'DUPLICATE_IN_BATCH',
   'DUPLICATE_KEY',
+  'IDENTITY_MATCH',
+  'DOCUMENT_READ_REQUIRED',
   'INVALID_DATES',
   'LESSOR_SHARES_INVALID',
   'MISSING_INQUILINO',
@@ -299,6 +301,11 @@ export const ImportBatchRequestSchema = z
   .object({
     dryRun: z.boolean(),
     atomic: z.boolean().default(false),
+    /**
+     * Una fila de persona sin referencia externa conocida cuyo CUIT o DNI es el de una persona viva que tampoco tiene
+     * referencia externa la adopta (le pone la referencia y la actualiza) en lugar de dar `IDENTITY_MATCH`.
+     */
+    linkByIdentity: z.boolean().default(false),
     kind: text(60).default('SistemaAnterior'),
     persons: z.array(z.unknown()).default([]),
     properties: z.array(z.unknown()).default([]),

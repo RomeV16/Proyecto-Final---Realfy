@@ -1,5 +1,5 @@
-import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException, Optional } from '@nestjs/common';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -8,7 +8,7 @@ import {
   PERSON_IMPORT_FIELDS,
   PropertyImportRowSchema,
   PersonImportRowSchema,
-  personName,
+  canReadResource,
 } from '@realfy/shared';
 import type {
   ColumnMappingInput,
@@ -18,8 +18,10 @@ import type {
 } from '@realfy/shared';
 import { csvRowError } from './csv-row-issue';
 import { CsvParserService, ParsedCsv } from './csv-parser.service';
-import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
-import { assertCuitAvailable, assertDniNotOfDeleted, isCuitConflict, pickPersonFields } from '../persons/person-write';
+import { splitBankShortcut } from '../persons/person-bank-fields';
+import { createPersonWithRoles } from '../persons/person-create';
+import { assertDniAvailable, findContactMatches } from '../persons/person-identity';
+import { assertCuitAvailable, isCuitConflict, pickPersonFields } from '../persons/person-write';
 
 /** In-memory store for uploaded CSV data (keyed by fileId), bound to the uploading tenant. */
 const uploadStore = new Map<
@@ -39,6 +41,7 @@ export class ImportExportService {
     private readonly tenantContext: TenantContextService,
     private readonly csvParser: CsvParserService,
     private readonly pii: PiiService = new PiiService(),
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
   // ─── Upload ─────────────────────────────────────────
@@ -147,6 +150,10 @@ export class ImportExportService {
     this.validateMappings(entityType, columnMappings, upload.parsed.headers);
 
     const tenantId = this.tenantContext.getTenantId()!;
+    // Quien no lee documentos recibe todo choque de DNI como bloqueo: la advertencia (otro CUIL) no le sirve para probar de quién es.
+    const canRead = this.readPolicy
+      ? canReadResource(await this.readPolicy.getPolicy(tenantId), 'persons.document', this.tenantContext.getUserRoles())
+      : true;
 
     const errors: ImportRowError[] = [];
     let importedCount = 0;
@@ -181,23 +188,21 @@ export class ImportExportService {
           }
           const { rest: body, bank } = splitBankShortcut(result.data as Record<string, any>);
           const rest = pickPersonFields(body);
+          // El mismo control de duplicados que el alta de una persona: CUIT y DNI de otra bloquean (la fila se
+          // omite); correo, teléfono y un DNI con otro CUIL solo se avisan y la fila se importa.
           await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
-          await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, rest.dni);
-          const personId = randomUUID();
-          const identity = await this.pii.withIdentity(this.prisma.baseClient, tenantId, personId, null, rest);
-          await this.prisma.client.person.create({
-            data: {
-              ...identity,
-              id: personId,
-              tenantId,
-              bankAccounts: await defaultAccountForCreate(
-                this.pii,
-                tenantId,
-                bank,
-                personName(rest as { firstName: string; lastName: string }),
-              ),
-            } as any,
-          });
+          const dniWarnings = await assertDniAvailable(this.prisma.baseClient, tenantId, rest, undefined, undefined, canRead);
+          const warnings = [...dniWarnings, ...(await findContactMatches(this.prisma.baseClient, tenantId, rest))];
+          await createPersonWithRoles(this.prisma.client, this.pii, tenantId, rest, { bank });
+          for (const field of new Set(warnings.map((w) => w.field))) {
+            errors.push({
+              row: i + 1,
+              field,
+              message: 'Se importó, pero otra persona tiene el mismo dato: revisá si es la misma y unilas desde Calidad de datos',
+              code: 'CSV_POSSIBLE_DUPLICATE',
+              value: mapped[field],
+            });
+          }
         }
         importedCount++;
       } catch (err: any) {
@@ -209,6 +214,16 @@ export class ImportExportService {
             message: 'Ya hay otra persona con ese CUIT/CUIL',
             code: 'CSV_CUIT_TAKEN',
             value: mapped['cuit'],
+          });
+          continue;
+        }
+        if (err?.response?.error === 'PERSON_DNI_EXISTS') {
+          errors.push({
+            row: i + 1,
+            field: 'dni',
+            message: 'Ya hay otra persona con ese DNI',
+            code: 'CSV_DNI_TAKEN',
+            value: mapped['dni'],
           });
           continue;
         }

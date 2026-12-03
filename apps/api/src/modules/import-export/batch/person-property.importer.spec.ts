@@ -124,7 +124,8 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
   it('CP-4145 — la edición parcial lee la identidad vigente con la fila bloqueada antes de escribir', async () => {
     const db = fakeDb(stored());
     await personImporter.upsert(db, ctx, input({ email: 'otra@ejemplo.test' }));
-    expect(db.$queryRaw).toHaveBeenCalledTimes(0);
+    // Solo la búsqueda de coincidencias por correo: no hay identidad que leer con la fila bloqueada.
+    expect(db.$queryRaw.mock.calls.some(([q]: any[]) => (Array.isArray(q) ? q.join('?') : '').includes('FOR NO KEY UPDATE'))).toBe(false);
     const withDni = fakeDb(stored({ cuit: '20123456786' }));
     const text = (q: any): string => (Array.isArray(q) ? q.join('?') : String(q?.sql ?? q?.strings?.join('?') ?? ''));
     withDni.$queryRaw.mockImplementation(async (q: unknown) => {

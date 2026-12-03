@@ -27,6 +27,7 @@ describe('ImportBatchRequestSchema', () => {
       dryRun: true,
       atomic: false,
       kind: 'SistemaAnterior',
+      linkByIdentity: false,
       persons: [],
       properties: [],
       contracts: [],
