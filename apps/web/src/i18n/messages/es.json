@@ -7081,7 +7081,7 @@
      "email": "correo",
      "phone": "teléfono",
      "dni": "DNI",
-     "cuit": "CUIT/CUIL"
+     "cuit": "CUIT / CUIL"
     }
    },
    "noErrors": "Sin errores",
