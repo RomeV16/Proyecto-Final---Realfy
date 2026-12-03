@@ -1,4 +1,4 @@
--- migracion: 20261202143805_verificacion_de_correo
+-- migracion: 20261203002122_verificacion_de_correo
 -- Las cuentas activas que ya existían (usuarios del equipo y accesos al portal con correo) quedan verificadas con su fecha
 -- de alta y sin la marca de pendiente: la regla nueva rige solo para las que se creen desde ahora, y nadie queda sin poder
 -- ingresar por el despliegue. Las dadas de baja no se dan por verificadas (sin fecha), y ninguna queda marcada pendiente. Los enlaces existentes no tienen la prueba de entrega por correo, no nace ninguna revisión del acceso al portal
