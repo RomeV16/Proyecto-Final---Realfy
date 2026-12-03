@@ -5,8 +5,8 @@ del sistema está en `docs/demo.md` y no se repite acá. Este documento reúne l
 preguntas que esperamos del tribunal, con su respuesta y su evidencia; los puntos
 fuertes; los puntos débiles y qué contestar en cada uno, y el reparto de la
 exposición entre los tres integrantes. Las cifras son las de la remedición de
-cierre del informe final (sección 9.10, commit `7759554`), salvo donde se aclara
-que corresponden a la primera versión.
+cierre del informe final (sección 10.7, commit `abd95f0a`, 3/12/2026), salvo donde se
+aclara que corresponden a la primera versión.
 
 Acordamos tres reglas para la defensa:
 
@@ -143,8 +143,8 @@ cobertura. El piso de la integración continua sigue en 38 % de líneas, funcion
 y sentencias y 27 % de ramas. Es un punto débil y hay que reconocerlo: quedó muy
 por debajo de la cobertura real y hoy no detectaría una caída grande. Lo que
 frena una regresión es el control sobre el código nuevo. La suite de integración
-corre aparte y no cuenta para la medición de la API: son 932 pruebas en 67
-archivos, y su cobertura se suma en SonarCloud (83,9 % combinada).
+corre aparte y no cuenta para la medición de la API: son 2.312 pruebas en 141
+archivos, y su cobertura se suma en SonarCloud, que mide la combinada.
 
 **Evidencia.** `apps/api/jest.config.ts` (el piso); `docs/pruebas.md`, sección de
 cobertura; `../calidad/08-herramienta-sonarcloud.md` (las condiciones del control
@@ -167,7 +167,7 @@ primer día. Con lo que sabemos ahora, habría sido mejor recortar una de las do
 funciones con modelo de lenguaje, que el plan de sprints contemplaba, y entregar
 los recorridos.
 
-**Qué cambió con el piloto.** La web tiene ahora 1.727 pruebas en 151 archivos,
+**Qué cambió con el piloto.** La web tiene ahora 3.412 pruebas en 313 archivos,
 que corren en la integración continua. Son pruebas de componentes y de pantallas
 sobre un DOM simulado, no recorridos en un navegador contra la API levantada. El
 hueco se achicó pero sigue: un error de contrato entre la pantalla y el servidor
@@ -640,13 +640,13 @@ Los que conviene mencionar primero, con lo que los respalda.
    contexto, alternativas descartadas y consecuencias negativas asumidas. El
    ADR-0003 está fechado antes del primer módulo de dominio; el ADR-0006 documenta
    la corrección de un riesgo que ese mismo ADR había anotado.
-5. **La verificación está automatizada.** Nueve trabajos en cada cambio, ocho de
+5. **La verificación está automatizada.** Doce trabajos en cada cambio, ocho de
    ellos obligatorios para integrar: estilo, compilación, código muerto y
-   duplicación, pruebas unitarias con cobertura (2.772 de la API, 1.162 del
-   paquete compartido y 1.727 de la web), aplicación de las 71 migraciones sobre
-   una base vacía y su ensayo sobre datos sintéticos, 932 pruebas de integración
+   duplicación, pruebas unitarias con cobertura (4.998 de la API, 1.367 del
+   paquete compartido y 3.412 de la web), aplicación de las 127 migraciones sobre
+   una base vacía y su ensayo sobre datos sintéticos, 2.312 pruebas de integración
    contra PostgreSQL, despliegue efímero con prueba de humo y de esfuerzo, y el
-   análisis de SonarCloud. El noveno, el contrato con las fuentes externas de
+   análisis de SonarCloud. El contrato con las fuentes externas de
    índices, no es obligatorio porque depende de terceros.
 6. **El trabajo con el modelo de lenguaje está acotado por diseño.** Sin datos
    personales, sin cálculo, con la salida validada y con respaldo determinista que

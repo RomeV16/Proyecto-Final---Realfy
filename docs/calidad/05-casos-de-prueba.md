@@ -1,6 +1,6 @@
 # Catálogo de casos de prueba
 
-Versión 1.4 — 31 de octubre de 2026 (1.0: 19 de octubre; 1.1: 20 de octubre; 1.2: 28 de octubre; 1.3: 30 de octubre); desde entonces se agregan casos con cada pedido integrado y el último agregado es del 4 de noviembre. El resultado esperado de cada caso se
+Versión 1.4 — 31 de octubre de 2026 (1.0: 19 de octubre; 1.1: 20 de octubre; 1.2: 28 de octubre; 1.3: 30 de octubre); desde entonces se agregan casos con cada pedido integrado. Al 3 de diciembre de 2026 (`abd95f0a`) el catálogo tiene 3.171 renglones, de CP-01 a CP-4850, sin identificadores repetidos. El resultado esperado de cada caso se
 fijó antes de ejecutar la prueba. La columna "prueba" apunta al archivo y
 al nombre del caso en la suite; "estado" se actualiza con cada ejecución.
 Los casos CP-01 a CP-04 y CP-40 a CP-49 ya existían en la tesis y se
