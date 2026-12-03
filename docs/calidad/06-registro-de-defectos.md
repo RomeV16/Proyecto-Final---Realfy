@@ -8124,3 +8124,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 | DEF-823 | El correo del formulario público y del mail entrante se comparaba con `ILIKE` sin escapar: `_` valía como comodín y vinculaba la consulta a la ficha de otra persona (por ejemplo `____@gmail.com`) | Alta | seguridad | CP-4725, CP-4726 | — | Corregido (2 dic) |
 | DEF-824 | La persona del formulario público se creaba en su propia transacción, antes de la del interesado: si el embudo desaparecía o el alta fallaba quedaba una persona suelta | Media | integridad | CP-4729 | — | Corregido (2 dic) |
 | DEF-825 | Al vincular por correo se perdían el nombre y el teléfono enviados; la adopción por identidad de la importación no bloqueaba la fila ni exigía que siguiera sin referencia; los avisos de duplicado no se guardaban ni se veían | Baja | funcional | CP-4727, CP-4728 | — | Corregido (2 dic) |
+## DEF-835 — Primer arranque con cifrado sin datos cifrados: la clave quedaba bloqueada
+
+- **Requisito afectado:** clave maestra de datos y verificación al arrancar (ADR-0021).
+- **Origen:** despliegue del piloto, una base que pasó de antes del cifrado a la versión con cifrado de una vez.
+- **Casos que lo detectan:** CP-4790 y CP-4791.
+- **Severidad:** alta.
+- **Resultado obtenido:** la migración deja `piiIndexKeyVersion = 1` en cada inmobiliaria; esa versión figuraba «en uso» sin testigo (la tabla `encryption_key_checks` estaba vacía), el arranque la trataba como clave equivocada y la salud respondía 503 con los archivos deshabilitados y el relleno de datos cifrados detenido.
+- **Resultado esperado:** sin ningún dato cifrado no hay nada que la clave haya envuelto: el arranque sella el testigo como en una instalación nueva. Con datos cifrados y sin testigo (o con un testigo que no abre) sigue cerrado.
+- **Causa raíz:** la lista de versiones en uso sumaba siempre la versión de índice ciego de las inmobiliarias, aunque no hubiera ningún valor ni archivo cifrado.
+- **Corrección:** la versión de índice ciego solo cuenta cuando hay algún dato cifrado.
+- **Prueba de regresión:** CP-4790, CP-4791 y CP-4792 (CP-4792 verifica que el cierre con datos cifrados se mantiene).
+- **Estado:** corregido (3 dic).
