@@ -207,6 +207,8 @@ describe('ActivateForm (/activar)', () => {
     });
 
     it('CP-4581 — activar el portal con un enlace copiado no guarda ninguna sesión y avisa que falta confirmar el correo', async () => {
+      setPortalPerson.mockReset();
+      assignLocation.mockReset();
       apiClient.mockImplementation((path: string) =>
         Promise.resolve(
           path === '/access/inspect'
@@ -220,7 +222,7 @@ describe('ActivateForm (/activar)', () => {
       await user.type(screen.getByLabelText(/^Repetí la contraseña/), GOOD);
       await user.click(screen.getByRole('button', { name: 'Activar mi acceso' }));
       expect(await screen.findByText('Falta confirmar tu correo')).toBeInTheDocument();
-      expect(setPortalTokens).not.toHaveBeenCalled();
+      expect(setPortalPerson).not.toHaveBeenCalled();
       expect(assignLocation).not.toHaveBeenCalled();
       expect(screen.getByRole('link', { name: 'Ir a iniciar sesión' }).getAttribute('href')).toMatch(/\/portal\/auth\/login$/);
     });
