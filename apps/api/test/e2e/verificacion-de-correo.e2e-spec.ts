@@ -9,6 +9,7 @@ import {
   registerUser,
   makePortalEligible,
   useRealEmailProof,
+  portalSessionTokens,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
@@ -482,7 +483,7 @@ describe('Verificación de correo y revisión del acceso al portal (e2e)', () =>
     it('CP-4582 — un enlace que llegó por correo prueba el correo: el acceso nace verificado y abre sesión', async () => {
       const { p, email, token } = await invited('portal-correo', { copy: false });
       const done = await http().post('/api/access/complete').send({ token, password: PASSWORD }).expect(200);
-      expect(done.body.tokens.accessToken).toEqual(expect.any(String));
+      expect(portalSessionTokens(done).accessToken).toEqual(expect.any(String));
       expect(await db().portalCredential.findUniqueOrThrow({ where: { personId: p } })).toMatchObject({ emailVerificationPending: false });
       expect(await countMail('email_verification', email)).toBe(0);
       await portalLogin(email).expect(200);
@@ -520,7 +521,7 @@ describe('Verificación de correo y revisión del acceso al portal (e2e)', () =>
       await http().post(`/api/persons/${p}/portal-access/password-reset`).set(auth(a.token)).expect(201);
       const link = (await mailedLink('portal_password_reset', email))!;
       const done = await http().post('/api/access/complete').send({ token: tokenOf(link), password: 'OtraClave456!' }).expect(200);
-      expect(done.body.tokens.accessToken).toEqual(expect.any(String));
+      expect(portalSessionTokens(done).accessToken).toEqual(expect.any(String));
       expect(await db().portalCredential.findUniqueOrThrow({ where: { personId: p } })).toMatchObject({ emailVerificationPending: false });
       expect(await db().accessLink.count({ where: { personId: p, purpose: 'EmailVerification', usedAt: null, revokedAt: null } })).toBe(0);
     });
@@ -618,7 +619,7 @@ describe('Verificación de correo y revisión del acceso al portal (e2e)', () =>
       expect(res.body).toMatchObject({ status: 'Revoked', personId: p });
       expect(await db().portalCredential.findUniqueOrThrow({ where: { personId: p } })).toMatchObject({ isActive: false });
       await portalLogin('vera@rev-quita.test').expect(401);
-      await http().post('/api/portal/auth/refresh').send({ refreshToken: session.body.tokens.refreshToken }).expect(401);
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: portalSessionTokens(session).refreshToken }).expect(401);
       const operations = (await db().auditLog.findMany({ where: { tenantId: a.tenantId } })).map((r: any) => r.changes?.operation);
       expect(operations).toEqual(expect.arrayContaining(['portal-access-deactivate', 'portal-access-review-revoke']));
       expect(await db().portalAccessReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: 'Revoked', decidedById: a.adminId });
