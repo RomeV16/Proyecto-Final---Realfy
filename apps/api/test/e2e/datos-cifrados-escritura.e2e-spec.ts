@@ -118,7 +118,7 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     expect(Buffer.compare((await personRow(id)).dniEnc!, after.dniEnc!)).toBe(0);
   });
 
-  it('CP-4520 — con el texto en claro vacío (estado posterior al retiro), un PATCH de DNI o de tipo no borra el otro dato de identidad', async () => {
+  it('CP-4850 — con el texto en claro vacío (estado posterior al retiro), un PATCH de DNI o de tipo no borra el otro dato de identidad', async () => {
     const { id } = await create({ cuit: '20-12345678-6', dni: '12345678' });
     await raw().$executeRaw`ALTER TABLE persons DISABLE TRIGGER USER`;
     try {

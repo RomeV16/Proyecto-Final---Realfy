@@ -1,5 +1,6 @@
 import { ImportPersonSchema } from '@realfy/shared';
-import { testPii } from '../../../common/pii/pii.testing';
+import { piiKeyRegistry } from '../../../common/pii/pii-key-registry';
+import { testKeyring, testPii } from '../../../common/pii/pii.testing';
 import { personImporter } from './person.importer';
 import { ImportContext } from './import-types';
 
@@ -7,6 +8,9 @@ import { ImportContext } from './import-types';
  * CP-4713 a CP-4721: una fila de persona pasa por el mismo control de identidad que el alta (CUIT y DNI de otra
  * persona bloquean, correo y teléfono avisan) y por la misma escritura única.
  */
+beforeAll(() => piiKeyRegistry.load(testKeyring()));
+afterAll(() => piiKeyRegistry.clear());
+
 const audit = { record: jest.fn().mockResolvedValue(undefined) };
 const ctxOf = (extra: Record<string, unknown> = {}) => ({ tenantId: 't1', defaults: {}, batchId: 'b1', audit, pii: testPii(), ...extra }) as unknown as ImportContext;
 const row = (extra: Record<string, unknown> = {}) => ImportPersonSchema.parse({ externalRef: 'P-1', firstName: 'Ana', lastName: 'Paz', ...extra });
@@ -20,7 +24,7 @@ function fakeDb(owners: Owners = {}, byId: any = null, existing: any = null) {
       const text = sqlText(q);
       if (text.includes('piiIndexKeyVersion')) return [{ v: 1 }];
       if (text.includes('FOR NO KEY UPDATE')) return [];
-      if (text.includes('FROM persons p') && text.includes('normalize(')) return owners.dni ?? [];
+      if (text.includes('FROM persons p') && text.includes('"dniBidx" IN')) return owners.dni ?? [];
       if (text.includes('FROM persons p')) return owners.contact ?? [];
       return owners.cuit ?? [];
     }),
@@ -41,7 +45,7 @@ function fakeDb(owners: Owners = {}, byId: any = null, existing: any = null) {
   };
 }
 
-const dniOwner = (extra: Record<string, unknown> = {}) => ({ id: 'otra', firstName: 'Bea', lastName: 'Sosa', deleted: false, cuit: null, roles: [], ...extra });
+const dniOwner = (extra: Record<string, unknown> = {}) => ({ id: 'otra', firstName: 'Bea', lastName: 'Sosa', deleted: false, cuitBidx: null, roles: [], ...extra });
 const errorOf = async (db: any, ctx: ImportContext, r: any) => (await personImporter.upsert(db, ctx, r).catch((e) => e)).details[0];
 
 describe('personImporter: identidad de la fila', () => {

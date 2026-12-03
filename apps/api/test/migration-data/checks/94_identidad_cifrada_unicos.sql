@@ -1,4 +1,4 @@
--- migracion: 20261203041500_identidad_cifrada_unicos
+-- migracion: 20261203061300_identidad_cifrada_unicos
 -- Identidad sobre los índices ciegos (ADR-0027): marcas de conflicto y dos únicos parciales. La migración no falla por datos
 -- viejos: marca antes de crear los únicos, deja sin marcar a la fila más antigua de cada grupo y no toca a nadie más. La
 -- semilla seed-yz-identidad-cifrada.sql trae los grupos repetidos con índices inventados. Devuelve filas SOLO si algo salió mal.

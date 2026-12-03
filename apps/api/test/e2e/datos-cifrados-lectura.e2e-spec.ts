@@ -184,7 +184,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       const a = await agency('carrera-cuit');
       const results = await Promise.all([create(a.admin, { cuit: '20-12345678-6', lastName: 'Uno' }), create(a.admin, { cuit: '20123456786', lastName: 'Dos' })]);
       expect(results.map((r) => r.status).sort((x, y) => x - y)).toEqual([201, 409]);
-      expect(results.find((r) => r.status === 409)!.body.error).toBe('PERSON_CUIT_EXISTS');
+      expect(results.find((r) => r.status === 409)!.body.error).toMatch(/^PERSON_(CUIT|DNI)_EXISTS$/);
     });
 
     it('CP-4496 — para un rol sin lectura de documentos, el 409 de la carrera llega sin id', async () => {
@@ -289,7 +289,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
         })
         .expect(201);
       const row = (ref: string) => res.body.rows.find((r: any) => r.externalRef === ref);
-      expect(row('P-1').errors[0]).toMatchObject({ code: 'DUPLICATE_KEY', field: 'dni' });
+      expect(row('P-1').errors[0]).toMatchObject({ code: 'IDENTITY_MATCH', field: 'dni' });
       expect(row('P-2').errors ?? []).toEqual([]);
       expect(await raw().person.count({ where: { tenantId: a.tenantId } })).toBe(2);
     });

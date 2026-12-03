@@ -16,7 +16,7 @@ import { rawPrisma } from '../helpers/raw-prisma';
 import { cleanDatabase, createPortalInvitation, portalSetPassword, registerUser, setupTestApp, teardownTestApp, testObjectStorage } from '../helpers/test-utils';
 
 const PASSWORD = 'Password123!';
-const DNI = '30111222';
+const DNI_BASE = 30111222;
 const CBU = '0170099220000067797370';
 let sequence = 0;
 
@@ -66,7 +66,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
       email: `beatriz${n}@borrable.test`,
       phone: `+54 11 5${String(n).padStart(3, '0')}-0001`,
       phone2: `+54 11 6${String(n).padStart(3, '0')}-0002`,
-      dni: DNI,
+      dni: String(DNI_BASE + n),
       address: 'Calle Falsa 123',
       notes: 'prefiere el contacto por la tarde',
       ...data,
@@ -199,7 +199,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     expect(report.objects).toEqual({ private: 3, public: 0 });
     expect(report.blockers).toEqual([]);
     expect(report.code).toBe(report.hash.slice(0, 16));
-    expect(JSON.stringify(report)).not.toMatch(/Beatriz|Borrable|beatriz|30111222|0170099|hmac:/);
+    expect(JSON.stringify(report)).not.toMatch(/Beatriz|Borrable|beatriz|3011\d{4}|0170099|hmac:/);
     expect(await snapshot(pid)).toEqual(before);
     expect(await dry(pid)).toEqual(report);
   });
@@ -248,7 +248,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const erasure = rows.find((r) => (r.changes as Record<string, unknown>)?.operation === 'person.erasure');
     expect(erasure).toMatchObject({ action: 'DELETE', entity: 'Person' });
     expect(erasure?.changes).toMatchObject({ request: 'PED-2026-18', modes: { full: 1, retain: 0 }, objects: { private: 3, public: 0 } });
-    expect(JSON.stringify(erasure?.changes)).not.toMatch(/Beatriz|beatriz|30111222/);
+    expect(JSON.stringify(erasure?.changes)).not.toMatch(/Beatriz|beatriz|3011\d{4}/);
     for (const r of rows.filter((x) => x !== erasure)) expect(r.changes).toEqual({ redacted: true });
     expect(await db().auditLog.count({ where: { tenantId, entity: 'PersonBankAccount', changes: { equals: { redacted: true } } } })).toBeGreaterThanOrEqual(1);
   });
@@ -307,7 +307,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     expect(await service.run({ tenantSlug: 'borrado-b', personId: sibling.pid, apply: false })).toEqual({ kind: 'not-found' });
   });
 
-  it('CP-4654 — con obligaciones de conservación la ficha queda con el nombre y el documento de lo conservado, sin contacto ni índices, eliminada y suprimida, hasta cuándo se conserva, y lo fiscal intacto', async () => {
+  it('CP-4654 — con obligaciones de conservación la ficha queda con el nombre y el documento de lo conservado, sin contacto y con los índices de su documento, eliminada y suprimida, hasta cuándo se conserva, y lo fiscal intacto', async () => {
     const pid = await seedRetained({ cuit: '27-12345678-0', dni: '12345678' });
     const retained = await db().person.findUniqueOrThrow({ where: { id: pid } });
     // Un aviso pendiente para esa persona y un mensaje sin vínculo con su misma dirección.
@@ -344,7 +344,9 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     expect(kept.deletedAt).not.toBeNull();
     const idx = await db().$queryRaw<{ cuitBidx: string | null; dniBidx: string | null; cuilDniBidx: string | null; dniEnc: Buffer | null }[]>`
       SELECT "cuitBidx", "dniBidx", "cuilDniBidx", "dniEnc" FROM persons WHERE id = ${pid}`;
-    expect(idx[0]).toMatchObject({ cuitBidx: null, dniBidx: null, cuilDniBidx: null });
+    // Los índices del documento se conservan: sin ellos un alta con ese CUIT o DNI no se reconocería como identidad suprimida.
+    expect(idx[0].cuitBidx).not.toBeNull();
+    expect(idx[0].dniBidx).not.toBeNull();
     expect(idx[0].dniEnc).not.toBeNull();
     expect(await db().ownerLedgerEntry.count({ where: { personId: pid } })).toBe(2);
     // Se conserva el documento del legajo del contrato (contrato firmado), no el resto.

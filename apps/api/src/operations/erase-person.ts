@@ -5,6 +5,7 @@ import { MessageChannel, normalizeEmail, normalizePhone } from '@realfy/shared';
 import { byCode } from '../common/compare';
 import { assertPersonRemovable } from '../common/errors/assert-person-removable';
 import { optOutAddressHash, optOutKeyReady, tenantIndexVersion } from '../common/messaging/opt-out-key';
+import { ERASED_DEPRECATED_BANK_COLUMNS } from '../common/pii/erasure-columns';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../common/storage/object-storage';
 
@@ -460,7 +461,8 @@ export class ErasePersonService {
       SELECT count(*)::int AS n FROM u`));
 
     // 8. La ficha. Con obligaciones queda el nombre y el documento que figuran en lo conservado y se vacía el resto,
-    // incluidos los índices ciegos (nadie la encuentra por documento); queda eliminada, marcada como suprimida y fuera de toda lista.
+    // salvo los índices ciegos del documento, que se conservan: con ellos un alta o una unión con ese CUIT o DNI sigue
+    // rechazándose como identidad suprimida. Queda eliminada, marcada como suprimida y fuera de toda lista.
     add('persons', 'delete', await this.count(tx, Prisma.sql`
       -- incluye eliminados: la ficha puede estar dada de baja
       WITH d AS (DELETE FROM persons WHERE "tenantId" = ${tid} AND id = ANY(${full}::text[]) RETURNING 1)
@@ -468,8 +470,7 @@ export class ErasePersonService {
     add('persons', 'anonymize', await this.count(tx, Prisma.sql`
       -- incluye eliminados: la ficha puede estar dada de baja
       WITH u AS (UPDATE persons SET email = NULL, phone = NULL, phone2 = NULL, address = NULL, "maritalStatus" = NULL,
-          nationality = NULL, notes = NULL, "externalRef" = NULL, "bankName" = NULL, cbu = NULL, "bankAlias" = NULL,
-          "cuitBidx" = NULL, "dniBidx" = NULL, "cuilDniBidx" = NULL,
+          nationality = NULL, notes = NULL, "externalRef" = NULL, ${ERASED_DEPRECATED_BANK_COLUMNS},
           "isActive" = false, "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
         WHERE "tenantId" = ${tid} AND id = ANY(${retain}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM u`));

@@ -4,7 +4,7 @@ import { personName } from '@realfy/shared';
 import { cuitIndex, dniIndexes } from '../../common/pii/identity-index';
 import { identityDniKeys } from '../../common/pii/identity-keys';
 import { normalizeEmail, normalizePhone } from '../data-quality/normalize';
-import { MIN_DNI_DIGITS, assertCuitAvailable, identityErased, isCuitConflict, isIdentityIndexConflict } from './person-write';
+import { assertCuitAvailable, identityErased, isCuitConflict, isIdentityIndexConflict } from './person-write';
 
 export { identityDniKeys };
 
