@@ -430,6 +430,8 @@ export async function createUserDirect(
       ...(overrides.roles ? { roles: overrides.roles } : { role: overrides.role ?? UserRole.Admin }),
       tenantId,
       isActive: overrides.isActive ?? true,
+      // Como una cuenta activa anterior a la verificación (la migración la da por probada): reactivarla no pide probar de nuevo.
+      emailVerifiedAt: (overrides.isActive ?? true) ? new Date() : null,
     },
   });
 }

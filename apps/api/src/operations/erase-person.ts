@@ -399,6 +399,9 @@ export class ErasePersonService {
     add('access_links', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM access_links WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
+    add('portal_access_reviews', 'delete', await this.count(tx, Prisma.sql`
+      WITH d AS (DELETE FROM portal_access_reviews WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
+      SELECT count(*)::int AS n FROM d`));
     add('tenant_scores', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM tenant_scores WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
