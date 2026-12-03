@@ -161,10 +161,19 @@ export class PiiService {
   async lockedIdentity(db: PiiDb, personId: string, fallback: IdentityInput | null, data?: Record<string, unknown>): Promise<IdentityInput | null> {
     // Una edición que no toca el CUIT, el DNI ni el tipo no vuelve a sellar nada: no hace falta bloquear la fila.
     if (data && data.cuit === undefined && data.dni === undefined && data.personType === undefined) return fallback;
-    const rows = await db.$queryRaw<IdentityInput[]>`
+    const rows = await db.$queryRaw<Array<{ tenantId: string; cuit: string | null; dni: string | null; cuitEnc: Uint8Array | null; dniEnc: Uint8Array | null; personType: string }>>`
       -- incluye eliminados: la ficha que se escribe ya se leyó (la edición de una eliminada se rechaza antes).
-      SELECT cuit, dni, "personType"::text AS "personType" FROM "persons" WHERE id = ${personId} FOR NO KEY UPDATE`;
-    return rows[0] ?? fallback;
+      SELECT "tenantId", cuit, dni, "cuitEnc", "dniEnc", "personType"::text AS "personType" FROM "persons" WHERE id = ${personId} FOR NO KEY UPDATE`;
+    const row = rows[0];
+    if (!row) return fallback;
+    // Con el texto en claro vacío (después de retirarlo) la identidad vigente es la cifrada: leer solo el claro borraría el otro dato.
+    const needsOpen = (row.cuit === null && row.cuitEnc) || (row.dni === null && row.dniEnc);
+    if (needsOpen) await this.requireKey();
+    return {
+      cuit: row.cuit ?? (row.cuitEnc ? this.open('cuit', row.tenantId, personId, row.cuitEnc) : null),
+      dni: row.dni ?? (row.dniEnc ? this.open('dni', row.tenantId, personId, row.dniEnc) : null),
+      personType: row.personType,
+    };
   }
 
   /**
@@ -210,6 +219,12 @@ export class PiiService {
     } catch {
       return false;
     }
+  }
+
+  /** Exige la clave: con el registro vacío reintenta la verificación y, sin clave, responde 503. */
+  private async requireKey(): Promise<void> {
+    if (!this.keys.ready && this.keyring) await this.keyring.verify();
+    if (!this.keys.ready) throw new DataKeyUnavailableError('unverified');
   }
 
   /** Descifra un campo (la verificación del relleno y los vectores de prueba; las lecturas de la API todavía usan el claro). */

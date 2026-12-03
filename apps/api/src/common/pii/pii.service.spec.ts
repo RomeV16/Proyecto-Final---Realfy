@@ -122,7 +122,7 @@ describe('PiiService (escritura doble)', () => {
 
   describe('CP-4145 — la ficha vigente se lee con la fila bloqueada', () => {
     it('lockedIdentity pide FOR NO KEY UPDATE y devuelve lo leído, o la ficha de respaldo si la fila no está', async () => {
-      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ cuit: '20123456786', dni: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
+      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ tenantId: TENANT, cuit: '20123456786', dni: null, cuitEnc: null, dniEnc: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
       expect(await pii.lockedIdentity(client, 'p-1', null)).toEqual({ cuit: '20123456786', dni: null, personType: 'Fisica' });
       const sql = (client.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
       expect(sql).toContain('FOR NO KEY UPDATE');

@@ -523,7 +523,7 @@ SELECT (SELECT count(*) FROM por_cuit) AS marcadas_identityConflict_por_cuit,
 ```
 
 - **Qué hace la migración**: agrega `identityConflict` y `dniShared`, vacía CUIT, DNI e índices de las personas unidas con otra,
-  marca los grupos repetidos y crea `persons_cuitBidx_unique` y `persons_dniBidx_unique` (parciales). Ensayo: verificación 81 con
+  marca los grupos repetidos y crea `persons_cuitBidx_unique` y `persons_dniBidx_unique` (parciales). Ensayo: verificación 89 con
   `seed-yz-identidad-cifrada.sql`.
 - **Salud.** Mientras el relleno del arranque no termina y quedan filas sin índice, `/api/health` responde 503 con `pii: pending`:
   Railway no pasa a la versión nueva hasta que termina. Después es solo informativo.
@@ -541,7 +541,7 @@ SELECT (SELECT count(*) FROM por_cuit) AS marcadas_identityConflict_por_cuit,
 BEGIN;
 DROP INDEX "persons_cuitBidx_unique", "persons_dniBidx_unique";
 ALTER TABLE "persons" DROP COLUMN "identityConflict", DROP COLUMN "dniShared";
-DELETE FROM "_prisma_migrations" WHERE migration_name = '20261202025100_identidad_cifrada_unicos';
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261203041500_identidad_cifrada_unicos';
 COMMIT;
 ```
 

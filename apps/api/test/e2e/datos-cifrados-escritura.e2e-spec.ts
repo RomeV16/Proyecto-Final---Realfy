@@ -118,6 +118,32 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     expect(Buffer.compare((await personRow(id)).dniEnc!, after.dniEnc!)).toBe(0);
   });
 
+  it('CP-4520 — con el texto en claro vacío (estado posterior al retiro), un PATCH de DNI o de tipo no borra el otro dato de identidad', async () => {
+    const { id } = await create({ cuit: '20-12345678-6', dni: '12345678' });
+    await raw().$executeRaw`ALTER TABLE persons DISABLE TRIGGER USER`;
+    try {
+      await raw().$executeRaw`UPDATE persons SET cuit = NULL, dni = NULL WHERE id = ${id}`;
+    } finally {
+      await raw().$executeRaw`ALTER TABLE persons ENABLE TRIGGER USER`;
+    }
+    await http().patch(`/api/persons/${id}`).set(auth()).send({ dni: '30111222' }).expect(200);
+    const afterDni = await personRow(id);
+    expect(afterDni.cuitEnc).not.toBeNull();
+    expect(pii.open('cuit', tenantId, id, afterDni.cuitEnc!)).toBe('20-12345678-6');
+    expect(afterDni.cuitBidx).not.toBeNull();
+    expect(pii.open('dni', tenantId, id, afterDni.dniEnc!)).toBe('30111222');
+    await raw().$executeRaw`ALTER TABLE persons DISABLE TRIGGER USER`;
+    try {
+      await raw().$executeRaw`UPDATE persons SET cuit = NULL, dni = NULL WHERE id = ${id}`;
+    } finally {
+      await raw().$executeRaw`ALTER TABLE persons ENABLE TRIGGER USER`;
+    }
+    await http().patch(`/api/persons/${id}`).set(auth()).send({ personType: 'Juridica' }).expect(200);
+    const afterType = await personRow(id);
+    expect(pii.open('cuit', tenantId, id, afterType.cuitEnc!)).toBe('20-12345678-6');
+    expect(pii.open('dni', tenantId, id, afterType.dniEnc!)).toBe('30111222');
+  });
+
   it('CP-4052 — pasar a persona jurídica, o vaciar el CUIT, deja las columnas cifradas coherentes', async () => {
     const { id } = await create({ cuit: '20-12345678-6' });
     expect((await personRow(id)).dniBidx).not.toBeNull();
