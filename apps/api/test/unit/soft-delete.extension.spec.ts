@@ -606,7 +606,7 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
 
   it('el resultado no depende del orden respecto de la extensión de inmobiliaria', async () => {
     const ctx = context();
-    const softFirst = createTenantClient(createBaseClient(TEST_MODELS), ctx);
+    const softFirst: any = createTenantClient(createBaseClient(TEST_MODELS), ctx);
     const tenantFirst = new PrismaClient()
       .$extends(createTenantExtension(ctx))
       .$extends(createSoftDeleteExtension({ models: TEST_MODELS }));
@@ -620,7 +620,7 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
 
   it('el centinela atraviesa la copia del where de inmobiliaria y se quita antes del motor, en los dos órdenes', async () => {
     const ctx = context();
-    const softFirst = createTenantClient(createBaseClient(TEST_MODELS), ctx);
+    const softFirst: any = createTenantClient(createBaseClient(TEST_MODELS), ctx);
     const tenantFirst = new PrismaClient()
       .$extends(createTenantExtension(ctx))
       .$extends(createSoftDeleteExtension({ models: TEST_MODELS }));
@@ -640,7 +640,7 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
   });
 
   it('baseClient filtra y rechaza borrados físicos sin pasar por el filtro de inmobiliaria', async () => {
-    const base = createBaseClient(TEST_MODELS);
+    const base: any = createBaseClient(TEST_MODELS);
     const [first] = await run(base);
     expect(first.args.where).toEqual({ firstName: 'Ana', documents: { some: { deletedAt: null } }, deletedAt: null });
     await expect(base.personDocument.delete({ where: { id: 'd1' } })).rejects.toThrow(PhysicalDeleteForbiddenError);
@@ -649,13 +649,14 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
 
   it('el cliente de la aplicación rechaza borrados físicos también con el filtro salteado', async () => {
     const bypassed = context({ isTenantFilterBypassed: jest.fn().mockReturnValue(true) });
-    const client = createTenantClient(createBaseClient(TEST_MODELS), bypassed);
+    const client: any = createTenantClient(createBaseClient(TEST_MODELS), bypassed);
     await expect(client.lead.delete({ where: { id: 'l1' } })).rejects.toThrow(PhysicalDeleteForbiddenError);
   });
 
   it('sin inmobiliaria en contexto la consulta sigue fallando cerrada', async () => {
     const ctx = context({ getTenantId: jest.fn().mockReturnValue(undefined) });
-    const client = createTenantClient(createBaseClient(TEST_MODELS), ctx).$extends(capture().extension);
+    const tenantClient: any = createTenantClient(createBaseClient(TEST_MODELS), ctx);
+    const client = tenantClient.$extends(capture().extension);
     await expect(client.lead.findMany({})).rejects.toThrow(TenantIsolationError);
   });
 
