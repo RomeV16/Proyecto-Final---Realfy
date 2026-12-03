@@ -114,10 +114,20 @@ que evita llegar a producción con una migración inválida.
 
 **Migración que se niega a correr.** `retira_urls_de_archivos` (S9, la limpieza de los archivos anteriores al almacén cifrado)
 quita las columnas con direcciones y claves del almacenamiento anterior. Si quedó una fila con dirección anterior y sin
-archivo cifrado, aborta con un `RAISE EXCEPTION` que dice cuántas filas de cada tabla siguen sin `fileId`, y se deshace
-entera: el despliegue queda trabado, la base intacta. Se destraba volviendo a la versión anterior, corriendo
-`ops:migrate-files --apply` (S8), verificando que no quede nada pendiente y desplegando de nuevo (orden completo en
-`operacion-piloto.md`, «Archivos anteriores al almacén cifrado»). Desplegar S9 antes de S8 es seguro por esa guarda.
+archivo cifrado listo, aborta con un `RAISE EXCEPTION` que dice cuántas filas de cada tabla siguen sin migrar y se
+deshace entera: la base queda intacta, **pero Prisma deja la migración registrada como fallida (P3009)** y todo
+`prisma migrate deploy` posterior, también el de la imagen anterior, se niega mientras no se resuelva. Como el
+`startCommand` corre `migrate deploy` antes de la API, volver a la imagen anterior sin resolverlo la deja en bucle de
+reinicios. Por eso:
+
+1. **Antes de desplegar**, correr en solo lectura contra la base del ambiente la consulta de la guarda
+   (`apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`, por ejemplo `psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`): tiene que dar cero filas. Es la misma
+   consulta que usa la migración; el «pendientes 0» de `ops:migrate-files --dry-run` no es equivalente.
+2. Si igual se negó: **primero** `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente, recién
+   después volver a la versión anterior, completar `ops:migrate-files --apply` (S8), repetir la consulta y desplegar
+   de nuevo (orden completo en `operacion-piloto.md`, «Archivos anteriores al almacén cifrado»).
+
+Desplegar S9 antes de S8 no cambia la base, pero deja el despliegue trabado hasta el `migrate resolve`.
 
 Para volver a foja cero durante la etapa de demostración, lo más simple es borrar
 y recrear el servicio de base de datos, o correr `prisma migrate reset` contra
@@ -218,7 +228,7 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `S3_REGION` | `us-east-1` | Ninguno; la mayoría de los servicios compatibles la ignora. |
 | `S3_ACCESS_KEY` | vacío | Cualquier proveedor real rechaza credenciales vacías. |
 | `S3_SECRET_KEY` | vacío | Lo mismo que `S3_ACCESS_KEY`. |
-| `S3_BUCKET` | `realfy-media` | Se usa ese nombre; el servicio crea el bucket al iniciar si no existe. |
+| `S3_BUCKET` | `realfy-media` | Bucket del almacenamiento anterior al cifrado: solo lo leen `ops:migrate-files` y `ops:purge-legacy-files`; la API ya no lo crea ni lo usa. |
 | `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket del almacén de archivos cifrados (ver «Almacén de archivos cifrados»). No se crea solo. |
 | `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas. No se crea solo. |
 | `PUBLIC_MEDIA_BASE_URL` | `<S3_ENDPOINT>/<S3_PUBLIC_BUCKET>` | Origen público desde el que se leen las copias de las fotos publicadas (por ejemplo `https://media.realfy.app`, o el dominio público del servicio `storage` con el bucket); con ella se arman las direcciones que reciben el micrositio y el aviso para copiar. Es la misma variable que lee la web para la política de contenido: tiene que valer lo mismo en la API y en la web. Sin ella y con `S3_ENDPOINT` interno, el navegador no puede cargar las fotos. |

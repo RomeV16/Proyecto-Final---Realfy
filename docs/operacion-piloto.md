@@ -243,11 +243,12 @@ Ninguno imprime contenidos ni datos personales: solo cantidades, ids y códigos.
 |---|---|---|
 | S8 apply | la anterior a la limpieza (la que trae `ops:migrate-files`) | Cifra cada objeto en claro, enlaza la fila (`fileId`) y anota la clave de origen en `stored_files.legacyObjectKey`. Conserva el objeto y la dirección anterior. |
 | Verificar | la misma | Una segunda pasada en seco da «pendientes 0»; se abre un documento, una foto y una boleta por la aplicación. |
-| S9 | la de la limpieza | La migración `retira_urls_de_archivos` quita `url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey` y los `pdfUrl`, y hace obligatorio `fileId`. **Se niega a correr** (`RAISE EXCEPTION`, la migración entera se deshace) si queda una fila con dirección anterior y sin archivo cifrado: en ese caso se vuelve a la versión anterior, se completa S8 y se vuelve a desplegar. Desplegar S9 antes de S8 es seguro: no cambia nada. |
+| S9 | la de la limpieza | La migración `retira_urls_de_archivos` quita `url`, `thumbnailUrl`, `s3Key`, `fileUrl`, `storageKey` y los `pdfUrl`, y hace obligatorio `fileId`. **Se niega a correr** (`RAISE EXCEPTION`, la base queda intacta) si queda una fila con dirección anterior y sin archivo cifrado listo, pero Prisma deja la migración como fallida (P3009) y bloquea todo arranque, también el de la versión anterior, hasta `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos`. Por eso se corre antes la consulta de la guarda (paso 5). |
 | Purga | la de la limpieza | `ops:purge-legacy-files`, después de **7 días sin incidentes** con S9 en uso. Borra los originales en claro. |
 
 El comando `ops:migrate-files` solo existe en la versión anterior a la limpieza: después de S9 no hay con qué leer las
-direcciones y su lugar lo toma la purga.
+direcciones y su lugar lo toma la purga. **No** se usa `ops:migrate-files --delete-legacy`: el borrado de los originales en claro
+queda solo en la purga de S9, que verifica antes de borrar.
 
 ### Orden de las operaciones en el piloto
 
@@ -271,10 +272,20 @@ direcciones y su lugar lo toma la purga.
    pudo sincronizar se informa con el id de la propiedad (`PUBLIC_COPY_SYNC_FAILED`). Sale con 1 si alguna fila falló,
    si una copia pública falló o si quedó una fila sin dueño: el informe lista su id y su código. `--tenant <slug>` y `--kind persons|photos|tickets|libro-iva|bills` acotan la corrida.
 5. **Verificar**: una segunda corrida de `--dry-run` tiene que dar «pendientes 0»; abrir por la aplicación un documento,
-   una foto y una boleta; ver una propiedad publicada en su micrositio. Recién entonces se despliega S9. Una fila sin
-   dueño (`OWNER_NOT_FOUND`) o con error hay que resolverla antes: la migración de S9 se niega mientras exista.
-6. **Desplegar S9**: la migración corre sola al arrancar la API. Si se niega, el mensaje dice cuántas filas de cada tabla
-   siguen sin archivo (`person_documents=…`): se vuelve a la versión anterior y se repite desde el paso 3.
+   una foto y una boleta; ver una propiedad publicada en su micrositio (y que ninguna propiedad publicada tenga fotos
+   sin copia pública: `SELECT count(*) FROM property_media m JOIN stored_files f ON f.id = m."fileId" JOIN property_listings l ON l."propertyId" = m."propertyId" AND l.portal = 'micrositio' AND l.status = 'Publicado' WHERE f."publicKey" IS NULL` tiene que dar 0).
+   Una fila sin dueño (`OWNER_NOT_FOUND`) o con error hay que resolverla antes: la migración de S9 se niega mientras exista.
+   Tampoco cuentan como migradas las filas con dirección vacía (`''`) o sin dirección ni archivo: se corrigen a mano
+   (borrar la fila, o pasar `''` a NULL si no hay objeto) antes de seguir.
+   **Paso 5b, la guarda en seco:** correr contra la base del ambiente, en solo lectura (`railway connect` o `psql`), la consulta
+   de `apps/api/prisma/pre-deploy/archivos-anteriores-pendientes.sql`: es la misma de la guarda de S9 y tiene que dar **cero filas**. Es más estricta que el «pendientes 0» del
+   `--dry-run` (cuenta también filas sin dirección ni archivo, miniaturas sin su archivo y `fileId` que no apuntan a un
+   archivo listo). No se despliega S9 con filas ahí.
+6. **Desplegar S9**, en una ventana tranquila: mientras la instancia nueva no pasa el healthcheck, la anterior responde
+   500 en las pantallas que leen las columnas ya retiradas. La migración corre sola al arrancar la API. Si se niega, el
+   mensaje dice cuántas filas de cada tabla siguen sin archivo (`person_documents=…`) y hay que, en este orden:
+   (a) `prisma migrate resolve --rolled-back 20261203040500_retira_urls_de_archivos` con la `DATABASE_URL` del ambiente (sin esto ningún arranque, tampoco
+   el de la versión anterior, aplica migraciones); (b) volver a la versión anterior; (c) repetir desde el paso 3.
 7. **Purgar los originales en claro, más adelante**: después de **7 días sin incidentes** con S9 en uso (el comando se
    niega a tocar un archivo cifrado de menos de `--min-age` días, 7 por defecto),
    `ops:purge-legacy-files --env-check`, luego `ops:purge-legacy-files` **sin `--confirm`** (pasada en seco: no borra
@@ -295,7 +306,7 @@ cero pendientes: si da otra cosa, hay archivos subidos antes y se aplican los pa
 **Permisos y orden con el almacén.** Mientras dura la migración, el usuario de la API (`realfy-api`) necesita
 `GetObject` y `DeleteObject` sobre el bucket anterior (`realfy-media`) además del almacén nuevo: el comando comparte
 `S3_ENDPOINT` y credenciales con él. La purga solo necesita `DeleteObject` y `HeadObject` sobre `realfy-media` (no lee
-objetos). **Migrar antes de pasar a R2**: la dirección guardada en cada fila se resuelve
+objetos); en AWS S3 hace falta además `ListBucket`, porque sin él un objeto inexistente responde 403 en lugar de 404 (MinIO y R2 responden 404). **Migrar antes de pasar a R2**: la dirección guardada en cada fila se resuelve
 contra el `S3_ENDPOINT` actual, así que si el endpoint cambia antes de migrar, ninguna dirección se reconoce, la
 corrida falla cerrada y no migra nada. El comando lee cada objeto anterior con un tope de tamaño (15 MB): uno mayor se
 informa (`LEGACY_TOO_LARGE`) y se deja como está.

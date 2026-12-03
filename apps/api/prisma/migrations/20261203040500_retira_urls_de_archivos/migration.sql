@@ -4,27 +4,39 @@
 -- `fileUrl`, `storageKey` y los `pdfUrl` que nunca se escribieron. El objeto en claro del bucket anterior no se toca: su
 -- clave queda en `stored_files.legacyObjectKey` hasta que `ops:purge-legacy-files` lo borre.
 --
--- Esta migración NO corre si quedó algo sin migrar: una fila con dirección anterior y sin archivo cifrado, o una fila
--- obligatoria sin archivo. Se corrige corriendo `ops:migrate-files --apply` de la versión anterior (S8), verificando y
--- recién después desplegando esta versión. No se pierde nada: la migración entera se deshace.
+-- Esta migración NO corre si quedó algo sin migrar: una fila con dirección anterior y sin archivo cifrado listo, o una
+-- fila obligatoria sin archivo. La base queda intacta (la migración entera se deshace), PERO Prisma la deja registrada como
+-- fallida (P3009) y ningún arranque, tampoco el de la imagen anterior, aplica migraciones hasta resolverlo. Por eso la
+-- consulta de la guarda (`prisma/pre-deploy/archivos-anteriores-pendientes.sql`) se corre en solo lectura ANTES de
+-- desplegar, y si igual se negó: `prisma migrate resolve --rolled-back <esta carpeta>`, completar `ops:migrate-files
+-- --apply` (S8) y redesplegar. Orden completo en docs/operacion-piloto.md.
 DO $guarda$
 DECLARE
   pendiente record;
   detalle text := '';
 BEGIN
   FOR pendiente IN
-    SELECT 'person_documents' AS tabla, count(*) AS cantidad FROM "person_documents" WHERE "fileId" IS NULL
-    UNION ALL SELECT 'property_media', count(*) FROM "property_media" WHERE "fileId" IS NULL OR ("thumbnailUrl" IS NOT NULL AND "thumbFileId" IS NULL)
-    UNION ALL SELECT 'ticket_attachments', count(*) FROM "ticket_attachments" WHERE "fileId" IS NULL OR ("thumbnailUrl" IS NOT NULL AND "thumbFileId" IS NULL)
-    UNION ALL SELECT 'libro_iva_exports', count(*) FROM "libro_iva_exports" WHERE "fileId" IS NULL
-    UNION ALL SELECT 'bill_documents', count(*) FROM "bill_documents" WHERE "storageKey" IS NOT NULL AND "fileId" IS NULL
+SELECT tabla, cantidad FROM (
+  SELECT 'person_documents' AS tabla, count(*) AS cantidad FROM "person_documents" t
+    WHERE t."fileId" IS NULL OR (t."url" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."fileId" AND f."status" = 'Listo'))
+  UNION ALL SELECT 'property_media', count(*) FROM "property_media" t
+    WHERE t."fileId" IS NULL
+       OR (t."url" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."fileId" AND f."status" = 'Listo'))
+       OR (t."thumbnailUrl" IS NOT NULL AND (t."thumbFileId" IS NULL OR NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."thumbFileId" AND f."status" = 'Listo')))
+  UNION ALL SELECT 'ticket_attachments', count(*) FROM "ticket_attachments" t
+    WHERE t."fileId" IS NULL
+       OR (t."url" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."fileId" AND f."status" = 'Listo'))
+       OR (t."thumbnailUrl" IS NOT NULL AND (t."thumbFileId" IS NULL OR NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."thumbFileId" AND f."status" = 'Listo')))
+  UNION ALL SELECT 'libro_iva_exports', count(*) FROM "libro_iva_exports" t
+    WHERE t."fileId" IS NULL OR ((t."s3Key" IS NOT NULL OR t."fileUrl" IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."fileId" AND f."status" = 'Listo'))
+  UNION ALL SELECT 'bill_documents', count(*) FROM "bill_documents" t
+    WHERE t."storageKey" IS NOT NULL AND (t."fileId" IS NULL OR NOT EXISTS (SELECT 1 FROM "stored_files" f WHERE f."id" = t."fileId" AND f."status" = 'Listo'))
+) pendientes WHERE cantidad > 0 ORDER BY tabla
   LOOP
-    IF pendiente.cantidad > 0 THEN
-      detalle := detalle || format(' %s=%s', pendiente.tabla, pendiente.cantidad);
-    END IF;
+    detalle := detalle || format(' %s=%s', pendiente.tabla, pendiente.cantidad);
   END LOOP;
   IF detalle <> '' THEN
-    RAISE EXCEPTION 'Archivos anteriores sin migrar al almacén cifrado (filas sin fileId):%. Corré ops:migrate-files --apply (S8), verificá que no quede nada pendiente y recién después desplegá esta versión.', detalle
+    RAISE EXCEPTION 'Archivos anteriores sin migrar al almacén cifrado (filas sin archivo listo):%. Corré ops:migrate-files --apply (S8), verificá que no quede nada pendiente, resolvé la migración fallida con prisma migrate resolve --rolled-back y recién después desplegá esta versión.', detalle
       USING ERRCODE = 'P0001';
   END IF;
 END

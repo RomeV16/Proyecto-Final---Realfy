@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { seedPersonFile } from '../helpers/stored-file';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PropertyOperationType, PropertyState, PropertyType } from '@realfy/shared';
 
@@ -215,12 +216,13 @@ describe('Fichas de propiedad, persona y proveedor (e2e)', () => {
           personId: person.id,
           fileName: 'dni.pdf',
           mimeType: 'application/pdf',
-          url: 'http://localhost/dni.pdf',
+          fileId: await seedPersonFile(tenantId, person.id),
           sizeBytes: 2048,
         },
       });
+      // El nombre original va cifrado dentro del archivo: la ficha no lo trae (fileName nulo).
       const detail = (await get(`/persons/${person.id}`).expect(200)).body;
-      expect(detail.documents[0]).toMatchObject({ fileName: 'dni.pdf', sizeBytes: 2048 });
+      expect(detail.documents[0]).toMatchObject({ fileName: null, sizeBytes: 2048 });
       expect(typeof detail.documents[0].uploadedAt).toBe('string');
       expect(detail.documents[0]).not.toHaveProperty('fileSize');
     });

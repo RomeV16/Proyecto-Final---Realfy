@@ -532,7 +532,7 @@ export class PersonMergeService {
       // envolver para la conservada y en esta misma transacción. Sin esto el documento quedaría ilegible.
       const movedFiles =
         rule.delegate === 'personDocument'
-          ? await tx.personDocument.findMany({ where: { personId: { in: mergeIds }, fileId: { not: null } }, select: { fileId: true } })
+          ? await tx.personDocument.findMany({ where: { personId: { in: mergeIds } }, select: { fileId: true } })
           : [];
       for (const { fileId } of movedFiles) await this.files.reassignOwner(tx, fileId, keepId);
       await tx[rule.delegate].updateMany({

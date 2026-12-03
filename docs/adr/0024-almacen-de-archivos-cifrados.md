@@ -484,9 +484,12 @@ Con todo lo anterior migrado (S8) y verificado, la limpieza saca del código y d
   `thumbnailUrl`, `LibroIvaExport.s3Key` y `fileUrl`, `BillDocument.storageKey` y los `pdfUrl` que nunca se escribieron
   (`Liquidacion`, `OwnerStatement`, `OwnerRendicion`, `Comprobante`). `fileId` pasa a ser obligatorio en documentos de
   persona, fotos, adjuntos y libros de IVA; en las boletas sigue siendo opcional (un mensaje puede no traer adjunto).
-- **La migración se niega a correr** si queda una fila con dirección anterior y sin archivo cifrado (`RAISE EXCEPTION`,
-  todo se deshace). Así desplegar S9 antes de S8 no pierde nada: el despliegue queda trabado con un mensaje que dice qué
-  tabla tiene filas sin migrar.
+- **La migración se niega a correr** si queda una fila con dirección anterior y sin archivo cifrado listo (`RAISE EXCEPTION`,
+  la base queda intacta). La consulta de la guarda también comprueba, donde no hay clave foránea (adjuntos de reclamos, Libro
+  IVA, boletas), que `fileId` apunte a un archivo `Listo`. Pero Prisma deja la migración registrada como fallida (P3009) y todo
+  `migrate deploy` posterior, incluso el de la imagen anterior, se niega hasta `prisma migrate resolve --rolled-back`. Por eso la
+  misma consulta se publica como `prisma/pre-deploy/archivos-anteriores-pendientes.sql` y se corre en solo lectura antes de
+  desplegar; desplegar S9 antes de S8 no pierde datos, pero deja el despliegue trabado hasta ese `resolve`.
 - **Rutas y servicios.** Se retiran `GET /bills-intake/documents/:id/file` (la transición), `S3Service` con
   `getObjectUrl`, `getPresignedUrl` y `upload`, y el visor de PDF anteriores de la web. Ningún archivo fuera de
   `common/storage/` habla con el proveedor: la prueba de política (`storage-url-policy.spec.ts`) tiene vacías las listas
@@ -496,5 +499,9 @@ Con todo lo anterior migrado (S8) y verificado, la limpieza saca del código y d
   la borra, junto con la miniatura hermana de las imágenes, después de verificar el archivo cifrado y de 7 días de uso. Escribe una
   fila `Purge` del registro de accesos por objeto y deja la clave en `null`. Con el bucket vacío en los dos ambientes se
   elimina `realfy-media`.
-- **Marcha atrás.** Antes de la purga se puede volver a la imagen anterior: sigue habiendo objetos en claro, aunque las
-  columnas se hayan quitado (el código viejo mostraría un enlace roto). Después de la purga, solo hacia adelante.
+- **Marcha atrás.** Antes de desplegar S9 se puede volver a la imagen anterior (si la guarda se negó, después de `prisma
+  migrate resolve --rolled-back`). **Con S9 aplicada solo se va hacia adelante** (o se restaura la copia previa de la base):
+  la imagen anterior arranca, pero su cliente pide columnas que ya no existen (`P2022`) y responde 500 en la ficha de persona,
+  propiedades, galería, reclamos, portal, Libro IVA y boletas. La purga solo agrega que los originales en claro ya no existen.
+- **Fuera de S9.** Las columnas deprecadas `persons.cbu`, `bankAlias` y `bankName` (la fuente es `PersonBankAccount`) no se
+  quitan acá: se eliminan en la migración del PR de datos bancarios (#342), que ya las retira con su propia guarda.

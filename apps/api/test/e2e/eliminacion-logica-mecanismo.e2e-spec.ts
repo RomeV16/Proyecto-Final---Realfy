@@ -1,10 +1,10 @@
-import { randomUUID } from 'crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaService, createBaseClient, createTenantClient } from '../../src/common/prisma/prisma.service';
 import { INCLUDE_DELETED, includeDeleted } from '../../src/common/prisma/soft-delete';
 import { createTenantExtension } from '../../src/common/tenant/prisma-tenant.extension';
 import type { TenantContextService } from '../../src/common/tenant/tenant-context.service';
 import { rawPrisma } from '../helpers/raw-prisma';
+import { seedPersonFile } from '../helpers/stored-file';
 
 /**
  * Mecanismo de eliminación lógica contra el motor real (ADR-0020). Estas pruebas
@@ -36,7 +36,7 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     for (const [firstName, lastName] of [['Ana', 'Sosa'], ['Bruno', 'Paz']]) {
       const person = await plain.person.create({ data: { tenantId, firstName, lastName } });
       const doc = await plain.personDocument.create({
-        data: { tenantId, personId: person.id, fileName: 'dni.pdf', url: `https://example.test/${randomUUID()}`, mimeType: 'application/pdf' },
+        data: { tenantId, personId: person.id, fileName: 'dni.pdf', fileId: await seedPersonFile(tenantId, person.id), mimeType: 'application/pdf' },
       });
       personId = person.id;
       documentId = doc.id;
@@ -48,6 +48,7 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     // Los documentos ya no se borran en cascada con la persona: salen primero, después las personas.
     if (tenantId) {
       await plain.personDocument.deleteMany({ where: { tenantId } });
+      await plain.storedFile.deleteMany({ where: { tenantId } });
       await plain.person.deleteMany({ where: { tenantId } });
       await plain.tenant.delete({ where: { id: tenantId } });
     }
@@ -138,17 +139,17 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
 
   describe('el motor acepta las formas de escritura anidada que produce la extensión', () => {
     it('connect con una condición no única: enlaza solo si la fila la cumple', async () => {
-      const data = (email: string | null) => ({
+      const data = async (email: string | null) => ({
         tenantId: tenantId!,
         fileName: 'contrato.pdf',
-        url: `https://example.test/${randomUUID()}`,
         mimeType: 'application/pdf',
+        file: { connect: { id: await seedPersonFile(tenantId!, personId) } },
         person: { connect: { id: personId, email } },
       });
-      await expect(plain.personDocument.create({ data: data('nadie@example.test') })).rejects.toBeInstanceOf(
+      await expect(plain.personDocument.create({ data: await data('nadie@example.test') })).rejects.toBeInstanceOf(
         Prisma.PrismaClientKnownRequestError,
       );
-      const created = await plain.personDocument.create({ data: data(null) });
+      const created = await plain.personDocument.create({ data: await data(null) });
       expect(created.personId).toBe(personId);
       await plain.personDocument.delete({ where: { id: created.id } });
     });

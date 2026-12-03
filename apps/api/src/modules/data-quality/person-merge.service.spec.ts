@@ -240,14 +240,13 @@ describe('PersonMergeService', () => {
     expect(rows.get('b-com')).toMatchObject({ personId: B, deletedAt: gone });
   });
 
-  it('CP-4348 — los documentos con archivo cifrado vuelven a envolver su clave para la conservada antes de repuntarse; los anteriores al almacén solo se repuntan', async () => {
+  it('CP-4348 — los documentos con archivo cifrado vuelven a envolver su clave para la conservada antes de repuntarse', async () => {
     const reassignOwner = jest.fn().mockResolvedValue(undefined);
     const { service, db } = setup(
       {
         personDocument: [
           { id: 'd-1', personId: A, fileId: 'f-1' },
           { id: 'd-2', personId: B, fileId: 'f-2' },
-          { id: 'd-3', personId: A, fileId: null },
           { id: 'd-4', personId: KEEP, fileId: 'f-4' },
         ],
       },
@@ -255,7 +254,7 @@ describe('PersonMergeService', () => {
     );
     await service.merge({ keepId: KEEP, mergeIds: [A, B] });
     expect(reassignOwner.mock.calls.map((c) => [c[1], c[2]]).sort()).toEqual([['f-1', KEEP], ['f-2', KEEP]]);
-    expect(db.tables.personDocument.map((d: Row) => d.personId)).toEqual([KEEP, KEEP, KEEP, KEEP]);
+    expect(db.tables.personDocument.map((d: Row) => d.personId)).toEqual([KEEP, KEEP, KEEP]);
   });
 
   it('CP-4348 — si no se puede volver a envolver (clave ausente o sobre que no abre), la unión falla entera y no mueve nada', async () => {

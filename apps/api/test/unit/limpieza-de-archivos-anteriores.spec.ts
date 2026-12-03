@@ -23,7 +23,19 @@ describe('limpieza de los archivos anteriores al almacén cifrado (S9)', () => {
     for (const table of ['person_documents', 'property_media', 'ticket_attachments', 'libro_iva_exports', 'bill_documents']) {
       expect(sql.slice(0, guard)).toContain(`"${table}"`);
     }
-    expect(sql.slice(0, guard)).toMatch(/"storageKey" IS NOT NULL AND "fileId" IS NULL/);
+    expect(sql.slice(0, guard)).toMatch(/"storageKey" IS NOT NULL AND \(t\."fileId" IS NULL/);
+    // Donde no hay clave foránea (adjuntos, Libro IVA, boletas) el fileId tiene que apuntar a un archivo listo.
+    expect(sql.slice(0, guard)).toContain(`f."status" = 'Listo'`);
+  });
+
+  it('CP-4841 — la consulta que se corre antes de desplegar es la misma que usa la guarda de la migración', () => {
+    const preDeploy = readFileSync(join(API_ROOT, 'prisma/pre-deploy/archivos-anteriores-pendientes.sql'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.startsWith('--'))
+      .join('\n')
+      .trim()
+      .replace(/;$/, '');
+    expect(sql).toContain(preDeploy);
   });
 
   it('CP-4842 — ninguna tabla de negocio conserva una columna con una dirección o clave del almacenamiento anterior, y fileId es obligatorio donde corresponde', () => {
