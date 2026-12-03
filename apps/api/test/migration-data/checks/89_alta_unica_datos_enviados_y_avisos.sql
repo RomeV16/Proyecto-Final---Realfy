@@ -1,4 +1,4 @@
--- migracion: 20261202164605_alta_unica_datos_enviados_y_avisos
+-- migracion: 20261203035413_alta_unica_datos_enviados_y_avisos
 -- Los interesados y las filas de importación que ya existían no cambian: las columnas nuevas quedan en NULL y nada se pierde.
 -- Devuelve filas SOLO si algo salió mal.
 
