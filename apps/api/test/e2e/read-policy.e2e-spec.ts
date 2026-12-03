@@ -458,9 +458,10 @@ describe('Política de lectura por rol (e2e)', () => {
       expect(text(full)).toContain(CBU);
       expect(text(full)).toContain('20-12345678-6');
       expect(text(full)).toContain('ana.alias');
-      // Se guarda completo: el enmascarado es sólo de lectura.
+      // Se guarda completo pero sellado (ADR-0027): en la base no queda el valor, y quien puede leerlo lo ve abierto.
       const stored = await prisma.baseClient.auditLog.findMany({ where: { tenantId } });
-      expect(JSON.stringify(stored)).toContain(CBU);
+      expect(JSON.stringify(stored)).not.toContain(CBU);
+      expect(JSON.stringify(stored)).toContain('$sealed');
     });
 
     it('CP-264 — con una política guardada inválida, la lectura sensible se deniega a quien no es Admin', async () => {

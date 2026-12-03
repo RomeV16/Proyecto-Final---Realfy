@@ -240,6 +240,7 @@ export class IndexDataService {
           userId: this.tenantContext.getUserId() ?? null,
           action: 'UPDATE',
           entity: ESTIMATE_REPLACED_ENTITY,
+          piiKeyVersion: 0, // sin datos personales: nace revisado, no queda pendiente de sellado
           entityId: record.id,
           changes: {
             indexType: validated.indexType,

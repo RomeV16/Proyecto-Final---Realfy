@@ -181,7 +181,7 @@ export class PersonMergeService {
       type Marks = { identityConflict: boolean; dniShared: boolean; cuitBidx: string | null; dniBidx: string | null };
       const readMarks = async (): Promise<Marks> =>
         (await tx.$queryRaw<Marks[]>`
-          -- incluye eliminados: se lee por id la ficha que se conserva, esté o no eliminada.
+          -- incluye eliminados: se lee la ficha conservada tal como está, por id.
           SELECT "identityConflict", "dniShared", "cuitBidx", "dniBidx" FROM persons WHERE id = ${keepId} FOR UPDATE`)[0] ??
         { identityConflict: false, dniShared: false, cuitBidx: null, dniBidx: null };
       const marksBefore = await readMarks();
@@ -210,7 +210,7 @@ export class PersonMergeService {
         const { identityConflict } = marks;
         if (identityConflict !== marksBefore.identityConflict || marks.dniShared !== marksBefore.dniShared) {
           await tx.$executeRaw`
-            -- incluye eliminados: se escribe por id la ficha que se conserva, esté o no eliminada.
+            -- incluye eliminados: se marca la ficha conservada por id, tal como está.
             UPDATE persons SET "identityConflict" = ${identityConflict}, "dniShared" = ${marks.dniShared} WHERE id = ${keepId}`;
         }
       }

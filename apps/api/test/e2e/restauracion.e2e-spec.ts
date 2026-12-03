@@ -23,7 +23,7 @@ import {
   createPortalInvitation,
   portalSetPassword,
 } from '../helpers/test-utils';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { PiiService } from '../../src/common/pii/pii.service';
 import { seedPerson } from '../../src/common/pii/pii.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
@@ -80,10 +80,10 @@ describe('Restauración de eliminados (e2e)', () => {
    */
   async function anterior(token: string, firstName: string, documents: { dni?: string; cuit?: string }) {
     const created = await persona(token, firstName);
-    const { tenantId } = await rawPrisma().person.findUniqueOrThrow({ where: { id: created.id } });
+    const { tenantId } = await rawPlain().person.findUniqueOrThrow({ where: { id: created.id } });
     // Como las fichas de antes de los únicos: con su cifrado e índices, pero marcada como conflicto (fuera de los únicos).
     const columns = await app.get(PiiService).identityData(prisma.baseClient, tenantId, created.id, documents);
-    await rawPrisma().person.update({ where: { id: created.id }, data: { ...columns, identityConflict: true } });
+    await rawPlain().person.update({ where: { id: created.id }, data: { ...columns, identityConflict: true } });
     return created;
   }
 
@@ -137,7 +137,7 @@ describe('Restauración de eliminados (e2e)', () => {
 
   /** La barrera: `n` pedidos de la API quedaron esperando un bloqueo de fila. */
   async function waitsForLock(n = 1) {
-    const raw = rawPrisma();
+    const raw = rawPlain();
     for (let i = 0; i < 400; i++) {
       const rows = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
       if (rows[0].n >= n) return;
@@ -147,7 +147,7 @@ describe('Restauración de eliminados (e2e)', () => {
   }
 
   const restoreAudits = async (entityId: string, operation: string) =>
-    (await rawPrisma().auditLog.findMany({ where: { entityId }, orderBy: { createdAt: 'asc' } })).filter(
+    (await rawPlain().auditLog.findMany({ where: { entityId }, orderBy: { createdAt: 'asc' } })).filter(
       (a: any) => a.changes?.operation === operation,
     );
 
@@ -191,7 +191,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(changes.after).toMatchObject({ deletedAt: null, isActive: true });
     expect(JSON.stringify(changes)).not.toContain('20123456786');
     expect(JSON.stringify(changes)).not.toContain('r@cp3090.test');
-    const raw = await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } });
+    const raw = await rawPlain().person.findUniqueOrThrow({ where: { id: p.id } });
     expect(raw).toMatchObject({ deletedAt: null, deletedById: null, isActive: true });
   });
 
@@ -215,9 +215,9 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(b.body).toMatchObject({ providerProfileRestored: false, providerProfilePaused: false });
 
     expect(idsOf((await http().get('/api/providers').set(auth(token)).expect(200)).body)).toEqual([junto.id]);
-    const perfilAntes = await rawPrisma().providerProfile.findUniqueOrThrow({ where: { personId: antes.id } });
+    const perfilAntes = await rawPlain().providerProfile.findUniqueOrThrow({ where: { personId: antes.id } });
     expect(perfilAntes.deletedAt).not.toBeNull();
-    const perfilJunto = await rawPrisma().providerProfile.findUniqueOrThrow({ where: { personId: junto.id } });
+    const perfilJunto = await rawPlain().providerProfile.findUniqueOrThrow({ where: { personId: junto.id } });
     expect(perfilJunto).toMatchObject({ deletedAt: null, deletedById: null, isActive: true });
     // CP-3119: el perfil que vuelve deja su propia fila de auditoría, como la baja.
     const cascade = await restoreAudits(perfilJunto.id, 'persons.restore-cascade');
@@ -236,7 +236,7 @@ describe('Restauración de eliminados (e2e)', () => {
     await http().post(`/api/leads/${perdido.id}/lose`).set(auth(token)).send({ lostReason: 'Compró en otro lado' }).expect(200);
     await http().delete(`/api/leads/${separado.id}`).set(auth(token)).expect(200);
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
-    expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: arrastrado.id } })).deletedVia).toBe(p.id);
+    expect((await rawPlain().lead.findUniqueOrThrow({ where: { id: arrastrado.id } })).deletedVia).toBe(p.id);
 
     // El interesado de una persona eliminada no se restaura solo.
     const sinPersona = await http().post(`/api/leads/${arrastrado.id}/restore`).set(auth(token)).expect(409);
@@ -247,7 +247,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(res.body.leadsNotRestored).toEqual([{ id: separado.id, reason: 'deleted-separately' }]);
     const vivos = idsOf((await http().get('/api/leads?limit=50').set(auth(token)).expect(200)).body);
     expect(vivos.sort(byText)).toEqual([arrastrado.id, perdido.id].sort(byText));
-    const fila = await rawPrisma().lead.findUniqueOrThrow({ where: { id: arrastrado.id } });
+    const fila = await rawPlain().lead.findUniqueOrThrow({ where: { id: arrastrado.id } });
     expect(fila).toMatchObject({ deletedAt: null, deletedById: null, deletedVia: null, isActive: true });
 
     // Ya vivo: restaurarlo otra vez es un 409 claro. El separado se restaura solo, ahora que la persona vive.
@@ -264,11 +264,13 @@ describe('Restauración de eliminados (e2e)', () => {
     const keep = await persona(token, 'Ana');
     const dup = await persona(token, 'Ana bis');
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
-    const before = await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } });
+    // Sin los campos calculados de la lectura (cada lectura trae funciones propias): se compara lo que hay en la fila.
+    const rowOf = async () => JSON.parse(JSON.stringify(await rawPlain().person.findUniqueOrThrow({ where: { id: dup.id } })));
+    const before = await rowOf();
 
     const res = await http().post(`/api/persons/${dup.id}/restore`).set(auth(token)).expect(409);
     expect(res.body).toMatchObject({ error: 'PERSON_MERGED', mergedIntoId: keep.id, mergedInto: { id: keep.id, name: 'Ana Prueba' } });
-    expect(await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } })).toEqual(before);
+    expect(await rowOf()).toEqual(before);
     // La vista de eliminados y la ficha dicen con quién se unió.
     const only = (await http().get('/api/persons?deleted=only').set(auth(token)).expect(200)).body.items;
     expect(only.find((r: any) => r.id === dup.id).mergedInto).toEqual({ id: keep.id, name: 'Ana Prueba' });
@@ -279,7 +281,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const user = await admin('cp3094');
     const token = user.accessToken;
     const tenantId = user.user.tenantId as string;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const x = await persona(token, 'Vieja', { cuit: '20123456786' });
     const lead = await interesado(token, x.id);
     await http().delete(`/api/persons/${x.id}`).set(auth(token)).expect(200);
@@ -356,14 +358,14 @@ describe('Restauración de eliminados (e2e)', () => {
     await portalSetPassword(app, invitation.token, 'PortalPass123!');
     // Un restablecimiento pendiente (lo que emite el pedido público de contraseña nueva), que la baja deja sin efecto.
     const pendiente = { token: randomUUID() };
-    await rawPrisma().accessLink.create({
+    await rawPlain().accessLink.create({
       data: { tenantId: p.tenantId, personId: p.id, purpose: 'PortalPasswordReset', email: 'portal@cp3096.test', tokenHash: hashToken(pendiente.token), expiresAt: new Date(Date.now() + 3_600_000) },
     });
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
 
     const res = await http().post(`/api/persons/${p.id}/restore`).set(auth(token)).expect(200);
     expect(res.body.portalAccess).toBe('needs-invite');
-    const credential = await rawPrisma().portalCredential.findFirstOrThrow({ where: { personId: p.id } });
+    const credential = await rawPlain().portalCredential.findFirstOrThrow({ where: { personId: p.id } });
     expect(credential.isActive).toBe(false);
     const access = await http().get(`/api/persons/${p.id}/portal-access`).set(auth(token)).expect(200);
     expect(access.body).toMatchObject({ hasAccess: true, isActive: false });
@@ -435,7 +437,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(res.body.listingsPaused).toEqual([expect.objectContaining({ portal: 'micrositio', operationType: 'Alquiler' })]);
     expect(idsOf((await http().get(`/api/public/${slug}/properties`).expect(200)).body)).toEqual([]);
     await http().get(`/api/public/${slug}/properties/${casa.id}`).expect(404);
-    const aviso = await rawPrisma().propertyListing.findFirstOrThrow({ where: { propertyId: casa.id } });
+    const aviso = await rawPlain().propertyListing.findFirstOrThrow({ where: { propertyId: casa.id } });
     expect(aviso.status).toBe('Pausado');
     // CP-3119: cada aviso pausado deja su fila de auditoría.
     const pausa = await restoreAudits(aviso.id, 'properties.restore-cascade');
@@ -526,7 +528,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const user = await admin('cp3102');
     const token = user.accessToken;
     const tenantId = user.user.tenantId as string;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     // Datos viejos: el mismo CUIT escrito de dos formas, las dos fichas eliminadas.
     const gone = { deletedAt: new Date(), isActive: false };
     const a = await legacy(tenantId, { firstName: 'Ana', lastName: 'Vieja', cuit: '20123456786', ...gone, identityConflict: false });
@@ -551,14 +553,14 @@ describe('Restauración de eliminados (e2e)', () => {
       [200, null],
       [409, 'PERSON_RESTORE_CONFLICT'],
     ]);
-    const vivas = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM persons WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND regexp_replace(cuit, '[^0-9]', '', 'g') = '20123456786'`;
+    const vivas = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM persons WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND "cuitBidx" IS NOT NULL`;
     expect(vivas[0].n).toBe(1);
   });
 
   it('CP-3103 — dos restauraciones a la vez: una restaura, la otra recibe 409 y nada se restaura dos veces', async () => {
     const user = await admin('cp3103');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const x = await persona(token, 'Dos clics');
     const lead = await interesado(token, x.id);
     await http().delete(`/api/persons/${x.id}`).set(auth(token)).expect(200);
@@ -588,7 +590,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3104 — restaurar mientras se une a la misma persona: la unión no toma a una eliminada y la restauración termina', async () => {
     const user = await admin('cp3104');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const keep = await persona(token, 'Conservada');
     const x = await persona(token, 'Eliminada');
     await http().delete(`/api/persons/${x.id}`).set(auth(token)).expect(200);
@@ -640,12 +642,12 @@ describe('Restauración de eliminados (e2e)', () => {
   }
   const REASON = 'Mutuo acuerdo entre las partes';
   const rentalState = async (propertyId: string) =>
-    (await rawPrisma().propertyOperation.findFirst({ where: { propertyId, operationType: 'Alquiler' } }))?.state ?? null;
+    (await rawPlain().propertyOperation.findFirst({ where: { propertyId, operationType: 'Alquiler' } }))?.state ?? null;
   /** Baja hecha por una versión anterior, que no tenía los bloqueos de hoy (dato del piloto). */
   const legacyDelete = (table: 'person' | 'property', id: string) =>
     table === 'person'
-      ? rawPrisma().person.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } })
-      : rawPrisma().property.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      ? rawPlain().person.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } })
+      : rawPlain().property.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
 
   it('CP-3114 — una propiedad eliminada con un contrato rescindido pendiente de entrega vuelve ocupada, no se puede volver a eliminar y la entrega la libera', async () => {
     const user = await admin('cp3114');
@@ -676,7 +678,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const inquilino = await persona(token, 'Inquilina', {}, PersonRole.Inquilino);
     const casa = await propiedad(token, 'Casa con depósito');
     const contrato = await alquilerActivo(token, casa.id, owner.id, inquilino.id);
-    await rawPrisma().contractDeposit.create({
+    await rawPlain().contractDeposit.create({
       data: { tenantId, contractId: contrato.id, amount: '90000.00', currency: 'ARS', heldBy: 'Inmobiliaria', refundRule: 'MismaMoneda', status: 'Cobrado' },
     });
     await http().post(`/api/contracts/${contrato.id}/terminate`).set(auth(token)).send({ terminationDate: '2026-11-10', reason: REASON }).expect(201);
@@ -691,7 +693,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3116 — restaurar un proveedor no le devuelve el rol a quien dejó de ser proveedor antes de eliminarse; con la persona viva devuelve perfil y rol, y lo dice', async () => {
     const user = await admin('cp3116');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const ex = await proveedor(token, 'Ex');
     await http().post(`/api/persons/${ex.id}/roles`).set(auth(token)).send({ role: PersonRole.Propietario }).expect(201);
     expect((await http().delete(`/api/providers/${ex.id}`).set(auth(token)).expect(200)).body.scope).toBe('profile');
@@ -720,7 +722,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3117 — si una unión mueve al interesado a otra persona mientras se restaura, la restauración bloquea a la persona correcta y ve su baja', async () => {
     const user = await admin('cp3117');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const b = await persona(token, 'Original');
     const a = await persona(token, 'Destino');
     const lead = await interesado(token, b.id);
@@ -754,7 +756,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3118 — el perfil de proveedor sin el rol (pausado, forma vieja de dejar de ser proveedor) vuelve como estaba pero no se informa como proveedor', async () => {
     const user = await admin('cp3118');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const p = await proveedor(token, 'Sin rol');
     await raw.personRoleAssignment.deleteMany({ where: { personId: p.id, role: PersonRole.Proveedor } });
     await raw.providerProfile.update({ where: { personId: p.id }, data: { isActive: false } });
@@ -799,7 +801,7 @@ describe('Restauración de eliminados (e2e)', () => {
 
     const res = await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
     expect(res.body.fillSkipped).toEqual([{ field: 'dni', conflictingPersonId: otra.id }]);
-    const kept = await rawPrisma().person.findUniqueOrThrow({ where: { id: keep.id } });
+    const kept = await rawPlain().person.findUniqueOrThrow({ where: { id: keep.id } });
     expect(kept.dni).toBeNull();
     expect(kept.phone).toBe('351000000');
   });
@@ -871,7 +873,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3124 — la entrega de un rescindido con la propiedad eliminada se turna con la propiedad y la libera', async () => {
     const user = await admin('cp3124');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const owner = await persona(token, 'Locadora', {}, PersonRole.Propietario);
     const inquilino = await persona(token, 'Inquilina', {}, PersonRole.Inquilino);
     const casa = await propiedad(token, 'Casa eliminada');
@@ -897,7 +899,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const user = await admin('cp3125');
     const token = user.accessToken;
     const tenantId = user.user.tenantId as string;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const keep = await persona(token, 'Conservada');
     const vieja = await raw.person.create({
       data: {
@@ -921,7 +923,7 @@ describe('Restauración de eliminados (e2e)', () => {
   it('CP-3129 — la unión en cadena pasa el DNI a la conservada (las ya unidas no cuentan) y copia un DNI que también tiene otra viva, informándolo', async () => {
     const user = await admin('cp3129');
     const token = user.accessToken;
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const merge = (keepId: string, mergeId: string) =>
       http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId, mergeIds: [mergeId] }).expect(201);
 
@@ -950,7 +952,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const token = user.accessToken;
     const tenantId = user.user.tenantId as string;
     const ventas = await withRole(tenantId, 'cp3130', UserRole.Ventas);
-    const raw = rawPrisma();
+    const raw = rawPlain();
     const policy = (await http().get('/api/tenants/me/read-policy').set(auth(token)).expect(200)).body;
     await http().put('/api/tenants/me/read-policy').set(auth(token)).send({ ...policy, 'persons.document': [UserRole.Admin] }).expect(200);
 

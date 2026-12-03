@@ -1,7 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Injectable, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { AuditAction } from '@realfy/shared';
 import { TenantContextService } from '../tenant/tenant-context.service';
+import { type Json, containsSealed, sealAudit } from '../pii/audit-seal';
+import { type PiiKeyRegistry, piiKeyRegistry } from '../pii/pii-key-registry';
 
 /**
  * Campos que nunca deben quedar en el registro de auditoría.
@@ -31,6 +34,27 @@ export function sanitizeChanges<T>(data: T): T {
     sanitized[key] = REDACTED_FIELDS.has(key) ? '[REDACTED]' : sanitizeChanges(value);
   }
   return sanitized as T;
+}
+
+/**
+ * Lo que se guarda de `changes`: los campos sensibles tapados (`sanitizeChanges`) y los datos personales (CUIT, DNI, CBU,
+ * alias, titular…) sellados con la clave de la inmobiliaria, con los datos asociados del registro (`auditId`). Devuelve la
+ * versión de la clave con que se selló (0 si no había nada que sellar). Sin clave y con algo que sellar falla con 503
+ * `DATA_KEY_UNAVAILABLE`: nunca queda un dato personal en claro en la bitácora.
+ */
+export async function sealChanges(
+  keys: PiiKeyRegistry,
+  tenantId: string,
+  auditId: string,
+  entity: string,
+  changes: unknown,
+): Promise<{ changes: Prisma.InputJsonValue; piiKeyVersion: number }> {
+  // Como lo guarda Prisma: fechas y decimales ya serializados, sin `undefined`. Sellar recorre objetos, y una fecha sin serializar se vaciaría.
+  const clean = JSON.parse(JSON.stringify(sanitizeChanges(changes))) as Json;
+  if (!keys.ready) await keys.ensureReady();
+  // Sin clave, `sealAudit` solo falla si hay un valor sensible que sellar.
+  const sealed = sealAudit(keys, tenantId, auditId, clean, { entityType: entity });
+  return { changes: sealed as Prisma.InputJsonValue, piiKeyVersion: containsSealed(sealed) ? keys.activeVersion() : 0 };
 }
 
 /** Lo mínimo que `record` necesita de un cliente o de una transacción de Prisma. */
@@ -65,7 +89,14 @@ export interface AuditRecordInput {
  */
 @Injectable()
 export class AuditService {
-  constructor(private readonly tenantContext: TenantContextService) {}
+  private readonly keys: PiiKeyRegistry;
+
+  constructor(
+    private readonly tenantContext: TenantContextService,
+    @Optional() keys?: PiiKeyRegistry,
+  ) {
+    this.keys = keys ?? piiKeyRegistry;
+  }
 
   async record(tx: AuditTx, input: AuditRecordInput): Promise<void> {
     const tenantId = input.tenantId ?? this.tenantContext.getTenantId();
@@ -83,14 +114,19 @@ export class AuditService {
     if (input.after !== undefined) changes.after = input.after;
     const hasChanges = Object.keys(changes).length > 0;
 
+    const id = randomUUID();
+    const sealed = hasChanges ? await sealChanges(this.keys, tenantId, id, input.entity, changes) : null;
+
     await tx.auditLog.create({
       data: {
+        id,
         tenantId,
         userId: input.userId === undefined ? (this.tenantContext.getUserId() ?? null) : input.userId,
         action: input.action as AuditAction,
         entity: input.entity,
         entityId: input.entityId ? String(input.entityId) : null,
-        changes: hasChanges ? (sanitizeChanges(changes) as Prisma.InputJsonValue) : undefined,
+        changes: sealed?.changes,
+        piiKeyVersion: sealed ? sealed.piiKeyVersion : 0,
         ipAddress: input.ipAddress,
         userAgent: input.userAgent,
       },

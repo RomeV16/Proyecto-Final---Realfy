@@ -10,7 +10,7 @@ import {
   PropertyType,
 } from '@realfy/shared';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { includeDeleted, PhysicalDeleteForbiddenError } from '../../src/common/prisma/soft-delete';
 
@@ -85,7 +85,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
       });
   }
 
-  const auditDelete = (entityId: string) => rawPrisma().auditLog.count({ where: { action: 'DELETE', entityId } });
+  const auditDelete = (entityId: string) => rawPlain().auditLog.count({ where: { action: 'DELETE', entityId } });
 
   // ─── Cuentas bancarias ──────────────────────────────
 
@@ -97,7 +97,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
     await http().delete(`/api/persons/${ana.id}/bank-accounts/${otra.id}`).set(auth(token)).expect(200);
 
-    const fila = await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: otra.id } });
+    const fila = await rawPlain().personBankAccount.findUniqueOrThrow({ where: { id: otra.id } });
     expect([fila.deletedAt instanceof Date, fila.deletedById, fila.cbu]).toEqual([true, userId, CBU_2]);
     const listado = (await http().get(`/api/persons/${ana.id}/bank-accounts`).set(auth(token)).expect(200)).body;
     expect(listado.map((a: any) => a.id)).toEqual([principal.id]);
@@ -127,10 +127,10 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     const bloqueado = await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(409);
     expect(bloqueado.body.error).toBe('BANK_ACCOUNT_IN_USE');
     expect(bloqueado.body.items).toEqual([expect.objectContaining({ entity: 'Contract', id: c.id, href: `/contracts/${c.id}` })]);
-    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: cobro.id } })).deletedAt).toBeNull();
+    expect((await rawPlain().personBankAccount.findUniqueOrThrow({ where: { id: cobro.id } })).deletedAt).toBeNull();
 
     // Cerrado el contrato, la cuenta se quita; el locador la sigue nombrando (historia), marcada como eliminada.
-    await rawPrisma().contract.update({ where: { id: c.id }, data: { status: ContractStatus.Archivado } });
+    await rawPlain().contract.update({ where: { id: c.id }, data: { status: ContractStatus.Archivado } });
     await http().delete(`/api/persons/${ana.id}/bank-accounts/${cobro.id}`).set(auth(token)).expect(200);
     const locadores = (await http().get(`/api/contracts/${c.id}/lessors`).set(auth(token)).expect(200)).body;
     expect(locadores[0].bankAccountId).toBe(cobro.id);
@@ -153,7 +153,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     const vivas = (await http().get(`/api/persons/${ana.id}/bank-accounts`).set(auth(token)).expect(200)).body;
     expect(vivas.filter((a: any) => a.isDefault).map((a: any) => a.id)).toEqual([otra.id]);
     // La quitada deja de ser predeterminada al quitarla (CP-3829): no queda otra marcada en la moneda.
-    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: unica.id } })).isDefault).toBe(false);
+    expect((await rawPlain().personBankAccount.findUniqueOrThrow({ where: { id: unica.id } })).isDefault).toBe(false);
   });
 
   // ─── Poderes ────────────────────────────────────────
@@ -173,7 +173,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
     await http().delete(`/api/persons/${ana.id}/powers/${poder.id}`).set(auth(token)).expect(200);
 
-    const fila = await rawPrisma().powerOfAttorney.findUniqueOrThrow({ where: { id: poder.id } });
+    const fila = await rawPlain().powerOfAttorney.findUniqueOrThrow({ where: { id: poder.id } });
     expect([fila.deletedAt instanceof Date, fila.deletedById]).toEqual([true, userId]);
     expect((await http().get(`/api/persons/${ana.id}/powers`).set(auth(token)).expect(200)).body).toEqual([]);
     expect((await http().get(`/api/persons/${beto.id}/powers`).query({ as: 'agent' }).set(auth(token)).expect(200)).body).toEqual([]);
@@ -195,7 +195,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     const rol = (await http().post(`/api/persons/${ana.id}/roles`).set(auth(token)).send({ role: PersonRole.Inquilino }).expect(201)).body;
 
     await http().delete(`/api/persons/${ana.id}/roles/${rol.id}`).set(auth(token)).expect(200);
-    const fila = await rawPrisma().personRoleAssignment.findUniqueOrThrow({ where: { id: rol.id } });
+    const fila = await rawPlain().personRoleAssignment.findUniqueOrThrow({ where: { id: rol.id } });
     expect([fila.deletedAt instanceof Date, fila.deletedById]).toEqual([true, userId]);
     const ficha = (await http().get(`/api/persons/${ana.id}`).set(auth(token)).expect(200)).body;
     expect(ficha.roles).toEqual([]);
@@ -211,9 +211,9 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     // Asignarlo otra vez reactiva la misma fila (el único persona y rol es completo).
     const otraVez = (await http().post(`/api/persons/${ana.id}/roles`).set(auth(token)).send({ role: PersonRole.Inquilino }).expect(201)).body;
     expect(otraVez.id).toBe(rol.id);
-    const reactivada = await rawPrisma().personRoleAssignment.findUniqueOrThrow({ where: { id: rol.id } });
+    const reactivada = await rawPlain().personRoleAssignment.findUniqueOrThrow({ where: { id: rol.id } });
     expect([reactivada.deletedAt, reactivada.deletedById]).toEqual([null, null]);
-    expect(await rawPrisma().personRoleAssignment.count({ where: { personId: ana.id } })).toBe(1);
+    expect(await rawPlain().personRoleAssignment.count({ where: { personId: ana.id } })).toBe(1);
     expect(await auditDelete(rol.id)).toBeGreaterThanOrEqual(1);
   });
 
@@ -257,11 +257,11 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
         .expect(201)
     ).body;
     await http().post(`/api/persons/${prov.id}/roles`).set(auth(token)).send({ role: PersonRole.Propietario }).expect(201);
-    const rolProveedor = await rawPrisma().personRoleAssignment.findFirstOrThrow({ where: { personId: prov.id, role: PersonRole.Proveedor } });
+    const rolProveedor = await rawPlain().personRoleAssignment.findFirstOrThrow({ where: { personId: prov.id, role: PersonRole.Proveedor } });
 
     const baja = (await http().delete(`/api/providers/${prov.id}`).set(auth(token)).expect(200)).body;
     expect(baja.scope).toBe('profile');
-    const marcado = await rawPrisma().personRoleAssignment.findUniqueOrThrow({ where: { id: rolProveedor.id } });
+    const marcado = await rawPlain().personRoleAssignment.findUniqueOrThrow({ where: { id: rolProveedor.id } });
     expect([marcado.deletedAt instanceof Date, marcado.deletedById]).toEqual([true, userId]);
     const ficha = (await http().get(`/api/persons/${prov.id}`).set(auth(token)).expect(200)).body;
     expect(ficha.roles.map((r: any) => r.role)).toEqual([PersonRole.Propietario]);
@@ -274,9 +274,9 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
         .expect(201)
     ).body;
     expect(otraVez.id).toBe(prov.id);
-    const reactivado = await rawPrisma().personRoleAssignment.findUniqueOrThrow({ where: { id: rolProveedor.id } });
+    const reactivado = await rawPlain().personRoleAssignment.findUniqueOrThrow({ where: { id: rolProveedor.id } });
     expect(reactivado.deletedAt).toBeNull();
-    expect(await rawPrisma().personRoleAssignment.count({ where: { personId: prov.id, role: PersonRole.Proveedor } })).toBe(1);
+    expect(await rawPlain().personRoleAssignment.count({ where: { personId: prov.id, role: PersonRole.Proveedor } })).toBe(1);
   });
 
   // ─── Cuenta de cobro quitada y contratos abiertos (revisión 6a) ───
@@ -382,7 +382,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
   it('CP-3840 — en un borrador, el PATCH que vuelve vigente a un locador terminado con la cuenta quitada responde 409; y activar con un dato así también', async () => {
     const { token } = await admin('cp3840');
-    const db = rawPrisma();
+    const db = rawPlain();
     const ana = await persona(token, 'AnaBorrador');
     const beto = await persona(token, 'BetoBorrador');
     const cuentaAna = await cuenta(token, ana.id, CBU_1, { alias: 'ana.borrador' });
@@ -413,7 +413,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
   it('CP-3828 — un contrato Vencido y cerrado cuya cuenta de cobro se quitó no se reabre con una prórroga de palabra ni al deshacer la entrega: 409 LESSOR_BANK_ACCOUNT_DELETED con los locadores', async () => {
     const { token } = await admin('cp3828');
-    const db = rawPrisma();
+    const db = rawPlain();
     const ana = await persona(token, 'Ana');
     const cobro = await cuenta(token, ana.id, CBU_1);
     const casa = await propiedad(token);
@@ -444,7 +444,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
   it('CP-3829 — quitar una cuenta predeterminada deja la fila sin la marca, también la quitada que pasa en una unión', async () => {
     const { token, tenantId } = await admin('cp3829');
-    const db = rawPrisma();
+    const db = rawPlain();
     const ana = await persona(token, 'Ana');
     const unica = await cuenta(token, ana.id, CBU_1);
     await http().delete(`/api/persons/${ana.id}/bank-accounts/${unica.id}`).set(auth(token)).expect(200);
@@ -471,17 +471,17 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
     const { ana, cuentaAna, c } = await contratoConLocadorTerminado(token, 'c', futuro);
     const bloqueado = await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(409);
     expect(bloqueado.body.error).toBe('BANK_ACCOUNT_IN_USE');
-    expect((await rawPrisma().personBankAccount.findUniqueOrThrow({ where: { id: cuentaAna.id } })).deletedAt).toBeNull();
+    expect((await rawPlain().personBankAccount.findUniqueOrThrow({ where: { id: cuentaAna.id } })).deletedAt).toBeNull();
     // Ya terminado (fin pasado), se puede.
     const filaAna = (await filasDeLocadores(token, c.id)).find((f) => f.personId === ana.id)!;
     const pasado = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    await rawPrisma().contractLessor.update({ where: { id: filaAna.id }, data: { validTo: new Date(pasado) } });
+    await rawPlain().contractLessor.update({ where: { id: filaAna.id }, data: { validTo: new Date(pasado) } });
     await http().delete(`/api/persons/${ana.id}/bank-accounts/${cuentaAna.id}`).set(auth(token)).expect(200);
   });
 
   it('CP-3832 — un Rescindido pendiente de entrega y un Vencido sin decisión también bloquean quitar la cuenta de cobro (409); el Rescindido entregado no', async () => {
     const { token } = await admin('cp3832');
-    const db = rawPrisma();
+    const db = rawPlain();
     const ana = await persona(token, 'Ana');
     const cobro = await cuenta(token, ana.id, CBU_1);
     const casa = await propiedad(token);
@@ -510,7 +510,7 @@ describe('Eliminación lógica de cuentas bancarias, poderes y roles (e2e)', () 
 
   it('CP-3707 — la unión marca lo repetido en lugar de borrarlo, se lleva también lo quitado de la unida y reactiva el rol quitado de la conservada', async () => {
     const { token, tenantId } = await admin('cp3707');
-    const db = rawPrisma();
+    const db = rawPlain();
     const keep = await persona(token, 'Ana');
     const dup = await persona(token, 'Ana');
     // Rol repetido vivo en las dos; un rol quitado en la conservada que la unida tiene vivo; un rol quitado solo en la unida.

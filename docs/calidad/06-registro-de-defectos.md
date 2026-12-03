@@ -8235,3 +8235,48 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** la edición vuelve a controlar solo el documento que cambia; sin CUIT, `dniShared` se recalcula y un DNI repetido pasa a `identityConflict`; la importación traduce el error del índice al mensaje del DNI o del CUIT.
 - **Prueba de regresión:** CP-4517, CP-4494, CP-4495.
 - **Evidencia rojo/verde:** ejecutado en local (2 dic).
+
+## DEF-831 — La importación que corregía una cuenta existente escribía el alias y el titular en claro
+
+- **Requisito afectado:** retiro del texto en claro de los datos personales (ADR-0027).
+- **Casos que lo detectan:** CP-4764, CP-4055.
+- **Severidad:** alta.
+- **Resultado obtenido:** al corregir una cuenta ya cargada, el lote de importación pasaba el alias y el titular nuevos junto con su cifrado; sin las columnas en claro, la fila de la importación terminaba en `INTERNAL_ERROR` y el valor no se guardaba.
+- **Causa raíz:** la escritura doble copiaba los campos cambiados tal cual y solo agregaba el cifrado.
+- **Corrección:** el cambio lleva solo las columnas que no son datos personales más el cifrado del alias y del titular, y la cuenta en memoria toma el valor nuevo para las filas siguientes del mismo lote.
+- **Prueba de regresión:** CP-4764, CP-4055.
+- **Evidencia rojo/verde:** antes del cambio el caso fallaba. Ejecutado en local (3 dic).
+
+## DEF-832 — La lectura bloqueada de la identidad leía el texto en claro
+
+- **Requisito afectado:** edición parcial de personas y regla 22 (ADR-0027).
+- **Casos que lo detectan:** CP-4145, CP-4051, CP-4775.
+- **Severidad:** alta.
+- **Resultado obtenido:** con el texto en claro vacío, una edición que solo cambiaba el DNI leía el CUIT de la fila bloqueada como `null` y volvía a sellar la identidad sin él: el CUIT se perdía en silencio.
+- **Causa raíz:** `lockedIdentity` leía `cuit` y `dni` de la tabla.
+- **Corrección:** lee los cifrados de la fila bloqueada y los abre con el id y la inmobiliaria de esa fila; sin clave responde 503.
+- **Prueba de regresión:** CP-4145, CP-4051, CP-4775.
+- **Evidencia rojo/verde:** antes del cambio los casos fallaban. Ejecutado en local (3 dic).
+
+## DEF-833 — Un valor sellado de la auditoría bajado a texto se mostraba como si fuera legítimo
+
+- **Requisito afectado:** auditoría sellada (ADR-0027, requisito N1).
+- **Casos que lo detectan:** CP-4777.
+- **Severidad:** media.
+- **Resultado obtenido:** quien escribía la base podía reemplazar un `{"$sealed": …}` por el texto y la pantalla lo mostraba sin dejar rastro.
+- **Causa raíz:** abrir solo reconocía lo sellado; un texto en claro bajo una clave sensible pasaba tal cual.
+- **Corrección:** en una fila ya sellada (`piiKeyVersion` no nulo) ese texto se trata como ilegible, no se muestra y queda en el registro de accesos sensibles (`audit.sealed`, `DECRYPT_FAILED`).
+- **Prueba de regresión:** CP-4777.
+- **Evidencia rojo/verde:** antes del cambio el caso fallaba. Ejecutado en local (3 dic).
+
+## DEF-834 — Consultas de la unión de personas sin la nota «incluye eliminados»
+
+- **Requisito afectado:** política de borrado (ADR-0020); unión de personas.
+- **Casos que lo detectan:** CP-1575.
+- **Severidad:** baja.
+- **Resultado obtenido:** dos consultas directas de la unión (lectura y marcado de la ficha conservada) nombraban `persons` sin filtrar `deletedAt` ni explicar por qué incluyen eliminadas; la prueba de política de borrado fallaba.
+- **Causa raíz:** las consultas se agregaron con el recálculo de marcas de identidad sin el comentario que la política exige.
+- **Corrección:** cada consulta lleva `-- incluye eliminados: <motivo>`; el comportamiento no cambia.
+- **Prueba de regresión:** CP-1575.
+- **Evidencia rojo/verde:** antes del cambio el caso fallaba. Ejecutado en local (3 dic).
+

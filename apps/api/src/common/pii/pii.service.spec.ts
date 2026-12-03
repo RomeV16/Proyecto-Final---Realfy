@@ -7,7 +7,7 @@ import { testKeyring, testRegistry } from './pii.testing';
 const TENANT = 't-1';
 const db = (version = 1) => ({ $queryRaw: jest.fn().mockResolvedValue([{ v: version }]) });
 
-describe('PiiService (escritura doble)', () => {
+describe('PiiService (escritura cifrada)', () => {
   let keys: PiiKeyRegistry;
   let pii: PiiService;
   beforeEach(() => {
@@ -16,10 +16,9 @@ describe('PiiService (escritura doble)', () => {
   });
 
   describe('CP-4040 — identityData sella los tres campos con el id de la fila', () => {
-    it('devuelve el texto en claro, el cifrado de CUIT y DNI y los tres índices', async () => {
+    it('devuelve el cifrado de CUIT y DNI y los tres índices, sin el texto en claro', async () => {
       const out = await pii.identityData(db(), TENANT, 'p-1', { cuit: '20-12345678-6', dni: '12.345.678', personType: 'Fisica' });
-      expect(out.cuit).toBe('20-12345678-6');
-      expect(out.dni).toBe('12.345.678');
+      expect(Object.keys(out).sort()).toEqual(['cuilDniBidx', 'cuitBidx', 'cuitEnc', 'dniBidx', 'dniEnc']);
       expect(pii.open('cuit', TENANT, 'p-1', out.cuitEnc!)).toBe('20-12345678-6');
       expect(pii.open('dni', TENANT, 'p-1', out.dniEnc!)).toBe('12.345.678');
       const k = identityKeys({ cuit: '20-12345678-6', dni: '12.345.678', personType: 'Fisica' });
@@ -56,12 +55,12 @@ describe('PiiService (escritura doble)', () => {
   });
 
   describe('CP-4041 — vaciar y fallar cerrado', () => {
-    it('sin CUIT ni DNI deja las siete columnas en null sin usar la clave ni la base', async () => {
+    it('sin CUIT ni DNI deja las cinco columnas en null sin usar la clave ni la base', async () => {
       const empty = new PiiService(new PiiKeyRegistry());
       const client = db();
       const out = await empty.identityData(client, TENANT, 'p-1', { cuit: null, dni: undefined, personType: 'Fisica' });
       expect(Object.values(out).every((v) => v === null)).toBe(true);
-      expect(Object.keys(out)).toHaveLength(7);
+      expect(Object.keys(out)).toHaveLength(5);
       expect(client.$queryRaw).not.toHaveBeenCalled();
     });
 
@@ -72,23 +71,18 @@ describe('PiiService (escritura doble)', () => {
     });
   });
 
-  describe('CP-4067 — sin clave la fila se guarda pendiente (PII_WRITE_WITHOUT_KEY=pending)', () => {
-    beforeEach(() => {
-      process.env.PII_WRITE_WITHOUT_KEY = 'pending';
-    });
+  describe('CP-4067 — el modo pendiente ya no existe: sin clave no se guarda nada en claro', () => {
     afterEach(() => {
       delete process.env.PII_WRITE_WITHOUT_KEY;
     });
 
-    it('guarda el texto en claro con el cifrado y los índices en null, sin tocar la base, y lo cuenta', async () => {
+    it('PII_WRITE_WITHOUT_KEY=pending no cambia nada: sin clave responde 503 y no toca la base', async () => {
+      process.env.PII_WRITE_WITHOUT_KEY = 'pending';
       const empty = new PiiService(new PiiKeyRegistry());
       const client = db();
-      const out = await empty.identityData(client, TENANT, 'p-1', { cuit: '20123456786', dni: '12345678' });
-      expect(out).toEqual({ cuit: '20123456786', dni: '12345678', cuitEnc: null, dniEnc: null, cuitBidx: null, dniBidx: null, cuilDniBidx: null });
+      await expect(empty.identityData(client, TENANT, 'p-1', { cuit: '20123456786', dni: '12345678' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
+      await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22), alias: null, holder: 'Ana' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
       expect(client.$queryRaw).not.toHaveBeenCalled();
-      const account = await empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22), alias: null, holder: 'Ana' });
-      expect(account).toEqual({ cbu: '0'.repeat(22), cbuEnc: null, alias: null, aliasEnc: null, holder: 'Ana', holderEnc: null });
-      expect(empty.writesWithoutKey).toBe(2);
     });
 
     it('con el registro vacío reintenta la verificación y, si la clave llegó, sella', async () => {
@@ -99,7 +93,6 @@ describe('PiiService (escritura doble)', () => {
       const out = await lazy.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' });
       expect(keyring.verify).toHaveBeenCalledTimes(1);
       expect(out.cuitEnc).not.toBeNull();
-      expect(lazy.writesWithoutKey).toBe(0);
     });
 
     it('sin dato no reintenta la verificación (vaciar una ficha no depende de la clave)', async () => {
@@ -110,24 +103,32 @@ describe('PiiService (escritura doble)', () => {
       expect(keyring.verify).not.toHaveBeenCalled();
     });
 
-    it('si la verificación sigue sin dar clave, queda pendiente', async () => {
+    it('si la verificación sigue sin dar clave, falla cerrado', async () => {
       const keyring = { verify: jest.fn().mockResolvedValue('key-missing') };
       const empty = new PiiService(new PiiKeyRegistry(), keyring as any);
-      const out = await empty.identityData(db(), TENANT, 'p-1', { dni: '12345678' });
+      await expect(empty.identityData(db(), TENANT, 'p-1', { dni: '12345678' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
       expect(keyring.verify).toHaveBeenCalledTimes(1);
-      expect(out.dniEnc).toBeNull();
-      expect(out.dni).toBe('12345678');
     });
   });
 
   describe('CP-4145 — la ficha vigente se lee con la fila bloqueada', () => {
-    it('lockedIdentity pide FOR NO KEY UPDATE y devuelve lo leído, o la ficha de respaldo si la fila no está', async () => {
-      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ tenantId: TENANT, cuit: '20123456786', dni: null, cuitEnc: null, dniEnc: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
+    it('lockedIdentity pide FOR NO KEY UPDATE, abre el cifrado de la fila con sus datos y devuelve la ficha de respaldo si la fila no está', async () => {
+      const sealed = await pii.identityData(db(), TENANT, 'p-1', { cuit: '20123456786', personType: 'Fisica' });
+      const client = {
+        $queryRaw: jest.fn().mockResolvedValueOnce([{ tenantId: TENANT, cuitEnc: sealed.cuitEnc, dniEnc: null, personType: 'Fisica' }]).mockResolvedValueOnce([]),
+      };
       expect(await pii.lockedIdentity(client, 'p-1', null)).toEqual({ cuit: '20123456786', dni: null, personType: 'Fisica' });
       const sql = (client.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
       expect(sql).toContain('FOR NO KEY UPDATE');
+      expect(sql).not.toMatch(/SELECT\s+cuit/);
       const fallback = { cuit: 'x', dni: null, personType: 'Fisica' };
       expect(await pii.lockedIdentity(client, 'p-2', fallback)).toBe(fallback);
+    });
+
+    it('un cifrado de otra fila no se abre como si fuera de esta', async () => {
+      const sealed = await pii.identityData(db(), TENANT, 'p-1', { cuit: '20123456786', personType: 'Fisica' });
+      const client = { $queryRaw: jest.fn().mockResolvedValue([{ tenantId: TENANT, cuitEnc: sealed.cuitEnc, dniEnc: null, personType: 'Fisica' }]) };
+      await expect(pii.lockedIdentity(client, 'p-2', null)).rejects.toThrow();
     });
   });
 
@@ -137,13 +138,13 @@ describe('PiiService (escritura doble)', () => {
     it('no toca los datos si no traen CUIT, DNI ni tipo', async () => {
       const client = db();
       const data = { firstName: 'Ana' };
-      expect(await pii.withIdentity(client, TENANT, 'p-1', current, data)).toBe(data);
+      expect(await pii.withIdentity(client, TENANT, 'p-1', current, data)).toEqual(data);
       expect(client.$queryRaw).not.toHaveBeenCalled();
     });
 
     it('al cambiar solo el DNI vuelve a sellar los tres con el CUIT y el tipo de la ficha', async () => {
       const out = await pii.withIdentity(db(), TENANT, 'p-1', current, { dni: '30111222' });
-      expect(out.cuit).toBe('20123456786');
+      expect('cuit' in out || 'dni' in out).toBe(false);
       expect(pii.open('cuit', TENANT, 'p-1', out.cuitEnc!)).toBe('20123456786');
       expect(pii.open('dni', TENANT, 'p-1', out.dniEnc!)).toBe('30111222');
       expect(out.dniBidx).toBe(pii.index(TENANT, 1, 'dni', '30111222'));
@@ -159,7 +160,7 @@ describe('PiiService (escritura doble)', () => {
 
     it('vaciar el CUIT con null deja en null su cifrado y su índice', async () => {
       const out = await pii.withIdentity(db(), TENANT, 'p-1', { ...current, dni: '30111222' }, { cuit: null });
-      expect(out.cuit).toBeNull();
+      expect('cuit' in out).toBe(false);
       expect(out.cuitEnc).toBeNull();
       expect(out.cuitBidx).toBeNull();
       expect(out.dniEnc).not.toBeNull();
@@ -176,7 +177,7 @@ describe('PiiService (escritura doble)', () => {
     it('sella cada campo con el id de la cuenta y deja afuera el que no viene', async () => {
       const cbu = '0170099220000067797370';
       const out = await pii.bankAccountData(TENANT, 'a-1', { cbu, alias: undefined, holder: 'Ana Pérez' });
-      expect(out.cbu).toBe(cbu);
+      expect('cbu' in out || 'holder' in out).toBe(false);
       expect(pii.open('cbu', TENANT, 'a-1', out.cbuEnc!)).toBe(cbu);
       expect(pii.open('holder', TENANT, 'a-1', out.holderEnc!)).toBe('Ana Pérez');
       expect('alias' in out).toBe(false);
@@ -184,8 +185,8 @@ describe('PiiService (escritura doble)', () => {
       expect(() => pii.open('cbu', TENANT, 'a-2', out.cbuEnc!)).toThrow();
     });
 
-    it('null vacía el texto y el cifrado a la vez', async () => {
-      expect(await pii.bankAccountData(TENANT, 'a-1', { alias: null })).toEqual({ alias: null, aliasEnc: null });
+    it('null vacía el cifrado', async () => {
+      expect(await pii.bankAccountData(TENANT, 'a-1', { alias: null })).toEqual({ aliasEnc: null });
     });
 
     it('los datos asociados salen de la inmobiliaria, la tabla, la columna y la fila', () => {

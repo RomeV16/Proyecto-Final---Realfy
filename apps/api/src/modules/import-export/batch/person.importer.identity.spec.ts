@@ -109,7 +109,10 @@ describe('personImporter: identidad de la fila', () => {
     const out = await personImporter.upsert(db, ctxOf(), row({ cuit: '20-12345678-6', dni: '12345678', roles: ['Propietario'] }));
     expect(out.action).toBe('Creado');
     const data = db.person.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ tenantId: 't1', externalRef: 'P-1', cuit: '20-12345678-6', dni: '12345678' });
+    expect(data).toMatchObject({ tenantId: 't1', externalRef: 'P-1' });
+    expect(data).not.toHaveProperty('cuit');
+    expect(data).not.toHaveProperty('dni');
+    expect(data.dniEnc).toBeDefined();
     expect(data.cuitEnc).toBeDefined();
     expect(db.personRoleAssignment.upsert).toHaveBeenCalledTimes(1);
   });

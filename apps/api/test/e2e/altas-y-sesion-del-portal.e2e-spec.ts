@@ -15,7 +15,7 @@ import {
 import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
 import { PiiBackfillService } from '../../src/common/pii/pii-backfill.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { legacyPerson, rawPlain } from '../helpers/raw-prisma';
 import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import {
@@ -164,7 +164,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1654: el alta compara contra lo ya guardado en cualquier forma, y entre persona y proveedor', async () => {
       const a = await admin();
       // Dato anterior a la normalización: guardado sin guiones y con un guion mal puesto.
-      await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' } });
+      await legacyPerson({ tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' });
       await indexLegacy();
 
       const persona = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Nueva', lastName: 'Carga', cuit: CUIT }).expect(409);
@@ -539,7 +539,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       await prisma.baseClient.liquidacion.update({ where: { id: liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date(), notes: 'TESTIGO-LIQ' } });
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { notes: 'TESTIGO-CONTRATO' } });
       await prisma.baseClient.property.update({ where: { id: s.property.id }, data: { description: 'TESTIGO-PROPIEDAD' } });
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
 
       const auth = as(s.tokens.accessToken);
       const respuestas = [
@@ -605,9 +605,9 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1664: una persona eliminada o una credencial borrada también cortan el pedido siguiente', async () => {
       const s = await conContrato('baja-persona');
       // Eliminada en forma lógica (ADR-0020): `deletedAt`, con `isActive` por la escritura doble.
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { isActive: false, deletedAt: new Date() } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(401);
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
 
       await prisma.baseClient.portalCredential.delete({ where: { personId: s.inquilino.id } });
@@ -734,8 +734,8 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1674: las dos fichas históricas se pueden editar en otros campos aunque el formulario mande el CUIT', async () => {
       const a = await admin();
       const t = a.user.tenantId as string;
-      const una = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
-      const otra = await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT } });
+      const una = await legacyPerson({ tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES });
+      const otra = await legacyPerson({ tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT });
       await indexLegacy();
 
       for (const [p, mandado] of [[una, CUIT], [otra, CUIT_SIN_GUIONES]] as const) {
@@ -753,7 +753,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       const t = a.user.tenantId as string;
       const prov = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Gas'], coverageZones: ['CABA'], cuit: CUIT }).expect(201);
-      await rawPrisma().person.create({ data: { tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      await legacyPerson({ tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES });
       await indexLegacy();
       const res = await http().patch(`/api/providers/${prov.body.id}`).set(as(a.accessToken)).send({ lastName: 'Nuevo', cuit: CUIT_SIN_GUIONES }).expect(200);
       expect(res.body.lastName).toBe('Nuevo');
@@ -763,7 +763,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
   describe('Importaciones: CUIT repetido por fila', () => {
     it('CP-1675: el CSV antiguo informa el repetido con un mensaje propio', async () => {
       const a = await admin();
-      await rawPrisma().person.create({ data: { tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES } });
+      await legacyPerson({ tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES });
       await indexLegacy();
       const csv = 'nombre,apellido,cuit\nCris,Repetida,20-12345678-6\n';
       const upload = await http().post('/api/import/upload').set(as(a.accessToken)).attach('file', Buffer.from(csv), 'personas.csv').expect(201);

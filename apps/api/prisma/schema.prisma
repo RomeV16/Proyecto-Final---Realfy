@@ -472,6 +472,9 @@ model AuditLog {
   changes   Json?
   ipAddress String?
   userAgent String?
+  /// Versión de la clave con que se sellaron los datos personales de `changes` (ADR-0027). `null`: todavía sin revisar;
+  /// `0`: revisada, sin datos sellados. El índice parcial (`piiKeyVersion > 0`) se crea solo en SQL.
+  piiKeyVersion Int?      @db.SmallInt
   createdAt DateTime    @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -788,10 +791,11 @@ model Person {
   email           String?
   phone           String?
   phone2          String?
-  cuit            String?
+  /// Texto en claro retirado (ADR-0027): se lee y se escribe por `cuitEnc`; la columna se elimina en una versión posterior.
+  cuit            String?         @ignore
   fiscalCondition FiscalCondition?
   personType      PersonType       @default(Fisica)
-  dni             String?
+  dni             String?         @ignore
   /// Copia cifrada del CUIT y del DNI (formato RFYV, ADR-0027) e índices ciegos por inmobiliaria. Se escriben junto con
   /// el texto en claro (escritura doble) y nunca salen en una respuesta.
   cuitEnc         Bytes?
@@ -810,11 +814,11 @@ model Person {
   payoutMethod    PayoutMethod?
   externalRef     String?
   /// @deprecated Reemplazada por PersonBankAccount; se elimina en la próxima versión.
-  bankName        String?
+  bankName        String?         @ignore
   /// @deprecated Reemplazada por PersonBankAccount; se elimina en la próxima versión.
-  cbu             String?
+  cbu             String?         @ignore
   /// @deprecated Reemplazada por PersonBankAccount; se elimina en la próxima versión.
-  bankAlias       String?
+  bankAlias       String?         @ignore
   notes           String?
   /// Escritura doble con `deletedAt` mientras dure la transición (ADR-0020): `false` = eliminada.
   isActive        Boolean          @default(true)
@@ -900,9 +904,9 @@ model PersonBankAccount {
   personId    String
   currency    Currency
   bankName    String?
-  cbu         String?
-  alias       String?
-  holder      String?
+  cbu         String?  @ignore
+  alias       String?  @ignore
+  holder      String?  @ignore
   /// Copia cifrada del CBU, el alias y el titular (escritura doble, ADR-0027).
   cbuEnc      Bytes?
   aliasEnc    Bytes?

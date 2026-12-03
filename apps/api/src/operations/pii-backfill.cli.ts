@@ -23,10 +23,12 @@ export const PII_BACKFILL_COMMAND = 'cifrar-datos-personales';
 
 export const PII_BACKFILL_USAGE = `Uso: node dist/main ${PII_BACKFILL_COMMAND} [opciones]
 
-Cifra el CUIT, el DNI, el CBU, el alias y el titular que todavía están solo en claro. Usa solo DATABASE_URL y las
+Cifra el CUIT, el DNI, el CBU, el alias y el titular que todavía están en claro (y vacía el texto), y sella los datos
+personales de la auditoría anterior. Usa solo DATABASE_URL y las
 claves maestras del ambiente (no lee ningún archivo .env).
 
-  --verificar   no escribe: cuenta pendientes y comprueba que lo cifrado abre y coincide con el texto en claro
+  --verificar   no escribe: cuenta pendientes y comprueba que lo cifrado abre, que los índices coinciden y que lo sellado en la
+                auditoría se abre
   --lote <n>    filas por transacción (por defecto 200, máximo 1000)
   --json        el informe en JSON
   --ayuda       esta ayuda
@@ -61,11 +63,11 @@ const total = (p: { persons: number; bankAccounts: number }) => p.persons + p.ba
 
 export function formatBackfill(report: BackfillReport): string {
   return [
-    `Cifradas: ${report.persons} personas y ${report.bankAccounts} cuentas.`,
+    `Cifradas: ${report.persons} personas y ${report.bankAccounts} cuentas. Auditoría sellada: ${report.auditLogs} registros.`,
     `Con error: ${report.failed}.`,
     ...report.failures.slice(0, 50).map((f) => `  ${f.table} ${f.id} ${f.field}`),
     ...(report.failures.length > 50 ? [`  ... y ${report.failures.length - 50} más`] : []),
-    `Pendientes: ${report.pending.persons} personas y ${report.pending.bankAccounts} cuentas.`,
+    `Pendientes: ${report.pending.persons} personas y ${report.pending.bankAccounts} cuentas; ${report.pendingAudit} registros de auditoría.`,
     '',
   ].join('\n');
 }
@@ -120,7 +122,7 @@ export async function runPiiBackfillCommand(app: INestApplicationContext, argv: 
   }
   const report = await backfill.run({ batchSize: options.batch ?? undefined });
   write(options.json ? `${JSON.stringify(report, null, 2)}\n` : formatBackfill(report));
-  return total(report.pending) === 0 ? 0 : 1;
+  return total(report.pending) === 0 && report.pendingAudit === 0 ? 0 : 1;
 }
 
 /** Punto de entrada de `node dist/main cifrar-datos-personales …`: sin `DATABASE_URL` falla; abre el contexto, corre y lo cierra. */

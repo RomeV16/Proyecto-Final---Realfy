@@ -177,15 +177,18 @@ describe('PersonMergeService', () => {
     expect(t.personBankAccount.find((r: Row) => r.id === 'acc-b')).toMatchObject({ personId: KEEP, isDefault: false });
 
     const keep = t.person.find((r: Row) => r.id === KEEP);
-    expect(keep).toMatchObject({ email: 'a@ejemplo.com', cuit: '20123456786', isActive: true });
+    expect(keep).toMatchObject({ email: 'a@ejemplo.com', isActive: true });
+    // El CUIT pasa a la conservada solo cifrado (no se escribe en claro) y abre con el id de esa fila.
+    expect(keep).not.toHaveProperty('cuit', '20123456786');
+    expect(testPii().open('cuit', 't1', KEEP, keep.cuitEnc)).toBe('20123456786');
     const merged = t.person.find((r: Row) => r.id === A);
     expect(merged.isActive).toBe(false);
     expect(merged).toMatchObject({ mergedIntoId: KEEP, deletedById: 'u-1' });
     expect(merged.deletedAt).toBeInstanceOf(Date);
-    expect(merged.cuit).toBeNull();
-    // CP-4724: la unión libera el DNI de la unida (en claro, cifrado e índices) y se lo pasa a la conservada.
-    expect([merged.dni, merged.dniEnc, merged.dniBidx, merged.cuilDniBidx]).toEqual([null, null, null, null]);
-    expect(keep.dni).toBe('30111222');
+    expect(merged.cuitEnc).toBeNull();
+    // CP-4724: la unión libera el DNI de la unida (cifrado e índices) y se lo pasa a la conservada.
+    expect([merged.dniEnc, merged.dniBidx, merged.cuilDniBidx]).toEqual([null, null, null]);
+    expect(testPii().open('dni', 't1', KEEP, keep.dniEnc)).toBe('30111222');
     expect(merged.notes).toContain('nota previa');
     expect(merged.notes).toContain(`Unida con Sintética, Ana (${KEEP})`);
 

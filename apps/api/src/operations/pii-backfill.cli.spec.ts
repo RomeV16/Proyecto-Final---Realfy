@@ -11,8 +11,8 @@ describe('cifrar-datos-personales (opciones y salida)', () => {
   });
 
   it('el informe dice cantidades, tablas e ids, nunca valores', () => {
-    expect(formatBackfill({ persons: 2, bankAccounts: 1, failed: 0, failures: [], pending: { persons: 0, bankAccounts: 0 } })).toContain('Cifradas: 2 personas y 1 cuentas.');
-    const failed = formatBackfill({ persons: 0, bankAccounts: 0, failed: 1, failures: [{ table: 'person_bank_accounts', id: 'a-1', field: 'holder' }], pending: { persons: 0, bankAccounts: 1 } });
+    expect(formatBackfill({ persons: 2, bankAccounts: 1, auditLogs: 3, pendingAudit: 0, failed: 0, failures: [], pending: { persons: 0, bankAccounts: 0 } })).toContain('Cifradas: 2 personas y 1 cuentas. Auditoría sellada: 3 registros.');
+    const failed = formatBackfill({ persons: 0, bankAccounts: 0, auditLogs: 0, pendingAudit: 4, failed: 1, failures: [{ table: 'person_bank_accounts', id: 'a-1', field: 'holder' }], pending: { persons: 0, bankAccounts: 1 } });
     expect(failed).toContain('  person_bank_accounts a-1 holder');
     const text = formatVerify({
       checked: 4,

@@ -514,6 +514,7 @@ export class ErasePersonService {
         action: 'DELETE',
         entity: 'Person',
         entityId: req.personId,
+        piiKeyVersion: 0, // sin datos personales: nace revisado, no queda pendiente de sellado
         changes: {
           operation: 'person.erasure',
           request: req.request ?? null,

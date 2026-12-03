@@ -141,7 +141,9 @@ describe('CP-4049 — los escritores de datos personales pasan por PiiService', 
   });
 
   it('ningún SQL de escritura de src/ toca las columnas de datos personales', () => {
-    const plain = /UPDATE\s+"?(?:persons|person_bank_accounts)"?\s+SET[^`;]*?"?\b(?:cuit|dni|cbu|alias|holder)"?\s*=/i;
+    // Desde el retiro del texto en claro las columnas siguen en la tabla pero ningún SQL puede escribirles un valor: solo NULL
+    // (el relleno las vacía). Un `INSERT` a esas tablas tampoco es de un escritor de aplicación.
+    const plain = /UPDATE\s+"?(?:persons|person_bank_accounts)"?(?:\s+\w+)?\s+SET[^`;]*?"?\b(?:cuit|dni|cbu|alias|holder|bankAlias|bankName)"?\s*=(?!\s*NULL\b)/i;
     const insert = /INSERT\s+INTO\s+"?(?:persons|person_bank_accounts)"?/i;
     // El relleno solo escribe las columnas cifradas y los índices, nunca el texto en claro.
     // La supresión a pedido (`ops:erase-person`) solo pone NULL en el contacto y los índices de una ficha que conserva.

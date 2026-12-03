@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import { createPiiReadExtension } from '../../src/common/pii/pii-read.extension';
 import { PrismaService, createBaseClient, createTenantClient } from '../../src/common/prisma/prisma.service';
 import { INCLUDE_DELETED, includeDeleted } from '../../src/common/prisma/soft-delete';
 import { createTenantExtension } from '../../src/common/tenant/prisma-tenant.extension';
@@ -64,14 +65,15 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
 
   it('sin filas eliminadas, el cliente base y el de la aplicación devuelven lo mismo que un cliente sin extensiones', async () => {
     // Mismo `omit` que PrismaService: lo único distinto es la falta de extensiones.
-    const bare = new PrismaClient({
+    const bare: any = new PrismaClient({
       omit: {
-        person: { bankName: true, cbu: true, bankAlias: true, searchText: true, cuitEnc: true, dniEnc: true, cuitBidx: true, dniBidx: true, cuilDniBidx: true, identityConflict: true, dniShared: true },
+        person: { searchText: true, cuitEnc: true, dniEnc: true, cuitBidx: true, dniBidx: true, cuilDniBidx: true, identityConflict: true, dniShared: true },
         personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
         tenant: { piiIndexKeyVersion: true },
+        auditLog: { piiKeyVersion: true },
         property: { searchText: true },
       },
-    });
+    }).$extends(createPiiReadExtension());
     const expected = await query(bare);
     await bare.$disconnect();
     expect(expected).toHaveLength(2);

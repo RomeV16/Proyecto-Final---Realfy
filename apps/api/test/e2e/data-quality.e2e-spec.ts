@@ -308,7 +308,10 @@ describe('Panel de calidad de datos (e2e)', () => {
     const audit = (await db().auditLog.findMany({ where: { tenantId, entity: 'Person', entityId: keep.id } })).find(
       (a: any) => (a.changes as any)?.operation === 'persons.merge',
     );
-    const discarded = (audit!.changes as any).discardedRows.find((d: any) => d.entity === 'personBankAccount');
+    // La auditoría guarda el CBU y el alias sellados: se abren con el id del registro.
+    expect(JSON.stringify(audit!.changes)).not.toContain(cbu);
+    const opened = app.get(PiiService).openAuditChanges(tenantId, audit!.id, audit!.changes) as any;
+    const discarded = opened.discardedRows.find((d: any) => d.entity === 'personBankAccount');
     expect(discarded.rows).toEqual([
       expect.objectContaining({ id: dupAccount.id, personId: dup.id, cbu, alias: 'ana.repetida', mergedIntoAccountId: keepAccount.id }),
     ]);

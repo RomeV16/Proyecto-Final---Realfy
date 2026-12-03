@@ -82,7 +82,8 @@ async function syncBankAccounts(
     };
     const diff = changedKeys(match, desired);
     if (diff.length === 0) continue;
-    const changes = Object.fromEntries(diff.map((k) => [k, (desired as Record<string, unknown>)[k]]));
+    // El alias y el titular no se escriben en claro: salen en las columnas cifradas.
+    const changes = Object.fromEntries(diff.filter((k) => k !== 'alias' && k !== 'holder').map((k) => [k, (desired as Record<string, unknown>)[k]]));
     const data: Record<string, unknown> = {
       ...changes,
       ...(await ctx.pii.bankAccountData(ctx.tenantId, match.id, {
@@ -91,7 +92,7 @@ async function syncBankAccounts(
       })),
     };
     await db.personBankAccount.update({ where: { id: match.id }, data });
-    Object.assign(match, data);
+    Object.assign(match, changes, ...(diff.includes('alias') ? [{ alias: a.alias }] : []), ...(diff.includes('holder') ? [{ holder: a.holder }] : []));
     if (data.isDefault === true) await unsetOtherDefaults(db, person.id, match);
     changed = true;
   }

@@ -50,7 +50,7 @@ Enlace de un solo uso para elegir una contraseña nueva.
 Registro de acciones sensibles.
 
 - `id`, `tenantId`, `userId`, `action`, `entity`, `entityId`, `changes`, `ipAddress`, `userAgent`, `createdAt`.
-- El detalle del cambio va en `changes`, como JSON.
+- El detalle del cambio va en `changes`, como JSON. Los datos personales que lleve (CUIT, DNI, CBU, alias, titular) se guardan sellados (`{"$sealed": …}`, ADR-0027) y `piiKeyVersion` dice con qué versión de la clave (`null`: todavía sin revisar; `0`: sin datos que sellar).
 
 ## Personas
 
@@ -62,6 +62,7 @@ Persona física o jurídica genérica. Una misma persona puede tener varios role
 - `personType` es `Fisica` (por defecto) o `Juridica`; `payoutMethod` es la forma de cobro del propietario (`Transferencia`, `Efectivo` o `Custodia`) y puede quedar vacía. `dni`, `address` (texto libre por ahora), `maritalStatus` y `nationality` son opcionales y alimentan los datos del contrato.
 - `externalRef` es el identificador que la persona tenía en otro sistema (planilla, programa anterior). Es único por inmobiliaria (`@@unique([tenantId, externalRef])`); Postgres admite varias personas sin referencia. Una referencia repetida responde 409 `EXTERNAL_REF_TAKEN`.
 - **Eliminación y restauración (ADR-0020):** `deletedAt` y `deletedById` marcan la baja lógica (`isActive` en falso por la escritura doble de la transición); `mergedIntoId` es la persona con la que se unió, si la baja vino de una unión de duplicados. `POST /persons/:id/restore` vuelve a poner `deletedAt`, `deletedById` en nulo e `isActive` en verdadero, y restaura lo que cayó con ella: el `ProviderProfile` con la misma `deletedAt` y los `Lead` con `deletedVia` = la persona. Una persona con `mergedIntoId` no se restaura. No se agregan columnas de restauración: quién y cuándo restauró queda en `AuditLog` (`UPDATE`, `operation: "persons.restore"`).
+- **Datos personales cifrados (ADR-0027):** `cuit` y `dni` ya no se guardan en claro: viven en `cuitEnc` y `dniEnc` (con los índices ciegos `cuitBidx`, `dniBidx` y `cuilDniBidx`) y las columnas en claro quedan vacías, fuera del cliente de Prisma, hasta que se eliminen. Lo mismo en `PersonBankAccount` con `cbu`, `alias` y `holder` (`cbuEnc`, `aliasEnc`, `holderEnc`). La API los entrega descifrados.
 - **Columnas deprecadas:** `bankName`, `cbu` y `bankAlias` ya no se leen ni se escriben. La fuente única de los datos bancarios es `PersonBankAccount`; el cliente de Prisma las omite en toda lectura. Quedan en la tabla una versión más, solo para poder volver atrás, y se eliminan en la migración siguiente. Reversa de la migración: ver la cabecera de `20261031030500_personas_datos_y_referencias`.
 
 ### PersonBankAccount

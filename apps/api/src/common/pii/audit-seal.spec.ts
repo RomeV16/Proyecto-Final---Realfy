@@ -42,8 +42,15 @@ describe('sellado de la auditoría', () => {
       }
     });
 
+    it('CP-4782 — el CBU de un locador de una importación de contratos (bankAccountCbu) también se sella', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { body: { lessors: [{ personExternalRef: 'P', bankAccountCbu: '0110599520000012345678' }] } } as Json) as any;
+      expect(sealed.body.lessors[0].bankAccountCbu.$sealed).toEqual(expect.any(String));
+      expect(JSON.stringify(sealed)).not.toContain('0110599520000012345678');
+      expect(sealed.body.lessors[0].personExternalRef).toBe('P');
+    });
+
     it('las claves sensibles son las del plan', () => {
-      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAlias', 'cbu', 'cuil', 'cuit', 'dni', 'docNro', 'holder', 'holderName', 'issuerCuit']);
+      expect([...SEALED_KEYS].sort((a, b) => a.localeCompare(b))).toEqual(['alias', 'bankAccountCbu', 'bankAlias', 'cbu', 'cuil', 'cuit', 'dni', 'docNro', 'holder', 'holderName', 'issuerCuit']);
     });
 
     it('no modifica el original', () => {
@@ -196,6 +203,39 @@ describe('sellado de la auditoría', () => {
       const sealed = sealAudit(keys, 'tenant-a', AUDIT, { dni: '12345678' });
       expect(() => sealAudit(new PiiKeyRegistry(), 'tenant-a', AUDIT, { dni: '12345678' })).toThrow(DataKeyUnavailableError);
       expect(() => openAudit(new PiiKeyRegistry(), 'tenant-a', AUDIT, sealed)).toThrow(DataKeyUnavailableError);
+    });
+  });
+
+  describe('CP-4777 — una fila sellada con un texto en claro bajo una clave sensible es ilegible (requisito N1 del ADR-0027)', () => {
+    const events = () => {
+      const seen: Array<{ path: string; reason: string }> = [];
+      return { seen, on: (e: { path: string; reason: string }) => seen.push(e) };
+    };
+
+    it('en una fila sellada, un dni o un cuit en claro (bajado a texto por quien escribe la base) se informa y no se muestra', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { before: { dni: '12345678' }, after: { dni: '30111222' } }) as any;
+      sealed.after.dni = '30111222'; // alguien reemplazó el sellado por el valor
+      const { seen, on } = events();
+      const opened = openAudit(keys, 'tenant-a', AUDIT, sealed, on, { sealedRow: true }) as any;
+      expect(opened.before.dni).toBe('12345678');
+      expect(isUnreadable(opened.after.dni)).toBe(true);
+      expect(JSON.stringify(opened)).not.toContain('30111222');
+      expect(seen).toEqual([{ auditId: AUDIT, tenantId: 'tenant-a', path: 'after.dni', reason: 'plaintext-in-sealed-row' }]);
+    });
+
+    it('una fila anterior al sellado (sealedRow ausente) se muestra como estaba, y vacío o null en una sellada no es un hallazgo', () => {
+      const old = { dni: '12345678', cuit: '' , holder: null };
+      expect(openAudit(keys, 'tenant-a', AUDIT, old as any)).toEqual(old);
+      const { seen, on } = events();
+      expect(openAudit(keys, 'tenant-a', AUDIT, old as any, on, { sealedRow: true })).toMatchObject({ cuit: '', holder: null });
+      expect(seen).toHaveLength(1);
+    });
+
+    it('las claves que en la entidad no son datos personales (llaves, inmobiliaria) no se marcan', () => {
+      const { seen, on } = events();
+      expect(openAudit(keys, 'tenant-a', AUDIT, { holder: 'Oficina' }, on, { sealedRow: true, entityType: 'KeySet' })).toEqual({ holder: 'Oficina' });
+      expect(openAudit(keys, 'tenant-a', AUDIT, { cuit: '30123456789' }, on, { sealedRow: true, entityType: 'Tenant' })).toEqual({ cuit: '30123456789' });
+      expect(seen).toEqual([]);
     });
   });
 });

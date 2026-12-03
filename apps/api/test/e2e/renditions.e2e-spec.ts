@@ -1,4 +1,4 @@
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -107,7 +107,7 @@ describe('Renditions (e2e)', () => {
     });
 
     // Create owner (Propietario) person
-    const owner = await prisma.baseClient.person.create({
+    const owner = await rawPlain().person.create({
       data: {
         tenantId,
         firstName: 'Carlos',
@@ -119,7 +119,7 @@ describe('Renditions (e2e)', () => {
     });
 
     // Create inquilino person
-    const inquilino = await prisma.baseClient.person.create({
+    const inquilino = await rawPlain().person.create({
       data: {
         tenantId,
         firstName: 'Juan',
@@ -257,7 +257,7 @@ describe('Renditions (e2e)', () => {
       const chain = await setupFullChain();
 
       // Delete existing commission so we can test creation via API
-      await rawPrisma().contractCommission.deleteMany({
+      await rawPlain().contractCommission.deleteMany({
         where: { contractId: chain.contract.id },
       });
 

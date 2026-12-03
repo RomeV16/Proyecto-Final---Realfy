@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import sharp from 'sharp';
 import { PropertiesService } from '../../src/modules/properties/properties.service';
@@ -122,7 +122,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
   }
 
   const setState = (operationId: string, state: PropertyState) =>
-    rawPrisma().propertyOperation.update({ where: { id: operationId }, data: { state } });
+    rawPlain().propertyOperation.update({ where: { id: operationId }, data: { state } });
 
   const move = (p: { propertyId: string; operationId: string }, toState: string) =>
     patch(`/properties/${p.propertyId}/operations/${p.operationId}/state`, { toState });
@@ -178,7 +178,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
     it('CP-2460 — un contrato de alquiler temporario fija Ocupado en la operación temporaria y la retiene', async () => {
       const p = await propertyWithOperation(PropertyOperationType.Temporario);
       await activeContract(p.propertyId, ContractType.AlquilerTemporario);
-      const op = await rawPrisma().propertyOperation.findUniqueOrThrow({ where: { id: p.operationId } });
+      const op = await rawPlain().propertyOperation.findUniqueOrThrow({ where: { id: p.operationId } });
       expect(op.state).toBe('Ocupado');
       expect((await move(p, 'Disponible').expect(409)).body.error).toBe('STATE_HELD_BY_ACTIVE_CONTRACT');
       expect((await move(p, 'Archivado').expect(409)).body.error).toBe('ARCHIVE_WITH_ACTIVE_CONTRACT');
@@ -190,7 +190,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       await setState(p.operationId, PropertyState.Alquilado);
       const res = await move(p, 'Disponible').expect(409);
       expect(res.body.error).toBe('STATE_HELD_BY_ACTIVE_CONTRACT');
-      const op = await rawPrisma().propertyOperation.findUniqueOrThrow({ where: { id: p.operationId } });
+      const op = await rawPlain().propertyOperation.findUniqueOrThrow({ where: { id: p.operationId } });
       expect(op.state).toBe('Alquilado');
     });
 
@@ -206,7 +206,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       await setState(p.operationId, PropertyState.Reservado);
       const res = await move(p, 'Vendido').expect(409);
       expect(res.body.error).toBe('STATE_NEEDS_CLOSED_SALE');
-      await rawPrisma().salesOperation.create({
+      await rawPlain().salesOperation.create({
         data: { tenantId: p.tenantId, propertyId: p.propertyId, status: 'Escriturada' },
       });
       const ok = await move(p, 'Vendido').expect(200);
@@ -216,7 +216,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
     it('CP-2161 — un cambio permitido queda en la auditoría con el estado de antes y el de después', async () => {
       const p = await propertyWithOperation();
       await move(p, 'Suspendido').expect(200);
-      const rows = await rawPrisma().auditLog.findMany({ where: { entity: 'PropertyOperation', entityId: p.operationId } });
+      const rows = await rawPlain().auditLog.findMany({ where: { entity: 'PropertyOperation', entityId: p.operationId } });
       expect(rows).toHaveLength(1);
       const changes = rows[0].changes as any;
       expect(rows[0].action).toBe('UPDATE');
@@ -228,7 +228,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const p = await propertyWithOperation();
       const res = await move(p, 'Vendido').expect(400);
       expect(res.body.error).toBe('INVALID_TRANSITION');
-      const rows = await rawPrisma().auditLog.findMany({ where: { entity: 'PropertyOperation', entityId: p.operationId } });
+      const rows = await rawPlain().auditLog.findMany({ where: { entity: 'PropertyOperation', entityId: p.operationId } });
       expect(rows).toHaveLength(0);
     });
   });
@@ -244,9 +244,9 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       initialOperation: { operationType: PropertyOperationType.Venta, price: 1e18 },
     });
     expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(await rawPrisma().property.count()).toBe(0);
-    expect(await rawPrisma().priceHistory.count()).toBe(0);
-    expect(await rawPrisma().propertyOperation.count()).toBe(0);
+    expect(await rawPlain().property.count()).toBe(0);
+    expect(await rawPlain().priceHistory.count()).toBe(0);
+    expect(await rawPlain().propertyOperation.count()).toBe(0);
   });
 
   // ─── Fotos con pedidos simultáneos ───────────────────
@@ -259,7 +259,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
         .attach('file', jpeg, { filename: name, contentType: 'image/jpeg' });
 
     const gallery = async (propertyId: string) =>
-      rawPrisma().propertyMedia.findMany({ where: { propertyId, deletedAt: null }, orderBy: { sortOrder: 'asc' } });
+      rawPlain().propertyMedia.findMany({ where: { propertyId, deletedAt: null }, orderBy: { sortOrder: 'asc' } });
 
     afterEach(() => gate.disarm());
 
@@ -312,7 +312,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const p = await propertyWithOperation();
       const photo = (await upload(p.propertyId, 'a.jpg').expect(201)).body;
       await http().delete(`/api/properties/${p.propertyId}/media/${photo.id}`).set(auth()).expect(200);
-      const rows = await rawPrisma().auditLog.findMany({ where: { entity: 'PropertyMedia', entityId: photo.id } });
+      const rows = await rawPlain().auditLog.findMany({ where: { entity: 'PropertyMedia', entityId: photo.id } });
       expect(rows.map((r) => r.action)).toContain('DELETE');
       expect((rows.find((r) => r.action === 'DELETE')!.changes as any).before.id).toBe(photo.id);
     });
@@ -336,7 +336,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const provider = await createProvider();
       const res = await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(200);
       expect(res.body).toMatchObject({ deleted: true, scope: 'person' });
-      const rows = await rawPrisma().auditLog.findMany({ where: { entityId: provider.id, action: 'DELETE' } });
+      const rows = await rawPlain().auditLog.findMany({ where: { entityId: provider.id, action: 'DELETE' } });
       expect(rows.length).toBeGreaterThan(0);
       const listed = (await get('/providers').expect(200)).body.data;
       expect(listed).toHaveLength(0);
@@ -344,7 +344,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
 
     it('CP-2153 — si la persona tiene otros roles solo se da de baja el perfil y la persona sigue activa', async () => {
       const provider = await createProvider();
-      await rawPrisma().personRoleAssignment.upsert({
+      await rawPlain().personRoleAssignment.upsert({
         where: { personId_role: { personId: provider.id, role: PersonRole.Garante } },
         create: { personId: provider.id, role: PersonRole.Garante, tenantId: provider.tenantId },
         update: {},
@@ -359,8 +359,8 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
 
     const ticketFor = async (provider: any, status: string, providerId: string | null) => {
       const property = (await post('/properties', { title: `Depto ${status}`, type: PropertyType.Departamento }).expect(201)).body;
-      const category = await rawPrisma().ticketCategory.create({ data: { tenantId: provider.tenantId, name: `Cat ${Date.now()}${Math.random()}` } });
-      return rawPrisma().ticket.create({
+      const category = await rawPlain().ticketCategory.create({ data: { tenantId: provider.tenantId, name: `Cat ${Date.now()}${Math.random()}` } });
+      return rawPlain().ticket.create({
         data: { tenantId: provider.tenantId, propertyId: property.id, categoryId: category.id, title: 'Reclamo', description: 'x', status, providerId } as any,
       });
     };
@@ -373,14 +373,14 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const role = detail.roles.find((r: any) => r.role === PersonRole.Proveedor);
       const blocked = await http().delete(`/api/persons/${provider.id}/roles/${role.id}`).set(auth()).expect(409);
       expect(blocked.body.error).toBe('PROVIDER_HAS_OPEN_WORK');
-      await rawPrisma().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
+      await rawPlain().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
       await http().delete(`/api/persons/${provider.id}/roles/${role.id}`).set(auth()).expect(200);
-      const rows = await rawPrisma().auditLog.findMany({ where: { action: 'DELETE' } });
+      const rows = await rawPlain().auditLog.findMany({ where: { action: 'DELETE' } });
       expect(rows.some((r) => (r.changes as any)?.operation === 'provider-delete')).toBe(true);
       expect((await get('/providers').expect(200)).body.data).toHaveLength(0);
       // La persona sigue viva y el perfil quedó con su propia marca de eliminación.
       expect((await get(`/persons/${provider.id}`).expect(200)).body.deletedAt ?? null).toBeNull();
-      const profile = await rawPrisma().providerProfile.findFirstOrThrow({ where: { personId: provider.id } });
+      const profile = await rawPlain().providerProfile.findFirstOrThrow({ where: { personId: provider.id } });
       expect(profile.deletedAt).not.toBeNull();
     });
 
@@ -411,10 +411,10 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
         gate.disarm();
       }
       expect(results.map((r) => r.status).filter((st) => st >= 500)).toEqual([]);
-      const person = await rawPrisma().person.findUniqueOrThrow({ where: { id: provider.id } });
+      const person = await rawPlain().person.findUniqueOrThrow({ where: { id: provider.id } });
       expect(person.deletedAt).toBeNull();
       expect(person.isActive).toBe(true);
-      const left = await rawPrisma().personRoleAssignment.findMany({ where: { personId: provider.id, deletedAt: null } });
+      const left = await rawPlain().personRoleAssignment.findMany({ where: { personId: provider.id, deletedAt: null } });
       const rejected = results.filter((r) => r.status === 409);
       if (rejected.length > 0) {
         // La quita de Proveedor vio que solo quedaba ese rol: 409 y exactamente un rol.
@@ -433,7 +433,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const role = (await post(`/persons/${person.id}/roles`, { role: PersonRole.Proveedor }).expect(201)).body;
       await http().delete(`/api/persons/${person.id}/roles/${role.id}`).set(auth()).expect(200);
       expect((await get(`/persons/${person.id}`).expect(200)).body.roles).toHaveLength(0);
-      const rows = await rawPrisma().auditLog.findMany({ where: { action: 'DELETE', entityId: role.id } });
+      const rows = await rawPlain().auditLog.findMany({ where: { action: 'DELETE', entityId: role.id } });
       expect(rows.some((r) => (r.changes as any)?.operation === 'provider-role-without-profile')).toBe(true);
     });
 
@@ -487,7 +487,8 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const again = await post('/providers', { firstName: 'Tito', lastName: 'Plomero', cuit: '20-12345678-6', rubros: ['Gas'], coverageZones: ['Sur'] }).expect(201);
       expect(again.body.id).toBe(first.id);
       expect(again.body.providerProfile).toMatchObject({ isActive: true, rubros: ['Gas'] });
-      expect(await rawPrisma().person.count({ where: { cuit: '20-12345678-6' } })).toBe(1);
+      const { tenantId } = await rawPlain().person.findUniqueOrThrow({ where: { id: first.id } });
+      expect(await rawPlain().person.count({ where: { tenantId, firstName: 'Tito', lastName: 'Plomero', deletedAt: null } })).toBe(1);
       const dup = await post('/providers', { firstName: 'Tito', lastName: 'Plomero', cuit: '20-12345678-6', rubros: ['Gas'], coverageZones: ['Sur'] }).expect(409);
       expect(dup.body.error).toBe('PROVIDER_ALREADY_EXISTS');
     });
@@ -495,8 +496,8 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
     it('CP-2152 — un proveedor con un ticket abierto no se elimina y la respuesta lo lista', async () => {
       const provider = await createProvider();
       const property = (await post('/properties', { title: 'Depto con reclamo', type: PropertyType.Departamento }).expect(201)).body;
-      const category = await rawPrisma().ticketCategory.create({ data: { tenantId: provider.tenantId, name: 'Plomería' } });
-      const ticket = await rawPrisma().ticket.create({
+      const category = await rawPlain().ticketCategory.create({ data: { tenantId: provider.tenantId, name: 'Plomería' } });
+      const ticket = await rawPlain().ticket.create({
         data: {
           tenantId: provider.tenantId,
           propertyId: property.id,
@@ -510,7 +511,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const res = await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(409);
       expect(res.body.error).toBe('PROVIDER_HAS_OPEN_WORK');
       expect(res.body.items[0]).toMatchObject({ entity: 'Ticket', id: ticket.id, label: 'Pérdida de agua', href: `/tickets/${ticket.id}` });
-      await rawPrisma().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
+      await rawPlain().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
       await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(200);
     });
   });
@@ -562,7 +563,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       } finally {
         gate.disarm();
       }
-      expect(await rawPrisma().contract.count({ where: { propertyId: p.propertyId, status: 'Activo' } })).toBe(1);
+      expect(await rawPlain().contract.count({ where: { propertyId: p.propertyId, status: 'Activo' } })).toBe(1);
     });
 
     it('CP-2467 — dos activaciones a la vez de borradores de la misma propiedad: una activa y la otra se rechaza, sin 500', async () => {

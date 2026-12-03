@@ -3,7 +3,7 @@ import request from 'supertest';
 import { DEFAULT_READ_POLICY, LeadSource, UserRole } from '@realfy/shared';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 
 const PASSWORD = 'Password123!';
 
@@ -17,7 +17,7 @@ describe('Alta única de personas en todos los caminos (e2e)', () => {
   let prisma: PrismaService;
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const raw = rawPrisma;
+  const raw = rawPlain;
 
   beforeAll(async () => {
     const setup = await setupTestApp();
@@ -46,7 +46,8 @@ describe('Alta única de personas en todos los caminos (e2e)', () => {
   const createPerson = (token: string, body: Record<string, unknown>) => http().post('/api/persons').set(auth(token)).send(body);
   const inquire = (slug: string, body: Record<string, unknown>) =>
     http().post(`/api/public/${slug}/inquiries`).send({ message: 'Hola, quiero ver la propiedad.', ...body });
-  const personRow = (id: string) => raw().person.findUniqueOrThrow({ where: { id } });
+  // Sin los accesores de lectura del cliente (cada lectura trae funciones propias que no se comparan): solo los datos.
+  const personRow = async (id: string) => JSON.parse(JSON.stringify(await raw().person.findUniqueOrThrow({ where: { id } })));
   const live = (tenantId: string) => raw().person.count({ where: { tenantId, deletedAt: null } });
 
   async function withPipeline(a: { admin: string }) {
