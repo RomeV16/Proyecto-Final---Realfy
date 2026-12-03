@@ -17,7 +17,8 @@ import { rawPrisma } from '../helpers/raw-prisma';
 import { cleanDatabase, registerUser, setupTestApp, teardownTestApp, testObjectStorage } from '../helpers/test-utils';
 
 const PASSWORD = 'Password123!';
-const BASE = 'realfy_e2e_s8';
+/** El nombre de la base de la prueba, el mismo que `--env-check` lee de `DATABASE_URL` (en el CI y en cada máquina cambia). */
+const BASE = new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/realfy_e2e').pathname.slice(1);
 
 const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {
   const chunks: Buffer[] = [];
