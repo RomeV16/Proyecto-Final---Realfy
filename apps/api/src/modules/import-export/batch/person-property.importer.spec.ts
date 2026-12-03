@@ -97,7 +97,11 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     // El id se define antes de crear: va en los datos asociados del cifrado.
     expect(out).toEqual({ action: 'Creado', entityId: db.person.create.mock.calls[0][0].data.id });
     expect(db.person.create.mock.calls[0][0].data).toMatchObject({ tenantId: 't1', externalRef: 'P', lastName: 'Paz' });
-    expect(db.personBankAccount.create.mock.calls[0][0].data).toMatchObject({ isDefault: true, holder: 'Ana Paz' });
+    const account = db.personBankAccount.create.mock.calls[0][0].data;
+    expect(account).toMatchObject({ isDefault: true });
+    // El titular no se escribe en claro: sale cifrado con el id de la cuenta.
+    expect(account).not.toHaveProperty('holder');
+    expect(ctx.pii.open('holder', 't1', account.id, account.holderEnc)).toBe('Ana Paz');
     expect(db.personRoleAssignment.upsert).toHaveBeenCalledTimes(1);
   });
 
@@ -133,13 +137,19 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     expect(db.$queryRaw.mock.calls.some(([q]: any[]) => (Array.isArray(q) ? q.join('?') : '').includes('FOR NO KEY UPDATE'))).toBe(false);
     const withDni = fakeDb(stored({ cuit: '20123456786' }));
     const text = (q: any): string => (Array.isArray(q) ? q.join('?') : String(q?.sql ?? q?.strings?.join('?') ?? ''));
+    const sealed = await ctx.pii.identityData({ $queryRaw: jest.fn().mockResolvedValue([{ v: 1 }]) }, 't1', 'p1', { cuit: '20123456786', dni: '30111222', personType: 'Fisica' });
     withDni.$queryRaw.mockImplementation(async (q: unknown) => {
-      if (text(q).includes('FOR NO KEY UPDATE')) return [{ cuit: '20123456786', dni: '30111222', personType: 'Fisica' }];
+      if (text(q).includes('FOR NO KEY UPDATE')) return [{ tenantId: 't1', cuitEnc: sealed.cuitEnc, dniEnc: sealed.dniEnc, personType: 'Fisica' }];
       return text(q).includes('piiIndexKeyVersion') ? [{ v: 1 }] : [];
     });
     await personImporter.upsert(withDni, ctx, input({ dni: '30111223' }));
     expect(withDni.$queryRaw.mock.calls.some(([q]) => text(q).includes('FOR NO KEY UPDATE'))).toBe(true);
-    expect(withDni.person.update.mock.calls[0][0].data).toMatchObject({ dni: '30111223', cuit: '20123456786' });
+    const written = withDni.person.update.mock.calls[0][0].data;
+    expect(written).not.toHaveProperty('dni');
+    expect(written).not.toHaveProperty('cuit');
+    // La ficha vigente se leyó descifrada: el CUIT que no cambió vuelve a sellarse junto con el DNI nuevo.
+    expect(ctx.pii.open('dni', 't1', 'p1', written.dniEnc)).toBe('30111223');
+    expect(ctx.pii.open('cuit', 't1', 'p1', written.cuitEnc)).toBe('20123456786');
   });
 
   it('un campo ausente en la fila no se borra', async () => {
@@ -158,7 +168,7 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     expect((await personImporter.upsert(db2, ctx, input())).action).toBe('SinCambios');
   });
 
-  it('una cuenta nueva se agrega y la existente cambiada se corrige, sin borrar otras', async () => {
+  it('CP-4764 — una cuenta nueva se agrega y la existente cambiada se corrige (solo con el cifrado del alias, nunca en claro), sin borrar otras', async () => {
     const db = fakeDb(stored());
     const out = await personImporter.upsert(
       db,
@@ -172,9 +182,8 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     );
     expect(out.action).toBe('Actualizado');
     const update = db.personBankAccount.update.mock.calls[0][0].data;
-    // Solo cambia el alias: se escribe con su cifrado y nada más.
-    expect(Object.keys(update).sort()).toEqual(['alias', 'aliasEnc']);
-    expect(update.alias).toBe('ana.nuevo');
+    // Solo cambia el alias: se escribe con su cifrado (y no en claro) y nada más.
+    expect(Object.keys(update).sort()).toEqual(['aliasEnc']);
     expect(ctx.pii.open('alias', 't1', 'a1', update.aliasEnc)).toBe('ana.nuevo');
     expect(db.personBankAccount.create.mock.calls[0][0].data).toMatchObject({ currency: 'USD', isDefault: true });
   });

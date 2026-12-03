@@ -3,21 +3,30 @@ import { Interval } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { type BaseTransactionClient, PrismaService } from '../prisma/prisma.service';
 import { identityKeys } from './identity-keys';
 import { type IdentityColumns, type PiiField, PiiService } from './pii.service';
 
 /** Cada cuánto vuelve a correr el relleno mientras la API está levantada (además de al arrancar). */
 export const PII_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
 const DEFAULT_BATCH = 200;
+/** La auditoría trae JSON más grande por fila: lotes más chicos. */
+const AUDIT_BATCH = 100;
 /** Clave del bloqueo de aviso que serializa el relleno entre procesos (dos réplicas, o la API y el comando). */
 const LOCK_CLASS = 7311;
 const LOCK_KEY = 1;
 const HEALTH_CACHE_MS = 30_000;
 
-/** Filas pendientes: el texto en claro está y su cifrado no (nunca se cifró, o un escritor anterior lo vació). */
-const PENDING_PERSONS = Prisma.sql`((p.cuit IS NOT NULL AND p."cuitEnc" IS NULL) OR (p.dni IS NOT NULL AND p."dniEnc" IS NULL))`;
-const PENDING_ACCOUNTS = Prisma.sql`((a.cbu IS NOT NULL AND a."cbuEnc" IS NULL) OR (a.alias IS NOT NULL AND a."aliasEnc" IS NULL) OR (a.holder IS NOT NULL AND a."holderEnc" IS NULL))`;
+/**
+ * Filas pendientes: todavía guardan algún texto en claro (las columnas ya no existen para el cliente de Prisma, pero siguen
+ * en la tabla hasta que se eliminen). Se cifra lo que no tenga copia cifrada y se vacía el texto; las columnas deprecadas de
+ * la persona (`cbu`, `bankAlias`, `bankName`) solo se vacían, y solo si tiene una cuenta (su fuente única).
+ */
+const PENDING_PERSONS = Prisma.sql`(p.cuit IS NOT NULL OR p.dni IS NOT NULL OR (
+  (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
+  -- incluye eliminados: una cuenta quitada también es la fuente única de los datos bancarios deprecados.
+  AND EXISTS (SELECT 1 FROM "person_bank_accounts" ba WHERE ba."personId" = p.id)))`;
+const PENDING_ACCOUNTS = Prisma.sql`(a.cbu IS NOT NULL OR a.alias IS NOT NULL OR a.holder IS NOT NULL)`;
 
 export interface PiiPending {
   persons: number;
@@ -28,10 +37,14 @@ export interface BackfillReport {
   /** Filas que este pase dejó cifradas. */
   persons: number;
   bankAccounts: number;
+  /** Registros de auditoría que este pase selló (o marcó revisados, sin datos que sellar). */
+  auditLogs: number;
+  /** Registros de auditoría que siguen sin revisar (no frenan la salud: se sellan en segundo plano). */
+  pendingAudit: number;
   /** Filas que no se pudieron cifrar (por ejemplo, un valor más largo que el tope); quedan pendientes. */
   failed: number;
   /** Cuáles no se pudieron cifrar: tabla, id y campo, nunca el valor. */
-  failures: Array<{ table: 'persons' | 'person_bank_accounts'; id: string; field: string }>;
+  failures: Array<{ table: 'persons' | 'person_bank_accounts' | 'audit_logs'; id: string; field: string }>;
   pending: PiiPending;
 }
 
@@ -39,10 +52,10 @@ export interface VerifyReport {
   checked: number;
   pending: PiiPending;
   /** Filas cuyo cifrado no abre, no coincide con el texto en claro o tiene un índice distinto. Sin valores. */
-  mismatches: Array<{ table: 'persons' | 'person_bank_accounts'; id: string; field: string }>;
+  mismatches: Array<{ table: 'persons' | 'person_bank_accounts' | 'audit_logs'; id: string; field: string }>;
 }
 
-type Done = Pick<BackfillReport, 'persons' | 'bankAccounts' | 'failed' | 'failures'>;
+type Done = Pick<BackfillReport, 'persons' | 'bankAccounts' | 'auditLogs' | 'failed' | 'failures'>;
 
 interface PersonRow {
   id: string;
@@ -50,6 +63,8 @@ interface PersonRow {
   createdAt: Date;
   cuit: string | null;
   dni: string | null;
+  cuitEnc: Buffer | null;
+  dniEnc: Buffer | null;
   personType: string;
   v: number;
 }
@@ -60,6 +75,9 @@ interface AccountRow {
   cbu: string | null;
   alias: string | null;
   holder: string | null;
+  cbuEnc: Buffer | null;
+  aliasEnc: Buffer | null;
+  holderEnc: Buffer | null;
 }
 
 const asBuffer = (bytes: Uint8Array | null | undefined): Buffer | null => (bytes ? Buffer.from(bytes) : null);
@@ -132,9 +150,9 @@ export class PiiBackfillService implements OnApplicationBootstrap {
       }
       this.warnedKeyMissing = false;
       const report = await this.run();
-      if (report.persons || report.bankAccounts || report.failed) {
+      if (report.persons || report.bankAccounts || report.auditLogs || report.failed) {
         this.logger.log(
-          `Relleno de datos personales (${origin}): ${report.persons} personas y ${report.bankAccounts} cuentas cifradas, ${report.failed} con error, ${report.pending.persons + report.pending.bankAccounts} pendientes.`,
+          `Relleno de datos personales (${origin}): ${report.persons} personas y ${report.bankAccounts} cuentas cifradas, ${report.auditLogs} registros de auditoría sellados, ${report.failed} con error, ${report.pending.persons + report.pending.bankAccounts} pendientes.`,
         );
       }
     } catch (err) {
@@ -158,6 +176,13 @@ export class PiiBackfillService implements OnApplicationBootstrap {
     return value;
   }
 
+  /** Cuántos registros de auditoría esperan el sellado (los que todavía no se revisaron). */
+  async countPendingAudit(): Promise<number> {
+    const [row] = await this.prisma.baseClient.$queryRaw<Array<{ n: number }>>`
+      SELECT count(*)::int AS n FROM "audit_logs" WHERE "piiKeyVersion" IS NULL`;
+    return row.n;
+  }
+
   /** El contador de `/api/health`: se vuelve a calcular a lo sumo cada 30 segundos. `null` si no se pudo contar. */
   async pendingForHealth(): Promise<PiiPending | null> {
     if (this.cached && Date.now() - this.cached.at < HEALTH_CACHE_MS) return this.cached.value;
@@ -175,10 +200,11 @@ export class PiiBackfillService implements OnApplicationBootstrap {
     const batchSize = Math.max(1, Math.min(options.batchSize ?? DEFAULT_BATCH, 1000));
     const budget = { left: options.maxRows ?? Number.POSITIVE_INFINITY };
     if (!this.pii.ready) throw new DataKeyUnavailableError('unverified');
-    const done: Done = { persons: 0, bankAccounts: 0, failed: 0, failures: [] };
+    const done: Done = { persons: 0, bankAccounts: 0, auditLogs: 0, failed: 0, failures: [] };
     await this.fillPersons(batchSize, budget, done);
     await this.fillAccounts(batchSize, budget, done);
-    return { ...done, pending: await this.countPending() };
+    await this.fillAudit(Math.min(batchSize, AUDIT_BATCH), budget, done);
+    return { ...done, pending: await this.countPending(), pendingAudit: await this.countPendingAudit() };
   }
 
   private async fillPersons(batchSize: number, budget: { left: number }, done: Done) {
@@ -190,17 +216,34 @@ export class PiiBackfillService implements OnApplicationBootstrap {
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_CLASS}::int, ${LOCK_KEY}::int)::text`;
           const batch = await tx.$queryRaw<PersonRow[]>`
             -- incluye eliminados: una persona eliminada se puede restaurar y su cifrado también cuenta.
-            SELECT p.id, p."tenantId", p."createdAt", p.cuit, p.dni, p."personType"::text AS "personType", t."piiIndexKeyVersion"::int AS v
+            SELECT p.id, p."tenantId", p."createdAt", p.cuit, p.dni, p."cuitEnc", p."dniEnc", p."personType"::text AS "personType",
+                   t."piiIndexKeyVersion"::int AS v
             FROM "persons" p JOIN "tenants" t ON t.id = p."tenantId"
             WHERE ${PENDING_PERSONS} AND p.id > ${cursor}
             ORDER BY p.id LIMIT ${limit}
             FOR NO KEY UPDATE OF p SKIP LOCKED`;
           for (const row of batch) {
             try {
-              const c = await this.pii.identityData(tx, row.tenantId, row.id, row, { indexVersion: row.v });
+              // Las columnas bancarias deprecadas se vacían si la persona tiene cuenta (su fuente única); la identidad no se toca.
+              await tx.$executeRaw`
+                -- incluye eliminados: se vacía la fila tal como está, eliminada o no.
+                UPDATE "persons" p SET cbu = NULL, "bankAlias" = NULL, "bankName" = NULL
+                WHERE p.id = ${row.id} AND (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM "person_bank_accounts" a WHERE a."personId" = p.id)`;
+              if (row.cuit === null && row.dni === null) {
+                done.persons++;
+                continue;
+              }
+              // Lo que falta cifrar sale del texto en claro; lo que ya estaba cifrado se abre, porque los tres índices dependen de ambos.
+              const identity = {
+                cuit: row.cuit ?? (row.cuitEnc ? this.pii.open('cuit', row.tenantId, row.id, row.cuitEnc) : null),
+                dni: row.dni ?? (row.dniEnc ? this.pii.open('dni', row.tenantId, row.id, row.dniEnc) : null),
+                personType: row.personType,
+              };
+              const c = await this.pii.identityData(tx, row.tenantId, row.id, identity, { indexVersion: row.v });
               // Un documento que ya tiene otra ficha dentro de los únicos: se marca la más nueva de las dos.
               const marks = await this.resolveCollisions(tx, row, c);
-              // `updatedAt` no se toca: cifrar no es una edición de la ficha. Las columnas en claro tampoco, así el disparador no actúa.
+              // `updatedAt` no se toca: cifrar no es una edición de la ficha.
               await this.writeIdentity(tx, row.id, c, marks);
               done.persons++;
             } catch (err) {
@@ -225,7 +268,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
    * es un par de libreta de enrolamiento y cívica (`dniShared`); cualquier otro choque es `identityConflict`. Devuelve las
    * marcas de esta ficha; las de la otra se escriben acá.
    */
-  private async resolveCollisions(tx: Prisma.TransactionClient, row: PersonRow, c: IdentityColumns): Promise<{ identityConflict: boolean; dniShared: boolean }> {
+  private async resolveCollisions(tx: BaseTransactionClient, row: PersonRow, c: IdentityColumns): Promise<{ identityConflict: boolean; dniShared: boolean }> {
     const marks = { identityConflict: false, dniShared: false };
     const older = (other: { id: string; createdAt: Date }) =>
       other.createdAt < row.createdAt || (other.createdAt.getTime() === row.createdAt.getTime() && other.id < row.id);
@@ -258,10 +301,11 @@ export class PiiBackfillService implements OnApplicationBootstrap {
   }
 
   /** Escribe el cifrado, los índices y las marcas de una ficha; si otro escritor llegó antes a un único, la marca como conflicto. */
-  private async writeIdentity(tx: Prisma.TransactionClient, id: string, c: IdentityColumns, marks: { identityConflict: boolean; dniShared: boolean }) {
+  private async writeIdentity(tx: BaseTransactionClient, id: string, c: IdentityColumns, marks: { identityConflict: boolean; dniShared: boolean }) {
     const write = (conflict: boolean) => tx.$executeRaw`
       -- incluye eliminados: se cifra la fila tal como está, eliminada o no.
-      UPDATE "persons" SET "cuitEnc" = ${asBuffer(c.cuitEnc)}, "dniEnc" = ${asBuffer(c.dniEnc)}, "cuitBidx" = ${c.cuitBidx},
+      UPDATE "persons" SET cuit = NULL, dni = NULL,
+        "cuitEnc" = ${asBuffer(c.cuitEnc)}, "dniEnc" = ${asBuffer(c.dniEnc)}, "cuitBidx" = ${c.cuitBidx},
         "dniBidx" = ${c.dniBidx}, "cuilDniBidx" = ${c.cuilDniBidx},
         "identityConflict" = ("identityConflict" OR ${conflict}), "dniShared" = ("dniShared" OR ${marks.dniShared})
       WHERE id = ${id}`;
@@ -287,23 +331,73 @@ export class PiiBackfillService implements OnApplicationBootstrap {
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_CLASS}::int, ${LOCK_KEY}::int)::text`;
           const batch = await tx.$queryRaw<AccountRow[]>`
             -- incluye eliminados: una cuenta quitada conserva el CBU y debe quedar cifrada igual.
-            SELECT a.id, a."tenantId", a.cbu, a.alias, a.holder
+            SELECT a.id, a."tenantId", a.cbu, a.alias, a.holder, a."cbuEnc", a."aliasEnc", a."holderEnc"
             FROM "person_bank_accounts" a
             WHERE ${PENDING_ACCOUNTS} AND a.id > ${cursor}
             ORDER BY a.id LIMIT ${limit}
             FOR NO KEY UPDATE OF a SKIP LOCKED`;
           for (const row of batch) {
             try {
-              const c = await this.pii.bankAccountData(row.tenantId, row.id, { cbu: row.cbu, alias: row.alias, holder: row.holder });
+              // Solo se sella el campo que todavía está en claro; el que ya tiene cifrado queda como está.
+              const c = await this.pii.bankAccountData(row.tenantId, row.id, {
+                ...(row.cbu !== null ? { cbu: row.cbu } : {}),
+                ...(row.alias !== null ? { alias: row.alias } : {}),
+                ...(row.holder !== null ? { holder: row.holder } : {}),
+              });
               await tx.$executeRaw`
                 -- incluye eliminados: ver la lectura de arriba; se escribe por id.
-                UPDATE "person_bank_accounts" SET "cbuEnc" = ${asBuffer(c.cbuEnc)}, "aliasEnc" = ${asBuffer(c.aliasEnc)}, "holderEnc" = ${asBuffer(c.holderEnc)}
+                UPDATE "person_bank_accounts" SET cbu = NULL, alias = NULL, holder = NULL,
+                  "cbuEnc" = COALESCE(${asBuffer(c.cbuEnc)}, "cbuEnc"), "aliasEnc" = COALESCE(${asBuffer(c.aliasEnc)}, "aliasEnc"),
+                  "holderEnc" = COALESCE(${asBuffer(c.holderEnc)}, "holderEnc")
                 WHERE id = ${row.id}`;
               done.bankAccounts++;
             } catch (err) {
               done.failed++;
               done.failures.push({ table: 'person_bank_accounts', id: row.id, field: this.failingField(row, ['cbu', 'alias', 'holder']) });
               this.logger.warn(`No se pudo cifrar la cuenta ${row.id}: ${err instanceof Error ? err.name : typeof err}`);
+            }
+          }
+          return batch;
+        },
+        { timeout: 60_000 },
+      );
+      if (rows.length === 0) return;
+      cursor = rows[rows.length - 1].id;
+      budget.left -= rows.length;
+    }
+  }
+
+  /**
+   * Sella los datos personales de la auditoría anterior al cifrado (`piiKeyVersion IS NULL`) y la marca revisada: con la
+   * versión de la clave si había algo que sellar, con 0 si no. Va por lotes, con las filas tomadas `SKIP LOCKED`.
+   */
+  private async fillAudit(batchSize: number, budget: { left: number }, done: Done) {
+    let cursor = '';
+    while (budget.left > 0) {
+      const limit = Math.min(batchSize, budget.left);
+      const rows = await this.prisma.baseClient.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_CLASS}::int, ${LOCK_KEY}::int)::text`;
+          const batch = await tx.$queryRaw<Array<{ id: string; tenantId: string; entity: string; changes: unknown }>>`
+            SELECT id, "tenantId", entity, changes FROM "audit_logs"
+            WHERE "piiKeyVersion" IS NULL AND id > ${cursor}
+            ORDER BY id LIMIT ${limit}
+            FOR NO KEY UPDATE SKIP LOCKED`;
+          for (const row of batch) {
+            try {
+              if (row.changes === null) {
+                await tx.$executeRaw`UPDATE "audit_logs" SET "piiKeyVersion" = 0 WHERE id = ${row.id}`;
+              } else {
+                const sealed = await this.pii.sealAuditChanges(row.tenantId, row.id, row.entity, row.changes);
+                await tx.$executeRaw`
+                  UPDATE "audit_logs" SET changes = ${JSON.stringify(sealed.changes)}::jsonb, "piiKeyVersion" = ${sealed.piiKeyVersion}
+                  WHERE id = ${row.id}`;
+              }
+              done.auditLogs++;
+            } catch (err) {
+              done.failed++;
+              done.failures.push({ table: 'audit_logs', id: row.id, field: 'changes' });
+              this.logger.warn(`No se pudo sellar el registro de auditoría ${row.id}: ${err instanceof Error ? err.name : typeof err}`);
             }
           }
           return batch;
@@ -339,12 +433,16 @@ export class PiiBackfillService implements OnApplicationBootstrap {
       for (const row of rows) {
         report.checked++;
         const bad = (field: string) => report.mismatches.push({ table: 'persons', id: row.id, field });
+        // El texto en claro ya no se guarda: el valor es lo que abre el cifrado (y, si quedó algún resto en claro, tiene que coincidir).
+        const values: { cuit: string | null; dni: string | null } = { cuit: null, dni: null };
         for (const field of ['cuit', 'dni'] as const) {
           const sealed = row[`${field}Enc`];
           if (!sealed) continue;
-          if (this.opens(field, row.tenantId, row.id, sealed) !== row[field]) bad(field);
+          const opened = this.opens(field, row.tenantId, row.id, sealed);
+          if (opened === undefined || (row[field] !== null && row[field] !== opened)) bad(field);
+          values[field] = opened ?? null;
         }
-        const keys = identityKeys(row);
+        const keys = identityKeys({ ...values, personType: row.personType });
         const expected = {
           cuitBidx: keys.cuit ? this.pii.index(row.tenantId, row.v, 'cuit', keys.cuit) : null,
           dniBidx: keys.dni ? this.pii.index(row.tenantId, row.v, 'dni', keys.dni) : null,
@@ -366,10 +464,29 @@ export class PiiBackfillService implements OnApplicationBootstrap {
         report.checked++;
         for (const field of ['cbu', 'alias', 'holder'] as const) {
           const sealed = row[`${field}Enc`];
-          if (sealed && this.opens(field, row.tenantId, row.id, sealed) !== row[field]) {
+          if (!sealed) continue;
+          const opened = this.opens(field, row.tenantId, row.id, sealed);
+          if (opened === undefined || (row[field] !== null && row[field] !== opened)) {
             report.mismatches.push({ table: 'person_bank_accounts', id: row.id, field });
           }
         }
+      }
+      cursor = rows[rows.length - 1].id;
+    }
+    cursor = '';
+    for (;;) {
+      const rows = await db.$queryRaw<Array<{ id: string; tenantId: string; changes: unknown }>>`
+        SELECT id, "tenantId", changes FROM "audit_logs" WHERE "piiKeyVersion" > 0 AND id > ${cursor} ORDER BY id LIMIT ${batchSize}`;
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        report.checked++;
+        let unreadable = false;
+        try {
+          this.pii.openAuditChanges(row.tenantId, row.id, row.changes, () => (unreadable = true));
+        } catch {
+          unreadable = true;
+        }
+        if (unreadable) report.mismatches.push({ table: 'audit_logs', id: row.id, field: 'changes' });
       }
       cursor = rows[rows.length - 1].id;
     }

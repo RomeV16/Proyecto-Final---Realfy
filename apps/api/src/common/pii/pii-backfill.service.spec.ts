@@ -27,7 +27,7 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
     prisma.baseClient.$transaction.mockResolvedValue([]);
     prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
     await expect(service.runOnce('prueba')).resolves.toBeUndefined();
-    expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(3);
+    expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(4);
   });
 
   it('CP-4046 — el contador de la salud se reutiliza 30 segundos y es null si no se puede contar', async () => {
@@ -74,7 +74,7 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
     expect(prisma.baseClient.$queryRaw).toHaveBeenCalledTimes(2);
   });
 
-  it('CP-4146 — los lotes toman las filas con FOR NO KEY UPDATE y no con FOR UPDATE (no frenan a las FK)', async () => {
+  it('CP-4146 — los lotes (personas, cuentas y auditoría) toman las filas con FOR NO KEY UPDATE y no con FOR UPDATE (no frenan a las FK)', async () => {
     const { service, prisma } = setup(true);
     const sqls: string[] = [];
     const tx = {
@@ -87,7 +87,7 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
     prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
     await service.run();
     const selects = sqls.filter((sql) => sql.includes('SKIP LOCKED'));
-    expect(selects).toHaveLength(2);
+    expect(selects).toHaveLength(3);
     for (const sql of selects) {
       expect(sql).toContain('FOR NO KEY UPDATE');
       expect(sql).not.toMatch(/FOR UPDATE/);

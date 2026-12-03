@@ -264,11 +264,13 @@ describe('Restauración de eliminados (e2e)', () => {
     const keep = await persona(token, 'Ana');
     const dup = await persona(token, 'Ana bis');
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
-    const before = await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } });
+    // Sin los campos calculados de la lectura (cada lectura trae funciones propias): se compara lo que hay en la fila.
+    const rowOf = async () => JSON.parse(JSON.stringify(await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } })));
+    const before = await rowOf();
 
     const res = await http().post(`/api/persons/${dup.id}/restore`).set(auth(token)).expect(409);
     expect(res.body).toMatchObject({ error: 'PERSON_MERGED', mergedIntoId: keep.id, mergedInto: { id: keep.id, name: 'Ana Prueba' } });
-    expect(await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } })).toEqual(before);
+    expect(await rowOf()).toEqual(before);
     // La vista de eliminados y la ficha dicen con quién se unió.
     const only = (await http().get('/api/persons?deleted=only').set(auth(token)).expect(200)).body.items;
     expect(only.find((r: any) => r.id === dup.id).mergedInto).toEqual({ id: keep.id, name: 'Ana Prueba' });
@@ -551,7 +553,7 @@ describe('Restauración de eliminados (e2e)', () => {
       [200, null],
       [409, 'PERSON_RESTORE_CONFLICT'],
     ]);
-    const vivas = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM persons WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND regexp_replace(cuit, '[^0-9]', '', 'g') = '20123456786'`;
+    const vivas = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM persons WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND "cuitBidx" IS NOT NULL`;
     expect(vivas[0].n).toBe(1);
   });
 

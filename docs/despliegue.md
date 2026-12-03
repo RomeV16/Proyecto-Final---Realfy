@@ -502,8 +502,9 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
 - **Una fila que no se puede cifrar** (por ejemplo, un titular más largo que el tope de 1024 bytes) queda pendiente y el
   comando la lista con tabla, id y campo, sin el valor. Se corrige editando ese valor por la API (o la ficha) y volviendo a
   correr el comando; mientras tanto `--verificar` no sale con 0.
-- **Guarda de escritura (`PII_STRICT_WRITES`).** Por defecto (producción) solo avisa en el registro si un escritor se salta el
-  servicio de cifrado; `1` falla, `off` la apaga. Los e2e la encienden con `1`.
+- **Guarda de escritura (`PII_STRICT_WRITES`).** Desde el retiro del texto en claro (PR5) corre siempre: un escritor que nombre
+  una columna en claro falla con un error propio; solo `off` la apaga y el cliente de Prisma la rechaza igual. (Antes avisaba
+  en el registro y `1` fallaba.) `PII_WRITE_WITHOUT_KEY=pending` ya no existe: sin clave, toda escritura con dato personal da 503.
 - **Vuelta atrás.** Volver al código anterior es seguro: escribe en claro y el disparador vacía el cifrado de esas filas; el
   próximo relleno las corrige.
 
@@ -567,6 +568,47 @@ COMMIT;
   unión. Si falla una fila manipulada (500 al listar), `cifrar-datos-personales --verificar` da el id. Ensayado sobre una base descartable:
   se aplican todas las migraciones, se corre este SQL, se comprueba que no quedan índices, columnas ni fila de la migración, y
   `migrate deploy` la vuelve a aplicar y recrea los dos únicos.
+
+### Retiro del texto en claro y auditoría sellada (PR5)
+
+**No desplegar hasta tener PR3 en demo y piloto, `cifrar-datos-personales --verificar` en 0 en los dos y una copia cifrada de la
+base (#251) con el ensayo completo hecho sobre ella.** Se despliega primero en demo. Después de PR5, el CUIT, el DNI, el CBU, el
+alias y el titular solo existen cifrados y la auditoría guarda esos valores sellados.
+
+- **Consulta previa (solo lectura)** sobre la base (o su copia). Todo tiene que dar 0 salvo los dos últimos, que son informativos.
+  Si alguno de los primeros no da 0, la migración se niega a correr (ver abajo): hay que dejar que termine el relleno de PR3.
+
+```sql
+-- Solo lectura. Lo que impediría la migración del retiro del texto en claro y lo que va a sellar el relleno de la auditoría.
+SELECT
+  (SELECT count(*) FROM persons WHERE (cuit IS NOT NULL AND "cuitEnc" IS NULL) OR (dni IS NOT NULL AND "dniEnc" IS NULL)) AS personas_sin_cifrar,
+  (SELECT count(*) FROM person_bank_accounts WHERE (cbu IS NOT NULL AND "cbuEnc" IS NULL) OR (alias IS NOT NULL AND "aliasEnc" IS NULL)
+     OR (holder IS NOT NULL AND "holderEnc" IS NULL)) AS cuentas_sin_cifrar,
+  (SELECT count(*) FROM persons p WHERE (p.cbu IS NOT NULL OR p."bankAlias" IS NOT NULL OR p."bankName" IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM person_bank_accounts a WHERE a."personId" = p.id)) AS deprecadas_sin_cuenta,
+  (SELECT count(*) FROM audit_logs) AS registros_de_auditoria_a_sellar;
+```
+
+- **Qué hace la migración** (`retiro_del_texto_en_claro`): quita los disparadores de transición, comprueba lo de arriba y, solo si
+  da 0, vacía el texto donde hay cifrado y las columnas bancarias deprecadas de las personas con cuenta, instala el disparador que
+  no deja texto junto a un cifrado y agrega `audit_logs.piiKeyVersion` con sus dos índices parciales. Si la comprobación falla,
+  la migración entera se deshace, no cambia nada y el mensaje dice cuántas filas faltan: se espera al relleno de PR3
+  (`--verificar` en 0) y se vuelve a desplegar. Prisma deja la migración como fallida; para reintentar:
+  `prisma migrate resolve --rolled-back 20261203025700_retiro_del_texto_en_claro` y `migrate deploy`. El ensayo de migraciones
+  (verificación 90 con `seed-zzz-retiro-del-texto-en-claro.sql`) apaga la guarda en su base descartable creando la tabla
+  marcadora `realfy_ensayo_conservar_texto`; en un ambiente real esa tabla no existe y no debe crearse.
+- **Después de arrancar.** El relleno de la API sella la auditoría anterior en lotes y en segundo plano (no frena la salud:
+  `/api/health` no cuenta la auditoría). `cifrar-datos-personales --verificar` ya informa también `registros de auditoría`
+  pendientes y comprueba que lo sellado abre; sale con 0 solo cuando no queda nada pendiente. Los registros viejos del piloto se
+  sellan una sola vez; un lote de 100 por transacción.
+- **Límite de la vuelta atrás.** PR5 → PR3: seguro. PR3 lee lo cifrado, y lo que escriba en claro lo vacía
+  `realfy_pii_plaintext_null` (las filas nuevas de auditoría quedan sin `piiKeyVersion` y las sella el relleno al volver a PR5). PR5
+  → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa.
+- **Sin clave.** Con el texto en claro retirado, sin `DATA_MASTER_KEY_V<n>` no se puede leer un documento (503
+  `DATA_KEY_UNAVAILABLE`) ni escribir uno ni registrar un cambio que lo lleve (503). La salud de `files` ya frena el despliegue.
+- **Revisión de la auditoría sellada.** Un valor sellado que no abre, o un texto en claro dentro de una fila ya sellada, aparece
+  en `GET /audit-logs` como `{ "$unreadable": true }` y deja una fila `audit.sealed` / `DECRYPT_FAILED` en el registro de accesos
+  sensibles; hay que revisarlo como un incidente de seguridad.
 
 ### Almacén de archivos cifrados
 

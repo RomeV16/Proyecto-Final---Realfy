@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import { type BaseTransactionClient, PrismaService } from '../prisma/prisma.service';
 
 export type AccessActorType = 'Staff' | 'Portal' | 'System' | 'Operator';
 export type AccessAction =
@@ -37,8 +37,8 @@ export interface AccessActor {
 
 export interface AccessEntry {
   tenantId: string;
-  /** `file` (archivos), `persons.export` (exportación de personas) o `persons.bankAccounts` (lectura de cuentas). */
-  resource: 'file' | 'persons.export' | 'persons.bankAccounts';
+  /** `file` (archivos), `persons.export` (exportación de personas) o `persons.bankAccounts` (lectura de cuentas) o `audit.sealed` (un valor sellado de la auditoría que no abre o un texto en claro en una fila sellada). */
+  resource: 'file' | 'persons.export' | 'persons.bankAccounts' | 'audit.sealed';
   subjectId: string | null;
   actor: AccessActor;
   action: AccessAction;
@@ -62,7 +62,7 @@ const MINUTE_MS = 60 * 1000;
 /** Usuarios con un 503 reciente que se recuerdan; pasado el número, se descartan los vencidos. */
 const MAX_BUSY_KEYS = 10_000;
 
-type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'sensitiveAccessLog'>;
+type Db = Pick<BaseTransactionClient, '$queryRaw' | 'sensitiveAccessLog'>;
 
 /**
  * Registro de accesos a datos sensibles (`sensitive_access_logs`, ADR-0024). Solo inserta: no hay método para

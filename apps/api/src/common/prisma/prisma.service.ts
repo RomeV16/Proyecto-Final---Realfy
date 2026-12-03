@@ -12,17 +12,14 @@ import { createPiiWriteGuardExtension } from '../pii/pii-write-guard.extension';
  * público, los procesos programados y el cálculo de índices, que leen con
  * `baseClient`, tampoco ven lo eliminado.
  *
- * bankName/cbu/bankAlias de Person están deprecadas: la fuente única es
- * PersonBankAccount, así que ninguna lectura devuelve las columnas viejas. Las copias cifradas y los índices ciegos de
+ * bankName/cbu/bankAlias de Person están deprecadas y fuera del cliente (`@ignore`): la fuente única es
+ * PersonBankAccount. Las copias cifradas y los índices ciegos de
  * los datos personales (ADR-0027) tampoco salen nunca en una respuesta.
  */
 function createPlainClient() {
   return new PrismaClient({
     omit: {
       person: {
-        bankName: true,
-        cbu: true,
-        bankAlias: true,
         searchText: true,
         cuitEnc: true,
         dniEnc: true,
@@ -34,11 +31,18 @@ function createPlainClient() {
       },
       personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
       tenant: { piiIndexKeyVersion: true },
+      auditLog: { piiKeyVersion: true },
       property: { searchText: true },
     },
   });
 }
-type BaseClient = ReturnType<typeof createPlainClient>;
+/** El cliente simple con la lectura de lo cifrado: `person.cuit` y `person.dni` (y cbu, alias y titular de las cuentas) salen descifrados. */
+function createReadClient() {
+  return createPlainClient().$extends(createPiiReadExtension());
+}
+type BaseClient = ReturnType<typeof createReadClient>;
+/** La transacción interactiva del cliente base (lleva la lectura de lo cifrado, a diferencia de `Prisma.TransactionClient`). */
+export type BaseTransactionClient = Parameters<Parameters<BaseClient['$transaction']>[0]>[0];
 
 /**
  * La extensión solo define ganchos `query`, que no cambian los tipos de los
@@ -47,8 +51,7 @@ type BaseClient = ReturnType<typeof createPlainClient>;
  * `Pick<PrismaService, 'baseClient'>`) siguen compilando igual.
  */
 export function createBaseClient(softDeleteModels: ReadonlySet<string> = SOFT_DELETE_MODELS): BaseClient {
-  return createPlainClient()
-    .$extends(createPiiReadExtension())
+  return createReadClient()
     .$extends(createPiiWriteGuardExtension())
     .$extends(createSoftDeleteExtension({ models: softDeleteModels })) as unknown as BaseClient;
 }

@@ -352,6 +352,24 @@ legal, quién accede y qué derechos tienen los titulares está en
 `privacidad-datos.md`. En la operación: nada de capturas, exportaciones ni
 cifras reales fuera del ambiente, y nunca dentro del repositorio.
 
+El CUIT, el DNI, el CBU, el alias y el titular se guardan cifrados (ADR-0027) y
+no existen en claro en la base: con una copia de la base sin la clave maestra no
+se leen. Quien opera tiene que saber:
+
+- Sin `DATA_MASTER_KEY_V<n>` la API no lee ni escribe esos datos (503
+  `DATA_KEY_UNAVAILABLE`) y la salud da 503. La clave y su custodia son parte de
+  la copia: una copia de la base sin su clave no se puede restaurar a un servicio
+  utilizable.
+- La auditoría guarda esos mismos valores sellados; `GET /audit-logs` los abre
+  solo para quien la política deja leer documentos y cuentas. Un valor que no
+  abre queda como `{ "$unreadable": true }` y deja una fila `audit.sealed` en el
+  registro de accesos sensibles: se revisa como un incidente.
+- Antes de desplegar el retiro del texto en claro se hace la copia previa, el
+  ensayo sobre ella y la consulta de solo lectura de `despliegue.md`; la
+  migración se niega a correr si falta alguna copia cifrada.
+- Volver más atrás que la versión que lee lo cifrado (PR3) no se puede sin
+  restaurar la copia previa.
+
 ## Supresión de una persona a pedido del titular
 
 Procedimiento de operación, sin pantalla, para el derecho de supresión (Ley 25.326,

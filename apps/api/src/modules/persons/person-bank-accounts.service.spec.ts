@@ -17,6 +17,15 @@ type Account = {
 function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: string; property: { title: string } | null }> = []) {
   const accounts: Account[] = [...initial];
   let seq = 0;
+  const pii = testPii();
+  /** Lo que hace la lectura transparente de Prisma: el CBU, el alias y el titular salen descifrados de su `*Enc`. */
+  const readThrough = (row: Account) => {
+    for (const field of ['cbu', 'alias', 'holder'] as const) {
+      const sealed = row[`${field}Enc`] as Uint8Array | null | undefined;
+      if (sealed !== undefined) row[field] = sealed ? pii.open(field, row.tenantId as string, row.id, sealed) : null;
+    }
+    return row;
+  };
   const matches = (a: Account, where: Record<string, any> = {}) =>
     !a.deletedAt &&
     Object.entries(where).every(([k, v]) =>
@@ -33,8 +42,8 @@ function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: str
     count: jest.fn(async ({ where }: any) => accounts.filter((a) => matches(a, where)).length),
     create: jest.fn(({ data }: any) =>
       lazy(() => {
-        const row = { id: `acc-${++seq}`, ...data };
-        accounts.push(row);
+        const row = { id: `acc-${++seq}`, ...data } as Account;
+        accounts.push(readThrough(row));
         return row;
       }),
     ),
@@ -42,7 +51,7 @@ function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: str
       lazy(() => {
         const row = accounts.find((a) => a.id === where.id)!;
         Object.assign(row, data);
-        return row;
+        return readThrough(row);
       }),
     ),
     updateMany: jest.fn(({ where, data }: any) =>
@@ -76,7 +85,7 @@ function createFixture(initial: Account[] = [], payoutContracts: Array<{ id: str
     },
   };
   const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1' };
-  const service = new PersonBankAccountsService(prisma as any, tenantContext as any, testPii());
+  const service = new PersonBankAccountsService(prisma as any, tenantContext as any, pii);
   return { service, accounts, prisma };
 }
 

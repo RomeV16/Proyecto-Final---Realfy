@@ -266,7 +266,7 @@ con la misma forma (claves, `/S` y `/Type`, también de las acciones anidadas). 
 
 **No cubre todavía:** los archivos que siguen en el bucket viejo con dirección directa hasta que su flujo se mude
 (entre ellos los documentos de persona ya cargados, que hoy ve todo rol que ve la ficha), y los datos de la ficha
-(DNI, CUIT, CBU), que siguen en claro en la base hasta su propio cifrado. Si el proceso muere entre la escritura del
+(DNI, CUIT, CBU), que se cifraron después (ADR-0027) y ya no quedan en claro en la base. Si el proceso muere entre la escritura del
 objeto y la de su fila, queda un objeto suelto: no se puede abrir (su clave de datos nunca se guardó) y el barrido
 que los limpia queda para la migración de lo existente (S8). La API usa todavía las credenciales generales del
 almacenamiento; el usuario propio limitado a sus buckets queda para el cambio de proveedor (H6).

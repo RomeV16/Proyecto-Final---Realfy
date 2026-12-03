@@ -373,7 +373,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     const user = await admin('cp1749');
     const token = user.accessToken;
     const tenantId = user.user.tenantId;
-    const p = await persona(token, 'Clave', { cuit: '20123456786' });
+    const p = await persona(token, 'Clave', { cuit: '20123456786', externalRef: 'EXT-1749' });
     const casa = await propiedad(token, 'Casa clave');
     const lead = await interesado(token, p.id);
     await http().delete(`/api/leads/${lead.id}`).set(auth(token)).expect(200);
@@ -388,13 +388,14 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
       ).rejects.toBeInstanceOf(PhysicalDeleteForbiddenError);
     }
     const base: any = prisma.baseClient;
-    // Por clave única: el id y el CUIT (tenantId + cuit, guardado normalizado) no encuentran a la eliminada...
+    // Por clave única: el id y la referencia externa (tenantId + externalRef) no encuentran a la eliminada (el CUIT ya no es una clave del cliente: vive cifrado)...
     expect(await base.person.findUnique({ where: { id: p.id } })).toBeNull();
-    expect(await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20-12345678-6' } } })).toBeNull();
+    expect(await base.person.findUnique({ where: { tenantId_externalRef: { tenantId, externalRef: 'EXT-1749' } } })).toBeNull();
     expect(await base.lead.findUnique({ where: { id: lead.id } })).toBeNull();
     // ...salvo que se pida con includeDeleted(), que llega al motor sin el centinela.
-    const found = await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20-12345678-6' }, ...includeDeleted() } });
+    const found = await base.person.findUnique({ where: { tenantId_externalRef: { tenantId, externalRef: 'EXT-1749' }, ...includeDeleted() } });
     expect(found!.id).toBe(p.id);
+    expect(found!.cuit).toBe('20-12345678-6');
     expect(found!.deletedAt).toBeInstanceOf(Date);
     // Una actualización por clave única de algo eliminado no lo toca (P2025).
     await expect(base.person.update({ where: { id: p.id }, data: { notes: 'no' } })).rejects.toMatchObject({ code: 'P2025' });

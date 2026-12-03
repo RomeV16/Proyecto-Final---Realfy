@@ -28,11 +28,11 @@ type Sealed = {
 type SealedAccount = { id: string; cbu: string | null; alias: string | null; holder: string | null; cbuEnc: Buffer | null; aliasEnc: Buffer | null; holderEnc: Buffer | null };
 
 /**
- * Escritura doble del cifrado de datos personales (ADR-0027, PR2): cada camino que escribe CUIT, DNI, CBU, alias o titular
- * deja también su copia cifrada y los índices ciegos; las lecturas todavía usan el texto en claro. La guarda de escritura
- * está encendida (`PII_STRICT_WRITES=1`): una escritura que se salte `PiiService` falla en lugar de dejar la fila pendiente.
+ * Escritura cifrada de los datos personales (ADR-0027): cada camino que escribe CUIT, DNI, CBU, alias o titular deja su
+ * cifrado y los índices ciegos, y ningún texto en claro. La guarda de escritura falla ante una escritura que se salte
+ * `PiiService`. El relleno cifra y vacía lo que haya dejado un escritor anterior.
  */
-describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
+describe('Datos personales cifrados: escritura y relleno (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let pii: PiiService;
@@ -72,12 +72,32 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     (await raw().$queryRaw<Sealed[]>`SELECT id, cuit, dni, "cuitEnc", "dniEnc", "cuitBidx", "dniBidx", "cuilDniBidx" FROM persons WHERE id = ${id}`)[0];
   const accountsOf = (personId: string) =>
     raw().$queryRaw<SealedAccount[]>`SELECT id, cbu, alias, holder, "cbuEnc", "aliasEnc", "holderEnc" FROM person_bank_accounts WHERE "personId" = ${personId} ORDER BY "createdAt"`;
+  /** Filas como las deja un escritor anterior: texto en claro sin cifrado (por SQL, la única forma que queda de escribirlo). */
+  const insertLegacy = async (spec: { id?: string; cuit?: string | null; dni?: string | null; cbu?: string | null; alias?: string | null; holder?: string | null; name?: string }) => {
+    const id = spec.id ?? randomUUID();
+    await raw().$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, dni, "updatedAt")
+      VALUES (${id}, ${tenantId}, ${spec.name ?? 'Vieja'}, 'Fila', ${spec.cuit ?? null}, ${spec.dni ?? null}, now())`;
+    const accountId = randomUUID();
+    await raw().$executeRaw`INSERT INTO person_bank_accounts (id, "tenantId", "personId", currency, cbu, alias, holder, "isDefault", "updatedAt")
+      VALUES (${accountId}, ${tenantId}, ${id}, 'ARS'::"Currency", ${spec.cbu ?? null}, ${spec.alias ?? null}, ${spec.holder ?? null}, true, now())`;
+    return { id, accountId };
+  };
+  const legacy = async (n: number) => {
+    const rows: Array<{ id: string; cuit: string; dni: string; alias: string }> = [];
+    for (let i = 0; i < n; i++) {
+      const row = { cuit: `2011111${String(1000 + i)}`.slice(0, 11), dni: `3011${String(1000 + i)}`, alias: `vieja.${i}.alias` };
+      const { id } = await insertLegacy({ ...row, cbu: CBU, holder: 'Vieja Fila', name: `Vieja${i}` });
+      rows.push({ id, ...row });
+    }
+    return rows;
+  };
   const create = async (body: Record<string, unknown>) =>
     (await http().post('/api/persons').set(auth()).send({ firstName: 'Ana', lastName: 'Pérez', ...body }).expect(201)).body;
   /** Lo que tiene que haber para una persona con ese CUIT y DNI: el texto, el cifrado que abre con su id y los tres índices. */
   const expectSealed = (row: Sealed, expected: { cuit: string | null; dni: string | null; personType?: string }) => {
-    expect(row.cuit).toBe(expected.cuit);
-    expect(row.dni).toBe(expected.dni);
+    // El texto en claro ya no se guarda: las columnas quedan vacías y el valor sale del cifrado.
+    expect(row.cuit).toBeNull();
+    expect(row.dni).toBeNull();
     expect(row.cuitEnc ? pii.open('cuit', tenantId, row.id, row.cuitEnc) : null).toBe(expected.cuit);
     expect(row.dniEnc ? pii.open('dni', tenantId, row.id, row.dniEnc) : null).toBe(expected.dni);
     const keys = identityKeys({ ...expected, personType: expected.personType ?? 'Fisica' });
@@ -86,15 +106,16 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     expect(row.cuilDniBidx).toBe(keys.cuilDni ? pii.index(tenantId, 1, 'dni', keys.cuilDni) : null);
   };
   const expectAccount = (a: SealedAccount, expected: { cbu: string | null; alias: string | null; holder: string | null }) => {
-    expect({ cbu: a.cbu, alias: a.alias, holder: a.holder }).toEqual(expected);
+    expect({ cbu: a.cbu, alias: a.alias, holder: a.holder }).toEqual({ cbu: null, alias: null, holder: null });
     for (const field of ['cbu', 'alias', 'holder'] as const) {
       const sealed = a[`${field}Enc`];
       expect(sealed ? pii.open(field, tenantId, a.id, sealed) : null).toBe(expected[field]);
     }
   };
 
-  it('CP-4050 — el alta con CUIT, DNI y cuenta deja el cifrado que abre con el id de esa fila y los índices; el texto sigue', async () => {
+  it('CP-4050 — el alta con CUIT, DNI y cuenta deja el cifrado que abre con el id de esa fila y los índices, sin texto en claro', async () => {
     const body = await create({ cuit: '20-12345678-6', dni: '12.345.678', cbu: CBU, bankAlias: 'ana.perez' });
+    // La respuesta sigue trayendo el documento (se lee descifrado).
     expect(body.cuit).toBe('20-12345678-6');
     expectSealed(await personRow(body.id), { cuit: '20-12345678-6', dni: '12.345.678' });
     const [account] = await accountsOf(body.id);
@@ -234,21 +255,8 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
   });
 
   describe('relleno', () => {
-    /** Filas como las deja un escritor anterior: texto en claro sin cifrado. */
-    const legacy = async (n: number) => {
-      const ids: string[] = [];
-      for (let i = 0; i < n; i++) {
-        const id = randomUUID();
-        ids.push(id);
-        await raw().person.create({
-          data: { id, tenantId, firstName: `Vieja${i}`, lastName: 'Fila', cuit: `2011111${String(1000 + i)}`.slice(0, 11), dni: `3011${String(1000 + i)}`, bankAccounts: { create: [{ tenantId, currency: 'ARS', cbu: CBU, alias: `vieja.${i}.alias`, holder: 'Vieja Fila' }] } },
-        });
-      }
-      return ids;
-    };
-
     it('CP-4058 — cifra lo pendiente, una segunda corrida no cambia nada y la verificación sale limpia', async () => {
-      const ids = await legacy(5);
+      const rows = await legacy(5);
       expect(await backfill.countPending()).toEqual({ persons: 5, bankAccounts: 5 });
       const health = await http().get('/api/health');
       expect(health.body.pii).toBe('pending');
@@ -256,12 +264,12 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
 
       const first = await backfill.run({ batchSize: 2 });
       expect(first).toMatchObject({ persons: 5, bankAccounts: 5, failed: 0, pending: { persons: 0, bankAccounts: 0 } });
-      for (const id of ids) {
-        const row = await personRow(id);
-        expectSealed(row, { cuit: row.cuit, dni: row.dni });
+      for (const legacyRow of rows) {
+        const row = await personRow(legacyRow.id);
+        expectSealed(row, { cuit: legacyRow.cuit, dni: legacyRow.dni });
         expect(row.cuitEnc).not.toBeNull();
-        const [account] = await accountsOf(id);
-        expectAccount(account, { cbu: CBU, alias: account.alias, holder: 'Vieja Fila' });
+        const [account] = await accountsOf(legacyRow.id);
+        expectAccount(account, { cbu: CBU, alias: legacyRow.alias, holder: 'Vieja Fila' });
       }
       expect((await http().get('/api/health')).body.pii).toBe('ok');
 
@@ -277,24 +285,23 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
       expect(report.checked).toBeGreaterThanOrEqual(10);
     });
 
-    it('CP-4059 — un escritor viejo que cambia el texto deja el cifrado en null y el relleno lo repone', async () => {
+    it('CP-4059 — un escritor anterior que escribe texto donde ya hay cifrado no lo deja (el disparador lo vacía y el cifrado sigue describiendo lo guardado); donde no hay cifrado queda pendiente y el relleno lo cifra', async () => {
       const { id } = await create({ cuit: '20-12345678-6', dni: '12345678', cbu: CBU, bankAlias: 'nuevo.alias' });
-      expect((await accountsOf(id))[0].aliasEnc).not.toBeNull();
+      const before = await personRow(id);
       await raw().$executeRaw`UPDATE persons SET cuit = '27-22333444-5', dni = '22333444' WHERE id = ${id}`;
-      const stale = await personRow(id);
-      expect([stale.cuitEnc, stale.dniEnc, stale.cuitBidx, stale.dniBidx, stale.cuilDniBidx]).toEqual([null, null, null, null, null]);
+      const row = await personRow(id);
+      expect([row.cuit, row.dni]).toEqual([null, null]);
+      expect([Buffer.compare(row.cuitEnc!, before.cuitEnc!), Buffer.compare(row.dniEnc!, before.dniEnc!)]).toEqual([0, 0]);
       const [account] = await accountsOf(id);
-      await raw().$executeRaw`UPDATE person_bank_accounts SET alias = 'viejo.alias' WHERE id = ${account.id}`;
-      // Solo cambió el alias: solo su cifrado queda vacío (el del CBU y el del titular siguen describiendo su texto).
-      const stale2 = (await accountsOf(id))[0];
-      expect(stale2.aliasEnc).toBeNull();
-      expect([stale2.cbuEnc, stale2.holderEnc].map((e) => e !== null)).toEqual([true, true]);
+      await raw().$executeRaw`UPDATE person_bank_accounts SET alias = 'viejo.alias', cbu = '0000000000000000000000' WHERE id = ${account.id}`;
+      expectAccount((await accountsOf(id))[0], { cbu: CBU, alias: 'nuevo.alias', holder: 'Ana Pérez' });
+      expect(await backfill.countPending()).toEqual({ persons: 0, bankAccounts: 0 });
 
-      // Un escritor nuevo que cambia el texto y el cifrado a la vez no dispara la limpieza (la creación de arriba lo prueba).
-      expect((await backfill.countPending()).persons).toBe(1);
+      // Una fila sin cifrado sí queda pendiente: el relleno la cifra y vacía el texto.
+      const [pending] = await legacy(1);
+      expect(await backfill.countPending()).toEqual({ persons: 1, bankAccounts: 1 });
       await backfill.run();
-      expectSealed(await personRow(id), { cuit: '27-22333444-5', dni: '22333444' });
-      expectAccount((await accountsOf(id))[0], { cbu: CBU, alias: 'viejo.alias', holder: 'Ana Pérez' });
+      expectSealed(await personRow(pending.id), { cuit: pending.cuit, dni: pending.dni });
       expect((await backfill.verify()).mismatches).toEqual([]);
     });
 
@@ -320,7 +327,7 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
       const [good] = await legacy(1);
       const bad = randomUUID();
       // Un titular más largo que el tope de un campo cifrado no se puede sellar.
-      await raw().person.create({ data: { id: bad, tenantId, firstName: 'Mala', lastName: 'Fila', bankAccounts: { create: [{ tenantId, currency: 'ARS', holder: 'x'.repeat(1100) }] } } });
+      await insertLegacy({ id: bad, name: 'Mala', holder: 'x'.repeat(1100) });
       const report = await backfill.run();
       expect(report.failed).toBe(1);
       // Dice cuál: tabla, id y campo, nunca el valor.
@@ -331,7 +338,7 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
       await runPiiBackfillCommand(app, [], (t) => out.push(t));
       expect(out.join('')).toContain(`person_bank_accounts ${account.id} holder`);
       expect(report.pending).toEqual({ persons: 0, bankAccounts: 1 });
-      expect((await personRow(good)).cuitEnc).not.toBeNull();
+      expect((await personRow(good.id)).cuitEnc).not.toBeNull();
     });
 
     it('CP-4063 — el comando verifica sin escribir y cifra sin opciones; con pendientes la verificación sale con 1', async () => {
@@ -384,7 +391,7 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
       expect(keyring.current).toBe('ready');
 
       // Una fila que quedó pendiente (la dejó un escritor anterior) la completa el relleno.
-      const pending = await raw().person.create({ data: { tenantId, firstName: 'Pen', lastName: 'Diente', cuit: '20-12345678-6', dni: '30111222' } });
+      const pending = await insertLegacy({ name: 'Pen', cuit: '20-12345678-6', dni: '30111222' });
       expect(await backfill.countPending()).toEqual({ persons: 1, bankAccounts: 0 });
       await backfill.run();
       expectSealed(await personRow(pending.id), { cuit: '20-12345678-6', dni: '30111222' });
@@ -396,41 +403,40 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     }
   });
 
-  it('CP-4069 — el disparador decide columna por columna: solo el cifrado cuyo texto cambió queda pendiente', async () => {
-    const { id } = await create({ cuit: '20-12345678-6', dni: '12345678', cbu: CBU, bankAlias: 'ana.perez' });
+  it('CP-4069 — el disparador no deja texto en claro donde hay cifrado, columna por columna, y respeta el texto donde no lo hay', async () => {
+    const { id } = await create({ cuit: '20-12345678-6', cbu: CBU, bankAlias: 'ana.perez' });
     const [account] = await accountsOf(id);
-    // Cambia el CUIT sin su cifrado; el DNI cambia con el suyo (un escritor nuevo con un error).
-    const dniEnc = Buffer.from((await pii.identityData(prisma.baseClient, tenantId, id, { dni: '30111222' })).dniEnc!);
-    await raw().$executeRaw`UPDATE persons SET cuit = '27-22333444-5', dni = '30111222', "dniEnc" = ${dniEnc}::bytea WHERE id = ${id}`;
+    // La persona no tiene DNI cifrado: el texto del DNI queda (pendiente) y el del CUIT, que sí lo tiene, se vacía.
+    await raw().$executeRaw`UPDATE persons SET cuit = '27-22333444-5', dni = '30111222' WHERE id = ${id}`;
     const row = await personRow(id);
-    expect([row.cuitEnc, row.cuitBidx, row.cuilDniBidx]).toEqual([null, null, null]);
-    expect(Buffer.compare(row.dniEnc!, dniEnc)).toBe(0);
-    // Cuenta: cambia el alias sin su cifrado y el titular con el suyo; el CBU no se toca.
-    const holderEnc = Buffer.from((await pii.bankAccountData(tenantId, account.id, { holder: 'Otro Titular' })).holderEnc!);
-    await raw().$executeRaw`UPDATE person_bank_accounts SET alias = 'otro.alias', holder = 'Otro Titular', "holderEnc" = ${holderEnc}::bytea WHERE id = ${account.id}`;
+    expect([row.cuit, row.dni]).toEqual([null, '30111222']);
+    expect(row.dniEnc).toBeNull();
+    // Cuenta: el CBU y el alias tienen cifrado y se vacían; un titular sin cifrado queda.
+    await raw().$executeRaw`UPDATE person_bank_accounts SET "holderEnc" = NULL, holder = NULL WHERE id = ${account.id}`;
+    await raw().$executeRaw`UPDATE person_bank_accounts SET cbu = '1', alias = '2', holder = 'Otro Titular' WHERE id = ${account.id}`;
     const after = (await accountsOf(id))[0];
-    expect(after.aliasEnc).toBeNull();
-    expect(Buffer.compare(after.holderEnc!, holderEnc)).toBe(0);
-    expect(after.cbuEnc).not.toBeNull();
+    expect([after.cbu, after.alias, after.holder]).toEqual([null, null, 'Otro Titular']);
     // Lo pendiente lo ve el relleno (hay texto y su cifrado es null) y lo repone.
     expect(await backfill.countPending()).toEqual({ persons: 1, bankAccounts: 1 });
     await backfill.run();
     expect(await backfill.countPending()).toEqual({ persons: 0, bankAccounts: 0 });
+    expectSealed(await personRow(id), { cuit: '20-12345678-6', dni: '30111222' });
+    expectAccount((await accountsOf(id))[0], { cbu: CBU, alias: 'ana.perez', holder: 'Otro Titular' });
   });
 
-  it('CP-4150 — la guarda avisa sin fallar por defecto (producción), falla con 1 y no hace nada con off', async () => {
+  it('CP-4150 — la guarda corre siempre (también sin la variable y con warn): falla con un error propio; con off lo rechaza el propio cliente, que ya no tiene la columna', async () => {
     const data = { tenantId, firstName: 'X', lastName: 'Y', cuit: '20-12345678-6' };
     const was = process.env.PII_STRICT_WRITES;
     try {
-      process.env.PII_STRICT_WRITES = 'warn';
-      const warned = await prisma.baseClient.person.create({ data });
-      expect(warned.cuit).toBe('20-12345678-6');
-      delete process.env.PII_STRICT_WRITES;
-      await prisma.baseClient.person.create({ data: { ...data, cuit: '20-11111111-2' } });
+      for (const value of ['warn', undefined, '1']) {
+        if (value === undefined) delete process.env.PII_STRICT_WRITES;
+        else process.env.PII_STRICT_WRITES = value;
+        await expect(prisma.baseClient.person.create({ data })).rejects.toBeInstanceOf(PiiWriteBypassError);
+      }
       process.env.PII_STRICT_WRITES = 'off';
-      await prisma.baseClient.person.create({ data: { ...data, cuit: '20-22222222-3' } });
-      process.env.PII_STRICT_WRITES = '1';
-      await expect(prisma.baseClient.person.create({ data: { ...data, cuit: '20-33333333-4' } })).rejects.toBeInstanceOf(PiiWriteBypassError);
+      await expect(prisma.baseClient.person.create({ data })).rejects.toThrow(/Unknown argument `cuit`/);
+      await expect(prisma.baseClient.person.findFirst({ where: { cuit: '20-12345678-6' } as never })).rejects.toThrow(/Unknown argument `cuit`/);
+      expect(await raw().person.count({ where: { tenantId } })).toBe(0);
     } finally {
       process.env.PII_STRICT_WRITES = was;
     }

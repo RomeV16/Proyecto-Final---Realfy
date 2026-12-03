@@ -16,6 +16,8 @@ import { entityAliases } from '../../common/audit/audit-entity';
 import { AUDIT_MASKABLE_RESOURCES, maskAuditChanges } from '../../common/audit/audit-mask';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
+import { PiiService } from '../../common/pii/pii.service';
+import { AccessLogService } from '../../common/files/access-log.service';
 
 const AUDIT_ACTIONS = ['CREATE', 'UPDATE', 'DELETE'] as const;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,6 +37,8 @@ export class AuditLogsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly policies: ReadPolicyService,
+    private readonly pii: PiiService,
+    private readonly accessLog: AccessLogService,
   ) {}
 
   /**
@@ -42,7 +46,8 @@ export class AuditLogsController {
    * Supports filtering by entity, date range, and pagination.
    * Auto-filtered by tenant_id via Prisma Extension. El contenido de `changes` sale
    * enmascarado según la política de lectura del rol de quien consulta (datos de
-   * documento y cuentas bancarias de personas, comisión del contrato); se guarda completo.
+   * documento y cuentas bancarias de personas, comisión del contrato); se guarda completo, con los datos personales sellados:
+   * se abren al leer, solo los que el rol puede ver.
    */
   @Roles(...MANAGEMENT_ROLES)
   @ReadResource('audit')
@@ -104,6 +109,8 @@ export class AuditLogsController {
     const [items, total] = await Promise.all([
       this.prisma.client.auditLog.findMany({
         where,
+        // La versión de la clave no sale en ninguna respuesta; acá se lee solo para saber si la fila pasó por el sellado.
+        omit: { piiKeyVersion: false },
         include: {
           user: {
             select: {
@@ -121,8 +128,17 @@ export class AuditLogsController {
       this.prisma.client.auditLog.count({ where }),
     ]);
 
+    const unreadable = new Set<string>();
+    const shown = items.map((row: any) => {
+      const { piiKeyVersion, ...rest } = row;
+      // Primero se tapa lo que el rol no puede leer (sin descifrarlo) y recién después se abre lo sellado que queda.
+      const changes = this.openChanges(row, piiKeyVersion != null, maskAuditChanges(row.entity, row.changes, restricted), unreadable);
+      return { ...rest, changes };
+    });
+    await this.reportUnreadable(req.user, unreadable);
+
     return {
-      items: items.map((row: any) => ({ ...row, changes: maskAuditChanges(row.entity, row.changes, restricted) })),
+      items: shown,
       total,
       page: pageNum,
       limit: limitNum,
@@ -140,6 +156,29 @@ export class AuditLogsController {
   async entities() {
     const rows = await this.prisma.client.auditLog.groupBy({ by: ['entity'], orderBy: { entity: 'asc' } });
     return rows.map((r: { entity: string }) => r.entity);
+  }
+
+  /** Abre los datos personales sellados de un registro; un sellado ilegible sale como `{ $unreadable: true }` y queda en el registro de seguridad. */
+  private openChanges(row: { id: string; tenantId: string; entity: string }, sealedRow: boolean, masked: unknown, unreadable: Set<string>): unknown {
+    if (masked == null) return masked;
+    return this.pii.openAuditChanges(row.tenantId, row.id, masked, () => unreadable.add(`${row.tenantId}:${row.id}`), { sealedRow, entityType: row.entity });
+  }
+
+  /** Cada registro con un valor sellado ilegible (o un texto en claro en una fila sellada) deja una fila en el registro de accesos sensibles. */
+  private async reportUnreadable(user: { id?: string; userId?: string; roles?: unknown } | undefined, unreadable: ReadonlySet<string>): Promise<void> {
+    const roles = userRolesOf(user);
+    for (const key of unreadable) {
+      const [tenantId, auditId] = key.split(':');
+      await this.accessLog.recordQuietly({
+        tenantId,
+        resource: 'audit.sealed',
+        subjectId: auditId,
+        actor: { type: 'Staff', id: user?.id ?? user?.userId ?? null, role: roles[0] ?? null },
+        action: 'View',
+        outcome: 'Denied',
+        reason: 'DECRYPT_FAILED',
+      });
+    }
   }
 
   /** Recursos sensibles que ninguno de los roles de quien consulta puede leer; si la política no carga, falla cerrado. */

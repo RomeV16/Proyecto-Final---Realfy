@@ -49,6 +49,17 @@ export interface AuditSealOptions extends SealFieldOptions {
   entityType?: string;
 }
 
+export interface AuditOpenOptions {
+  /**
+   * La fila ya pasó por el sellado (`piiKeyVersion` no es `NULL`): un texto o un número en claro bajo una clave sensible no
+   * excluida es lo que dejaría quien bajó un sellado a texto en la base, así que se trata como ilegible y se registra, igual
+   * que un sellado que no abre. Las filas anteriores al sellado no se marcan.
+   */
+  sealedRow?: boolean;
+  /** Tipo de la entidad auditada; deja en claro las claves que ahí no son datos personales. */
+  entityType?: string;
+}
+
 const UNREADABLE_TAG = Symbol('realfy.audit.unreadable');
 
 /**
@@ -156,10 +167,18 @@ export function openAudit(
   auditId: string,
   json: Json,
   onUnreadable?: (event: UnreadableSealedValue) => void,
+  options: AuditOpenOptions = {},
 ): Json {
   return walk(json, false, [], {
-    leaf: (node, _sensitive, path) => {
-      if (!isSealedValue(node)) return undefined;
+    leaf: (node, sensitive, path) => {
+      if (!isSealedValue(node)) {
+        const plain = sensitive && ((typeof node === 'string' && node !== '') || typeof node === 'number');
+        if (!(options.sealedRow && plain)) return undefined;
+        const event = { auditId, tenantId, path: pathOf(path), reason: 'plaintext-in-sealed-row' };
+        logger.error(`SECURITY valor en claro en una fila de auditoría sellada ${auditId}, ruta ${event.path}`);
+        onUnreadable?.(event);
+        return UNREADABLE;
+      }
       try {
         return openWith(keys, AAD_LABEL.auditField, [tenantId, auditId, pathOf(path)], Buffer.from(node.$sealed, 'base64'));
       } catch (err) {
@@ -172,6 +191,14 @@ export function openAudit(
     },
     read: unescapeKey,
     write: unescapeKey,
-    excluded: new Set<string>(),
+    excluded: NOT_SENSITIVE[options.entityType ?? ''] ?? new Set<string>(),
   });
+}
+
+/** Si el JSON ya lleva algún valor sellado (`{"$sealed": …}`) a cualquier profundidad. */
+export function containsSealed(json: Json): boolean {
+  if (isSealedValue(json)) return true;
+  if (Array.isArray(json)) return json.some(containsSealed);
+  if (isObject(json)) return Object.values(json).some(containsSealed);
+  return false;
 }

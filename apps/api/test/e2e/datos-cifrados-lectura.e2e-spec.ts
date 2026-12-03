@@ -58,11 +58,19 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       SELECT "identityConflict", "dniShared", "dniBidx", "cuitBidx" FROM persons WHERE id = ${id}`)[0];
   const seed = (tenantId: string, extra: Record<string, unknown>) =>
     seedPerson(prisma.baseClient, pii, { tenantId, firstName: 'Sembrada', lastName: String(Math.random()).slice(2, 8), ...extra });
-  /** Una persona con solo lo cifrado: el texto en claro nace vacío (así será desde PR5) y el disparador no actúa en un alta. */
+  /** Una persona con solo lo cifrado: el texto en claro nace vacío. */
   const seedSealed = async (tenantId: string, input: { cuit?: string; dni?: string }, extra: Record<string, unknown> = {}) => {
     const id = randomUUID();
     const columns = await pii.identityData(prisma.baseClient, tenantId, id, input);
     return raw().person.create({ data: { id, tenantId, firstName: 'Cifrada', lastName: id.slice(0, 6), ...columns, cuit: null, dni: null, ...extra } });
+  };
+
+  /** Una fila como la deja un escritor anterior: texto en claro sin cifrado (por SQL, la única forma que queda de escribirlo). */
+  const legacyPerson = async (tenantId: string, data: { firstName: string; lastName: string; cuit?: string; dni?: string; createdAt?: Date }) => {
+    const id = randomUUID();
+    await raw().$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, dni, "createdAt", "updatedAt")
+      VALUES (${id}, ${tenantId}, ${data.firstName}, ${data.lastName}, ${data.cuit ?? null}, ${data.dni ?? null}, ${data.createdAt ?? new Date()}, now())`;
+    return { id };
   };
 
   describe('lectura transparente', () => {
@@ -156,11 +164,11 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       expect(tampered.body.error).toBe('DATA_INTEGRITY_ERROR');
     });
 
-    it('CP-4493 — una fila todavía sin cifrar (pendiente del relleno) se lee con su texto en claro', async () => {
+    it('CP-4493 — una fila todavía sin cifrar (pendiente del relleno) no devuelve el texto en claro: la única fuente es el cifrado; el relleno lo cifra y lo vacía', async () => {
       const a = await agency('pendiente');
-      const pending = await raw().person.create({ data: { tenantId: a.tenantId, firstName: 'Pen', lastName: 'Diente', cuit: '20-12345678-6' } });
+      const pending = await legacyPerson(a.tenantId, { firstName: 'Pen', lastName: 'Diente', cuit: '20-12345678-6' });
       const detail = (await http().get(`/api/persons/${pending.id}`).set(auth(a.admin)).expect(200)).body;
-      expect(detail.cuit).toBe('20-12345678-6');
+      expect(detail.cuit).toBeNull();
       await app.get(PiiBackfillService).run();
       expect((await http().get(`/api/persons/${pending.id}`).set(auth(a.admin)).expect(200)).body.cuit).toBe('20-12345678-6');
     });
@@ -368,8 +376,8 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
   describe('relleno y calidad de datos', () => {
     it('CP-4504 — al rellenar una fila que choca con otra ya indexada, el relleno marca la más nueva de las dos', async () => {
       const a = await agency('relleno');
-      const older = await raw().person.create({ data: { tenantId: a.tenantId, firstName: 'Vieja', lastName: 'Ficha', dni: '12345678', createdAt: new Date('2026-01-01T00:00:00Z') } });
-      const newer = await raw().person.create({ data: { tenantId: a.tenantId, firstName: 'Nueva', lastName: 'Ficha', dni: '12.345.678', createdAt: new Date('2026-06-01T00:00:00Z') } });
+      const older = await legacyPerson(a.tenantId, { firstName: 'Vieja', lastName: 'Ficha', dni: '12345678', createdAt: new Date('2026-01-01T00:00:00Z') });
+      const newer = await legacyPerson(a.tenantId, { firstName: 'Nueva', lastName: 'Ficha', dni: '12.345.678', createdAt: new Date('2026-06-01T00:00:00Z') });
       const backfill = app.get(PiiBackfillService);
       const report = await backfill.run();
       expect(report.failed).toBe(0);
@@ -377,7 +385,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       expect(await flags(newer.id)).toMatchObject({ identityConflict: true });
       expect((await backfill.verify()).mismatches).toEqual([]);
       // La más nueva ya llegó indexada y la más vieja se rellena después: se marca igual la más nueva.
-      const older2 = await raw().person.create({ data: { tenantId: a.tenantId, firstName: 'Antes', lastName: 'Ficha', dni: '98765432', createdAt: new Date('2026-01-01T00:00:00Z') } });
+      const older2 = await legacyPerson(a.tenantId, { firstName: 'Antes', lastName: 'Ficha', dni: '98765432', createdAt: new Date('2026-01-01T00:00:00Z') });
       const newer2 = await seed(a.tenantId, { dni: '98.765.432' });
       await raw().$executeRaw`UPDATE persons SET "createdAt" = '2026-07-01T00:00:00Z' WHERE id = ${newer2.id}`;
       await backfill.run();

@@ -198,4 +198,37 @@ describe('sellado de la auditoría', () => {
       expect(() => openAudit(new PiiKeyRegistry(), 'tenant-a', AUDIT, sealed)).toThrow(DataKeyUnavailableError);
     });
   });
+
+  describe('CP-4777 — una fila sellada con un texto en claro bajo una clave sensible es ilegible (requisito N1 del ADR-0027)', () => {
+    const events = () => {
+      const seen: Array<{ path: string; reason: string }> = [];
+      return { seen, on: (e: { path: string; reason: string }) => seen.push(e) };
+    };
+
+    it('en una fila sellada, un dni o un cuit en claro (bajado a texto por quien escribe la base) se informa y no se muestra', () => {
+      const sealed = sealAudit(keys, 'tenant-a', AUDIT, { before: { dni: '12345678' }, after: { dni: '30111222' } }) as any;
+      sealed.after.dni = '30111222'; // alguien reemplazó el sellado por el valor
+      const { seen, on } = events();
+      const opened = openAudit(keys, 'tenant-a', AUDIT, sealed, on, { sealedRow: true }) as any;
+      expect(opened.before.dni).toBe('12345678');
+      expect(isUnreadable(opened.after.dni)).toBe(true);
+      expect(JSON.stringify(opened)).not.toContain('30111222');
+      expect(seen).toEqual([{ auditId: AUDIT, tenantId: 'tenant-a', path: 'after.dni', reason: 'plaintext-in-sealed-row' }]);
+    });
+
+    it('una fila anterior al sellado (sealedRow ausente) se muestra como estaba, y vacío o null en una sellada no es un hallazgo', () => {
+      const old = { dni: '12345678', cuit: '' , holder: null };
+      expect(openAudit(keys, 'tenant-a', AUDIT, old as any)).toEqual(old);
+      const { seen, on } = events();
+      expect(openAudit(keys, 'tenant-a', AUDIT, old as any, on, { sealedRow: true })).toMatchObject({ cuit: '', holder: null });
+      expect(seen).toHaveLength(1);
+    });
+
+    it('las claves que en la entidad no son datos personales (llaves, inmobiliaria) no se marcan', () => {
+      const { seen, on } = events();
+      expect(openAudit(keys, 'tenant-a', AUDIT, { holder: 'Oficina' }, on, { sealedRow: true, entityType: 'KeySet' })).toEqual({ holder: 'Oficina' });
+      expect(openAudit(keys, 'tenant-a', AUDIT, { cuit: '30123456789' }, on, { sealedRow: true, entityType: 'Tenant' })).toEqual({ cuit: '30123456789' });
+      expect(seen).toEqual([]);
+    });
+  });
 });

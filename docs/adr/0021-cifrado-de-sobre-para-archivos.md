@@ -318,9 +318,9 @@ ninguno de esos lugares):
 
 **Tampoco se garantiza:**
 
-- Los datos de la ficha (DNI, CUIT, CBU) siguen en claro en la base hasta que se
-  cifren los campos; los protegen los permisos, el enmascarado por rol y el
-  cifrado de las copias.
+- Los datos de la ficha (DNI, CUIT, CBU) estuvieron en claro en la base hasta que se
+  cifraron los campos (ADR-0027, que retira el texto en claro); mientras lo estuvieron
+  los protegieron los permisos, el enmascarado por rol y el cifrado de las copias.
 - Volver a envolver protege lo que viene, no las copias viejas: si se filtró una
   versión de la clave maestra **y** una copia de la base de esa época, las claves
   de datos de entonces quedaron expuestas. El remedio es recifrar con claves de

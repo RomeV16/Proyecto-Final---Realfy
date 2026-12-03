@@ -20,9 +20,9 @@ describe('Lectura de lo cifrado (CP-4511)', () => {
   const id = randomUUID();
   const sealed = (field: 'cuit' | 'dni' | 'cbu' | 'alias' | 'holder', value: string, rowId = id) => new Uint8Array(sealField(registry, fieldRef(field, tenantId, rowId), value));
 
-  it('CP-4511 — pide solo lo que necesita (id, inmobiliaria, el texto y su cifrado) y descifra con los datos de su fila', () => {
+  it('CP-4511 — pide solo lo que necesita (id, inmobiliaria y su cifrado) y descifra con los datos de su fila', () => {
     const cuit = computed(registry, 'person', 'cuit');
-    expect(Object.keys(cuit.needs).sort()).toEqual(['cuit', 'cuitEnc', 'id', 'tenantId']);
+    expect(Object.keys(cuit.needs).sort()).toEqual(['cuitEnc', 'id', 'tenantId']);
     expect(cuit.compute({ id, tenantId, cuit: null, cuitEnc: sealed('cuit', '20-12345678-6') })).toBe('20-12345678-6');
     expect(computed(registry, 'person', 'dni').compute({ id, tenantId, dni: null, dniEnc: sealed('dni', '12.345.678') })).toBe('12.345.678');
     for (const field of ['cbu', 'alias', 'holder'] as const) {
@@ -30,9 +30,9 @@ describe('Lectura de lo cifrado (CP-4511)', () => {
     }
   });
 
-  it('CP-4511 — sin cifrado devuelve el texto en claro (fila pendiente del relleno) o null si tampoco hay texto', () => {
+  it('CP-4511 — sin cifrado devuelve null: el texto en claro ya no es una fuente', () => {
     const dni = computed(registry, 'person', 'dni');
-    expect(dni.compute({ id, tenantId, dni: '12345678', dniEnc: null })).toBe('12345678');
+    expect(dni.compute({ id, tenantId, dni: '12345678', dniEnc: null })).toBeNull();
     expect(dni.compute({ id, tenantId, dni: null, dniEnc: null })).toBeNull();
   });
 
@@ -53,6 +53,6 @@ describe('Lectura de lo cifrado (CP-4511)', () => {
     const cuit = computed(empty, 'person', 'cuit');
     expect(() => cuit.compute({ id, tenantId, cuit: null, cuitEnc: sealed('cuit', '20-12345678-6') })).toThrow(DataKeyUnavailableError);
     // Sin cifrado no hace falta la clave.
-    expect(cuit.compute({ id, tenantId, cuit: '20-12345678-6', cuitEnc: null })).toBe('20-12345678-6');
+    expect(cuit.compute({ id, tenantId, cuit: null, cuitEnc: null })).toBeNull();
   });
 });

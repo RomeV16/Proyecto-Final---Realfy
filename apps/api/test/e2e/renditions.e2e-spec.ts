@@ -107,7 +107,7 @@ describe('Renditions (e2e)', () => {
     });
 
     // Create owner (Propietario) person
-    const owner = await prisma.baseClient.person.create({
+    const owner = await rawPrisma().person.create({
       data: {
         tenantId,
         firstName: 'Carlos',
@@ -119,7 +119,7 @@ describe('Renditions (e2e)', () => {
     });
 
     // Create inquilino person
-    const inquilino = await prisma.baseClient.person.create({
+    const inquilino = await rawPrisma().person.create({
       data: {
         tenantId,
         firstName: 'Juan',
