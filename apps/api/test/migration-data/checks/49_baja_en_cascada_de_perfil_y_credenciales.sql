@@ -40,6 +40,8 @@ UNION ALL
 SELECT 'invitación pendiente de persona eliminada que sigue vigente', i."id"
 FROM "portal_invitations" i JOIN "persons" p ON p."id" = i."personId"
 WHERE p."deletedAt" IS NOT NULL AND i."acceptedAt" IS NULL AND i."expiresAt" > now()
+  -- Solo las de seed.sql: seed-xy-credenciales-del-portal.sql carga las suyas (pinv-*) después de esta migración.
+  AND i."id" ~ '^inv-[0-9]+$'
 UNION ALL
 SELECT 'invitación de persona viva o ya aceptada tocada', 'inv-13/inv-18'
 WHERE NOT EXISTS (SELECT 1 FROM "portal_invitations" WHERE "id" = 'inv-13' AND "expiresAt" = '2099-01-01 00:00:00')
@@ -50,12 +52,13 @@ SELECT 'credencial o sesión de persona viva tocada', 'p13'
 WHERE NOT EXISTS (SELECT 1 FROM "inquilino_credentials" WHERE "id" = 'cred-13' AND "isActive" = true)
    OR NOT EXISTS (SELECT 1 FROM "portal_refresh_tokens" WHERE "id" = 'rt-13' AND "isRevoked" = false)
 UNION ALL
--- No se pierde ninguna fila.
+-- No se pierde ninguna fila. Se cuentan solo las de seed.sql: seed-xy-credenciales-del-portal.sql y
+-- seed-zz-tokens-de-sesion.sql agregan las suyas después de esta migración.
 SELECT 'conteo inesperado', t.tabla || ': esperado ' || t.esperado || ', hay ' || t.hay
 FROM (
-  SELECT 'inquilino_credentials' AS tabla, 3 AS esperado, (SELECT count(*) FROM "inquilino_credentials") AS hay
-  UNION ALL SELECT 'portal_refresh_tokens', 2, (SELECT count(*) FROM "portal_refresh_tokens")
-  UNION ALL SELECT 'portal_invitations', 3, (SELECT count(*) FROM "portal_invitations")
+  SELECT 'inquilino_credentials' AS tabla, 3 AS esperado, (SELECT count(*) FROM "inquilino_credentials" WHERE "id" ~ '^cred-[0-9]+$') AS hay
+  UNION ALL SELECT 'portal_refresh_tokens', 2, (SELECT count(*) FROM "portal_refresh_tokens" WHERE "id" ~ '^rt-[0-9]+$')
+  UNION ALL SELECT 'portal_invitations', 3, (SELECT count(*) FROM "portal_invitations" WHERE "id" ~ '^inv-[0-9]+$')
   UNION ALL SELECT 'provider_profiles', 3, (SELECT count(*) FROM "provider_profiles")
 ) t
 WHERE t.esperado <> t.hay;
