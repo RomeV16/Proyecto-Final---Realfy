@@ -23,6 +23,9 @@ FROM "compensations" WHERE "voidedAt" IS NOT NULL
 UNION ALL
 SELECT 'emisión en curso inventada', "id"
 FROM "emission_attempts" WHERE "requestHash" = 'marca-heredada'
+  -- Los intentos `marca-<id>` los crea la migración que retira las marcas de emisión, después de esta
+  -- (seed-marcas-de-emision.sql carga las marcas con el esquema de esta migración y los verifica la 43).
+  AND "clientRequestId" NOT LIKE 'marca-%'
 UNION ALL
 SELECT 'liquidación existente cerrada sin cobro', "id"
 FROM "liquidaciones" WHERE "closedWithoutPaymentAt" IS NOT NULL

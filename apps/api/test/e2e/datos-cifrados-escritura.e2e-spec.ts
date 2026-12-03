@@ -416,8 +416,10 @@ describe('Datos personales cifrados: escritura doble y relleno (e2e)', () => {
     expect(report.mismatches).toEqual([{ table: 'persons', id, field: 'cuitBidx' }]);
   });
 
-  it('CP-4147 — la versión del índice ciego de las inmobiliarias también cuenta como versión en uso', async () => {
+  it('CP-4147 — con datos cifrados, la versión del índice ciego de las inmobiliarias también cuenta como versión en uso', async () => {
     const inUse = app.get<KeyVersionsInUse>(KEY_VERSIONS_IN_USE);
+    // Sin ningún valor cifrado ni índice la versión de la inmobiliaria no cuenta (CP-4791): se crea una ficha con DNI.
+    await create({ firstName: 'Con', lastName: 'Indice', dni: '31222333' } as any);
     expect(await inUse()).toContain(1);
     await raw().$executeRaw`UPDATE tenants SET "piiIndexKeyVersion" = 7 WHERE id = ${tenantId}`;
     try {

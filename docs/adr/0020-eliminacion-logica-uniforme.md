@@ -57,7 +57,12 @@ parcial para poder generar el mes otra vez (con lo que corresponde hoy; lo carga
 marca propia: las consultas que los leen sin pasar por la liquidación filtran por
 `liquidacion: { deletedAt: null }` y el SQL directo de liquidaciones agrega
 `"deletedAt" IS NULL` (defensivo). Una prueba guardiana exige que toda lectura de renglones se acote.
-Siguen pendientes los adjuntos (fotos y documentos de personas y propiedades).
+Por último, los adjuntos: una foto de propiedad o un documento de persona eliminado queda marcado (`deletedAt`,
+`deletedById`), su archivo del almacén cifrado se da de baja en la misma transacción y el objeto no se borra, tampoco el
+de una fila anterior al almacén (ya no hay borrado de objetos en la baja). Sin restauración y sin relleno. Con esto ningún
+endpoint de borrado queda pendiente: lo que se quita en duro son partes internas auditadas, filas derivadas o conjuntos que se
+reemplazan (`HARD_DELETE_EXCEPTIONS`), el borrado de una persona a pedido (`erase-person`) y las colas y tokens efímeros.
+Los adjuntos de reclamos (`TicketAttachment`) no tienen endpoint de borrado: viven con su comentario, que nunca se elimina.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa

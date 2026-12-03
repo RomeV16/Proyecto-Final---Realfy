@@ -16,7 +16,7 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1' };
-    const service = new PersonsService({ client } as any, tenantContext as any, {} as any, {} as any, audit as any, {} as any);
+    const service = new PersonsService({ client } as any, tenantContext as any, audit as any, {} as any);
     return { service, client, audit };
   }
 

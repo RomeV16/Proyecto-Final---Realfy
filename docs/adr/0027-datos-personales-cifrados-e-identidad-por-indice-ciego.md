@@ -74,3 +74,6 @@ El relleno impide distinguir un DNI de 7 dígitos de uno de 8 por el largo. El v
 ## Adenda (P3): caminos que escriben identidad
 
 Los importadores (por lotes y por CSV), el alta de proveedores y la unión escriben CUIT y DNI solo por `PiiService` (`createPersonWithRoles`, `withIdentity`, `identityData`), así que con `PII_STRICT_WRITES=1` no hay escritura de documentos que se salte el cifrado. La unión vacía también el DNI de la unida (texto, cifrado y los dos índices). El formulario público y el alta de interesados no escriben documentos: crean la persona por la misma función, que no toca la identidad si el dato no viene. El control de duplicados de las filas importadas sigue comparando sobre las columnas en claro, como el alta; pasa a los índices ciegos con el resto de las lecturas.
+## Adenda (3 de diciembre de 2026): qué entró después del núcleo
+
+Ya están en la rama principal las columnas cifradas de CUIT, DNI y cuentas bancarias con escritura doble y relleno, la política de lectura por rol y el enmascarado en pantallas y exportaciones. Siguen para pedidos posteriores la lectura desde las columnas cifradas y el retiro del texto en claro; mientras tanto el dato en claro y el cifrado conviven. No cambia ninguna decisión de este registro.

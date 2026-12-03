@@ -3248,6 +3248,23 @@ Banda CP-3845 a CP-3864 (usados aquí CP-3845 a CP-3856). Origen: plan de elimin
 | CP-3855 | Pantallas | *Quitar* titular y *Eliminar* tasación siguen llamando a `DELETE` con su confirmación | `components/parties/property-ownerships.test.tsx`; `components/properties/property-valuations.screen.test.tsx` | verde (1 dic, local) |
 | CP-3856 | Ensayo de la migración | con la semilla ampliada (tres titularidades y tres tasaciones): ninguna fila nace eliminada, los conteos no cambian y no hay único en las dos tablas | `test/migration-data/checks/69_eliminacion_logica_titularidades_y_tasaciones.sql` | verde (1 dic, local: el ensayo contra `main` pasó con 58 verificaciones) |
 
+## Eliminación lógica de fotos y documentos (DEF-826)
+
+Banda CP-4730 a CP-4749 (usados aquí CP-4730 a CP-4739). Origen: plan de eliminación lógica, PR 6, adjuntos. Hasta acá quitar una foto de propiedad o un documento de persona borraba la fila (y el objeto de las filas anteriores al almacén); ahora la fila queda marcada, su archivo se da de baja y el objeto queda, sin restauración y sin relleno. Con esto el tablero de `delete-policy.ts` no tiene endpoints pendientes. Datos sintéticos. Todo lo marcado verde se ejecutó en local.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4730 | Eliminar un documento anterior al almacén (unidad) | se marca con `deletedAt` y `deletedById` con `update`, sin `delete`, sin tocar el almacenamiento y sin dar de baja archivo | `modules/persons/persons.documents.spec.ts::CP-4730` | verde (3 dic, local) |
+| CP-4731 | Documento inexistente (unidad) | responde `DOCUMENT_NOT_FOUND` y no escribe | `modules/persons/persons.documents.spec.ts::CP-4731` | verde (3 dic, local) |
+| CP-4732 | Eliminar una foto (unidad) | se marca con quién y cuándo, sin `delete`, y sale de la galería | `modules/properties/properties.media.spec.ts::CP-4732` | verde (3 dic, local) |
+| CP-4733 | Eliminar una foto anterior al almacén (unidad) | se marca y no se da de baja ningún archivo ni se borra su objeto en claro | `modules/properties/properties.media.spec.ts::CP-4733` | verde (3 dic, local) |
+| CP-4734 | Eliminar un documento | sale de la ficha, no se edita (404) ni se abre (404), la fila y el objeto quedan y la baja se audita sobre `PersonDocument` | `e2e/documentos-de-persona.e2e-spec.ts::CP-4734` | verde (3 dic, local) |
+| CP-4735 | Eliminar un documento anterior al almacén | queda marcado, el objeto en claro no se borra y el documento nuevo sigue abriéndose | `e2e/documentos-de-persona.e2e-spec.ts::CP-4351` | verde (3 dic, local) |
+| CP-4736 | Eliminar una foto | queda marcada con quién y cuándo, sale de la galería y de la ficha pública, la portada pasa a la siguiente, el objeto cifrado queda y la baja se audita sobre `PropertyMedia` | `e2e/fotos-de-propiedades.e2e-spec.ts::CP-4736` | verde (3 dic, local) |
+| CP-4737 | Borrado a pedido con documentos eliminados | el SQL de `erase-person` que cuenta objetos en claro incluye documentos eliminados (comentario `incluye eliminados`, DEF-826) | `test/unit/delete-policy.spec.ts::CP-1575` | verde (3 dic, local) |
+| CP-4738 | Ensayo de la migración | ninguna fila (las de las semillas anteriores al almacén incluidas) nace eliminada, existen las columnas y los únicos de las dos tablas siguen siendo los de `fileId` | `test/migration-data/checks/90_eliminacion_logica_adjuntos.sql` | verde (3 dic, local) |
+| CP-4739 | Tablero de la política de borrado | ningún endpoint queda `pending` y fotos y documentos figuran como `soft` | `test/unit/delete-policy.spec.ts::CP-4739` | verde (3 dic, local) |
+
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)
 
@@ -3496,7 +3513,7 @@ Banda CP-4330 a CP-4359 (usados todos). Origen: plan de seguridad de documentos,
 | CP-4348 | Fusión vuelve a envolver | al unir personas el documento pasa a la conservada con su clave vuelta a envolver (mismo contenido, otro sobre, dueño de fila y sobre iguales, fila `Rewrap`); si no se puede, la unión entera falla y no mueve nada | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4348`, `file.service.owner.spec.ts::CP-4348`, `person-merge.service.spec.ts::CP-4348` | verde (1 dic, local) |
 | CP-4349 | Sobre atado al dueño | cambiar a mano el dueño del archivo hace fallar la descarga cerrada: 500 `FILE_INTEGRITY_ERROR` y fila `DECRYPT_FAILED` | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4349` | verde (1 dic, local) |
 | CP-4350 | Transición | una fila anterior al almacén sigue con nombre y `url` (solo para quien abre; los demás roles ven el tipo), en `Otro`, sin compartir; el tipo se cambia; la web conserva su enlace | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4350`, `person-documents.test.tsx::CP-4350` | verde (1 dic, local) |
-| CP-4351 | Transición, borrado | eliminar una fila anterior limpia su objeto en claro y convive con los nuevos | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4351` | verde (1 dic, local) |
+| CP-4351 | Transición, borrado | eliminar una fila anterior la marca eliminada, deja su objeto en claro (ADR-0020) y convive con los nuevos | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4351` | verde (1 dic, local) |
 | CP-4352 | Sin direcciones | la ficha y la subida no traen dirección del almacenamiento, clave ni sobre con ningún rol | `test/e2e/documentos-de-persona.e2e-spec.ts::CP-4352` | verde (1 dic, local) |
 | CP-4353 | Servicio, subida | `uploadDocument` guarda con el almacén y deja en la fila solo tipo y vínculo (sin `url` ni nombre) | `persons.documents.files.spec.ts::CP-4353` | verde (1 dic, local) |
 | CP-4354 | Servicio, PDF | el PDF entra por defecto y no llega al almacén con `FILES_PDF_UPLOADS=off` | `persons.documents.files.spec.ts::CP-4354` | verde (1 dic, local) |
@@ -4043,3 +4060,24 @@ Dos reglas del responsable del producto: el dueño del correo prueba que lo cont
 | CP-4727 | Consulta pública: datos enviados distintos | con la ficha vinculada por correo, el nombre y el teléfono enviados que difieren quedan en el interesado (la ficha no cambia) y la web muestra el aviso | `test/e2e/alta-unica-en-todos-los-caminos.e2e-spec.ts::CP-4727`, `web/src/components/leads/submitted-data-badge.test.tsx::CP-4727` | verde (2 dic, local) |
 | CP-4728 | Importación: avisos de la fila | el aviso de posible duplicado queda en el registro de la fila y la pantalla de la importación lo muestra traducido; la adopción reclama la referencia solo si sigue libre | `web/src/components/settings/import-batches.test.tsx::CP-4728`, `modules/import-export/batch/person.importer.identity.spec.ts::CP-4717` | verde (2 dic, local) |
 | CP-4729 | Consulta pública: sin persona suelta | si el alta del interesado falla, la persona del formulario no queda creada (e2e con un disparador que bloquea el alta) | `test/e2e/alta-unica-en-todos-los-caminos.e2e-spec.ts::CP-4729` | verde (2 dic, local) |
+| CP-4790 | Versiones de clave en uso: índice ciego solo | sin datos cifrados, la versión de índice ciego de las inmobiliarias no cuenta como versión en uso; con datos cifrados se suma a las de los datos (DEF-835) | `src/common/files/key-versions.module.spec.ts::CP-4790` | verde (3 dic, local) |
+| CP-4791 | Primer arranque con una inmobiliaria existente y la tabla de testigos vacía | con una inmobiliaria en versión de índice 1, sin ningún dato cifrado y sin testigos, la API arranca, la salud responde 200 con archivos listos y se sella el testigo de la versión activa (DEF-835) | `test/e2e/testigo-primer-arranque.e2e-spec.ts::CP-4791` | verde (3 dic, local) |
+| CP-4792 | Datos cifrados sin testigo siguen cerrados | con un valor cifrado con la versión 1 y sin testigo, la salud responde 503 y no se escribe ningún testigo (la clave equivocada no se fija) | `test/e2e/testigo-primer-arranque.e2e-spec.ts::CP-4792` | verde (3 dic, local) |
+| CP-4793 | Índices ciegos y bajas hmac: exigen testigo | sin datos cifrados pero con una baja con dirección `hmac:` en el e2e, la salud sigue en 503 y no se escribe testigo; la unitaria cuenta la versión de la inmobiliaria cuando hay índices o bajas `hmac:` (DEF-835) | `src/common/files/key-versions.module.spec.ts::CP-4793`; `test/e2e/testigo-primer-arranque.e2e-spec.ts::CP-4793` | verde (3 dic, local) |
+| CP-4794 | Índice ciego de una persona exige testigo | con `dniBidx` cargado y sin testigo, la salud sigue en 503 y no se escribe testigo (DEF-835) | `test/e2e/testigo-primer-arranque.e2e-spec.ts::CP-4794` | verde (3 dic, local) |
+## Despliegue desde CI, `BUILD_SHA` en la salud y control diario (CP-4750 a CP-4759, DEF-829 y DEF-830)
+
+Origen: la revisión de seguridad de documentos, ítem O1. El despliegue ya no depende de una computadora personal y cada ambiente dice qué commit corre. Los flujos son manuales (`workflow_dispatch`) y los secretos de Railway los carga Manuel en GitHub.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4750 | `/api/health` informa el commit | con `BUILD_SHA` en el ambiente devuelve `buildSha` y no cambia el estado ni el código de respuesta; el resto de los campos sigue igual | `src/health/health.controller.spec.ts::CP-4750` | verde (3 dic, local) |
+| CP-4751 | Sin `BUILD_SHA` o degradado | vacío o ausente devuelve `null`; con la clave maestra caída responde 503 y aun así informa el commit | `src/health/health.controller.spec.ts::CP-4750` | verde (3 dic, local) |
+| CP-4752 | La imagen recibe el commit | `Dockerfile.api` declara `ARG BUILD_SHA` y `ENV BUILD_SHA` en la imagen final | `test/unit/despliegue-desde-ci.spec.ts::CP-4752` | verde (3 dic, local) |
+| CP-4753 | Solo manual y desde `main` | el flujo de despliegue solo tiene `workflow_dispatch` (sin empuje, PR ni programación), ambiente `demo` o `piloto`, y rechaza otra rama | `test/unit/despliegue-desde-ci.spec.ts::CP-4753` | verde (3 dic, local) |
+| CP-4754 | Piloto con freno | piloto exige escribir `DESPLEGAR PILOTO`, marcar la copia tomada y pasa por el ambiente de GitHub con revisores; cada ambiente usa su propio secreto | `test/unit/despliegue-desde-ci.spec.ts::CP-4754` | verde (3 dic, local) |
+| CP-4755 | Falta el secreto | falla con el nombre del secreto que falta antes de tocar Railway | `test/unit/despliegue-desde-ci.spec.ts::CP-4755` | verde (3 dic, local) |
+| CP-4756 | Despliegue verificado | fija `BUILD_SHA`, corre `railway up` y espera a que la salud devuelva ese commit | `test/unit/despliegue-desde-ci.spec.ts::CP-4756` | verde (3 dic, local) |
+| CP-4757 | Control diario | programado, consulta demo y piloto, falla solo si no responde 200 y un commit distinto del de `main` es solo un aviso | `test/unit/despliegue-desde-ci.spec.ts::CP-4757` | verde (3 dic, local) |
+| CP-4758 | Smoke de la generación en segundo plano y los destinatarios | el smoke acepta 202 con `jobId`, consulta la tarea hasta `Terminada` y verifica que un destinatario ajeno al personal da 400 `REPORT_RECIPIENT_NOT_ALLOWED` y uno del personal 201 | `test/smoke/smoke.mjs` (corre en el CI sobre el despliegue efímero) | verde (CI) |
+| CP-4759 | Documentación de despliegue | `docs/despliegue.md` describe la creación de los buckets sin `mc`, `connection_limit` en `DATABASE_URL` y el flujo de despliegue | inspección de `docs/despliegue.md` («Almacén de archivos cifrados», «Despliegue desde CI») | verde (3 dic, inspección) |

@@ -579,6 +579,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-813 | La supresión de una persona dejaba en la auditoría lo que el titular escribió en un interesado (nombre, correo, teléfono), en las rutas anidadas, en el acceso al portal y en las acciones del portal con su IP y su navegador | Alta | Ley 25.326, art. 16 | CP-4652 | — | Corregido (2 dic) |
 | DEF-814 | La baja de comunicaciones de una persona suprimida se guardaba como hash que la política de consentimiento nunca consultaba (y sin clave, reversible): quien volvía a registrar la dirección recibía mensajes | Alta | Ley 25.326, art. 16; ADR-0013 | CP-4651, CP-4669 | — | Corregido (2 dic) |
 | DEF-815 | La supresión se saltaba las protecciones de la baja normal, dejaba restaurar o proponer restaurar la ficha suprimida, conservaba conversaciones por interesado, mensajes de la misma dirección y avisos pendientes, y no dejaba nada para reintentar si el proceso caía antes de borrar los objetos | Media | Ley 25.326, art. 16 | CP-4654, CP-4660, CP-4669 | — | Corregido (2 dic) |
+| DEF-826 | Eliminar una foto de propiedad o un documento de persona borraba la fila (y, en las filas anteriores al almacén, su objeto), sin dejar quién ni cuándo; el borrado a pedido de una persona habría ignorado el objeto en claro de un documento eliminado | Media | Ley 25.326, art. 16 | CP-4730, CP-4732, CP-4734, CP-4736, CP-4737 | — | Corregido (3 dic) |
+| DEF-829 | El smoke del despliegue no ejercía la generación de liquidaciones en segundo plano ni la regla de destinatarios de reportes: no consultaba la tarea | Baja | RNF de mantenibilidad (verificación de despliegue) | CP-4758 | — | Corregido (3 dic) |
+| DEF-830 | No había forma de saber qué commit corría en cada ambiente, el despliegue dependía de una computadora personal y la guía de buckets dependía de `mc`, que ya no se descarga | Baja | RNF de mantenibilidad y operabilidad | CP-4750 a CP-4757, CP-4759 | — | Corregido (3 dic) |
 
 ---
 
@@ -8124,3 +8127,46 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 | DEF-823 | El correo del formulario público y del mail entrante se comparaba con `ILIKE` sin escapar: `_` valía como comodín y vinculaba la consulta a la ficha de otra persona (por ejemplo `____@gmail.com`) | Alta | seguridad | CP-4725, CP-4726 | — | Corregido (2 dic) |
 | DEF-824 | La persona del formulario público se creaba en su propia transacción, antes de la del interesado: si el embudo desaparecía o el alta fallaba quedaba una persona suelta | Media | integridad | CP-4729 | — | Corregido (2 dic) |
 | DEF-825 | Al vincular por correo se perdían el nombre y el teléfono enviados; la adopción por identidad de la importación no bloqueaba la fila ni exigía que siguiera sin referencia; los avisos de duplicado no se guardaban ni se veían | Baja | funcional | CP-4727, CP-4728 | — | Corregido (2 dic) |
+## DEF-835 — Primer arranque con cifrado sin datos cifrados: la clave quedaba bloqueada
+
+- **Requisito afectado:** clave maestra de datos y verificación al arrancar (ADR-0021).
+- **Origen:** despliegue del piloto, una base que pasó de antes del cifrado a la versión con cifrado de una vez.
+- **Casos que lo detectan:** CP-4790 y CP-4791.
+- **Severidad:** alta.
+- **Resultado obtenido:** la migración deja `piiIndexKeyVersion = 1` en cada inmobiliaria; esa versión figuraba «en uso» sin testigo (la tabla `encryption_key_checks` estaba vacía), el arranque la trataba como clave equivocada y la salud respondía 503 con los archivos deshabilitados y el relleno de datos cifrados detenido.
+- **Resultado esperado:** sin ningún dato cifrado no hay nada que la clave haya envuelto: el arranque sella el testigo como en una instalación nueva. Con datos cifrados y sin testigo (o con un testigo que no abre) sigue cerrado.
+- **Causa raíz:** la lista de versiones en uso sumaba siempre la versión de índice ciego de las inmobiliarias, aunque no hubiera ningún valor ni archivo cifrado.
+- **Corrección:** la versión de índice ciego solo cuenta cuando hay algún dato cifrado, valores de índice ciego en personas o bajas con dirección `hmac:` (con otra clave dejarían de coincidir).
+- **Prueba de regresión:** CP-4790 a CP-4794 (CP-4792 a CP-4794 verifican que el cierre con datos cifrados se mantiene).
+## DEF-826 — Quitar una foto o un documento los borraba
+
+- **Requisito afectado:** eliminación lógica uniforme (ADR-0020) y supresión a pedido del titular.
+- **Origen:** cierre del plan de eliminación lógica (PR 6, adjuntos).
+- **Casos que lo detectan:** CP-4730, CP-4732, CP-4734, CP-4736 y CP-4737.
+- **Severidad:** media.
+- **Resultado obtenido:** eliminar una foto de propiedad o un documento de persona borraba la fila y, en las filas anteriores al almacén cifrado, el objeto en claro; no quedaba quién lo quitó ni cuándo.
+- **Causa raíz:** `PropertyMedia` y `PersonDocument` seguían fuera de `SOFT_DELETE_MODELS`; la baja escribía `delete` y limpiaba el almacenamiento. Al conservar el objeto de un documento eliminado, el cálculo de objetos en claro del borrado a pedido (`erase-person`) debía incluir las filas eliminadas.
+- **Corrección:** las dos tablas llevan `deletedAt` y `deletedById`, la baja las marca y da de baja el archivo en la misma transacción sin borrar ningún objeto, y el SQL de la supresión incluye las filas eliminadas.
+- **Prueba de regresión:** CP-4730, CP-4732, CP-4734, CP-4736 y CP-4737.
+- **Estado:** corregido (3 dic).
+## DEF-829 — El smoke del despliegue no cubría la generación en segundo plano ni la regla de destinatarios
+
+- **Requisito afectado:** verificación de despliegue (CP-60); DEF-812 y la regla de destinatarios de reportes.
+- **Origen:** revisión del despliegue (3 de diciembre).
+- **Casos que lo detectan:** CP-4758.
+- **Severidad:** baja.
+- **Resultado obtenido:** el smoke no generaba liquidaciones: tras DEF-812 el pedido responde 202 con una tarea, y una verificación que esperara el 201 anterior daba una falla falsa; tampoco comprobaba que un reporte programado solo pueda ir al personal activo.
+- **Corrección:** el smoke genera el mes, acepta 202 (o 201 en la salida de emergencia) y consulta `GET /liquidaciones/generate/:jobId` hasta `Terminada`; y programa un reporte con un destinatario ajeno (400 `REPORT_RECIPIENT_NOT_ALLOWED`) y con el del propio personal (201).
+- **Prueba de regresión:** CP-4758.
+- **Evidencia:** corre en el CI sobre el despliegue efímero.
+
+## DEF-830 — Sin versión visible en la salud, despliegue desde una computadora personal y guía de buckets con `mc`
+
+- **Requisito afectado:** RNF de operabilidad (ISO 25010, mantenibilidad).
+- **Origen:** revisión de seguridad de documentos, ítem O1 (3 de diciembre).
+- **Casos que lo detectan:** CP-4750 a CP-4757 y CP-4759.
+- **Severidad:** baja.
+- **Resultado obtenido:** `/api/health` no decía qué commit corría; el despliegue se hacía con `railway up` desde la computadora de una persona; la guía para crear los buckets pedía `mc`, que ya no se descarga.
+- **Corrección:** `BUILD_SHA` como argumento de construcción y campo `buildSha` en la salud; flujo manual «Deploy» con `railway up`, confirmación para piloto y espera de la salud con el commit; control diario programado; alternativa con `aws` y `boto3` en `docs/despliegue.md`, y `connection_limit` documentado en `DATABASE_URL`.
+- **Prueba de regresión:** CP-4750 a CP-4757 y CP-4759.
+- **Evidencia:** ejecutado en local (3 dic).

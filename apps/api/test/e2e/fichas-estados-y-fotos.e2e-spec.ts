@@ -259,7 +259,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
         .attach('file', jpeg, { filename: name, contentType: 'image/jpeg' });
 
     const gallery = async (propertyId: string) =>
-      rawPrisma().propertyMedia.findMany({ where: { propertyId }, orderBy: { sortOrder: 'asc' } });
+      rawPrisma().propertyMedia.findMany({ where: { propertyId, deletedAt: null }, orderBy: { sortOrder: 'asc' } });
 
     afterEach(() => gate.disarm());
 

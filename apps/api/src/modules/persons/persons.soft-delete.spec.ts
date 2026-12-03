@@ -24,8 +24,6 @@ describe('PersonsService.softDelete', () => {
     const service = new PersonsService(
       { client } as any,
       { getUserId: () => 'u-1' } as any,
-      {} as any,
-      {} as any,
       audit as any,
       {} as any,
     );
