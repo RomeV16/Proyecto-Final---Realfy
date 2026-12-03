@@ -36,9 +36,6 @@ import {
  * código anterior.
  */
 describe('Altas validadas y sesión del portal (e2e)', () => {
-  /** Las fichas cargadas directo en la base (como las de antes) se indexan con el relleno, que es lo que hace la API al arrancar. */
-  const indexLegacy = () => app.get(PiiBackfillService).run();
-
   let app: INestApplication;
   let prisma: PrismaService;
 
@@ -165,7 +162,6 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       // Dato anterior a la normalización: guardado sin guiones y con un guion mal puesto.
       await legacyPerson({ tenantId: a.user.tenantId, firstName: 'Vieja', lastName: 'Carga', cuit: '2012345678-6' });
-      await indexLegacy();
 
       const persona = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Nueva', lastName: 'Carga', cuit: CUIT }).expect(409);
       expect(persona.body.error).toBe('PERSON_CUIT_EXISTS');
@@ -735,8 +731,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       const t = a.user.tenantId as string;
       const una = await legacyPerson({ tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES });
-      const otra = await legacyPerson({ tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT });
-      await indexLegacy();
+      const otra = await legacyPerson({ tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT, identityConflict: true });
 
       for (const [p, mandado] of [[una, CUIT], [otra, CUIT_SIN_GUIONES]] as const) {
         const res = await http().patch(`/api/persons/${p.id}`).set(as(a.accessToken)).send({ firstName: 'Editada', cuit: mandado }).expect(200);
@@ -753,8 +748,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const a = await admin();
       const t = a.user.tenantId as string;
       const prov = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Gas'], coverageZones: ['CABA'], cuit: CUIT }).expect(201);
-      await legacyPerson({ tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES });
-      await indexLegacy();
+      await legacyPerson({ tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES, identityConflict: true });
       const res = await http().patch(`/api/providers/${prov.body.id}`).set(as(a.accessToken)).send({ lastName: 'Nuevo', cuit: CUIT_SIN_GUIONES }).expect(200);
       expect(res.body.lastName).toBe('Nuevo');
     });
@@ -764,7 +758,6 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1675: el CSV antiguo informa el repetido con un mensaje propio', async () => {
       const a = await admin();
       await legacyPerson({ tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES });
-      await indexLegacy();
       const csv = 'nombre,apellido,cuit\nCris,Repetida,20-12345678-6\n';
       const upload = await http().post('/api/import/upload').set(as(a.accessToken)).attach('file', Buffer.from(csv), 'personas.csv').expect(201);
       const res = await http()
