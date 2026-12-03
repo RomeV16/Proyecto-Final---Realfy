@@ -155,6 +155,23 @@ export function rawPrisma(): PrismaClient {
   return holder.__realfyRawPrisma;
 }
 
+type LooseDelegate = Record<string, (args?: any) => Promise<any>>;
+
+/**
+ * El mismo cliente de pruebas con las personas y las cuentas bancarias tipadas sin los campos en claro ocultos del
+ * esquema: `cuit`, `dni`, `cbu`, `alias` y `holder` se pueden escribir y leer como antes (la traducción al cifrado es
+ * del cliente). Es solo el tipo; en ejecución es el mismo objeto que `rawPrisma()`.
+ */
+export type PlainPrisma = Omit<PrismaClient, 'person' | 'personBankAccount'> & { person: LooseDelegate; personBankAccount: LooseDelegate };
+
+export function asPlain(client: object): PlainPrisma {
+  return client as unknown as PlainPrisma;
+}
+
+export function rawPlain(): PlainPrisma {
+  return asPlain(rawPrisma());
+}
+
 /**
  * Una persona como la dejaba un escritor anterior al cifrado: el texto en claro en la tabla, sin cifrado ni índices (el
  * relleno de la API la cifra). Es la única forma de volver a escribir texto en claro, por SQL.

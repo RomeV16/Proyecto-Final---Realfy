@@ -15,7 +15,7 @@ import {
 import { hashRefreshToken } from '../../src/common/auth/refresh-token-hash';
 import { PiiBackfillService } from '../../src/common/pii/pii-backfill.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { legacyPerson, rawPrisma } from '../helpers/raw-prisma';
+import { legacyPerson, rawPlain } from '../helpers/raw-prisma';
 import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import {
@@ -539,7 +539,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       await prisma.baseClient.liquidacion.update({ where: { id: liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date(), notes: 'TESTIGO-LIQ' } });
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { notes: 'TESTIGO-CONTRATO' } });
       await prisma.baseClient.property.update({ where: { id: s.property.id }, data: { description: 'TESTIGO-PROPIEDAD' } });
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });
 
       const auth = as(s.tokens.accessToken);
       const respuestas = [
@@ -605,9 +605,9 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     it('CP-1664: una persona eliminada o una credencial borrada también cortan el pedido siguiente', async () => {
       const s = await conContrato('baja-persona');
       // Eliminada en forma lógica (ADR-0020): `deletedAt`, con `isActive` por la escritura doble.
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { isActive: false, deletedAt: new Date() } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(401);
-      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
+      await rawPlain().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
 
       await prisma.baseClient.portalCredential.delete({ where: { personId: s.inquilino.id } });

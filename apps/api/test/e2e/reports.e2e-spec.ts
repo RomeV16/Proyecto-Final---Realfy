@@ -1,4 +1,4 @@
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -117,7 +117,7 @@ describe('Reports (e2e)', () => {
     });
 
     // Create owner person
-    const owner = await rawPrisma().person.create({
+    const owner = await rawPlain().person.create({
       data: {
         tenantId,
         firstName: 'Carlos',
@@ -129,7 +129,7 @@ describe('Reports (e2e)', () => {
     });
 
     // Create inquilino person
-    const inquilino = await rawPrisma().person.create({
+    const inquilino = await rawPlain().person.create({
       data: {
         tenantId,
         firstName: 'Juan',
@@ -565,7 +565,7 @@ describe('Reports (e2e)', () => {
 
       // Use a different owner ID that doesn't have data
       // Create a new person with no renditions
-      const emptyOwner = await rawPrisma().person.create({
+      const emptyOwner = await rawPlain().person.create({
         data: {
           tenantId: chain.tenantId,
           firstName: 'Empty',
@@ -608,7 +608,7 @@ describe('Reports (e2e)', () => {
      */
     async function setupPipelineData(tenantId: string) {
       // Create a person for leads
-      const person = await rawPrisma().person.create({
+      const person = await rawPlain().person.create({
         data: {
           tenantId,
           firstName: 'Lead',

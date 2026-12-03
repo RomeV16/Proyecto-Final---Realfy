@@ -10,7 +10,7 @@ import {
 } from '../helpers/test-utils';
 import { PiiService } from '../../src/common/pii/pii.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { MockAfip, resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import {
   UserRole,
@@ -83,7 +83,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
   async function contractWithLessors(token: string) {
     const person = async (firstName: string, lastName: string, cuit: string) => {
       const id = (await post(token, '/persons', { firstName, lastName }).expect(201)).body.id as string;
-      await rawPrisma().person.update({ where: { id }, data: { cuit, fiscalCondition: FiscalCondition.Monotributista } });
+      await rawPlain().person.update({ where: { id }, data: { cuit, fiscalCondition: FiscalCondition.Monotributista } });
       return id;
     };
     const a = await person('Ana', 'Locadora', CUIT_ANA);
@@ -203,7 +203,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
       await delegatedIssuer(token, a);
       // El inquilino queda con el documento solo cifrado: el texto en claro de la ficha está vacío.
       const columns = await app.get(PiiService).identityData(prisma.baseClient, tenantId, tenantPerson, identity);
-      await rawPrisma().person.update({ where: { id: tenantPerson }, data: { ...columns, cuit: null, dni: null } });
+      await rawPlain().person.update({ where: { id: tenantPerson }, data: { ...columns, cuit: null, dni: null } });
       const paymentId = await paidJanuary(token, contract.id);
       const emitted = await post(token, `/payments/${paymentId}/invoices`);
       expect([emitted.status, JSON.stringify(emitted.body)].join(' ')).toMatch(/^200 /);
@@ -335,7 +335,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     const { a } = await contractWithLessors(token);
     await delegatedIssuer(token, a);
     await put(token, `/persons/${a}/invoicing-settings`, { when: 'AlPagar', scope: 'AlquilerPunitorios' }).expect(200);
-    await rawPrisma().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPlain().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
 
     expect((await get(token, `/persons/${a}/invoicing-settings`).expect(200)).body.effective).toMatchObject({ when: 'AlPagar' });
     for (const widen of [{ when: 'AlPagar', scope: 'TodoLocador' }, { when: 'AlEmitirEstado', scope: 'AlquilerPunitorios' }, { when: 'AlPagar', scope: 'AlquilerPunitorios', vatPct: 21 }]) {

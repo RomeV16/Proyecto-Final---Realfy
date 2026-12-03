@@ -1,4 +1,4 @@
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { CallHandler, Controller, ExecutionContext, Get, INestApplication } from '@nestjs/common';
 import { tap } from 'rxjs';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -393,7 +393,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       bankName: SENTINELS[0].bank,
       cbu: SENTINELS[0].cbu,
     }).expect(201);
-    await rawPrisma().person.update({ where: { id: duplicate.body.id }, data: { dni: SENTINELS[0].dni, identityConflict: true } });
+    await rawPlain().person.update({ where: { id: duplicate.body.id }, data: { dni: SENTINELS[0].dni, identityConflict: true } });
     await post(A, `/persons/${p1}/roles`, { role: PersonRole.Inquilino }).expect(201);
     await post(A, `/persons/${p2}/roles`, { role: PersonRole.Propietario }).expect(201);
     await post(A, `/persons/${p3}/roles`, { role: PersonRole.Garante }).expect(201);

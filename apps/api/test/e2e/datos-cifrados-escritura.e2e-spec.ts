@@ -8,7 +8,7 @@ import { PiiWriteBypassError } from '../../src/common/pii/pii-write-guard.extens
 import { PiiService } from '../../src/common/pii/pii.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { runPiiBackfillCommand } from '../../src/operations/pii-backfill.cli';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { asPlain, rawPrisma } from '../helpers/raw-prisma';
 import { cleanDatabase, piiLeakHits, piiLeakIn, registerUser, setupTestApp, teardownTestApp } from '../helpers/test-utils';
 import { seedBankAccount, seedPerson } from '../../src/common/pii/pii.testing';
 
@@ -242,9 +242,9 @@ describe('Datos personales cifrados: escritura y relleno (e2e)', () => {
   });
 
   it('CP-4057 — la guarda de escritura rechaza un camino que se salta PiiService', async () => {
-    await expect(prisma.baseClient.person.create({ data: { tenantId, firstName: 'X', lastName: 'Y', cuit: '20-12345678-6' } })).rejects.toBeInstanceOf(PiiWriteBypassError);
+    await expect(asPlain(prisma.baseClient).person.create({ data: { tenantId, firstName: 'X', lastName: 'Y', cuit: '20-12345678-6' } })).rejects.toBeInstanceOf(PiiWriteBypassError);
     await expect(
-      prisma.baseClient.person.create({
+      asPlain(prisma.baseClient).person.create({
         data: { tenantId, firstName: 'X', lastName: 'Y', bankAccounts: { create: [{ tenantId, currency: 'ARS', cbu: CBU }] } },
       }),
     ).rejects.toBeInstanceOf(PiiWriteBypassError);

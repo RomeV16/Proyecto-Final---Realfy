@@ -6,7 +6,7 @@ import { PiiBackfillService } from '../../src/common/pii/pii-backfill.service';
 import { PiiService } from '../../src/common/pii/pii.service';
 import { seedPerson } from '../../src/common/pii/pii.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { rawPrisma } from '../helpers/raw-prisma';
+import { rawPlain } from '../helpers/raw-prisma';
 import { cleanDatabase, createUserDirect, loginUser, registerUser, setupTestApp, teardownTestApp } from '../helpers/test-utils';
 
 const PASSWORD = 'Password123!';
@@ -23,7 +23,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
   let pii: PiiService;
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const raw = rawPrisma;
+  const raw = rawPlain;
 
   beforeAll(async () => {
     const setup = await setupTestApp();
