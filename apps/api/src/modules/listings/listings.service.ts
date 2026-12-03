@@ -264,14 +264,14 @@ export class ListingsService {
       });
     }
     // Una foto con copia pública (propiedad publicada) se entrega con su dirección pública; una privada, sin dirección:
-    // el personal la descarga por `GET /files/:id` para subirla a mano al portal. Las anteriores al almacén traen la suya.
+    // el personal la descarga por `GET /files/:id` para subirla a mano al portal.
     const rows = await this.prisma.client.propertyMedia.findMany({
       where: { propertyId },
-      select: { id: true, url: true, fileId: true, sortOrder: true, isPrimary: true, file: { select: { publicKey: true } } },
+      select: { id: true, fileId: true, sortOrder: true, isPrimary: true, file: { select: { publicKey: true } } },
     });
     const media = rows.map((m) => ({
       id: m.id,
-      url: m.fileId ? this.publicMedia.publicUrl(m.file?.publicKey) : m.url,
+      url: this.publicMedia.publicUrl(m.file?.publicKey),
       fileId: m.fileId,
       sortOrder: m.sortOrder,
       isPrimary: m.isPrimary,

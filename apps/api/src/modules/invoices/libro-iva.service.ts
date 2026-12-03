@@ -11,7 +11,6 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { FileService } from '../../common/files/file.service';
-import { S3Service } from '../../common/media/s3.service';
 import { isSimulated } from './arca/arca-environment';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
 import { buildLibroIvaExcel } from './libro-iva.builder';
@@ -35,8 +34,8 @@ export interface LibroIvaItem {
   legacy: boolean;
   /** Nombre con el que se baja el archivo: fijo y sin datos del cliente. */
   fileName: string;
-  /** Archivo cifrado del libro (se abre por `GET /files/:id` o por la descarga del libro); `null` en los libros anteriores. */
-  fileId: string | null;
+  /** Archivo cifrado del libro (se abre por `GET /files/:id` o por la descarga del libro). */
+  fileId: string;
 }
 
 export interface GenerateLibroIvaInput {
@@ -56,8 +55,7 @@ export function defaultLibroEnvironment(): ArcaEnvironmentName {
  * Los libros IVA Ventas: uno por emisor, período y ambiente, con una versión nueva en cada generación (el archivo
  * anterior se conserva). Un libro presentado no lo regenera el proceso automático y a mano se confirma. El
  * archivo se guarda cifrado en el almacén (ADR-0024, propósito `LibroIva`) y sale por la API (autenticado, con el rol de
- * facturación y registrado): el enlace directo al almacenamiento no se entrega. Los libros anteriores conservan su
- * clave en el almacenamiento hasta que se migren (S8) y se siguen bajando por la misma ruta.
+ * facturación y registrado): el enlace directo al almacenamiento no se entrega.
  */
 @Injectable()
 export class LibroIvaService {
@@ -67,7 +65,6 @@ export class LibroIvaService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly audit: AuditService,
-    private readonly s3: S3Service,
     private readonly files: FileService,
   ) {}
 
@@ -241,21 +238,10 @@ export class LibroIvaService {
     return this.toItem(updated);
   }
 
-  /**
-   * Qué entregar de una versión: el archivo cifrado (que abre `FileAccessService`, con su rol, su política y su
-   * registro) o, en un libro anterior al almacén, el contenido que se lee de la clave guardada.
-   */
-  async locate(id: string): Promise<{ row: any; fileId: string | null; fileName: string }> {
+  /** El archivo cifrado de una versión, que abre `FileAccessService` (con su rol, su política y su registro). */
+  async locate(id: string): Promise<{ row: any; fileId: string; fileName: string }> {
     const row = await this.requireRow(id);
-    if (!row.fileId && !row.s3Key) {
-      throw new NotFoundException({ error: 'LIBRO_IVA_NOT_FOUND', message: 'The book was not found' });
-    }
-    return { row, fileId: row.fileId ?? null, fileName: this.fileNameOf(row) };
-  }
-
-  /** El contenido de un libro anterior al almacén cifrado. */
-  async readLegacy(row: { s3Key: string | null }): Promise<Buffer> {
-    return this.s3.getObject(row.s3Key as string);
+    return { row, fileId: row.fileId, fileName: this.fileNameOf(row) };
   }
 
   /** Deja registrado quién lo bajó. */
@@ -298,7 +284,7 @@ export class LibroIvaService {
       presentedAt: row.presentedAt ?? null,
       legacy: Boolean(row.legacy),
       fileName: this.fileNameOf(row),
-      fileId: row.fileId ?? null,
+      fileId: row.fileId,
     };
   }
 }

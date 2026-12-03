@@ -149,11 +149,11 @@ describe('PublicService (micrositio)', () => {
       updatedAt: new Date('2026-11-01T00:00:00Z'),
     });
 
-    it('CP-4384 — el listado y la ficha piden solo fotos con copia pública o anteriores al almacén, sin traer la clave privada', async () => {
+    it('CP-4384 — el listado y la ficha piden solo fotos con copia pública, sin traer la clave privada', async () => {
       const { service, baseClient } = build();
       await service.findProperties(TENANT, {});
       const media = baseClient.property.findMany.mock.calls[0][0].select.media;
-      expect(media.where).toEqual({ OR: [{ fileId: null }, { file: { is: { publicKey: { not: null } } } }] });
+      expect(media.where).toEqual({ file: { is: { publicKey: { not: null } } } });
       expect(media.select).toMatchObject({ file: { select: { publicKey: true } }, thumbFile: { select: { publicKey: true } } });
       expect(JSON.stringify(media.select)).not.toContain('objectKey');
       baseClient.property.findFirst.mockResolvedValueOnce(null);
@@ -165,7 +165,7 @@ describe('PublicService (micrositio)', () => {
       const { service, baseClient } = build();
       baseClient.property.findFirst.mockResolvedValue(
         row([
-          { fileId: 'f1', file: { publicKey: 'm/aaa.jpg' }, thumbFile: { publicKey: 'm/aaa-t.jpg' }, url: null, thumbnailUrl: null, sortOrder: 0, isPrimary: true },
+          { fileId: 'f1', file: { publicKey: 'm/aaa.jpg' }, thumbFile: { publicKey: 'm/aaa-t.jpg' }, sortOrder: 0, isPrimary: true },
         ]),
       );
       const detail = await service.findProperty(TENANT, PROP);
@@ -174,16 +174,6 @@ describe('PublicService (micrositio)', () => {
       ]);
       expect(detail.coverUrl).toBe('https://media.test/m/aaa-t.jpg');
       expect(detail.mediaCount).toBe(1);
-    });
-
-    it('CP-4384 — una foto anterior al almacén sale con la dirección que ya tenía', async () => {
-      const { service, baseClient } = build();
-      baseClient.property.findFirst.mockResolvedValue(
-        row([{ fileId: null, url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg', sortOrder: 0, isPrimary: true }]),
-      );
-      const detail = await service.findProperty(TENANT, PROP);
-      expect(detail.media[0]).toMatchObject({ url: 'https://viejo.test/o.jpg', thumbnailUrl: 'https://viejo.test/t.jpg' });
-      expect(detail.coverUrl).toBe('https://viejo.test/t.jpg');
     });
   });
 

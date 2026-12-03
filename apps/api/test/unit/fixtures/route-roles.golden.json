@@ -50,12 +50,6 @@
     "Lectura",
     "Liquidaciones"
   ],
-  "src/modules/bills-intake/bills-intake.controller.ts#BillsIntakeController.file": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
   "src/modules/bills-intake/bills-intake.controller.ts#BillsIntakeController.accept": [
     "Admin",
     "Gerente",

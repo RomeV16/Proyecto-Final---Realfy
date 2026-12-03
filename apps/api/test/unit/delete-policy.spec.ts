@@ -124,7 +124,7 @@ const NON_PRISMA_RECEIVERS: Record<string, string> = {
   fetchers: 'registro en memoria (Map) de lectores de boletas',
   uploadStore: 'archivos subidos en memoria (Map) del importador',
   enCurso: 'cálculos en curso (Set) de las prioridades',
-  s3: 'almacenamiento de objetos; lo trata la política de archivos (plan §5), no la de filas',
+  legacy: 'bucket anterior al almacén cifrado: `ops:purge-legacy-files` borra sus originales en claro (ADR-0024, S9); no es una fila',
   storage: 'almacenamiento de objetos del almacén de archivos (ADR-0024): borra el objeto recién escrito cuya fila no se pudo guardar',
   busy: 'registro en memoria (Map) de los 503 FILES_BUSY por usuario (ADR-0024): descarta los vencidos',
   windows: 'ventanas en memoria (Map) del límite de PDF por minuto (ADR-0024): descarta las vencidas',
@@ -559,7 +559,7 @@ describe('CP-1575: política de borrado', () => {
         'await this.prisma.client.personDocument.delete({ where })',
         'await tx.lead\n  .deleteMany({})',
         'await tx.lead?.deleteMany({})',
-        'this.cache.delete(key); uploadStore.delete(id); await this.s3.delete(k);',
+        'this.cache.delete(key); uploadStore.delete(id); await this.legacy.delete(k);',
       ].join('\n');
       const found = deleteCalls([{ path: 'a.ts', text }]);
       expect(found.calls).toEqual([

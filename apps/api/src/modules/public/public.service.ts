@@ -52,14 +52,11 @@ const PROPERTY_LIST_SELECT = {
   garages: true,
 } as const;
 
-/** Solo las fotos que ya tienen su copia pública (las del almacén cifrado) o son anteriores a él. */
-const PUBLIC_MEDIA_WHERE = { OR: [{ fileId: null }, { file: { is: { publicKey: { not: null as null | string } } } }] };
+/** Solo las fotos que ya tienen su copia pública. */
+const PUBLIC_MEDIA_WHERE = { file: { is: { publicKey: { not: null as null | string } } } };
 
 const PUBLIC_MEDIA_SELECT = {
-  url: true,
-  thumbnailUrl: true,
   isPrimary: true,
-  fileId: true,
   file: { select: { publicKey: true } },
   thumbFile: { select: { publicKey: true } },
 } as const;
@@ -377,18 +374,12 @@ export class PublicService {
 
   // ─── Private: foto pública ────────────────────────────
 
-  /**
-   * Las direcciones de una foto del micrositio. Una foto del almacén cifrado se muestra con su copia pública (la
-   * tiene mientras la propiedad está publicada); una anterior al almacén, con la dirección que ya tenía.
-   */
+  /** Las direcciones de una foto del micrositio: su copia pública (la tiene mientras la propiedad está publicada). */
   private _photoOf(m: any): { url: string | null; thumbnailUrl: string | null } {
-    if (m.fileId) {
-      return {
-        url: this.publicMedia.publicUrl(m.file?.publicKey),
-        thumbnailUrl: this.publicMedia.publicUrl(m.thumbFile?.publicKey ?? m.file?.publicKey),
-      };
-    }
-    return { url: m.url ?? null, thumbnailUrl: m.thumbnailUrl ?? null };
+    return {
+      url: this.publicMedia.publicUrl(m.file?.publicKey),
+      thumbnailUrl: this.publicMedia.publicUrl(m.thumbFile?.publicKey ?? m.file?.publicKey),
+    };
   }
 
   // ─── Private: shape a property row into the public list/detail item ────

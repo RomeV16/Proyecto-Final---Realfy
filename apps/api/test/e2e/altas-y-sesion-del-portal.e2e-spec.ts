@@ -472,7 +472,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
         const liq = await prisma.baseClient.liquidacion.findFirstOrThrow({ where: { contractId: s.contract.id, period: new Date(Date.UTC(2026, month - 1, 1)) } });
         await prisma.baseClient.liquidacion.update({
           where: { id: liq.id },
-          data: { status, notes: 'TESTIGO-NOTA-INTERNA', pdfUrl: 'TESTIGO-PDF-URL', receiptSeq: 900 + month, sentAt: status === LiquidacionStatus.Borrador ? null : new Date() },
+          data: { status, notes: 'TESTIGO-NOTA-INTERNA', receiptSeq: 900 + month, sentAt: status === LiquidacionStatus.Borrador ? null : new Date() },
         });
         await prisma.baseClient.liquidacionLineItem.updateMany({ where: { liquidacionId: liq.id }, data: { sourceType: 'TESTIGO-ORIGEN', sourceId: 'TESTIGO-ORIGEN-ID', description: 'Alquiler' } });
         porEstado.set(status, liq.id);
@@ -536,7 +536,7 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       const s = await conContrato('cerrado');
       await generar(s.staff.accessToken, 3);
       const liq = await prisma.baseClient.liquidacion.findFirstOrThrow({ where: { contractId: s.contract.id } });
-      await prisma.baseClient.liquidacion.update({ where: { id: liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date(), notes: 'TESTIGO-LIQ', pdfUrl: 'TESTIGO-PDF' } });
+      await prisma.baseClient.liquidacion.update({ where: { id: liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date(), notes: 'TESTIGO-LIQ' } });
       await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { notes: 'TESTIGO-CONTRATO' } });
       await prisma.baseClient.property.update({ where: { id: s.property.id }, data: { description: 'TESTIGO-PROPIEDAD' } });
       await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { notes: 'TESTIGO-PERSONA', cuit: CUIT, dni: '99887766' } });

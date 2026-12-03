@@ -195,11 +195,4 @@ describe('imágenes de la propiedad: portada y orden', () => {
     expect(rows.map((r) => r.id)).toEqual(['a']);
     expect(deleted).toEqual([expect.objectContaining({ id: 'b', deletedById: 'u1', deletedAt: expect.any(Date) })]);
   });
-
-  it('CP-4733 — una foto anterior al almacén (sin archivo) se marca eliminada y su objeto en claro queda, sin dar de baja ningún archivo', async () => {
-    const { service, files, deleted } = createFixture([media('a', 0, true)]);
-    await service.deleteMedia('p1', 'a');
-    expect(files.remove).not.toHaveBeenCalled();
-    expect(deleted).toHaveLength(1);
-  });
 });

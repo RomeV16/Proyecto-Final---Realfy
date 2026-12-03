@@ -5,7 +5,7 @@ import { KeyringService } from '../common/file-crypto/keyring.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { includeDeleted } from '../common/prisma/soft-delete';
 import { OBJECT_STORAGE, type ObjectStorage } from '../common/storage/object-storage';
-import { MigrationRowError, errorCode } from './files-migration.service';
+import { PurgeRowError, errorCode } from './files-purge.service';
 
 export const DEFAULT_REWRAP_BATCH = 100;
 
@@ -79,9 +79,9 @@ export class FilesRewrapService {
 
   async rewrap(options: RewrapOptions): Promise<RewrapReport> {
     const { fromVersion, toVersion } = options;
-    if (toVersion !== this.keyring.activeVersion()) throw new MigrationRowError('TARGET_NOT_ACTIVE');
-    if (fromVersion === toVersion) throw new MigrationRowError('SAME_VERSION');
-    if (!this.keyring.configuredVersions().includes(fromVersion)) throw new MigrationRowError('SOURCE_KEY_MISSING');
+    if (toVersion !== this.keyring.activeVersion()) throw new PurgeRowError('TARGET_NOT_ACTIVE');
+    if (fromVersion === toVersion) throw new PurgeRowError('SAME_VERSION');
+    if (!this.keyring.configuredVersions().includes(fromVersion)) throw new PurgeRowError('SOURCE_KEY_MISSING');
     const batch = options.batch ?? DEFAULT_REWRAP_BATCH;
     const report: RewrapReport = {
       dryRun: !!options.dryRun, fromVersion, toVersion, encontrados: await this.countAt(fromVersion),
@@ -113,7 +113,7 @@ export class FilesRewrapService {
   private async rewrapOne(id: string, options: RewrapOptions): Promise<boolean> {
     const db = this.prisma.baseClient;
     const row = await db.storedFile.findFirst({ where: { id, ...includeDeleted() } });
-    if (!row) throw new MigrationRowError('FILE_NOT_FOUND');
+    if (!row) throw new PurgeRowError('FILE_NOT_FOUND');
     const ref: FileRef = { fileId: row.id, purpose: row.purpose, variant: row.variant, ownerType: row.ownerType, ownerId: row.ownerId };
     const tenantCrypto = this.crypto.forTenantWithoutRequest(row.tenantId);
     const next = await tenantCrypto.rewrap(row.dekWrapped, ref);
@@ -142,7 +142,7 @@ export class FilesRewrapService {
     // Verificación: el objeto cifrado es el guardado y se abre con el sobre que quedó en la base.
     const fresh = await db.storedFile.findFirst({ where: { id: row.id, ...includeDeleted() }, select: { dekWrapped: true } });
     const object = await this.storage.get('private', row.objectKey);
-    if (createHash('sha256').update(object).digest('hex') !== row.storedSha256) throw new MigrationRowError('STORED_HASH_MISMATCH');
+    if (createHash('sha256').update(object).digest('hex') !== row.storedSha256) throw new PurgeRowError('STORED_HASH_MISMATCH');
     const plain = await tenantCrypto.open(object, fresh!.dekWrapped, ref);
     plain.fill(0);
     return true;

@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ServicesModule } from '../services/services.module';
 import { TenantsModule } from '../tenants/tenants.module';
-import { BillDocumentStorage } from './bill-document-storage.service';
 import { BillDocumentsService } from './bill-documents.service';
 import { BillFetchScheduler } from './bill-fetch.scheduler';
 import { BillFetchService } from './bill-fetch.service';
@@ -18,7 +17,6 @@ import { PdfTextService } from './pdf-text.service';
   controllers: [BillsIntakeController, BillsIntakeMailController],
   providers: [
     PdfTextService,
-    BillDocumentStorage,
     BillIntakeService,
     BillDocumentsService,
     BillMailService,

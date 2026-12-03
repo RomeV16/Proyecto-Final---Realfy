@@ -1,20 +1,9 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import sharp from 'sharp';
-import { S3Service } from './s3.service';
 import { Semaphore } from '../files/semaphore';
 import { assertAllowedContent, DetectedFileType, IMAGE_FILE_TYPES } from './file-signature';
 
-export interface ProcessedMedia {
-  originalKey: string;
-  thumbnailKey: string;
-  url: string;
-  thumbnailUrl: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-}
-
-/** Las dos versiones de una imagen ya decodificada y recodificada, todavía sin subir. */
+/** Las dos versiones de una imagen ya decodificada y recodificada, todavía sin guardar. */
 export interface ProcessedImage {
   original: Buffer;
   thumbnail: Buffer;
@@ -36,14 +25,10 @@ export const IMAGE_DECODE_CONCURRENCY = 2;
 export class MediaService {
   private readonly decodeSlots = new Semaphore(IMAGE_DECODE_CONCURRENCY);
 
-  private readonly logger = new Logger(MediaService.name);
-
   /** Max width for original image */
   private readonly originalMaxWidth = 1920;
   /** Max width for thumbnail */
   private readonly thumbnailWidth = 400;
-
-  constructor(private readonly s3: S3Service) {}
 
   /**
    * Valida el contenido, decodifica una sola vez y recodifica a JPEG (original y miniatura),
@@ -104,52 +89,5 @@ export class MediaService {
         message: 'Could not read the image',
       });
     }
-  }
-
-  /**
-   * Sube las dos versiones de una imagen ya procesada.
-   * Si alguna subida falla, S3Service lanza con contexto.
-   */
-  async uploadProcessed(
-    processed: ProcessedImage,
-    keyPrefix: string,
-    opts: { propertyPhoto?: boolean } = {},
-  ): Promise<ProcessedMedia> {
-    const originalKey = `${keyPrefix}/original.jpg`;
-    const thumbnailKey = `${keyPrefix}/thumb.jpg`;
-
-    await this.s3.upload(originalKey, processed.original, 'image/jpeg', opts);
-    await this.s3.upload(thumbnailKey, processed.thumbnail, 'image/jpeg', opts);
-
-    return {
-      originalKey,
-      thumbnailKey,
-      url: this.s3.getObjectUrl(originalKey),
-      thumbnailUrl: this.s3.getObjectUrl(thumbnailKey),
-      width: processed.width,
-      height: processed.height,
-      sizeBytes: processed.sizeBytes,
-    };
-  }
-
-  /**
-   * Procesa y sube. Los puntos de subida que crean registros usan `processImage` antes de
-   * escribir en la base y `uploadProcessed` después; esto es para los que no crean nada antes.
-   */
-  async processAndUpload(
-    file: { buffer: Buffer; mimetype?: string; originalname?: string },
-    keyPrefix: string,
-    opts: { propertyPhoto?: boolean; allowed?: readonly DetectedFileType[] } = {},
-  ): Promise<ProcessedMedia> {
-    const processed = await this.processImage(file, opts.allowed);
-    return this.uploadProcessed(processed, keyPrefix, { propertyPhoto: opts.propertyPhoto });
-  }
-
-  /**
-   * Delete both original and thumbnail from S3.
-   */
-  async deleteMedia(keyPrefix: string): Promise<void> {
-    await this.s3.delete(`${keyPrefix}/original.jpg`);
-    await this.s3.delete(`${keyPrefix}/thumb.jpg`);
   }
 }

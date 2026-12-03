@@ -103,16 +103,6 @@ export class BillsIntakeController {
     return this.documents.get(id);
   }
 
-  /**
-   * GET /bills-intake/documents/:id/file — Durante la transición: `{ fileId }` de un PDF cifrado (se abre por
-   * `GET /files/:id`) o el enlace temporal de uno anterior al almacén. Se retira en S9.
-   */
-  @Roles(...BILLING_READ_ROLES)
-  @Get(':id/file')
-  async file(@Param('id', ParseUUIDPipe) id: string) {
-    return this.documents.fileUrl(id);
-  }
-
   /** POST /bills-intake/documents/:id/accept — Da de alta lo leído, con correcciones opcionales. */
   @Roles(...BILLING_ROLES)
   @AuditOperation('bills-intake-accept')

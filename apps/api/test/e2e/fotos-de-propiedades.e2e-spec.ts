@@ -117,7 +117,9 @@ describe('Fotos de propiedades privadas y copia pública (e2e)', () => {
     it('CP-4386 — la foto se guarda cifrada en el bucket privado, la fila apunta al archivo y no hay dirección directa ni copia pública', async () => {
       const p = await createProperty();
       const res = await upload(p.id).expect(201);
-      expect(res.body).toMatchObject({ propertyId: p.id, isPrimary: true, sortOrder: 0, url: null, thumbnailUrl: null, mimeType: 'image/jpeg' });
+      expect(res.body).toMatchObject({ propertyId: p.id, isPrimary: true, sortOrder: 0, mimeType: 'image/jpeg' });
+      expect(res.body).not.toHaveProperty('url');
+      expect(res.body).not.toHaveProperty('thumbnailUrl');
       expect(res.body.fileId).toEqual(expect.any(String));
       expect(res.body.thumbFileId).toEqual(expect.any(String));
       expect(JSON.stringify(res.body)).not.toContain('objectKey');
@@ -423,31 +425,6 @@ describe('Fotos de propiedades privadas y copia pública (e2e)', () => {
       });
       expect(result).toEqual({ published: 0, removed: 0, failed: 0 });
       expect(publicKeys()).toHaveLength(2);
-    });
-
-    it('CP-4403 — una foto anterior al almacén (solo con su dirección) sigue viéndose en el micrositio de una propiedad publicada y convive con las nuevas', async () => {
-      const p = await createProperty();
-      await rawPrisma().propertyMedia.create({
-        data: {
-          tenantId: tenantA,
-          propertyId: p.id,
-          url: 'https://viejo.test/o.jpg',
-          thumbnailUrl: 'https://viejo.test/t.jpg',
-          mimeType: 'image/jpeg',
-          sortOrder: 0,
-          isPrimary: true,
-        },
-      });
-      await upload(p.id).expect(201);
-      await publish(p.id);
-      const detail = (await publicDetail(p.id).expect(200)).body;
-      expect(detail.media.map((m: { url: string }) => m.url)).toEqual(['https://viejo.test/o.jpg', expect.stringContaining(`${MEDIA_BASE}/m/`)]);
-      // El personal ve las dos en su ficha.
-      const staff = (await http().get(`/api/properties/${p.id}`).set(admin).expect(200)).body;
-      expect(staff.media).toHaveLength(2);
-      // Retirar el aviso saca la copia de la nueva; la anterior no tiene copia que retirar.
-      await publish(p.id, 'micrositio', 'Pausado');
-      expect(publicKeys()).toEqual([]);
     });
 
     it('CP-4404 — el aviso para copiar entrega la dirección pública solo de lo publicado; una foto privada se descarga por su archivo', async () => {

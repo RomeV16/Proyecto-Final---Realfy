@@ -296,7 +296,7 @@ export class ErasePersonService {
     // 2. Archivos cifrados y sus filas.
     const files = await this.collectFiles(tx, ctx);
     const fileIds = files.map((f) => f.id);
-    const legacy = await this.legacyObjects(tx, ctx, files);
+    const legacy = this.legacyObjects(files);
     await tx.$executeRaw(Prisma.sql`
       INSERT INTO sensitive_access_logs (id, "tenantId", resource, "subjectId", "actorType", action, outcome)
       SELECT gen_random_uuid()::text, ${tid}, 'file', x, 'Operator', 'Purge', 'Granted' FROM unnest(${fileIds}::text[]) AS x`);
@@ -780,21 +780,10 @@ export class ErasePersonService {
     return [...originals, ...thumbs].filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true)));
   }
 
-  /** Objetos en claro de antes del almacén cifrado: este comando no los purga, así que impiden aplicar. */
-  private async legacyObjects(tx: Tx, ctx: Ctx, files: FileRef[]): Promise<string[]> {
-    const { tid, all } = ctx;
-    const out: string[] = [];
-    const docs = await this.count(tx, Prisma.sql`
-      -- incluye eliminados: un documento eliminado conserva su objeto en claro y también impide aplicar
-      SELECT count(*)::int AS n FROM person_documents WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) AND url IS NOT NULL AND "fileId" IS NULL`);
-    if (docs > 0) out.push(`${docs} documentos de persona con el objeto en claro anterior al almacén cifrado`);
-    const att = await this.count(tx, Prisma.sql`
-      SELECT count(*)::int AS n FROM ticket_attachments a JOIN ticket_comments c ON c.id = a."commentId"
-      WHERE c."tenantId" = ${tid} AND c."personId" = ANY(${all}::text[]) AND (a.url IS NOT NULL OR a."thumbnailUrl" IS NOT NULL) AND a."fileId" IS NULL`);
-    if (att > 0) out.push(`${att} adjuntos de reclamos con el objeto en claro anterior al almacén cifrado`);
+  /** Objetos en claro de antes del almacén cifrado: este comando no los purga (`ops:purge-legacy-files`), así que impiden aplicar. */
+  private legacyObjects(files: FileRef[]): string[] {
     const legacy = files.filter((f) => f.legacyObjectKey).length;
-    if (legacy > 0) out.push(`${legacy} archivos con el original en claro todavía sin purgar`);
-    return out;
+    return legacy > 0 ? [`${legacy} archivos con el original en claro todavía sin purgar`] : [];
   }
 
   private async count(tx: Pick<Tx, '$queryRaw'>, query: Prisma.Sql): Promise<number> {

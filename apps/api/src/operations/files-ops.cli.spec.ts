@@ -1,48 +1,32 @@
-import { assertLegacyKey, implicitThumbKey } from './files-migration.service';
-import { parseDecryptArgs, parseMigrateArgs, parseRewrapArgs } from './files-ops.cli';
+import { assertLegacyKey, implicitThumbKey } from './files-purge.service';
+import { parseDecryptArgs, parsePurgeArgs, parseRewrapArgs } from './files-ops.cli';
 
 describe('comandos de archivos: argumentos', () => {
-  describe('ops:migrate-files', () => {
-    it('pide un modo', () => {
-      expect(() => parseMigrateArgs([])).toThrow('Falta el modo');
-      expect(() => parseMigrateArgs(['--tenant', 'x'])).toThrow('Falta el modo');
+  describe('ops:purge-legacy-files', () => {
+    it('sin --confirm es una pasada en seco', () => {
+      expect(parsePurgeArgs([])).toMatchObject({ dryRun: true, confirm: null, envCheck: false });
+      expect(parsePurgeArgs(['--env-check'])).toMatchObject({ envCheck: true, dryRun: true });
     });
 
-    it('los modos que escriben no se combinan con lo que no corresponde', () => {
-      expect(() => parseMigrateArgs(['--apply', '--delete-legacy'])).toThrow('no se combinan');
-      expect(() => parseMigrateArgs(['--apply', '--dry-run'])).toThrow('no se combinan');
-    });
-
-    it('lee el modo, la base, las clases y el lote', () => {
-      expect(parseMigrateArgs(['--apply', '--base', 'realfy', '--kind', 'photos,bills', '--kind', 'persons', '--batch', '20', '--tenant', 'inmo'])).toMatchObject({
-        mode: 'apply', dryRun: false, base: 'realfy', kinds: ['photos', 'bills', 'persons'], batch: 20, tenant: 'inmo',
+    it('con --confirm borra de verdad y lee la base, la huella, el operador, la edad mínima y el lote', () => {
+      expect(parsePurgeArgs(['--confirm', '12', '--base', 'r', '--huella-base', 'abc', '--operator', 'q', '--min-age', '0', '--batch', '20', '--tenant', 'inmo'])).toMatchObject({
+        dryRun: false, confirm: 12, base: 'r', huellaBase: 'abc', operator: 'q', minAge: 0, batch: 20, tenant: 'inmo',
       });
-      expect(parseMigrateArgs(['--delete-legacy', '--dry-run'])).toMatchObject({ mode: 'delete-legacy', dryRun: true });
-      expect(parseMigrateArgs(['--env-check'])).toMatchObject({ mode: 'env-check', dryRun: true });
-      expect(parseMigrateArgs(['--env-check', '--dry-run'])).toMatchObject({ mode: 'dry-run', envCheck: true });
     });
 
     it('rechaza lo desconocido y los valores inválidos', () => {
-      expect(() => parseMigrateArgs(['--dry-run', '--kind', 'otra'])).toThrow('--kind no admite');
-      expect(() => parseMigrateArgs(['--dry-run', '--batch', '0'])).toThrow('--batch');
-      expect(() => parseMigrateArgs(['--dry-run', '--batch', '501'])).toThrow('--batch');
-      expect(() => parseMigrateArgs(['--dry-run', '--nada'])).toThrow('Opción desconocida');
-      expect(() => parseMigrateArgs(['--dry-run', '--base'])).toThrow('necesita un valor');
-      expect(() => parseMigrateArgs(['--dry-run', '--base', 'a', '--base', 'b'])).toThrow('más de una vez');
+      expect(() => parsePurgeArgs(['--confirm', 'doce'])).toThrow('--confirm');
+      expect(() => parsePurgeArgs(['--min-age', '-1'])).toThrow('--min-age');
+      expect(() => parsePurgeArgs(['--batch', '0'])).toThrow('--batch');
+      expect(() => parsePurgeArgs(['--batch', '501'])).toThrow('--batch');
+      expect(() => parsePurgeArgs(['--apply'])).toThrow('Opción desconocida');
+      expect(() => parsePurgeArgs(['--base'])).toThrow('necesita un valor');
+      expect(() => parsePurgeArgs(['--base', 'a', '--base', 'b'])).toThrow('más de una vez');
     });
 
-    it('lee la huella de la base, la cantidad confirmada y la edad mínima', () => {
-      expect(parseMigrateArgs(['--delete-legacy', '--base', 'r', '--huella-base', 'abc', '--confirm', '12', '--min-age', '0', '--operator', 'q'])).toMatchObject({
-        huellaBase: 'abc', confirm: 12, minAge: 0, operator: 'q',
-      });
-      expect(parseMigrateArgs(['--dry-run'])).toMatchObject({ huellaBase: null, confirm: null, minAge: null });
-      expect(() => parseMigrateArgs(['--delete-legacy', '--confirm', 'doce'])).toThrow('--confirm');
-      expect(() => parseMigrateArgs(['--delete-legacy', '--min-age', '-1'])).toThrow('--min-age');
-    });
-
-    it('la ayuda no exige modo', () => {
-      expect(parseMigrateArgs(['--ayuda']).help).toBe(true);
-      expect(parseMigrateArgs(['-h']).help).toBe(true);
+    it('la ayuda no exige nada', () => {
+      expect(parsePurgeArgs(['--ayuda']).help).toBe(true);
+      expect(parsePurgeArgs(['-h']).help).toBe(true);
     });
   });
 

@@ -252,8 +252,7 @@ export class InvoicesController {
   /**
    * GET /invoices/libro-iva/:id/download
    * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento. Un libro guardado en el almacén
-   * cifrado lo abre `FileAccessService` (rol, política de lectura, misma inmobiliaria, origen y registro de acceso);
-   * uno anterior se lee de su clave, con el mismo rol.
+   * cifrado lo abre `FileAccessService` (rol, política de lectura, misma inmobiliaria, origen y registro de acceso).
    */
   @Roles(...BILLING_ROLES)
   @ReadResource('invoices')
@@ -266,35 +265,23 @@ export class InvoicesController {
     @Headers('referer') referer: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const { row, fileId, fileName } = await this.libroIva.locate(id);
-    if (fileId) {
-      let opened;
-      try {
-        opened = await this.files.open({
-          fileId,
-          variant: 'original',
-          disposition: 'attachment',
-          userAgent: userAgent ?? null,
-          fetchSite: fetchSite ?? null,
-          referer: referer ?? null,
-        });
-      } catch (err) {
-        if (err instanceof FilesBusyError) res.set('Retry-After', String(err.retryAfterSeconds));
-        throw err;
-      }
-      await this.libroIva.recordDownload(row);
-      return sendOpenedFile(res, opened);
+    const { row, fileId } = await this.libroIva.locate(id);
+    let opened;
+    try {
+      opened = await this.files.open({
+        fileId,
+        variant: 'original',
+        disposition: 'attachment',
+        userAgent: userAgent ?? null,
+        fetchSite: fetchSite ?? null,
+        referer: referer ?? null,
+      });
+    } catch (err) {
+      if (err instanceof FilesBusyError) res.set('Retry-After', String(err.retryAfterSeconds));
+      throw err;
     }
-    const buffer = await this.libroIva.readLegacy(row);
     await this.libroIva.recordDownload(row);
-    res.set({
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="${fileName}"`,
-      'Cache-Control': 'no-store',
-      'Content-Length': buffer.length,
-      'X-Content-Type-Options': 'nosniff',
-    });
-    return new StreamableFile(buffer);
+    return sendOpenedFile(res, opened);
   }
 
   // ─── Healthcheck ───────────────────────────────────────────────────────────

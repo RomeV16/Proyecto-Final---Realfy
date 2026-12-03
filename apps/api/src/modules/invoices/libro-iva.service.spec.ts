@@ -7,7 +7,6 @@ import { libroIvaFileName, libroIvaRange, libroIvaScreenPath } from './libro-iva
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { AuditService } from '../../common/audit/audit.service';
-import { S3Service } from '../../common/media/s3.service';
 import { FileService } from '../../common/files/file.service';
 
 const PERIOD = periodKey(todayInAR());
@@ -48,9 +47,7 @@ const ROW = {
   environment: 'produccion',
   version: 2,
   rowCount: 3,
-  s3Key: 'fiscal/t/libro.xlsx',
-  fileUrl: '',
-  fileId: null,
+  fileId: 'file-1',
   presentedAt: null,
   generatedAt: new Date('2026-11-01'),
 };
@@ -73,7 +70,6 @@ async function build(options: { vouchers?: any[]; latest?: any; found?: any; dis
   };
   const prisma = { client: { libroIvaExport, comprobante } };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const s3 = { getObject: jest.fn().mockResolvedValue(Buffer.from('xlsx')), upload: jest.fn() };
   const files = {
     store: jest.fn().mockImplementation(async (input: any) => {
       uploads.push({ key: input.originalName, buffer: input.content, purpose: input.purpose, ownerId: input.ownerId });
@@ -87,11 +83,10 @@ async function build(options: { vouchers?: any[]; latest?: any; found?: any; dis
       { provide: PrismaService, useValue: prisma },
       { provide: TenantContextService, useValue: { getTenantId: () => 'tenant-1', getUserId: () => 'user-1' } },
       { provide: AuditService, useValue: audit },
-      { provide: S3Service, useValue: s3 },
       { provide: FileService, useValue: files },
     ],
   }).compile();
-  return { service: module.get(LibroIvaService), libroIvaExport, comprobante, audit, s3, files, uploads };
+  return { service: module.get(LibroIvaService), libroIvaExport, comprobante, audit, files, uploads };
 }
 
 async function sheetOf(buffer: Buffer) {
@@ -127,7 +122,7 @@ describe('CP-1935: LibroIvaService', () => {
       presentedAt: null,
       legacy: false,
       fileName: `libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx`,
-      fileId: null,
+      fileId: 'file-1',
     });
     expect(item).not.toHaveProperty('s3Key');
     expect(item).not.toHaveProperty('fileUrl');
@@ -156,31 +151,20 @@ describe('CP-1935: LibroIvaService', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('un libro que no existe es un 404 y no lee el almacenamiento', async () => {
-    const { service, s3 } = await build({ found: null });
+  it('un libro que no existe es un 404', async () => {
+    const { service } = await build({ found: null });
     await expect(service.locate('nope')).rejects.toBeInstanceOf(NotFoundException);
-    expect(s3.getObject).not.toHaveBeenCalled();
   });
 
-  it('CP-3965: un libro guardado en el almacén cifrado se ubica por su fileId y no se lee del almacenamiento', async () => {
-    const { service, s3 } = await build({ found: { ...ROW, s3Key: null, fileUrl: null, fileId: 'file-9' } });
+  it('CP-3965: un libro se ubica por su fileId en el almacén cifrado, con su nombre fijo', async () => {
+    const { service } = await build({ found: { ...ROW, fileId: 'file-9' } });
     const located = await service.locate('l-1');
     expect(located).toMatchObject({ fileId: 'file-9', fileName: `libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx` });
-    expect(s3.getObject).not.toHaveBeenCalled();
   });
 
-  it('un libro sin archivo cifrado ni clave anterior es un 404', async () => {
-    const { service } = await build({ found: { ...ROW, s3Key: null, fileUrl: null, fileId: null } });
-    await expect(service.locate('l-1')).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it('CP-3966: un libro anterior al almacén se lee de su clave y la descarga deja registrado quién lo bajó', async () => {
-    const { service, s3, audit } = await build();
-    const { row, fileId, fileName } = await service.locate('l-1');
-    expect(fileId).toBeNull();
-    expect(fileName).toBe(`libro-iva-ventas-${PERIOD}-30000000031-v2.xlsx`);
-    expect((await service.readLegacy(row)).toString()).toBe('xlsx');
-    expect(s3.getObject).toHaveBeenCalledWith('fiscal/t/libro.xlsx');
+  it('CP-3966: la descarga de un libro deja registrado quién lo bajó', async () => {
+    const { service, audit } = await build();
+    const { row } = await service.locate('l-1');
     await service.recordDownload(row);
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),
