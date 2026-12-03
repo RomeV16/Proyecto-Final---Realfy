@@ -383,6 +383,8 @@ datos reales. Quien opera tiene que saber:
   es inmediato sin ese paso.
 - Volver más atrás que la versión que lee lo cifrado (PR3) no se puede sin
   restaurar la copia previa.
+- Las columnas en claro se eliminaron (PR8b, después de 7 días de PR5 en el piloto): volver
+  a la versión anterior a esa migración tampoco se puede sin restaurar la copia previa.
 - Rotar la clave maestra de datos es un solo comando (`rotar-clave-de-datos --a <N>`,
   reanudable, en seco por defecto): vuelve a sellar los campos, la auditoría y los
   índices y vuelve a envolver las claves de los archivos. Escribir pide la huella de la

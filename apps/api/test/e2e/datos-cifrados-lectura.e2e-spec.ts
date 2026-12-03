@@ -2,7 +2,6 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AdjustmentPeriod, AdjustmentType, ContractType, DEFAULT_READ_POLICY, PersonRole, PropertyType, UserRole } from '@realfy/shared';
-import { PiiBackfillService } from '../../src/common/pii/pii-backfill.service';
 import { PiiService } from '../../src/common/pii/pii.service';
 import { seedPerson } from '../../src/common/pii/pii.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
@@ -62,15 +61,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
   const seedSealed = async (tenantId: string, input: { cuit?: string; dni?: string }, extra: Record<string, unknown> = {}) => {
     const id = randomUUID();
     const columns = await pii.identityData(prisma.baseClient, tenantId, id, input);
-    return raw().person.create({ data: { id, tenantId, firstName: 'Cifrada', lastName: id.slice(0, 6), ...columns, cuit: null, dni: null, ...extra } });
-  };
-
-  /** Una fila como la deja un escritor anterior: texto en claro sin cifrado (por SQL, la única forma que queda de escribirlo). */
-  const legacyPerson = async (tenantId: string, data: { firstName: string; lastName: string; cuit?: string; dni?: string; createdAt?: Date }) => {
-    const id = randomUUID();
-    await raw().$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, dni, "createdAt", "updatedAt")
-      VALUES (${id}, ${tenantId}, ${data.firstName}, ${data.lastName}, ${data.cuit ?? null}, ${data.dni ?? null}, ${data.createdAt ?? new Date()}, now())`;
-    return { id };
+    return raw().person.create({ data: { id, tenantId, firstName: 'Cifrada', lastName: id.slice(0, 6), ...columns, ...extra } });
   };
 
   describe('lectura transparente', () => {
@@ -86,13 +77,8 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
           currency: 'ARS',
           isDefault: true,
           ...(await pii.bankAccountData(a.tenantId, accountId, { cbu: CBU, alias: 'ana.perez', holder: 'Ana Pérez' })),
-          cbu: null,
-          alias: null,
-          holder: null,
         },
       });
-      const [bare] = await raw().$queryRaw<Array<{ cuit: string | null }>>`SELECT cuit FROM persons WHERE id = ${sealed.id}`;
-      expect(bare.cuit).toBeNull();
 
       const detail = (await http().get(`/api/persons/${sealed.id}`).set(auth(a.admin)).expect(200)).body;
       expect(detail).toMatchObject({ cuit: '20-12345678-6', dni: '12.345.678' });
@@ -162,15 +148,6 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       const tampered = await http().get(`/api/persons/${two.id}`).set(auth(a.admin));
       expect(tampered.status).toBe(500);
       expect(tampered.body.error).toBe('DATA_INTEGRITY_ERROR');
-    });
-
-    it('CP-4493 — una fila todavía sin cifrar (pendiente del relleno) no devuelve el texto en claro: la única fuente es el cifrado; el relleno lo cifra y lo vacía', async () => {
-      const a = await agency('pendiente');
-      const pending = await legacyPerson(a.tenantId, { firstName: 'Pen', lastName: 'Diente', cuit: '20-12345678-6' });
-      const detail = (await http().get(`/api/persons/${pending.id}`).set(auth(a.admin)).expect(200)).body;
-      expect(detail.cuit).toBeNull();
-      await app.get(PiiBackfillService).run();
-      expect((await http().get(`/api/persons/${pending.id}`).set(auth(a.admin)).expect(200)).body.cuit).toBe('20-12345678-6');
     });
   });
 
@@ -243,7 +220,7 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
       const merged = await seed(a.tenantId, { lastName: 'Unida', dni: '12345678', cuit: '20-12345678-6' });
       await http().post('/api/data-quality/persons/merge').set(auth(a.admin)).send({ keepId: keep.id, mergeIds: [merged.id] }).expect(201);
       const [gone] = await raw().$queryRaw<Array<Record<string, unknown>>>`
-        SELECT dni, cuit, "dniEnc", "cuitEnc", "dniBidx", "cuitBidx", "cuilDniBidx" FROM persons WHERE id = ${merged.id}`;
+        SELECT "dniEnc", "cuitEnc", "dniBidx", "cuitBidx", "cuilDniBidx" FROM persons WHERE id = ${merged.id}`;
       expect(Object.values(gone).every((v) => v === null)).toBe(true);
       const kept = (await http().get(`/api/persons/${keep.id}`).set(auth(a.admin)).expect(200)).body;
       expect(kept).toMatchObject({ dni: '12345678', cuit: '20-12345678-6' });
@@ -374,25 +351,6 @@ describe('Datos personales cifrados: lectura e identidad por índice ciego (e2e)
   });
 
   describe('relleno y calidad de datos', () => {
-    it('CP-4504 — al rellenar una fila que choca con otra ya indexada, el relleno marca la más nueva de las dos', async () => {
-      const a = await agency('relleno');
-      const older = await legacyPerson(a.tenantId, { firstName: 'Vieja', lastName: 'Ficha', dni: '12345678', createdAt: new Date('2026-01-01T00:00:00Z') });
-      const newer = await legacyPerson(a.tenantId, { firstName: 'Nueva', lastName: 'Ficha', dni: '12.345.678', createdAt: new Date('2026-06-01T00:00:00Z') });
-      const backfill = app.get(PiiBackfillService);
-      const report = await backfill.run();
-      expect(report.failed).toBe(0);
-      expect(await flags(older.id)).toMatchObject({ identityConflict: false });
-      expect(await flags(newer.id)).toMatchObject({ identityConflict: true });
-      expect((await backfill.verify()).mismatches).toEqual([]);
-      // La más nueva ya llegó indexada y la más vieja se rellena después: se marca igual la más nueva.
-      const older2 = await legacyPerson(a.tenantId, { firstName: 'Antes', lastName: 'Ficha', dni: '98765432', createdAt: new Date('2026-01-01T00:00:00Z') });
-      const newer2 = await seed(a.tenantId, { dni: '98.765.432' });
-      await raw().$executeRaw`UPDATE persons SET "createdAt" = '2026-07-01T00:00:00Z' WHERE id = ${newer2.id}`;
-      await backfill.run();
-      expect(await flags(older2.id)).toMatchObject({ identityConflict: false });
-      expect(await flags(newer2.id)).toMatchObject({ identityConflict: true });
-    });
-
     it('CP-4505 — el detector identity-conflict lista las fichas marcadas y duplicate-dni no cuenta los pares dniShared', async () => {
       const a = await agency('calidad');
       await seed(a.tenantId, { dni: '5123456', cuit: '20-05123456-2', lastName: 'Varon' });

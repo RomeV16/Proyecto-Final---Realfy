@@ -173,8 +173,9 @@ export function rawPlain(): PlainPrisma {
 }
 
 /**
- * Una persona como la dejaba un escritor anterior al cifrado: el texto en claro en la tabla, sin cifrado ni índices (el
- * relleno de la API la cifra). Es la única forma de volver a escribir texto en claro, por SQL.
+ * Una persona con un CUIT o un DNI "de antes" (por ejemplo, con otro formato de guiones), cargada directo en la base y ya
+ * sellada con sus índices, como la dejaba el relleno. `identityConflict` la deja fuera de los únicos, como una ficha repetida
+ * de antes de que existieran.
  */
 export async function legacyPerson(data: {
   tenantId: string;
@@ -184,10 +185,15 @@ export async function legacyPerson(data: {
   dni?: string | null;
   createdAt?: Date;
   deletedAt?: Date | null;
+  identityConflict?: boolean;
 }): Promise<{ id: string }> {
   const id = randomUUID();
   const deleted = data.deletedAt ?? null;
-  await rawPrisma().$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, dni, "createdAt", "deletedAt", "isActive", "updatedAt")
-    VALUES (${id}, ${data.tenantId}, ${data.firstName}, ${data.lastName}, ${data.cuit ?? null}, ${data.dni ?? null}, ${data.createdAt ?? new Date()}, ${deleted}, ${deleted === null}, now())`;
+  await rawPrisma().person.create({
+    data: {
+      id, tenantId: data.tenantId, firstName: data.firstName, lastName: data.lastName, cuit: data.cuit ?? null, dni: data.dni ?? null,
+      createdAt: data.createdAt ?? new Date(), deletedAt: deleted, isActive: deleted === null, identityConflict: data.identityConflict ?? false,
+    } as never,
+  });
   return { id };
 }

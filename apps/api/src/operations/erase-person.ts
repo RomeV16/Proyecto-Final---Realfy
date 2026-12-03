@@ -5,7 +5,6 @@ import { MessageChannel, normalizeEmail, normalizePhone } from '@realfy/shared';
 import { byCode } from '../common/compare';
 import { assertPersonRemovable } from '../common/errors/assert-person-removable';
 import { optOutAddressHash, optOutKeyReady, tenantIndexVersion } from '../common/messaging/opt-out-key';
-import { ERASED_DEPRECATED_BANK_COLUMNS } from '../common/pii/erasure-columns';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../common/storage/object-storage';
 
@@ -468,9 +467,10 @@ export class ErasePersonService {
       WITH d AS (DELETE FROM persons WHERE "tenantId" = ${tid} AND id = ANY(${full}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
     add('persons', 'anonymize', await this.count(tx, Prisma.sql`
-      -- incluye eliminados: la ficha puede estar dada de baja
+      -- incluye eliminados: la ficha puede estar dada de baja. Los índices ciegos del documento se conservan: con ellos el CUIT y el DNI
+      -- de una ficha conservada siguen bloqueando un alta nueva; sin ellos nada la encontraría.
       WITH u AS (UPDATE persons SET email = NULL, phone = NULL, phone2 = NULL, address = NULL, "maritalStatus" = NULL,
-          nationality = NULL, notes = NULL, "externalRef" = NULL, ${ERASED_DEPRECATED_BANK_COLUMNS},
+          nationality = NULL, notes = NULL, "externalRef" = NULL,
           "isActive" = false, "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
         WHERE "tenantId" = ${tid} AND id = ANY(${retain}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM u`));

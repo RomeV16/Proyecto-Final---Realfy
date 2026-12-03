@@ -634,7 +634,8 @@ SELECT
   `realfy_pii_plaintext_null` (las filas nuevas de auditoría quedan sin `piiKeyVersion` y las sella el relleno al volver a PR5, siempre que se creen dentro de la hora
   siguiente a la migración: ver «Auditoría sin revisar» abajo). Con PR3 en marcha, su `--verificar` informa todas las filas como
   discrepancias (compara con el texto, que ahora es `NULL`) y `GET /audit-logs` muestra los `{"$sealed": …}` sin abrir. PR5
-  → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa.
+  → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa. Con PR8b desplegado
+  tampoco se vuelve a PR5: las columnas ya no existen (ver el apartado siguiente).
 - **Sin clave.** Con el texto en claro retirado, sin `DATA_MASTER_KEY_V<n>` no se puede leer un documento (503
   `DATA_KEY_UNAVAILABLE`) ni escribir uno ni registrar un cambio que lo lleve (503). La salud de `files` ya frena el despliegue.
 - **Auditoría sin revisar (`piiKeyVersion` en `NULL`).** Es el estado de lo que existía antes del retiro: el relleno lo sella con la
@@ -644,6 +645,38 @@ SELECT
 - **Revisión de la auditoría sellada.** Un valor sellado que no abre, o un texto en claro dentro de una fila ya sellada, aparece
   en `GET /audit-logs` como `{ "$unreadable": true }` y deja una fila `audit.sealed` / `DECRYPT_FAILED` en el registro de accesos
   sensibles; hay que revisarlo como un incidente de seguridad.
+
+### Eliminación de las columnas en claro (PR8b)
+
+**No desplegar hasta que PR5 lleve 7 días en el piloto sin incidentes, con `cifrar-datos-personales --verificar` en 0 en demo y
+piloto y una copia cifrada de la base con el ensayo completo hecho sobre ella.** La rotación de la clave (PR8a) no lo necesita: se
+rota igual con las columnas vacías, y por eso va en un pedido aparte que se despliega antes. La migración `eliminacion_de_las_columnas_en_claro` borra para siempre las
+columnas que PR5 había dejado vacías: `persons.cuit`, `dni`, `cbu`, `bankAlias`, `bankName`, `person_bank_accounts.cbu`, `alias`,
+`holder`, el único `persons_tenantId_cuit_key` y el disparador `realfy_pii_plaintext_null`.
+
+- **Consulta previa (solo lectura).** La misma de PR5 (con `btrim`), que tiene que dar 0 en `personas_sin_cifrar`, `cuentas_sin_cifrar`
+  y `deprecadas_sin_cuenta`, y la de los únicos de identidad, que tiene que devolver las dos filas:
+
+  ```sql
+  SELECT indexname FROM pg_indexes WHERE indexname IN ('persons_cuitBidx_unique', 'persons_dniBidx_unique');
+  ```
+
+  El procedimiento de vuelta atrás de PR3 a PR2 los borra a mano: si alguna vez se hizo en un ambiente, la migración se niega. Antes de borrar, la migración repite esa comprobación en un bloque `DO` con la misma función de PR5
+  (`realfy_pii_envelope_ok`: un sobre ausente, vacío o con otra forma no vale): si falta alguna copia cifrada válida, o falta alguno de los dos únicos de identidad sobre los índices ciegos (desde PR5 son la única unicidad real), falla entera, no
+  cambia nada y dice cuántas filas son (es preferible que falle a perder un dato). No tiene atajos: ningún ambiente la salta, y el
+  ensayo de migraciones llega con el texto ya vaciado por PR5 y las copias ficticias de su semilla. Las columnas bancarias deprecadas de
+  la persona se eliminan junto con las demás: S9 (#343) se las delegó a esta migración.
+- **Si la guarda se niega (`P3009`).** Prisma deja la migración como fallida y **cualquier arranque posterior, también el de la imagen
+  anterior, se corta con `P3009`** hasta que se la resuelva. Antes de volver a desplegar (o de volver atrás) se corre
+  `prisma migrate resolve --rolled-back 20261203064100_eliminacion_de_las_columnas_en_claro` (dentro del contenedor:
+  `railway ssh --service api 'cd /app && ./node_modules/.bin/prisma migrate resolve --rolled-back 20261203064100_eliminacion_de_las_columnas_en_claro --schema apps/api/prisma/schema.prisma' </dev/null`), se deja terminar el relleno
+  (`--verificar` en 0 pendientes y 0 discrepancias) y se redespliega. Por eso la consulta previa se corre siempre antes de desplegar.
+  Una vez aplicada la migración el camino es solo hacia adelante: no hay `rolled-back` ni imagen anterior que valga.
+- **Después de arrancar.** El relleno de la API ya no tiene nada que cifrar (queda sellar la auditoría anterior y verificar), y
+  `/api/health` da `pii: ok` siempre. `cifrar-datos-personales --verificar` sigue comprobando que todo lo cifrado abre y que los
+  índices coinciden.
+- **Vuelta atrás: no se puede sin restaurar la copia previa.** La imagen de PR5 pide las columnas borradas. Por eso se despliega
+  primero en demo y se espera un ciclo de uso antes del piloto.
 
 ### Rotación de la clave maestra de datos (PR8a)
 
