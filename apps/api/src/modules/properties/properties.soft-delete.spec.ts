@@ -17,7 +17,6 @@ describe('PropertiesService.softDelete', () => {
       { client } as any,
       { getUserId: () => 'u-1' } as any,
       {} as any,
-      {} as any,
       { syncPropertyQuietly: jest.fn() } as any,
       {} as any,
     );

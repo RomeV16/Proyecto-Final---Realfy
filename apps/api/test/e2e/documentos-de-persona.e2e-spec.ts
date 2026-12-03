@@ -327,11 +327,13 @@ describe('Documentos de persona cifrados (e2e)', () => {
   });
 
   describe('eliminar', () => {
-    it('CP-4346 — eliminar quita la fila, marca el archivo como eliminado, deja una fila Delete y la descarga da 404; el objeto queda hasta la purga', async () => {
+    it('CP-4346 — eliminar marca la fila y el archivo como eliminados, deja una fila Delete y la descarga da 404; el objeto queda hasta la purga', async () => {
       const personId = await newPerson();
       const doc = (await upload(UserRole.Admin, personId).expect(201)).body;
       await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Gerente)).expect(200);
-      expect(await rawPrisma().personDocument.count({ where: { id: doc.id } })).toBe(0);
+      const fila = await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: doc.id } });
+      expect(fila.deletedAt).toBeInstanceOf(Date);
+      expect(fila.deletedById).toEqual(expect.any(String));
       const file = await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: doc.fileId } });
       expect(file.deletedAt).not.toBeNull();
       expect((await logs(doc.fileId)).map((l) => l.action)).toEqual(['Upload', 'Delete']);
@@ -348,10 +350,28 @@ describe('Documentos de persona cifrados (e2e)', () => {
       const remove = jest.spyOn(files, 'remove').mockRejectedValueOnce(new Error('base caída'));
       await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(500);
       remove.mockRestore();
-      expect(await rawPrisma().personDocument.count({ where: { id: doc.id } })).toBe(1);
+      expect((await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: doc.id } })).deletedAt).toBeNull();
       expect((await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: doc.fileId } })).deletedAt).toBeNull();
       await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(200);
       expect((await logs(doc.fileId)).map((l) => l.action)).toContain('Delete');
+    });
+  });
+
+  describe('eliminación lógica de documentos', () => {
+    it('CP-4734 — un documento eliminado no se lista, no se comparte, no se edita ni se abre; la fila y el objeto quedan y la baja se audita', async () => {
+      const personId = await newPerson();
+      const doc = (await upload(UserRole.Admin, personId).expect(201)).body;
+      const keep = (await upload(UserRole.Admin, personId, { kind: 'Otro' }).expect(201)).body;
+      await api().delete(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).expect(200);
+      expect((await detail(UserRole.Admin, personId)).documents.map((d: any) => d.id)).toEqual([keep.id]);
+      await api().patch(`/api/persons/${personId}/documents/${doc.id}`).set(auth(UserRole.Admin)).send({ kind: 'Otro' }).expect(404);
+      await download(UserRole.Admin, doc.fileId).expect(404);
+      const fila = await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: doc.id } });
+      expect(fila).toMatchObject({ fileId: doc.fileId, personId });
+      const file = await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: doc.fileId } });
+      expect(await storage.get('private', file.objectKey)).toBeDefined();
+      expect(await rawPrisma().auditLog.count({ where: { action: 'DELETE', entity: 'PersonDocument', entityId: doc.id } })).toBe(1);
+      await download(UserRole.Admin, keep.fileId).expect(200);
     });
   });
 
@@ -449,14 +469,16 @@ describe('Documentos de persona cifrados (e2e)', () => {
       expect((await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: old.id } })).kind).toBe('Garantia');
     });
 
-    it('CP-4351 — eliminar una fila anterior limpia su objeto en claro como hasta ahora y convive con los nuevos', async () => {
+    it('CP-4351 — eliminar una fila anterior la marca eliminada sin tocar su objeto en claro y convive con los nuevos', async () => {
       const personId = await newPerson();
       const old = await legacy(personId);
       const fresh = (await upload(UserRole.Admin, personId).expect(201)).body;
       expect((await detail(UserRole.Admin, personId)).documents).toHaveLength(2);
       s3Delete.mockClear();
       await api().delete(`/api/persons/${personId}/documents/${old.id}`).set(auth(UserRole.Admin)).expect(200);
-      expect(s3Delete).toHaveBeenCalled();
+      expect(s3Delete).not.toHaveBeenCalled();
+      expect((await rawPrisma().personDocument.findUniqueOrThrow({ where: { id: old.id } })).deletedAt).toBeInstanceOf(Date);
+      expect((await detail(UserRole.Admin, personId)).documents.map((d: any) => d.id)).toEqual([fresh.id]);
       await download(UserRole.Admin, fresh.fileId).expect(200);
     });
   });

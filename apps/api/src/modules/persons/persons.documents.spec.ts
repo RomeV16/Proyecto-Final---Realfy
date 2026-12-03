@@ -1,76 +1,45 @@
 import { PersonsService } from './persons.service';
 
-describe('PersonsService.deleteDocument: borra el objeto exacto de la URL guardada', () => {
+describe('PersonsService.deleteDocument: eliminación lógica de un documento anterior al almacén', () => {
   const PREFIX = 'http://storage.test/realfy-media/';
   function build(doc: any) {
-    const deleted: string[] = [];
-    const s3 = {
-      delete: jest.fn(async (key: string) => void deleted.push(key)),
-      keyFromObjectUrl: (url: string) => (url.startsWith(PREFIX) ? url.slice(PREFIX.length) : null),
+    const s3 = { delete: jest.fn(), keyFromObjectUrl: jest.fn() };
+    const personDocument = {
+      findFirst: jest.fn().mockResolvedValue(doc),
+      update: jest.fn().mockResolvedValue({}),
+      delete: jest.fn(),
     };
-    const client = {
+    const client: any = {
       person: { findFirst: jest.fn().mockResolvedValue({ id: 'p-1', deletedAt: null }) },
-      personDocument: {
-        findFirst: jest.fn().mockResolvedValue(doc),
-        delete: jest.fn().mockResolvedValue({}),
-      },
+      personDocument,
+      $transaction: jest.fn(async (fn: any) => fn({ personDocument })),
     };
-    const media = { deleteMedia: jest.fn() };
+    const files = { remove: jest.fn() };
     const service = new PersonsService(
       { client } as any,
-      { getTenantId: () => 't-1' } as any,
-      media as any,
-      s3 as any,
+      { getTenantId: () => 't-1', getUserId: () => 'u-1' } as any,
       {} as any,
-      {} as any,
+      files as any,
     );
-    return { service, deleted, client };
+    return { service, s3, personDocument, files };
   }
 
-  it('CP-1631 — un documento antiguo con la clave `<id>./properties/x` pierde también el objeto', async () => {
-    const doc = {
-      id: 'd-1',
-      mimeType: 'application/pdf',
-      fileName: 'a./properties/x',
-      url: `${PREFIX}t-1/persons/p-1/d-1./properties/x`,
-    };
-    const { service, deleted, client } = build(doc);
-    await service.deleteDocument('p-1', 'd-1');
-    expect(deleted).toContain('t-1/persons/p-1/d-1./properties/x');
-    expect(client.personDocument.delete).toHaveBeenCalled();
+  it('CP-4730 — un documento con solo su URL se marca eliminado por quien lo quitó y no toca el almacenamiento', async () => {
+    const doc = { id: 'd-1', mimeType: 'application/pdf', fileName: 'x', fileId: null, url: `${PREFIX}t-1/persons/p-1/d-1.pdf` };
+    const { service, s3, personDocument, files } = build(doc);
+    await expect(service.deleteDocument('p-1', 'd-1')).resolves.toEqual({ deleted: true });
+    expect(personDocument.update).toHaveBeenCalledWith({
+      where: { id: 'd-1' },
+      data: expect.objectContaining({ deletedAt: expect.any(Date), deletedById: 'u-1' }),
+    });
+    expect(personDocument.delete).not.toHaveBeenCalled();
+    expect(s3.delete).not.toHaveBeenCalled();
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
-  it('CP-1631 — extensión de más de 5 letras o terminada en punto: se borra la clave guardada', async () => {
-    for (const tail of ['.documento', '.']) {
-      const doc = { id: 'd-1', mimeType: 'application/pdf', fileName: 'x', url: `${PREFIX}t-1/persons/p-1/d-1${tail}` };
-      const { service, deleted } = build(doc);
-      await service.deleteDocument('p-1', 'd-1');
-      expect(deleted).toContain(`t-1/persons/p-1/d-1${tail}`);
-    }
-  });
-
-  it('CP-1631 — una imagen borra el original y la miniatura de la URL', async () => {
-    const doc = {
-      id: 'd-1',
-      mimeType: 'image/jpeg',
-      fileName: 'x.jpg',
-      url: `${PREFIX}t-1/persons/p-1/d-1/original.jpg`,
-    };
-    const { service, deleted } = build(doc);
-    await service.deleteDocument('p-1', 'd-1');
-    expect(deleted).toEqual(expect.arrayContaining(['t-1/persons/p-1/d-1/original.jpg', 't-1/persons/p-1/d-1/thumb.jpg']));
-  });
-
-  it('CP-1631 — una URL de otra persona, de otro bucket o con `..` no se usa para borrar', async () => {
-    for (const url of [
-      `${PREFIX}t-1/persons/p-9/d-1.pdf`,
-      `${PREFIX}t-2/persons/p-1/d-1.pdf`,
-      `${PREFIX}t-1/persons/p-1/d-1./../../p-9/x.pdf`,
-      'https://otro.test/t-1/persons/p-1/d-1.pdf',
-    ]) {
-      const { service, deleted } = build({ id: 'd-1', mimeType: 'application/pdf', fileName: 'x', url });
-      await service.deleteDocument('p-1', 'd-1');
-      expect(deleted.filter((k) => k !== 't-1/persons/p-1/d-1.pdf')).toEqual([]);
-    }
+  it('CP-4731 — un documento inexistente responde DOCUMENT_NOT_FOUND y no escribe', async () => {
+    const { service, personDocument } = build(null);
+    await expect(service.deleteDocument('p-1', 'd-1')).rejects.toMatchObject({ response: { error: 'DOCUMENT_NOT_FOUND' } });
+    expect(personDocument.update).not.toHaveBeenCalled();
   });
 });

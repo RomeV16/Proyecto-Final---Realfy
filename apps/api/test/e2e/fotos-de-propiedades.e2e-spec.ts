@@ -321,6 +321,25 @@ describe('Fotos de propiedades privadas y copia pública (e2e)', () => {
       expect((await publicDetail(p.id).expect(200)).body.media).toHaveLength(1);
     });
 
+    it('CP-4736 — borrar una foto la marca eliminada, la saca de la galería y de la ficha pública y deja el objeto cifrado; la portada pasa a la siguiente', async () => {
+      const p = await createProperty();
+      const first = (await upload(p.id).expect(201)).body;
+      const second = (await upload(p.id).expect(201)).body;
+      await publish(p.id);
+      const antes = privateKeys().length;
+      await http().delete(`/api/properties/${p.id}/media/${first.id}`).set(admin).expect(200);
+      const fila = await rawPrisma().propertyMedia.findUniqueOrThrow({ where: { id: first.id } });
+      expect(fila.deletedAt).toBeInstanceOf(Date);
+      expect(fila.deletedById).toEqual(expect.any(String));
+      expect(privateKeys()).toHaveLength(antes);
+      const detalle = (await http().get(`/api/properties/${p.id}`).set(admin).expect(200)).body;
+      expect(detalle.media.map((m: any) => m.id)).toEqual([second.id]);
+      expect(detalle.media[0]).toMatchObject({ isPrimary: true, sortOrder: 0 });
+      expect((await publicDetail(p.id).expect(200)).body.media).toHaveLength(1);
+      await http().delete(`/api/properties/${p.id}/media/${first.id}`).set(admin).expect(404);
+      expect(await rawPrisma().auditLog.count({ where: { action: 'DELETE', entity: 'PropertyMedia', entityId: first.id } })).toBe(1);
+    });
+
     it('CP-4397 — una inmobiliaria dada de baja pierde sus copias públicas en la pasada periódica (DEF-778)', async () => {
       const p = await createProperty();
       await upload(p.id).expect(201);

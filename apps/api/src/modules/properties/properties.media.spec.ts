@@ -7,11 +7,16 @@ interface Media {
   sortOrder: number;
   isPrimary: boolean;
   createdAt: Date;
+  deletedAt?: Date;
+  deletedById?: string | null;
 }
 
 /** Cliente de Prisma mínimo con las imágenes de una propiedad en memoria. */
 function createFixture(initial: Media[]) {
+  // `rows` son las filas vivas; lo marcado con `deletedAt` pasa a `deleted`, como si la extensión de eliminación lógica
+  // lo ocultara de las lecturas.
   const rows = [...initial];
+  const deleted: Media[] = [];
   const sorted = () => [...rows].sort((a, b) => a.sortOrder - b.sortOrder);
   const model = {
     findFirst: jest.fn(async ({ where }: any) => rows.find((r) => r.id === where.id && r.propertyId === where.propertyId) ?? null),
@@ -28,17 +33,18 @@ function createFixture(initial: Media[]) {
       if (row) Object.assign(row, data);
       return { count: row ? 1 : 0 };
     }),
-    delete: jest.fn(async ({ where }: any) => {
-      rows.splice(rows.findIndex((r) => r.id === where.id), 1);
+    update: jest.fn(async ({ where, data }: any) => {
+      const [row] = rows.splice(rows.findIndex((r) => r.id === where.id), 1);
+      deleted.push(Object.assign(row, data));
+      return row;
     }),
+    delete: jest.fn(),
   };
   const client: any = {
     propertyMedia: model,
     $queryRaw: jest.fn(async () => [{ id: 'p1' }]),
     $transaction: jest.fn(async (fn: (tx: any) => Promise<unknown>) => fn(client)),
   };
-  // Una foto anterior al almacén se borra con el viejo `deleteMedia`; una del almacén, con `files.remove`.
-  const media = { deleteMedia: jest.fn(async () => undefined) };
   const files = {
     store: jest.fn(async () => ({ id: 'file-1', thumbnailId: 'file-1-t' })),
     remove: jest.fn(async () => undefined),
@@ -47,8 +53,7 @@ function createFixture(initial: Media[]) {
   const audit = { record: jest.fn(async () => undefined) };
   const service = new PropertiesService(
     { client } as any,
-    { getTenantId: () => 't1' } as any,
-    media as any,
+    { getTenantId: () => 't1', getUserId: () => 'u1' } as any,
     files as any,
     publicMedia as any,
     audit as any,
@@ -57,7 +62,7 @@ function createFixture(initial: Media[]) {
   client.storedFile = {
     findFirstOrThrow: jest.fn(async () => ({ sizeBytes: 100, width: 10, height: 8, mimeType: 'image/jpeg' })),
   };
-  return { service, rows, media, files, publicMedia, audit, client };
+  return { service, rows, deleted, files, publicMedia, audit, client };
 }
 
 const media = (id: string, sortOrder: number, isPrimary = false, fileId: string | null = null): Media => ({
@@ -183,10 +188,18 @@ describe('imágenes de la propiedad: portada y orden', () => {
     expect(publicMedia.syncPropertyQuietly).toHaveBeenCalledWith('p1');
   });
 
-  it('CP-4382 — una foto anterior al almacén (sin archivo) se borra con su objeto en claro, como hasta ahora', async () => {
-    const { service, files, media: storage } = createFixture([media('a', 0, true)]);
+  it('CP-4732 — borrar una foto la marca eliminada por quien la quitó y no la borra de la base', async () => {
+    const { service, rows, deleted, client } = createFixture([media('a', 0, true), media('b', 1, false, 'file-b')]);
+    await service.deleteMedia('p1', 'b');
+    expect(client.propertyMedia.delete).not.toHaveBeenCalled();
+    expect(rows.map((r) => r.id)).toEqual(['a']);
+    expect(deleted).toEqual([expect.objectContaining({ id: 'b', deletedById: 'u1', deletedAt: expect.any(Date) })]);
+  });
+
+  it('CP-4733 — una foto anterior al almacén (sin archivo) se marca eliminada y su objeto en claro queda, sin dar de baja ningún archivo', async () => {
+    const { service, files, deleted } = createFixture([media('a', 0, true)]);
     await service.deleteMedia('p1', 'a');
     expect(files.remove).not.toHaveBeenCalled();
-    expect(storage.deleteMedia).toHaveBeenCalledWith('t1/properties/p1/a');
+    expect(deleted).toHaveLength(1);
   });
 });

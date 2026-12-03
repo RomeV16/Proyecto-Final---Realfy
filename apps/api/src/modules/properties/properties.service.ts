@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { MediaService } from '../../common/media/media.service';
 import { FileService } from '../../common/files/file.service';
 import { PublicMediaService } from '../../common/files/public-media.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -47,7 +46,6 @@ export class PropertiesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly media: MediaService,
     private readonly files: FileService,
     private readonly publicMedia: PublicMediaService,
     private readonly audit: AuditService,
@@ -671,7 +669,8 @@ export class PropertiesService {
       if (!mediaRecord) {
         throw new NotFoundException({ error: 'MEDIA_NOT_FOUND', message: 'Media not found' });
       }
-      await tx.propertyMedia.delete({ where: { id: mediaId } });
+      // Eliminación lógica (ADR-0020): la fila queda marcada, sale de la galería y del portal público, y no se restaura.
+      await tx.propertyMedia.update({ where: { id: mediaId }, data: softDeleteData(this.tenantContext.getUserId()) });
       await this.normalizeGallery(tx, propertyId);
       await this.audit.record(tx, {
         action: 'DELETE',
@@ -690,14 +689,7 @@ export class PropertiesService {
     });
 
     // La foto ya no existe para el producto y su archivo ya está dado de baja; su copia pública se retira abajo.
-    // Una foto anterior al almacén (sin `fileId`) conserva su objeto: lo migra o purga S8/S9.
-    if (!removed.fileId) {
-      // Foto anterior al almacén: su objeto en claro se quita como hasta ahora hasta que S8 migre las existentes.
-      const keyPrefix = `${this.tenantContext.getTenantId()!}/properties/${propertyId}/${mediaId}`;
-      await this.media.deleteMedia(keyPrefix).catch((err: unknown) => {
-        this.logger.error(`Archivo huérfano de foto (borrada en la base, el almacenamiento falló): ${keyPrefix}`, String(err));
-      });
-    }
+    // El objeto no se borra (ADR-0020): una foto anterior al almacén conserva el suyo hasta la supresión a pedido.
     await this.publicMedia.syncPropertyQuietly(propertyId);
 
     return { deleted: true };
