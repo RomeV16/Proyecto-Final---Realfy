@@ -39,10 +39,10 @@ const DIRECT = [
 ];
 
 /**
- * Servicios que solo usa la línea de comandos del operador (`files-ops.cli.ts`; `FilesOpsModule` no tiene controladores): sus
+ * Servicios que solo usa la línea de comandos del operador (`files-ops.cli.ts` y `key-rotation.cli.ts`; `FilesOpsModule` no tiene controladores): sus
  * códigos salen en la terminal de quien opera y nunca llegan a una pantalla.
  */
-const SOLO_OPERADOR = new Set(['operations/file-recovery.service.ts', 'operations/files-migration.service.ts', 'operations/files-rewrap.service.ts', 'operations/files-purge.service.ts']);
+const SOLO_OPERADOR = new Set(['operations/file-recovery.service.ts', 'operations/files-migration.service.ts', 'operations/files-rewrap.service.ts', 'operations/files-purge.service.ts', 'operations/key-rotation.service.ts']);
 
 function builderPattern(builders: string[]): RegExp {
   return new RegExp(`\\b(?:${builders.join('|')})\\(\\s*(?:[\\w.]+,\\s*)?${CODE}`, 'g');
