@@ -29,6 +29,10 @@ ENV NODE_ENV=production
 # El hash de contraseñas (bcrypt) corre en el grupo de hilos de libuv, de 4 por defecto: con 12 inicios de sesión a
 # la vez se resuelven en tres tandas. Ver docs/despliegue.md, «Protección contra la saturación».
 ENV UV_THREADPOOL_SIZE=8
+# Commit con el que se construye la imagen; /api/health lo devuelve como `buildSha`. Lo pasa el flujo de despliegue desde CI
+# (docs/despliegue.md, «Despliegue desde CI»); sin él, la salud devuelve null.
+ARG BUILD_SHA=
+ENV BUILD_SHA=$BUILD_SHA
 
 # Install prisma CLI globally (pinned version) for migrations
 RUN npm install -g prisma@6.19.2

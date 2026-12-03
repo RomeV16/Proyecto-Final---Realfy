@@ -178,7 +178,8 @@ Las que hay que definir sí o sí en producción:
 
 | Variable | Para qué | Si falta |
 |---|---|---|
-| `DATABASE_URL` | Conexión a PostgreSQL. | La API no arranca. |
+| `DATABASE_URL` | Conexión a PostgreSQL. Lleva el tamaño del pool: `?connection_limit=15&pool_timeout=10` (ver «Pool de conexiones y generación de liquidaciones»). | La API no arranca. Sin `connection_limit` el pool depende del contenedor. |
+| `BUILD_SHA` | Commit con el que se construyó la imagen; `GET /api/health` lo devuelve como `buildSha`. Lo fija el flujo «Deploy» (ver «Despliegue desde CI»); en un despliegue a mano se puede fijar con `railway variables --set BUILD_SHA=$(git rev-parse HEAD)` antes de `railway up`. | La salud devuelve `buildSha: null`. |
 | `JWT_SECRET` | Firma de los tokens de acceso, tanto del personal como del portal. | En producción la API no arranca. Fuera de producción se usa una clave de desarrollo y se avisa en el registro. |
 | `CORS_ORIGINS` | Lista de orígenes permitidos, separados por comas. | Se permite solo `http://localhost:3000`, con lo cual el frontend desplegado queda bloqueado. |
 | `WEB_BASE_URL` | URL pública de la web, usada para armar los enlaces de invitación y de recupero de contraseña que ve el Admin. | Se usa el primer origen de `CORS_ORIGINS`; si tampoco está, `http://localhost:3000`. |
@@ -531,6 +532,38 @@ cat > publica.json <<'JSON'
 JSON
 mc anonymous set-json publica.json realfy/realfy-public
 ```
+
+**Sin `mc`** (el cliente de MinIO ya no se descarga de forma confiable): los mismos buckets y la misma política con la
+línea de comandos de AWS o con Python y `boto3`, contra el mismo endpoint y las credenciales de administración:
+
+```bash
+export AWS_ACCESS_KEY_ID=<usuario-admin> AWS_SECRET_ACCESS_KEY=<clave-admin> AWS_DEFAULT_REGION=us-east-1
+E=https://<storage>
+aws --endpoint-url "$E" s3api create-bucket --bucket realfy-files
+aws --endpoint-url "$E" s3api create-bucket --bucket realfy-public
+# publica.json es el mismo del bloque anterior (solo s3:GetObject sobre m/*)
+aws --endpoint-url "$E" s3api put-bucket-policy --bucket realfy-public --policy file://publica.json
+aws --endpoint-url "$E" s3api get-bucket-policy --bucket realfy-files   # debe fallar: NoSuchBucketPolicy
+aws --endpoint-url "$E" s3api get-bucket-policy --bucket realfy-public
+```
+
+```python
+import json, boto3
+s3 = boto3.client("s3", endpoint_url="https://<storage>", region_name="us-east-1",
+                  aws_access_key_id="<usuario-admin>", aws_secret_access_key="<clave-admin>")
+s3.create_bucket(Bucket="realfy-files")   # privado: sin política
+s3.create_bucket(Bucket="realfy-public")
+s3.put_bucket_policy(Bucket="realfy-public", Policy=json.dumps({
+    "Version": "2012-10-17",
+    "Statement": [{"Effect": "Allow", "Principal": {"AWS": ["*"]}, "Action": ["s3:GetObject"],
+                   "Resource": ["arn:aws:s3:::realfy-public/m/*"]}]}))
+print(s3.get_bucket_policy(Bucket="realfy-public")["Policy"])
+```
+
+Después, en el servicio `api` de cada ambiente: `S3_PRIVATE_BUCKET=realfy-files`, `S3_PUBLIC_BUCKET=realfy-public` y
+`PUBLIC_MEDIA_BASE_URL` (el origen público del bucket de copias, el mismo en la API y en la web). Con estas herramientas
+la comprobación 2 de abajo es la `get-bucket-policy` de arriba: `realfy-files` sin política y `realfy-public` con solo
+`s3:GetObject` sobre `m/*`.
 
 **Qué comprobar después de desplegar:**
 
@@ -1472,6 +1505,38 @@ Reglas:
 - Después del despliegue se verifica la salud, el ingreso y que las migraciones
   aplicadas coincidan con las del commit; si hubo migraciones, se toma una segunda
   copia como punto de partida del estado nuevo.
+
+### Despliegue desde CI
+
+El flujo `.github/workflows/deploy.yml` («Deploy») hace lo mismo que el procedimiento de arriba desde GitHub Actions,
+con `railway up`. Sigue siendo a mano: solo corre con **Actions > Deploy > Run workflow**, nunca por un empuje.
+
+- **Entradas:** `ambiente` (`demo` o `piloto`; `demo` es el ambiente `production` de Railway), `servicios`
+  (`api y web`, `solo api` o `solo web`) y, solo para `piloto`, `confirmacion` (escribir exactamente
+  `DESPLEGAR PILOTO`) y `copia_tomada` (marcar que ya se tomó la copia lógica de la base).
+- **Antes de desplegar** comprueba que se eligió `main`, que existe el secreto del ambiente (si falta, falla con el nombre
+  del secreto) y que `ci.yml` tiene una corrida verde de ese commit.
+- **Qué hace:** fija `BUILD_SHA` (el commit) en el servicio `api`, corre `railway up` por cada servicio y espera hasta 25
+  minutos a que `GET /api/health` del ambiente devuelva `buildSha` igual a ese commit. Si no lo devuelve, el flujo falla;
+  el despliegue anterior sigue sirviendo mientras el chequeo de salud del nuevo falle.
+- **Lo que prepara Manuel una vez, en GitHub (no se versiona):**
+  1. Secretos `RAILWAY_TOKEN_DEMO` y `RAILWAY_TOKEN_PILOTO` (Settings > Secrets and variables > Actions): un token de
+     proyecto de Railway por ambiente (Project settings > Tokens, eligiendo el ambiente `production` o `piloto`). Un
+     token de proyecto solo alcanza a su ambiente.
+  2. Ambientes de GitHub `demo` y `piloto` (Settings > Environments); en `piloto`, revisores obligatorios y, si se
+     quiere, solo la rama `main`. Así cada despliegue a piloto necesita además una aprobación.
+- Con `BUILD_SHA`, `curl -s https://api.realfy.app/api/health` dice qué código corre (campo `buildSha`; `null` si la
+  imagen se construyó a mano sin la variable).
+- Las reglas de arriba siguen valiendo: primero `demo`, verificar y recién después `piloto`; las migraciones se ensayan
+  antes; el flujo no toma la copia de la base.
+
+**Control diario.** `.github/workflows/control-diario.yml` consulta una vez al día (11:17 UTC) `GET /api/health` de
+`api.demo.realfy.app` y `api.realfy.app`, con tres intentos. Falla, y GitHub avisa por correo, si alguno no responde 200
+(un 503 por clave maestra o PDF también cuenta). Informa el HTTP y el `buildSha` en el resumen de la corrida y, si el
+commit desplegado no es el último de `main`, lo deja como aviso sin fallar. También se puede correr a mano.
+
+El smoke (`pnpm --filter @realfy/api test:smoke -- --url=<api>`) cubre la generación de liquidaciones en segundo plano
+(202 y consulta de la tarea hasta `Terminada`) y la regla de destinatarios de reportes (solo usuarios activos del personal).
 
 El paso a paso está en `operacion-piloto.md`.
 
