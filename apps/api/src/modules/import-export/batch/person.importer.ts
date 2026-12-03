@@ -192,7 +192,7 @@ async function adoptable(db: Db, ctx: ImportContext, err: unknown) {
   if (!ctx.linkByIdentity || !canRead(ctx) || !response?.personId) return null;
   if (response.error !== 'PERSON_CUIT_EXISTS' && response.error !== 'PERSON_DNI_EXISTS') return null;
   // La fila queda bloqueada hasta el final de la transacción: dos lotes a la vez no adoptan la misma persona (DEF-825).
-  await db.$queryRaw`SELECT "id" FROM "persons" WHERE "id" = ${response.personId} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
+  await db.$queryRaw`SELECT "id" FROM "persons" WHERE "id" = ${response.personId} AND "tenantId" = ${ctx.tenantId} AND "deletedAt" IS NULL FOR NO KEY UPDATE`;
   const person = await db.person.findFirst({
     where: { id: response.personId, tenantId: ctx.tenantId },
     include: { roles: true, bankAccounts: true },
