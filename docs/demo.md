@@ -11,7 +11,9 @@ el cobro llega por tres caminos y termina en la cuenta corriente de cada locador
 y alrededor del contrato aparecen los vencimientos, los depósitos, los honorarios,
 los tickets de reparación, la mensajería, la cobranza, la publicación y las ventas. El
 recorrido completo lleva más tiempo del que suele haber en una defensa; la sección
-«Versión corta» dice qué pasos conservar si hay que recortar.
+«Versión corta» dice qué pasos conservar si hay que recortar, y «Recorrido de la
+revisión del profesor» es la variante de doce a quince minutos que muestra lo que
+cambió después de la revisión del 27/11/2026.
 
 ## Antes de empezar
 
@@ -367,6 +369,36 @@ editor:
 - La suite de reconciliación: un mes sintético con la forma de la cartera real
   que se compara al centavo contra lo calculado a mano en cada cambio, y que
   encontró cuatro defectos antes del primer ciclo (`pruebas.md`).
+
+## Recorrido de la revisión del profesor (12 a 15 minutos)
+
+Para la defensa, si el tiempo es de unos quince minutos, este recorrido reemplaza al
+completo. Muestra, en orden, cómo quedó cada grupo de observaciones de la revisión del
+27/11/2026 (`tesis/29-informe-final.md`, sección 10). Se hace en el ambiente de
+demostración, con Admin y un segundo navegador (o ventana privada) para las sesiones
+del portal.
+
+Preparación, el día anterior: una persona con dos roles; dos personas con el mismo DNI
+(para el aviso de duplicados); una persona y una propiedad ya eliminadas; un titular con
+acceso al portal ya activo; un inquilino cuyo contrato ya terminó y que conserva el
+acceso (para el aviso de revisión); un reclamo abierto visible para el inquilino; y el
+mes siguiente sin liquidaciones generadas.
+
+| Min | Qué mostrar | Observación que atiende | Dónde se explica |
+|---|---|---|---|
+| 0:00 | *Personas*: alta rápida de una persona con un DNI repetido. El aviso bloquea y ofrece *Usar esta persona*; con un correo repetido solo advierte. Ver los roles múltiples en la ficha y el filtro por varios roles a la vez. | Un solo alta de personas, duplicados, roles múltiples, filtros multiopción | Manual, «Cargar una persona»; ADR-0025 y ADR-0026 |
+| 2:00 | *Configuración, Usuarios*: invitar a alguien del equipo con dos roles; copiar el enlace y abrirlo en el otro navegador. La cuenta queda con *Correo sin verificar* y no ingresa hasta abrir el enlace que llega a su correo. | Usuarios completos, invitación por enlace, el dueño del correo verifica | Manual, «Usuarios: alta del equipo y contraseñas» |
+| 4:00 | Ficha del titular, panel *Acceso al portal*: *Invitar al portal*, el estado del correo y *Copiar enlace*. Entrar en el otro navegador como titular y recorrer el portal de titulares: propiedades, contratos, cuenta corriente, estados de cuenta con su PDF. | Portal de propietarios, enlaces de acceso | Manual, «Acceso al portal» y «El portal de titulares»; ADR-0028 |
+| 6:00 | Ficha del inquilino con contrato terminado: el aviso de acceso sin contrato vivo, y *Mantener acceso* o *Quitar acceso*; mostrar la notificación al equipo. Desde el portal del inquilino, abrir el reclamo visible y mostrar que los internos no aparecen. | Qué pasa con el acceso después del contrato; portal completo | Manual, «Acceso al portal» y «El portal del inquilino» |
+| 7:30 | Eliminar la persona de prueba (se bloquea si tiene un contrato abierto: mostrar el aviso), pasar al selector *Eliminados*, abrir la ficha de la persona eliminada y *Restaurar*; mostrar la propiedad eliminada y lo que no se republica solo. En *Configuración, Auditoría*, las filas de la baja y la restauración. | Eliminación lógica en todo el sistema, restauración | Manual, «Restaurar algo eliminado»; ADR-0020 |
+| 9:00 | Ficha de la persona, *Documentos*: subir un PDF, mostrar que se descarga con la sesión y deja registro; en *Permisos de lectura* quitar el DNI al rol Ventas y entrar con ese rol: ve «Oculto por la política». Explicar que el CUIT, el DNI y el CBU están cifrados en la base y se buscan por índice ciego. | Documentos protegidos, datos sensibles cifrados | Manual, «Permisos de lectura»; ADR-0021, ADR-0024 y ADR-0027; `privacidad-datos.md` |
+| 10:30 | Cambiar el idioma con el selector ES / EN y recorrer una liquidación y un formulario con importes: fechas, números y errores cambian de idioma; el PDF sigue en español (decisión declarada). | Interfaz completa en español y en inglés | Manual, «El idioma de la interfaz» y «Cómo se escriben los importes» |
+| 11:30 | *Liquidaciones, Generar mes*: la ventana se cierra y aparece el avance arriba del listado mientras se sigue usando el sistema. | Generación en segundo plano (resultado de la prueba de estrés) | Manual, «Generar la liquidación del mes»; `prueba-de-estres.md` |
+| 12:30 | Mostrar, sin abrir sistemas, `prueba-de-estres.md` (p95 con 25 usuarios de 3,09 s a 0,73 s), `politica-de-backups.md` (copias diarias cifradas, RPO de 24 horas) y `ensayo-de-restauracion.md` (RTO medido de unos 6 minutos contra la meta de 2 horas). Cerrar con `/api/health`. | Infraestructura: estrés, copias y restauración | Informe, secciones 10.5 y 10.6 |
+
+Si hay que recortar a diez minutos, se saltan los minutos 2:00 y 11:30. Todo el
+recorrido deja datos en el ambiente: ensayarlo sobre una copia, como dice
+«Contingencias».
 
 ## Versión corta
 

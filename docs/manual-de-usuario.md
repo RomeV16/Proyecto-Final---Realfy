@@ -585,6 +585,20 @@ los eliminó, pero no tienen restauración en la pantalla. Dejan de aparecer y d
 eliminado no se manda más), y el nombre de una plantilla eliminada queda libre para
 crear otra. Lo que ya se generó o se envió con ellos no cambia.
 
+**Cuando una persona pide que se borren sus datos.** Eliminar a una persona desde la
+pantalla es siempre una baja lógica: la ficha deja de verse y se puede restaurar, pero
+sus datos siguen guardados para los históricos. Si el titular de los datos pide por
+escrito que se supriman (derecho de supresión, Ley 25.326, art. 16), la pantalla no
+alcanza: la inmobiliaria registra y aprueba el pedido, y el equipo técnico aplica un
+procedimiento aparte, con simulación previa, revisión de otra persona y registro en la
+auditoría (`operacion-piloto.md`, «Supresión de una persona a pedido del titular»). El
+procedimiento no avanza si la persona tiene un contrato vigente, saldo, depósito, llaves
+o trabajos abiertos: primero se cierra la relación, o se le responde al titular con el
+fundamento legal. Lo que la ley obliga a conservar (por ejemplo, los comprobantes
+emitidos) queda con el nombre y el documento que figuran, y el resto se borra o se vacía;
+los archivos se destruyen. Una persona suprimida no se puede restaurar. Las copias de
+seguridad conservan lo suprimido hasta que vencen, y la respuesta al titular lo informa.
+
 ### Cargar un contrato
 
 **Contratos** (`/contracts`) lista los contratos en filas, con el inquilino y el
@@ -2550,6 +2564,12 @@ titular de una propiedad o tiene estados de cuenta emitidos).
 **Contraseña olvidada.** En el ingreso, *¿Olvidaste tu contraseña?* pide el correo y, si ese correo tiene acceso, manda un
 enlace para elegir una contraseña nueva (sirve una hora y una sola vez). La pantalla responde siempre lo mismo, tenga o no
 acceso ese correo. Al cambiar la contraseña se cierran las sesiones abiertas.
+
+**Cerrar sesión y sesiones abiertas.** La sesión del portal se guarda en cookies del
+navegador que la web no puede leer. El acceso dura 15 minutos y se renueva solo; la
+renovación vale 7 días, pasados los cuales hay que ingresar de nuevo. *Cerrar sesión*
+la termina en ese navegador. Cambiar la contraseña, desactivar el acceso o eliminar a la persona cierra
+todas sus sesiones abiertas.
 
 ## El portal de titulares
 
