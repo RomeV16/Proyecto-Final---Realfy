@@ -590,7 +590,7 @@ describe('Política de lectura por rol (e2e)', () => {
           const res = await patch(users.ventasLiq, `/persons/${personId}`, body);
           expect([JSON.stringify(body), res.status, res.body.error]).toEqual([JSON.stringify(body), 403, 'DOCUMENT_READ_REQUIRED']);
         }
-        expect(await prisma.baseClient.person.findUnique({ where: { id: personId }, select: { dni: true, cuit: true } })).toEqual({
+        expect(await prisma.baseClient.person.findUnique({ where: { id: personId }, select: { dni: true, cuit: true } })).toMatchObject({
           dni: '00000001',
           cuit: '20-12345678-6',
         });

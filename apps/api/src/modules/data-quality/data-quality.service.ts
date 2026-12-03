@@ -22,6 +22,7 @@ import {
   detectDuplicateName,
   detectDuplicatePhone,
   detectExpiredUndecided,
+  detectIdentityConflict,
   detectLessorWithoutTaxId,
   detectLessorsSum,
   detectOwnerWithoutBankAccount,
@@ -70,6 +71,8 @@ class DataQualityData {
           dni: true,
           personType: true,
           payoutMethod: true,
+          identityConflict: true,
+          dniShared: true,
           roles: { select: { role: true } },
         },
       });
@@ -158,6 +161,7 @@ type Detector = (d: DataQualityData) => Promise<DataQualityFinding[]>;
 const DETECTORS: Record<DataQualityCheckId, Detector> = {
   'duplicate-cuit': async (d) => detectDuplicateCuit(await d.persons()),
   'duplicate-dni': async (d) => detectDuplicateDni(await d.persons()),
+  'identity-conflict': async (d) => detectIdentityConflict(await d.persons()),
   'duplicate-cbu': async (d) => detectDuplicateCbu(await d.accounts(), await d.persons()),
   'duplicate-phone': async (d) => detectDuplicatePhone(await d.persons()),
   'duplicate-email': async (d) => detectDuplicateEmail(await d.persons()),
@@ -175,6 +179,7 @@ const DETECTORS: Record<DataQualityCheckId, Detector> = {
 const SEVERITY: Record<DataQualityCheckId, 'error' | 'warning'> = {
   'duplicate-cuit': 'error',
   'duplicate-dni': 'error',
+  'identity-conflict': 'error',
   'duplicate-cbu': 'error',
   'duplicate-phone': 'warning',
   'duplicate-email': 'warning',

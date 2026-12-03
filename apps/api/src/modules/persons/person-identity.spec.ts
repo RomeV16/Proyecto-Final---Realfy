@@ -1,4 +1,7 @@
 import { ConflictException } from '@nestjs/common';
+import { cuitKey } from '../../common/pii/identity-keys';
+import { piiKeyRegistry } from '../../common/pii/pii-key-registry';
+import { fakeIndexDb, testIndex, testKeyring } from '../../common/pii/pii.testing';
 import { assertAcknowledged, assertDniAvailable, contactKeys, findDniOwners, identityDniKeys, type PersonMatch } from './person-identity';
 
 const match = (personId: string, field: PersonMatch['field'] = 'email'): PersonMatch => ({
@@ -49,16 +52,42 @@ describe('Claves de identidad de una persona (CP-3643)', () => {
   });
 });
 
-/** Cliente falso: devuelve las filas dadas a cualquier consulta. */
-const clientWith = (rows: Record<string, unknown>[]) => ({ $queryRaw: jest.fn().mockResolvedValue(rows) }) as any;
+beforeAll(() => piiKeyRegistry.load(testKeyring()));
+afterAll(() => piiKeyRegistry.clear());
+
+/** Cliente falso: devuelve las filas dadas a cualquier consulta (la versión del índice responde 1). */
+const clientWith = (rows: Record<string, unknown>[]) => fakeIndexDb(rows);
+/** La fila de una persona con ese CUIT, tal como la devuelve la consulta: con su índice ciego, no con el número. */
 const row = (id: string, cuit: string | null, extra: Record<string, unknown> = {}) => ({
   id,
   firstName: 'Ana',
   lastName: id,
   deleted: false,
   roles: [],
-  cuit,
+  cuitBidx: cuit ? testIndex('t', 'cuit', cuitKey(cuit)!) : null,
   ...extra,
+});
+
+describe('Consultas por índice ciego (CP-4510)', () => {
+  it('CP-4510 — la consulta del DNI lleva los índices de las claves y nunca el número ni una expresión sobre el texto', async () => {
+    const db = clientWith([]);
+    await findDniOwners(db, 't', ['12345678'], 'excluida', null, true);
+    const call = db.$queryRaw.mock.calls.find((c: any[]) => c[0]?.sql);
+    const index = testIndex('t', 'dni', '12345678');
+    expect(call[0].values).toEqual(expect.arrayContaining(['t', 'excluida', index]));
+    expect(call[0].values).not.toContain('12345678');
+    expect(call[0].sql).toContain('"dniBidx"');
+    expect(call[0].sql).not.toMatch(/regexp_replace|\bp\.dni\b|\bp\.cuit\b/);
+  });
+
+  it('CP-4510 — sin la clave maestra cargada falla con 503 en lugar de decir que no hay coincidencias', async () => {
+    piiKeyRegistry.clear();
+    try {
+      await expect(findDniOwners(clientWith([]), 't', ['12345678'])).rejects.toMatchObject({ status: 503 });
+    } finally {
+      piiKeyRegistry.load(testKeyring());
+    }
+  });
 });
 
 describe('Mismo DNI con CUIL distintos (CP-3665)', () => {

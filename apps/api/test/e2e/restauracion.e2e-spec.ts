@@ -24,6 +24,8 @@ import {
   portalSetPassword,
 } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
+import { PiiService } from '../../src/common/pii/pii.service';
+import { seedPerson } from '../../src/common/pii/pii.testing';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PERSON_CUIT_LOCK_CLASS } from '../../src/modules/persons/person-write';
 
@@ -78,9 +80,16 @@ describe('Restauración de eliminados (e2e)', () => {
    */
   async function anterior(token: string, firstName: string, documents: { dni?: string; cuit?: string }) {
     const created = await persona(token, firstName);
-    await rawPrisma().person.update({ where: { id: created.id }, data: documents });
+    const { tenantId } = await rawPrisma().person.findUniqueOrThrow({ where: { id: created.id } });
+    // Como las fichas de antes de los únicos: con su cifrado e índices, pero marcada como conflicto (fuera de los únicos).
+    const columns = await app.get(PiiService).identityData(prisma.baseClient, tenantId, created.id, documents);
+    await rawPrisma().person.update({ where: { id: created.id }, data: { ...columns, identityConflict: true } });
     return created;
   }
+
+  /** Una ficha de antes de los únicos (el mismo documento que otra), sembrada con su cifrado e índices y marcada como conflicto. */
+  const legacy = (tenantId: string, data: Record<string, unknown>) =>
+    seedPerson(prisma.baseClient, app.get(PiiService), { tenantId, identityConflict: true, ...data });
 
   async function propiedad(token: string, title: string, extra: Record<string, unknown> = {}) {
     const res = await http().post('/api/properties').set(auth(token)).send({ title, type: PropertyType.Departamento, ...extra }).expect(201);
@@ -278,7 +287,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const stored = (await raw.person.findUniqueOrThrow({ where: { id: x.id } })).cuit!;
     const digits = stored.replace(/\D/g, '');
     const other = stored.includes('-') ? digits : `${digits.slice(0, 2)}-${digits.slice(2, 10)}-${digits.slice(10)}`;
-    const gemela = await raw.person.create({ data: { tenantId, firstName: 'Gemela', lastName: 'Viva', cuit: other } });
+    const gemela = await legacy(tenantId, { firstName: 'Gemela', lastName: 'Viva', cuit: other });
 
     const res = await http().post(`/api/persons/${x.id}/restore`).set(auth(token)).expect(409);
     expect(res.body).toMatchObject({ error: 'PERSON_RESTORE_CONFLICT', field: 'cuit', conflictingPerson: { id: gemela.id, name: 'Gemela Viva' } });
@@ -297,14 +306,14 @@ describe('Restauración de eliminados (e2e)', () => {
     // El DNI no es único: con otra viva que lo tiene, se restaura y se avisa para revisarlo.
     const y = await persona(token, 'Con DNI', { dni: '30111222' });
     await http().delete(`/api/persons/${y.id}`).set(auth(token)).expect(200);
-    const gemelaDni = await raw.person.create({ data: { tenantId, firstName: 'Otra', lastName: 'Dni', dni: '30.111.222' } });
+    const gemelaDni = await legacy(tenantId, { firstName: 'Otra', lastName: 'Dni', dni: '30.111.222' });
     const porDni = await http().post(`/api/persons/${y.id}/restore`).set(auth(token)).expect(200);
     expect(porDni.body.dniTwin).toEqual({ id: gemelaDni.id, name: 'Otra Dni' });
 
     // Un DNI de relleno (menos de seis dígitos) no se compara: ni bloquea ni se informa.
     const z = await persona(token, 'Relleno', { dni: '1' });
     await http().delete(`/api/persons/${z.id}`).set(auth(token)).expect(200);
-    await raw.person.create({ data: { tenantId, firstName: 'Otro', lastName: 'Relleno', dni: '1' } });
+    await legacy(tenantId, { firstName: 'Otro', lastName: 'Relleno', dni: '1' });
     const relleno = await http().post(`/api/persons/${z.id}/restore`).set(auth(token)).expect(200);
     expect(relleno.body.dniTwin).toBeNull();
   });
@@ -520,14 +529,14 @@ describe('Restauración de eliminados (e2e)', () => {
     const raw = rawPrisma();
     // Datos viejos: el mismo CUIT escrito de dos formas, las dos fichas eliminadas.
     const gone = { deletedAt: new Date(), isActive: false };
-    const a = await raw.person.create({ data: { tenantId, firstName: 'Ana', lastName: 'Vieja', cuit: '20123456786', ...gone } });
-    const b = await raw.person.create({ data: { tenantId, firstName: 'Ana', lastName: 'Copia', cuit: '20-12345678-6', ...gone } });
+    const a = await legacy(tenantId, { firstName: 'Ana', lastName: 'Vieja', cuit: '20123456786', ...gone, identityConflict: false });
+    const b = await legacy(tenantId, { firstName: 'Ana', lastName: 'Copia', cuit: '20-12345678-6', ...gone });
 
     // La barrera: el bloqueo de aviso de esos dígitos. Las dos restauraciones tienen que esperarlo.
     let pending!: Promise<request.Response[]>;
     await raw.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || '20123456786'))::text`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || ${app.get(PiiService).index(tenantId, 1, 'cuit', '20123456786')}))::text`;
         pending = Promise.all([
           http().post(`/api/persons/${a.id}/restore`).set(auth(token)).then((r) => r),
           http().post(`/api/persons/${b.id}/restore`).set(auth(token)).then((r) => r),

@@ -7,6 +7,7 @@ import {
   detectDuplicateName,
   detectDuplicatePhone,
   detectExpiredUndecided,
+  detectIdentityConflict,
   detectLessorWithoutTaxId,
   detectLessorsSum,
   detectOwnerWithoutBankAccount,
@@ -93,6 +94,32 @@ describe('duplicados de personas', () => {
     ]);
     expect(found).toHaveLength(1);
     expect(found[0].members?.map((m) => m.id)).toEqual(['a', 'b']);
+  });
+
+  it('CP-4516 — DNI: el segundo de un par de libreta de enrolamiento y cívica (dniShared) no cuenta como repetido; un tercero sí', () => {
+    const pair = [person('a', { dni: '5.123.456', cuit: '20-05123456-2' }), person('b', { dni: '5123456', cuit: '27-05123456-7', dniShared: true })];
+    expect(detectDuplicateDni(pair)).toEqual([]);
+    const withThird = detectDuplicateDni([...pair, person('c', { dni: '5123456', identityConflict: true })]);
+    expect(withThird).toHaveLength(1);
+    expect(withThird[0].members?.map((m) => m.id)).toEqual(['a', 'c']);
+  });
+
+  it('CP-4516 — conflicto de identidad: lista cada ficha marcada con quienes comparten su CUIT o su DNI, sin el valor', () => {
+    const found = detectIdentityConflict([
+      person('a', { cuit: '20-12345678-6' }),
+      person('b', { cuit: '20123456786', identityConflict: true }),
+      person('c', { dni: '30111222' }),
+      person('d', { dni: '30.111.222', identityConflict: true }),
+      person('e', { dni: '99999999', identityConflict: true }),
+      person('f', { dni: '77777777' }),
+    ]);
+    expect(found.map((f) => [f.entityId, f.members?.map((m) => m.id), f.fields])).toEqual([
+      ['b', ['b', 'a'], ['cuit', 'dni']],
+      ['d', ['d', 'c'], ['dni']],
+      ['e', ['e'], []],
+    ]);
+    expect(found.every((f) => f.check === 'identity-conflict' && f.severity === 'error' && f.details?.value === undefined)).toBe(true);
+    expect(JSON.stringify(found)).not.toMatch(/12345678|30111222/);
   });
 
   it('CBU: dos personas con la misma cuenta, no una persona con la cuenta repetida', () => {

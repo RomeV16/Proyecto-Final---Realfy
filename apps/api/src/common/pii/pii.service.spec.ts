@@ -65,19 +65,21 @@ describe('PiiService (escritura doble)', () => {
       expect(client.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it('con PII_WRITE_WITHOUT_KEY=fail, sin clave escribir un dato falla con 503 y no deja pasar el texto solo', async () => {
-      process.env.PII_WRITE_WITHOUT_KEY = 'fail';
-      try {
-        const empty = new PiiService(new PiiKeyRegistry());
-        await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
-        await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).rejects.toBeInstanceOf(DataKeyUnavailableError);
-      } finally {
-        delete process.env.PII_WRITE_WITHOUT_KEY;
-      }
+    it('por defecto, sin clave escribir un dato falla con 503 y no deja pasar el texto solo (los índices ciegos deciden los duplicados)', async () => {
+      const empty = new PiiService(new PiiKeyRegistry());
+      await expect(empty.identityData(db(), TENANT, 'p-1', { cuit: '20123456786' })).rejects.toBeInstanceOf(DataKeyUnavailableError);
+      await expect(empty.bankAccountData(TENANT, 'a-1', { cbu: '0'.repeat(22) })).rejects.toBeInstanceOf(DataKeyUnavailableError);
     });
   });
 
-  describe('CP-4067 — sin clave la fila se guarda pendiente', () => {
+  describe('CP-4067 — sin clave la fila se guarda pendiente (PII_WRITE_WITHOUT_KEY=pending)', () => {
+    beforeEach(() => {
+      process.env.PII_WRITE_WITHOUT_KEY = 'pending';
+    });
+    afterEach(() => {
+      delete process.env.PII_WRITE_WITHOUT_KEY;
+    });
+
     it('guarda el texto en claro con el cifrado y los índices en null, sin tocar la base, y lo cuenta', async () => {
       const empty = new PiiService(new PiiKeyRegistry());
       const client = db();
@@ -120,7 +122,7 @@ describe('PiiService (escritura doble)', () => {
 
   describe('CP-4145 — la ficha vigente se lee con la fila bloqueada', () => {
     it('lockedIdentity pide FOR NO KEY UPDATE y devuelve lo leído, o la ficha de respaldo si la fila no está', async () => {
-      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ cuit: '20123456786', dni: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
+      const client = { $queryRaw: jest.fn().mockResolvedValueOnce([{ tenantId: TENANT, cuit: '20123456786', dni: null, cuitEnc: null, dniEnc: null, personType: 'Fisica' }]).mockResolvedValueOnce([]) };
       expect(await pii.lockedIdentity(client, 'p-1', null)).toEqual({ cuit: '20123456786', dni: null, personType: 'Fisica' });
       const sql = (client.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
       expect(sql).toContain('FOR NO KEY UPDATE');

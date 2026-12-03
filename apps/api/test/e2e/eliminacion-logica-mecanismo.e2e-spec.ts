@@ -65,7 +65,7 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     // Mismo `omit` que PrismaService: lo único distinto es la falta de extensiones.
     const bare = new PrismaClient({
       omit: {
-        person: { bankName: true, cbu: true, bankAlias: true, searchText: true, cuitEnc: true, dniEnc: true, cuitBidx: true, dniBidx: true, cuilDniBidx: true },
+        person: { bankName: true, cbu: true, bankAlias: true, searchText: true, cuitEnc: true, dniEnc: true, cuitBidx: true, dniBidx: true, cuilDniBidx: true, identityConflict: true, dniShared: true },
         personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
         tenant: { piiIndexKeyVersion: true },
         property: { searchText: true },
@@ -74,8 +74,10 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     const expected = await query(bare);
     await bare.$disconnect();
     expect(expected).toHaveLength(2);
-    expect(await query(service!.baseClient)).toEqual(expected);
-    expect(await query(service!.client)).toEqual(expected);
+    // Las filas con campos calculados (el documento descifrado) llevan una marca de inspección propia de Prisma: se compara el contenido.
+    const plain = (rows: unknown) => JSON.parse(JSON.stringify(rows));
+    expect(plain(await query(service!.baseClient))).toEqual(plain(expected));
+    expect(plain(await query(service!.client))).toEqual(plain(expected));
   });
 
   it('las transacciones interactivas y en lote pasan por las dos extensiones', async () => {

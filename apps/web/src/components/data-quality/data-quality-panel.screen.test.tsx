@@ -159,6 +159,35 @@ describe('Calidad de datos', () => {
     expect(apiClient).toHaveBeenCalledWith('/data-quality/contract-expired-undecided?page=1&limit=20');
   });
 
+  it('el control de conflicto de identidad se muestra con su título y lista a la ficha marcada con las personas que comparten su documento', async () => {
+    const conflict = {
+      ...dupFinding,
+      id: `identity-conflict:${A}`,
+      check: 'identity-conflict',
+      label: 'Duplicada, Anita / Duplicada, Ana',
+      fields: ['dni'],
+      entityId: B,
+      members: [
+        { id: B, label: 'Duplicada, Anita' },
+        { id: A, label: 'Duplicada, Ana' },
+      ],
+      details: { count: 2 },
+    };
+    routes({
+      '/data-quality': summary({ 'identity-conflict': 1 }),
+      '/data-quality/identity-conflict?page=1&limit=20': page('identity-conflict', [conflict]),
+    });
+    setup();
+
+    const card = await screen.findByRole('button', { name: /Conflicto de identidad/ });
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(within(card).getByText('1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Conflicto de identidad' })).toBeInTheDocument();
+    expect((await screen.findAllByText('Duplicada, Anita')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 personas').length).toBeGreaterThan(0);
+    expect(apiClient).toHaveBeenCalledWith('/data-quality/identity-conflict?page=1&limit=20');
+  });
+
   it('un control sin hallazgos muestra el estado vacío', async () => {
     routes({ '/data-quality': summary({}) });
     setup();

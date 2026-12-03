@@ -67,6 +67,8 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
     @Optional() private readonly pii: PiiKeyRegistry = piiKeyRegistry,
   ) {
     this.env = env ?? process.env;
+    // Las consultas por índice ciego esperan la verificación en curso en lugar de fallar mientras se hace.
+    this.pii.setVerifier(() => this.verify());
   }
 
   async onModuleInit(): Promise<void> {
@@ -74,6 +76,7 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
   }
 
   onModuleDestroy(): void {
+    this.pii.setVerifier(null);
     this.pii.clear();
     this.keyring?.destroy();
     this.keyring = null;

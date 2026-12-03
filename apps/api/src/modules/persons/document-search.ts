@@ -1,59 +1,53 @@
-import { canonicalCuit, cuitDigits } from '@realfy/shared';
+import { type IndexDb, cuitIndex, dniIndexes } from '../../common/pii/identity-index';
+import { cuilDniKey, cuitKey, dniKey } from '../../common/pii/identity-keys';
 
 /**
- * Búsqueda de un CUIT o un DNI por sus dígitos, sin importar cómo se escribió ni cómo está guardado.
+ * Búsqueda de un CUIT o un DNI por igualdad exacta, sin importar cómo se escribió (ADR-0027). El documento está cifrado:
+ * se busca por su índice ciego, así que solo encuentra un número completo (un DNI de 7 u 8 dígitos, un CUIT o CUIL de 11,
+ * o un documento con letras completo). Un fragmento («5678») ya no encuentra por documento: sigue encontrando por nombre,
+ * correo o teléfono. Buscar por parte de un dato cifrado exigiría guardar fragmentos que lo vuelven a abrir.
  *
- * Un CUIT se guarda en su forma única `XX-XXXXXXXX-X` (la del alta, `canonicalCuit`), salvo los de antes de esa forma,
- * que quedaron solo con dígitos. Un DNI se guarda como vino: con los puntos de los miles (`28.999.888`) o sin ellos.
- * En lugar de quitar los separadores fila por fila (una función por fila, sin índice), lo escrito se compara contra esas
- * formas guardadas: un CUIT completo por igualdad con sus dos formas (usa el índice único `(tenantId, cuit)`) y un
- * fragmento con cada forma en que puede aparecer dentro de ellas.
- *
+ * Se calcula sobre cada palabra del texto y sobre el texto entero sin separadores («12 345 678» es un solo DNI).
  * Solo la usa quien puede leer documentos: para el resto la búsqueda no mira el DNI ni el CUIT.
  */
 
-const CUIT_LENGTH = 11;
-/** Antes de qué dígitos lleva guion la forma única del CUIT (`XX-XXXXXXXX-X`). */
-const CUIT_DASHES = [2, 10];
-/** Largos de un DNI con los puntos de los miles. */
-const DNI_LENGTHS = [7, 8];
+/** Solo letras, dígitos y los separadores de un documento (espacios, puntos, guiones): un correo o un texto con símbolos no lo es. */
+const hasSomethingToCompare = (text: string): boolean => /^[\p{L}\d .-]+$/u.test(text) && /[\p{L}\d]/u.test(text);
 
-/** El fragmento `digits` escrito como aparecería en un número de `length` dígitos que empieza en `offset`. */
-function withSeparators(digits: string, offset: number, separatorBefore: number[], separator: string): string {
-  let out = '';
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && separatorBefore.includes(offset + i)) out += separator;
-    out += digits[i];
+/** Las claves normalizadas que puede tener lo escrito: CUIT, DNI propio y el DNI que lleva un CUIL físico. */
+export function documentSearchKeys(text: string): { cuit: string[]; dni: string[] } {
+  const cuit = new Set<string>();
+  const dni = new Set<string>();
+  if (!hasSomethingToCompare(text)) return { cuit: [], dni: [] };
+  const asCuit = cuitKey(text);
+  if (asCuit) {
+    cuit.add(asCuit);
+    const fromCuil = cuilDniKey(asCuit, 'Fisica');
+    if (fromCuil) dni.add(fromCuil);
+  } else {
+    const own = dniKey(text);
+    if (own) dni.add(own);
   }
-  return out;
-}
-
-/** Cada forma en que el fragmento puede aparecer dentro de un número guardado con separadores, más la de solo dígitos. */
-function fragments(digits: string, length: number, separatorBefore: number[], separator: string): string[] {
-  const out = new Set<string>([digits]);
-  for (let offset = 0; offset + digits.length <= length; offset += 1) {
-    out.add(withSeparators(digits, offset, separatorBefore, separator));
-  }
-  return [...out];
+  return { cuit: [...cuit], dni: [...dni] };
 }
 
 /**
- * Las condiciones para buscar `word` en el CUIT y el DNI por sus dígitos, o ninguna si no es un número de documento
- * (lleva algo más que dígitos, espacios, puntos y guiones). Se suman a las del resto de los campos.
+ * Las condiciones para buscar el texto en el CUIT y el DNI por su índice ciego, o ninguna si no es un documento completo.
+ * `candidates` son las palabras y el texto entero; se suman a las del resto de los campos.
  */
-export function documentSearchConditions(word: string): Record<string, unknown>[] {
-  const digits = cuitDigits(word);
-  if (!/^\d+$/.test(digits)) return [];
-  const conditions: Record<string, unknown>[] = [];
-  if (digits.length === CUIT_LENGTH) {
-    conditions.push({ cuit: { in: [canonicalCuit(digits), digits] } });
-  } else if (digits.length < CUIT_LENGTH) {
-    for (const fragment of fragments(digits, CUIT_LENGTH, CUIT_DASHES, '-')) conditions.push({ cuit: { contains: fragment } });
-  }
+export async function documentSearchConditions(db: IndexDb, tenantId: string, ...candidates: string[]): Promise<Record<string, unknown>[]> {
+  const cuit = new Set<string>();
   const dni = new Set<string>();
-  for (const length of DNI_LENGTHS.filter((l) => digits.length <= l)) {
-    for (const fragment of fragments(digits, length, [length - 6, length - 3], '.')) dni.add(fragment);
+  for (const text of new Set(candidates.map((c) => c.trim()).filter(Boolean))) {
+    const keys = documentSearchKeys(text);
+    for (const key of keys.cuit) {
+      const index = await cuitIndex(db, tenantId, key);
+      if (index) cuit.add(index);
+    }
+    for (const index of await dniIndexes(db, tenantId, keys.dni)) dni.add(index);
   }
-  for (const fragment of dni) conditions.push({ dni: { contains: fragment } });
+  const conditions: Record<string, unknown>[] = [];
+  if (cuit.size) conditions.push({ cuitBidx: { in: [...cuit] } });
+  if (dni.size) conditions.push({ dniBidx: { in: [...dni] } }, { cuilDniBidx: { in: [...dni] } });
   return conditions;
 }

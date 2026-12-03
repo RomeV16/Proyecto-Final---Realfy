@@ -4,6 +4,7 @@ import { TenantContextService } from '../tenant/tenant-context.service';
 import { createTenantExtension } from '../tenant/prisma-tenant.extension';
 import { SOFT_DELETE_MODELS } from './soft-delete';
 import { createSoftDeleteExtension } from './soft-delete.extension';
+import { createPiiReadExtension } from '../pii/pii-read.extension';
 import { createPiiWriteGuardExtension } from '../pii/pii-write-guard.extension';
 
 /**
@@ -28,6 +29,8 @@ function createPlainClient() {
         cuitBidx: true,
         dniBidx: true,
         cuilDniBidx: true,
+        identityConflict: true,
+        dniShared: true,
       },
       personBankAccount: { cbuEnc: true, aliasEnc: true, holderEnc: true },
       tenant: { piiIndexKeyVersion: true },
@@ -45,6 +48,7 @@ type BaseClient = ReturnType<typeof createPlainClient>;
  */
 export function createBaseClient(softDeleteModels: ReadonlySet<string> = SOFT_DELETE_MODELS): BaseClient {
   return createPlainClient()
+    .$extends(createPiiReadExtension())
     .$extends(createPiiWriteGuardExtension())
     .$extends(createSoftDeleteExtension({ models: softDeleteModels })) as unknown as BaseClient;
 }

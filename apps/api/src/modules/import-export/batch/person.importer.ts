@@ -4,7 +4,7 @@ import type { ImportPersonRow } from '@realfy/shared';
 import { ForbiddenException } from '@nestjs/common';
 import { ensureRole } from '../../persons/person-roles.service';
 import { createPersonWithRoles } from '../../persons/person-create';
-import { assertDniAvailable, changedContact, findContactMatches, type PersonMatch } from '../../persons/person-identity';
+import { assertDniAvailable, changedContact, findContactMatches, identityMarksOnEdit, type PersonMatch } from '../../persons/person-identity';
 import { assertCuitAvailable, guardBlindDocumentWrites, cuitDigitsChanged } from '../../persons/person-write';
 import { assertRefNotDeleted, changedKeys, Db, EntityImporter, ImportContext, ImportRowError, ImportRowNotice, RowOutcome } from './import-types';
 
@@ -250,7 +250,8 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   if (!existing) {
     const created = await createPersonWithRoles(db, ctx.pii, ctx.tenantId, { lastName: '', ...compact(fields) }, {
       roles: (row.roles ?? []) as PersonRole[],
-      extra: { externalRef: row.externalRef },
+      // Un DNI repetido con otro CUIL (avisado, no bloqueado) nace fuera del único del DNI.
+      extra: { externalRef: row.externalRef, ...(notices.some((n) => n.field === 'dni') ? { dniShared: true } : {}) },
     });
     await syncBankAccounts(db, ctx, created, row.bankAccounts ?? [], []);
     return { action: 'Creado', entityId: created.id, ...(notices.length ? { notices } : {}) };
@@ -269,10 +270,11 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   if (diff.length > 0) {
     const changes = Object.fromEntries(diff.map((k) => [k, fields[k]]));
     const current = await ctx.pii.lockedIdentity(db, existing.id, existing, changes);
-    await db.person.update({
-      where: { id: existing.id },
-      data: await ctx.pii.withIdentity(db, ctx.tenantId, existing.id, current, changes),
-    });
+    const data: Record<string, unknown> = await ctx.pii.withIdentity(db, ctx.tenantId, existing.id, current, changes);
+    if (changes.cuit !== undefined || changes.dni !== undefined || changes.personType !== undefined) {
+      Object.assign(data, await identityMarksOnEdit(db, ctx.tenantId, existing.id, data, notices.some((n) => n.field === 'dni')));
+    }
+    await db.person.update({ where: { id: existing.id }, data });
     changed = true;
   }
 

@@ -473,10 +473,13 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
   texto en claro y tiene los índices que le corresponden; sale con 0 solo si no hay pendientes ni discrepancias. Sin
   opciones cifra lo pendiente. La salida nunca trae un dato personal: solo cantidades, tablas e ids.
 - **Antes de pasar a la etapa siguiente** (lecturas por el cifrado): `--verificar` en 0 en demo y en el piloto.
-- **Sin clave, las altas y ediciones de personas y cuentas funcionan** y dejan la fila pendiente (texto en claro sin
+- **Sin clave, en PR2 las altas y ediciones de personas y cuentas funcionaban** y dejaban la fila pendiente (texto en claro sin
   cifrado, con un aviso único en el registro): la API reintenta verificar la clave en cada escritura y el relleno completa
-  las filas cuando llega. `PII_WRITE_WITHOUT_KEY=fail` devuelve 503 en su lugar; será el valor por defecto desde la etapa de
-  los únicos de identidad. Antes de desplegar al piloto hay que cargar `DATA_MASTER_KEY_V1` y `DATA_MASTER_KEY_ACTIVE=1`
+  las filas cuando llega. **Desde PR3 el valor por defecto es `PII_WRITE_WITHOUT_KEY=fail`**: el alta o la edición con CUIT o DNI
+  sin clave responden 503 y no escriben (los índices ciegos deciden los duplicados); `PII_WRITE_WITHOUT_KEY=pending` **solo cambia las
+  cuentas bancarias** (siguen escribiéndose pendientes): no reabre las altas ni las ediciones con documento (503 en el control
+  previo por índice ciego, con cualquier valor) ni las lecturas de filas ya selladas (503 sin clave); no es un modo de
+  emergencia para CUIT y DNI. La protección es la salud del despliegue. Antes de desplegar al piloto hay que cargar `DATA_MASTER_KEY_V1` y `DATA_MASTER_KEY_ACTIVE=1`
   (`railway variables --service api | grep -c DATA_MASTER_KEY_V` tiene que dar 1 o más): sin ellas la salud da 503 y Railway
   no da por buena la versión nueva.
 - **Una fila que no se puede cifrar** (por ejemplo, un titular más largo que el tope de 1024 bytes) queda pendiente y el
@@ -486,6 +489,67 @@ en claro: no cambia nada de lo que ve el usuario. La migración solo agrega colu
   servicio de cifrado; `1` falla, `off` la apaga. Los e2e la encienden con `1`.
 - **Vuelta atrás.** Volver al código anterior es seguro: escribe en claro y el disparador vacía el cifrado de esas filas; el
   próximo relleno las corrige.
+
+### Identidad sobre los índices ciegos: únicos de CUIT y DNI (PR3)
+
+**No mergear hasta verificar el relleno de PR2 en demo y piloto (`cifrar-datos-personales --verificar` en 0).** La migración
+`identidad_cifrada_unicos` marca los duplicados de antes sobre los índices ciegos ya rellenados: una fila sin índice queda fuera
+de los únicos y sin marcar.
+
+- **Consulta previa (solo lectura)** sobre la base o la copia del piloto. Cuenta cuántas fichas quedarán con `identityConflict` y
+  cuántas con `dniShared`, con la misma regla de la migración (en cada grupo queda sin marcar la más antigua; un mismo DNI con
+  CUIT distintos es `dniShared`). No bloquea el despliegue: lo marcado se resuelve después en *Calidad de datos → Unir*.
+
+```sql
+-- Solo lectura. Cuántas fichas quedarán marcadas por la migración de identidad (no escribe nada).
+WITH cuit_r AS (
+  SELECT id, row_number() OVER (PARTITION BY "tenantId", "cuitBidx" ORDER BY "createdAt", id) AS n
+    FROM persons WHERE "cuitBidx" IS NOT NULL AND "mergedIntoId" IS NULL
+), por_cuit AS (SELECT id FROM cuit_r WHERE n > 1),
+g AS (
+  SELECT id, "cuitBidx",
+         first_value("cuitBidx") OVER w AS first_cuit,
+         row_number() OVER w AS n
+    FROM persons
+   WHERE "dniBidx" IS NOT NULL AND "mergedIntoId" IS NULL AND id NOT IN (SELECT id FROM por_cuit)
+  WINDOW w AS (PARTITION BY "tenantId", "dniBidx" ORDER BY "createdAt", id)
+)
+SELECT (SELECT count(*) FROM por_cuit) AS marcadas_identityConflict_por_cuit,
+       count(*) FILTER (WHERE n > 1 AND "cuitBidx" IS NOT NULL AND first_cuit IS NOT NULL AND "cuitBidx" <> first_cuit) AS marcadas_dniShared,
+       count(*) FILTER (WHERE n > 1 AND NOT ("cuitBidx" IS NOT NULL AND first_cuit IS NOT NULL AND "cuitBidx" <> first_cuit)) AS marcadas_identityConflict_por_dni,
+       (SELECT count(*) FROM persons WHERE "mergedIntoId" IS NOT NULL AND ("dniBidx" IS NOT NULL OR "cuitBidx" IS NOT NULL OR dni IS NOT NULL OR cuit IS NOT NULL)) AS unidas_que_pierden_documento,
+       (SELECT count(*) FROM persons WHERE (cuit IS NOT NULL AND "cuitEnc" IS NULL) OR (dni IS NOT NULL AND "dniEnc" IS NULL)) AS pendientes_sin_indice
+  FROM g;
+```
+
+- **Qué hace la migración**: agrega `identityConflict` y `dniShared`, vacía CUIT, DNI e índices de las personas unidas con otra,
+  marca los grupos repetidos y crea `persons_cuitBidx_unique` y `persons_dniBidx_unique` (parciales). Ensayo: verificación 94 con
+  `seed-yz-identidad-cifrada.sql`.
+- **Salud.** Mientras el relleno del arranque no termina y quedan filas sin índice, `/api/health` responde 503 con `pii: pending`:
+  Railway no pasa a la versión nueva hasta que termina. Después es solo informativo.
+- **Si el despliegue de PR3 no pasa la salud.** La migración corre en el arranque del contenedor nuevo, antes de la salud: si
+  después la versión no llega a 200 (falta la clave, el relleno pasa de los 300 s del `healthcheckTimeout` o cualquier error de
+  arranque), Railway sigue sirviendo PR2 **sobre el esquema de PR3**. Ventana conocida, sin arreglo de compatibilidad posible
+  (PR2 no sabe de `dniShared` ni de `identityConflict`): un alta de LE/LC confirmada (mismo DNI, CUIT distinto) y una unión que
+  copia un DNI dan 500 con el índice del DNI. Todo lo demás sigue igual. Pasos: mirar `railway logs --service api`; si no se
+  corrige en minutos, aplicar la vuelta atrás completa.
+- **Vuelta atrás completa de PR3 a PR2** (permite volver a avanzar). Hay que quitar los índices **y** las columnas **y** la fila de
+  `_prisma_migrations`; si no, el próximo despliegue no recrea nada porque la migración figura aplicada, y las filas que PR2
+  escribió mientras tanto quedarían sin marcar y sin único. En una sola transacción, con el servicio de PR2 sirviendo:
+
+```sql
+BEGIN;
+DROP INDEX "persons_cuitBidx_unique", "persons_dniBidx_unique";
+ALTER TABLE "persons" DROP COLUMN "identityConflict", DROP COLUMN "dniShared";
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261203061300_identidad_cifrada_unicos';
+COMMIT;
+```
+
+  Al redesplegar PR3, `migrate deploy` vuelve a aplicarla: marca de nuevo los repetidos y crea los únicos. Lo que no se puede
+  volver a poner es el documento que la migración les sacó a las personas unidas: queda en el `before` de la auditoría de la
+  unión. Si falla una fila manipulada (500 al listar), `cifrar-datos-personales --verificar` da el id. Ensayado sobre una base descartable:
+  se aplican todas las migraciones, se corre este SQL, se comprueba que no quedan índices, columnas ni fila de la migración, y
+  `migrate deploy` la vuelve a aplicar y recrea los dos únicos.
 
 ### Almacén de archivos cifrados
 

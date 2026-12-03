@@ -59,9 +59,7 @@ alta y la edición de proveedores y el alta de interesados:
 - **`POST /persons/match`** devuelve lo que bloquearía y lo que advertiría, sin escribir y sin dejar fila en la
   bitácora (`@NotAudited`): lo usa el aviso en línea del formulario.
 
-**Las claves se calculan al consultar**, con expresiones sobre las columnas que ya existen, y no se guardan en
-columnas propias. El plan de protección de documentos decidió cifrar CUIT y DNI con un índice ciego para la búsqueda
-exacta: las columnas de claves y los índices únicos de identidad se diseñan junto con ese índice, en un solo esquema.
+**Índice ciego guardado y únicos parciales** (ADR-0027, PR3): las claves normalizadas se guardan como índices ciegos por inmobiliaria (`cuitBidx`, `dniBidx`, `cuilDniBidx`) y dos índices únicos parciales (`persons_cuitBidx_unique`, `persons_dniBidx_unique`) son la última palabra ante dos altas simultáneas. Se mantienen las excepciones: un mismo DNI con CUIL distintos (libreta de enrolamiento y cívica) solo advierte y la segunda persona queda `dniShared`, y un documento con letras se compara completo. (Antes: «las claves se calculan al consultar», con expresiones sobre las columnas en claro.)
 
 ### Descartado
 

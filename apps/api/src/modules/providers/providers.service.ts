@@ -26,7 +26,16 @@ import {
 } from '../persons/person-write';
 import { lockForRemoval } from '../../common/errors/assert-person-removable';
 import { restorePersonInTx } from '../persons/person-restore';
-import { assertAcknowledged, assertDniAvailable, changedContact, findContactMatches } from '../persons/person-identity';
+import {
+  assertAcknowledged,
+  assertDniAvailable,
+  changedContact,
+  findContactMatches,
+  identityMarksOnEdit,
+  rethrowIdentityConflict,
+} from '../persons/person-identity';
+import { cuitIndex } from '../../common/pii/identity-index';
+import { cuitKey } from '../../common/pii/identity-keys';
 import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import {
   CreateProviderSchema,
@@ -105,7 +114,11 @@ export class ProvidersService {
     try {
       result = await this.prisma.client.$transaction(async (tx: any) => {
         // La persona con su rol de proveedor, por la misma escritura que el alta de una persona.
-        const person = await createPersonWithRoles(tx, this.pii, tenantId, personFields, { bank, roles: [PersonRole.Proveedor] });
+        const person = await createPersonWithRoles(tx, this.pii, tenantId, personFields, {
+          bank,
+          roles: [PersonRole.Proveedor],
+          extra: dniWarnings.length > 0 ? { dniShared: true } : undefined,
+        });
 
         const profile = await tx.providerProfile.create({
           data: {
@@ -124,6 +137,7 @@ export class ProvidersService {
         };
       });
     } catch (err) {
+      await rethrowIdentityConflict(err, this.prisma.baseClient, tenantId, personFields);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
@@ -146,12 +160,11 @@ export class ProvidersService {
     ignoredExtra: string[] = [],
   ) {
     const raw = typeof personFields.cuit === 'string' ? personFields.cuit.trim() : '';
-    const digits = raw.replace(/\D/g, '');
-    if (digits.length !== 11) return null;
-    const dashed = `${digits.slice(0, 2)}-${digits.slice(2, 10)}-${digits.slice(10)}`;
+    if (cuitKey(raw) === null) return null;
     return this.prisma.client.$transaction(async (tx: any) => {
+      // Por el índice ciego del CUIT: lo escrito con o sin guiones es la misma persona.
       const person = await tx.person.findFirst({
-        where: { cuit: { in: [raw, digits, dashed] } },
+        where: { cuitBidx: await cuitIndex(tx, tenantId, raw) },
         include: { providerProfile: true, roles: true },
       });
       if (!person) return null;
@@ -343,10 +356,11 @@ export class ProvidersService {
         let person: any = existing;
         if (Object.keys(personFields).length > 0) {
           const current = await this.pii.lockedIdentity(tx, id, existing, personFields);
-          person = await tx.person.update({
-            where: { id },
-            data: await this.pii.withIdentity(tx, existing.tenantId, id, current, personFields),
-          });
+          const data: Record<string, unknown> = await this.pii.withIdentity(tx, existing.tenantId, id, current, personFields);
+          if (personFields.cuit !== undefined || personFields.dni !== undefined || personFields.personType !== undefined) {
+            Object.assign(data, await identityMarksOnEdit(tx, existing.tenantId, id, data, dniWarnings.length > 0));
+          }
+          person = await tx.person.update({ where: { id }, data });
         }
 
         let profile = existing.providerProfile;
@@ -360,6 +374,7 @@ export class ProvidersService {
         return { ...person, providerProfile: profile };
       });
     } catch (err) {
+      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...personFields }, id, existing);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }

@@ -56,6 +56,8 @@ import {
   findDniOwners,
   hideOwner,
   identityDniKeys,
+  identityMarksOnEdit,
+  rethrowIdentityConflict,
   type PersonMatch,
 } from './person-identity';
 import {
@@ -74,7 +76,6 @@ const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelat
 
 /** Campo único → 409 cuando el valor es de una persona eliminada (ADR-0020). */
 const DELETED_OWNER_CODES = {
-  cuit: 'PERSON_CUIT_BELONGS_TO_DELETED',
   externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED',
 } as const;
 
@@ -101,12 +102,7 @@ async function withMergedInto<T extends { mergedIntoId?: string | null }>(
 }
 
 /** Campos de la persona por los que busca el listado. */
-const PERSON_SEARCH_FIELDS = ['dni', 'cuit', 'email', 'phone'] as const;
-/**
- * Los mismos sin los documentos: a un rol al que la política se los oculta, buscar por un DNI o un CUIT le serviría para
- * confirmar de quién es aunque la respuesta los enmascare.
- */
-const PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS = PERSON_SEARCH_FIELDS.filter((f) => f !== 'dni' && f !== 'cuit');
+const PERSON_SEARCH_FIELDS = ['email', 'phone'] as const;
 
 @Injectable()
 export class PersonsService {
@@ -193,16 +189,21 @@ export class PersonsService {
     // CUIT por sus dígitos, con o sin guiones, puntos o espacios.
     const words = searchWords(filters.search);
     if (words.length > 0) {
+      // El DNI y el CUIT están cifrados: se buscan por igualdad exacta con su índice ciego y solo si el rol los puede leer
+      // (a un rol al que la política se los oculta, buscar por un documento le serviría para confirmar de quién es).
       const documents = await this.canReadDocuments();
-      const fields = documents ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
+      const tenantId = this.tenantContext.getTenantId()!;
+      const whole = (filters.search as string).replace(/[\s.-]/g, '');
       // El nombre se busca en `searchText` (sin acentos ni mayúsculas); el resto, tal cual se escribió.
-      where.AND = words.map((word) => ({
-        OR: [
-          { searchText: { contains: escapeLike(normalizeSearch(word)) } },
-          ...fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
-          ...(documents ? documentSearchConditions(word) : []),
-        ],
-      }));
+      where.AND = await Promise.all(
+        words.map(async (word) => ({
+          OR: [
+            { searchText: { contains: escapeLike(normalizeSearch(word)) } },
+            ...PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+            ...(documents ? await documentSearchConditions(this.prisma.baseClient, tenantId, word, whole) : []),
+          ],
+        })),
+      );
     }
 
     const skip = (filters.page - 1) * filters.limit;
@@ -295,7 +296,12 @@ export class PersonsService {
     try {
       // La persona y sus roles en la misma transacción: si el alta falla, no queda ningún rol suelto.
       person = await this.prisma.client.$transaction(async (tx: any) => {
-        const created = await createPersonWithRoles(tx, this.pii, tenantId, rest, { bank, roles });
+        const created = await createPersonWithRoles(tx, this.pii, tenantId, rest, {
+          bank,
+          roles,
+          // El par confirmado de un mismo DNI con otro CUIL (libreta de enrolamiento y cívica) nace fuera del único del DNI.
+          extra: dniWarnings.length > 0 ? { dniShared: true } : undefined,
+        });
         return tx.person.findFirst({
           where: { id: created.id },
           include: {
@@ -306,6 +312,7 @@ export class PersonsService {
         });
       });
     } catch (err) {
+      await rethrowIdentityConflict(err, this.prisma.baseClient, tenantId, rest);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
@@ -393,7 +400,10 @@ export class PersonsService {
       updated = await this.prisma.client.$transaction(async (tx: any) => {
         // Lo que la edición no trae (el CUIT o el tipo al cambiar solo el DNI) se toma de la ficha actual.
         const current = await this.pii.lockedIdentity(tx, id, existing, rest);
-        const data = await this.pii.withIdentity(tx, existing.tenantId, id, current, rest);
+        const data: Record<string, unknown> = await this.pii.withIdentity(tx, existing.tenantId, id, current, rest);
+        if (rest.cuit !== undefined || rest.dni !== undefined || rest.personType !== undefined) {
+          Object.assign(data, await identityMarksOnEdit(tx, existing.tenantId, id, data, dniWarnings.length > 0));
+        }
         return tx.person.update({
           where: { id },
           data,
@@ -404,6 +414,7 @@ export class PersonsService {
         });
       });
     } catch (err) {
+      await rethrowIdentityConflict(err, this.prisma.baseClient, existing.tenantId, { ...existing, ...rest }, id, existing);
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }

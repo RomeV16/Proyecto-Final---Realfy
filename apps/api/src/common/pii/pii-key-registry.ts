@@ -20,6 +20,7 @@ export class PiiKeyRegistry {
   private blindRoots = new Map<number, KeyObject>();
   private active = 0;
   private derived = new Map<string, KeyObject>();
+  private verifier: (() => Promise<unknown>) | null = null;
 
   /** Copia las subclaves del anillo, reemplazando lo anterior. */
   load(keyring: Keyring): void {
@@ -35,6 +36,24 @@ export class PiiKeyRegistry {
       blind?.fill(0);
     }
     this.active = keyring.activeVersion;
+  }
+
+  /**
+   * Quien completa el registro (el anillo de claves) deja acá cómo reintentar la verificación: una consulta por índice ciego
+   * que llega antes de que la primera verificación termine (base lenta al arrancar) la espera en lugar de fallar.
+   */
+  setVerifier(verify: (() => Promise<unknown>) | null): void {
+    this.verifier = verify;
+  }
+
+  /** Si el registro todavía no está listo, reintenta la verificación (si hay quien la haga). Nunca lanza. */
+  async ensureReady(): Promise<void> {
+    if (this.ready || !this.verifier) return;
+    try {
+      await this.verifier();
+    } catch {
+      // Sin clave el que consulta falla cerrado con 503.
+    }
   }
 
   clear(): void {

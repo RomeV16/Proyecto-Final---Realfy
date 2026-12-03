@@ -5,7 +5,7 @@ import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { identityKeys } from './identity-keys';
-import { type PiiField, PiiService } from './pii.service';
+import { type IdentityColumns, type PiiField, PiiService } from './pii.service';
 
 /** Cada cuánto vuelve a correr el relleno mientras la API está levantada (además de al arrancar). */
 export const PII_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
@@ -47,6 +47,7 @@ type Done = Pick<BackfillReport, 'persons' | 'bankAccounts' | 'failed' | 'failur
 interface PersonRow {
   id: string;
   tenantId: string;
+  createdAt: Date;
   cuit: string | null;
   dni: string | null;
   personType: string;
@@ -87,6 +88,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
   private running = false;
   private cached: { at: number; value: PiiPending | null } | null = null;
   private warnedKeyMissing = false;
+  private startupDone = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -95,8 +97,18 @@ export class PiiBackfillService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!autoEnabled()) return;
-    void this.runOnce('arranque');
+    if (!autoEnabled()) {
+      this.startupDone = true;
+      return;
+    }
+    void this.runOnce('arranque').finally(() => {
+      this.startupDone = true;
+    });
+  }
+
+  /** Si el relleno del arranque ya terminó (con o sin filas pendientes, con o sin error): la salud deja de esperarlo. */
+  get startupFinished(): boolean {
+    return this.startupDone;
   }
 
   @Interval('pii-backfill', PII_BACKFILL_INTERVAL_MS)
@@ -178,7 +190,7 @@ export class PiiBackfillService implements OnApplicationBootstrap {
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_CLASS}::int, ${LOCK_KEY}::int)::text`;
           const batch = await tx.$queryRaw<PersonRow[]>`
             -- incluye eliminados: una persona eliminada se puede restaurar y su cifrado también cuenta.
-            SELECT p.id, p."tenantId", p.cuit, p.dni, p."personType"::text AS "personType", t."piiIndexKeyVersion"::int AS v
+            SELECT p.id, p."tenantId", p."createdAt", p.cuit, p.dni, p."personType"::text AS "personType", t."piiIndexKeyVersion"::int AS v
             FROM "persons" p JOIN "tenants" t ON t.id = p."tenantId"
             WHERE ${PENDING_PERSONS} AND p.id > ${cursor}
             ORDER BY p.id LIMIT ${limit}
@@ -186,12 +198,10 @@ export class PiiBackfillService implements OnApplicationBootstrap {
           for (const row of batch) {
             try {
               const c = await this.pii.identityData(tx, row.tenantId, row.id, row, { indexVersion: row.v });
+              // Un documento que ya tiene otra ficha dentro de los únicos: se marca la más nueva de las dos.
+              const marks = await this.resolveCollisions(tx, row, c);
               // `updatedAt` no se toca: cifrar no es una edición de la ficha. Las columnas en claro tampoco, así el disparador no actúa.
-              await tx.$executeRaw`
-                -- incluye eliminados: se cifra la fila tal como está, eliminada o no.
-                UPDATE "persons" SET "cuitEnc" = ${asBuffer(c.cuitEnc)}, "dniEnc" = ${asBuffer(c.dniEnc)}, "cuitBidx" = ${c.cuitBidx},
-                  "dniBidx" = ${c.dniBidx}, "cuilDniBidx" = ${c.cuilDniBidx}
-                WHERE id = ${row.id}`;
+              await this.writeIdentity(tx, row.id, c, marks);
               done.persons++;
             } catch (err) {
               done.failed++;
@@ -206,6 +216,65 @@ export class PiiBackfillService implements OnApplicationBootstrap {
       if (rows.length === 0) return;
       cursor = rows[rows.length - 1].id;
       budget.left -= rows.length;
+    }
+  }
+
+  /**
+   * Antes de indexar una ficha, mira si otra ya indexada y sin marcar tiene su CUIT o su DNI (`cuitBidx`, `dniBidx`): en cada
+   * choque queda marcada la más nueva de las dos, como en la migración que creó los únicos. Un mismo DNI con CUIT distintos
+   * es un par de libreta de enrolamiento y cívica (`dniShared`); cualquier otro choque es `identityConflict`. Devuelve las
+   * marcas de esta ficha; las de la otra se escriben acá.
+   */
+  private async resolveCollisions(tx: Prisma.TransactionClient, row: PersonRow, c: IdentityColumns): Promise<{ identityConflict: boolean; dniShared: boolean }> {
+    const marks = { identityConflict: false, dniShared: false };
+    const older = (other: { id: string; createdAt: Date }) =>
+      other.createdAt < row.createdAt || (other.createdAt.getTime() === row.createdAt.getTime() && other.id < row.id);
+    const markOther = (id: string, column: 'identityConflict' | 'dniShared') =>
+      column === 'identityConflict'
+        ? tx.$executeRaw`-- incluye eliminados: se marca la ficha tal como está, eliminada o no.
+            UPDATE "persons" SET "identityConflict" = true WHERE id = ${id}`
+        : tx.$executeRaw`-- incluye eliminados: se marca la ficha tal como está, eliminada o no.
+            UPDATE "persons" SET "dniShared" = true WHERE id = ${id}`;
+    if (c.cuitBidx) {
+      const others = await tx.$queryRaw<Array<{ id: string; createdAt: Date }>>`
+        SELECT id, "createdAt" FROM "persons"
+        WHERE "tenantId" = ${row.tenantId} AND "cuitBidx" = ${c.cuitBidx} AND id <> ${row.id} AND NOT "identityConflict"`;
+      for (const other of others) {
+        if (older(other)) marks.identityConflict = true;
+        else await markOther(other.id, 'identityConflict');
+      }
+    }
+    if (c.dniBidx && !marks.identityConflict) {
+      const others = await tx.$queryRaw<Array<{ id: string; createdAt: Date; cuitBidx: string | null }>>`
+        SELECT id, "createdAt", "cuitBidx" FROM "persons"
+        WHERE "tenantId" = ${row.tenantId} AND "dniBidx" = ${c.dniBidx} AND id <> ${row.id} AND NOT "identityConflict" AND NOT "dniShared"`;
+      for (const other of others) {
+        const column = c.cuitBidx && other.cuitBidx && c.cuitBidx !== other.cuitBidx ? 'dniShared' : 'identityConflict';
+        if (older(other)) marks[column] = true;
+        else await markOther(other.id, column);
+      }
+    }
+    return marks;
+  }
+
+  /** Escribe el cifrado, los índices y las marcas de una ficha; si otro escritor llegó antes a un único, la marca como conflicto. */
+  private async writeIdentity(tx: Prisma.TransactionClient, id: string, c: IdentityColumns, marks: { identityConflict: boolean; dniShared: boolean }) {
+    const write = (conflict: boolean) => tx.$executeRaw`
+      -- incluye eliminados: se cifra la fila tal como está, eliminada o no.
+      UPDATE "persons" SET "cuitEnc" = ${asBuffer(c.cuitEnc)}, "dniEnc" = ${asBuffer(c.dniEnc)}, "cuitBidx" = ${c.cuitBidx},
+        "dniBidx" = ${c.dniBidx}, "cuilDniBidx" = ${c.cuilDniBidx},
+        "identityConflict" = ("identityConflict" OR ${conflict}), "dniShared" = ("dniShared" OR ${marks.dniShared})
+      WHERE id = ${id}`;
+    await tx.$executeRaw`SAVEPOINT pii_identity`;
+    try {
+      await write(marks.identityConflict);
+      await tx.$executeRaw`RELEASE SAVEPOINT pii_identity`;
+    } catch (err) {
+      // Un alta o una edición que llegó entre la consulta y la escritura ocupó el único: esta ficha es la que se marca.
+      if (!/23505|unique/i.test(`${(err as { code?: string }).code ?? ''} ${(err as { message?: string }).message ?? ''}`)) throw err;
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT pii_identity`;
+      await write(true);
+      await tx.$executeRaw`RELEASE SAVEPOINT pii_identity`;
     }
   }
 

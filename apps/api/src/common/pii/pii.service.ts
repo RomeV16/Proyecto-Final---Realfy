@@ -1,31 +1,16 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { DataKeyUnavailableError, FileCryptoUsageError } from '../file-crypto/errors';
+import { DataKeyUnavailableError } from '../file-crypto/errors';
 import { KeyringService } from '../file-crypto/keyring.service';
 import { type BlindDomain, bidx } from './blind-index';
 import { type FieldRef, fieldKeyVersion, openField, sealField } from './field-cipher';
+import { tenantIndexVersion } from './identity-index';
 import { identityKeys } from './identity-keys';
+import { PII_COLUMNS, type PiiField, fieldRef } from './pii-columns';
 import { PiiKeyRegistry, piiKeyRegistry } from './pii-key-registry';
 import { BANK_PLAIN_KEYS, IDENTITY_PLAIN_KEYS } from './pii-plain-keys';
 
-/**
- * Dónde vive cada campo cifrado: lo que entra en los datos asociados del sellado (`tabla` y `columna` son las del
- * texto en claro). Quien lee el cifrado tiene que usar exactamente estas referencias.
- */
-export const PII_COLUMNS = {
-  cuit: { table: 'persons', column: 'cuit' },
-  dni: { table: 'persons', column: 'dni' },
-  cbu: { table: 'person_bank_accounts', column: 'cbu' },
-  alias: { table: 'person_bank_accounts', column: 'alias' },
-  holder: { table: 'person_bank_accounts', column: 'holder' },
-} as const;
-export type PiiField = keyof typeof PII_COLUMNS;
-
-export const fieldRef = (field: PiiField, tenantId: string, rowId: string): FieldRef => ({
-  tenantId,
-  ...PII_COLUMNS[field],
-  rowId,
-});
+export { PII_COLUMNS, fieldRef, type PiiField };
 
 /** Lo mínimo que hace falta de un cliente de Prisma (o de una transacción) para leer la versión de índice. */
 export interface PiiDb {
@@ -88,13 +73,13 @@ export interface IdentityOptions {
 export { BANK_PLAIN_KEYS, IDENTITY_PLAIN_KEYS };
 
 /**
- * Qué hace una escritura de identidad cuando la clave no está: `pending` (por defecto en esta etapa) guarda el texto en
- * claro con el cifrado y los índices en `NULL`, y el relleno completa la fila cuando llega la clave; `fail` responde 503.
- * Mientras las lecturas y los únicos usen el texto en claro, fallar cerrado no protege nada; pasa a ser el valor por
- * defecto cuando los índices ciegos decidan duplicados (PR3).
+ * Qué hace una escritura de identidad cuando la clave no está: `fail` (por defecto) responde 503 `DATA_KEY_UNAVAILABLE`,
+ * porque los índices ciegos deciden los duplicados y una ficha sin índice quedaría fuera de los únicos; `pending` guarda
+ * el texto en claro con el cifrado y los índices en `NULL` y deja que el relleno complete la fila cuando llegue la clave
+ * (solo para un despliegue que necesite volver a ese comportamiento).
  */
 export const writeWithoutKeyMode = (env: NodeJS.ProcessEnv = process.env): 'pending' | 'fail' =>
-  env.PII_WRITE_WITHOUT_KEY === 'fail' ? 'fail' : 'pending';
+  env.PII_WRITE_WITHOUT_KEY === 'pending' ? 'pending' : 'fail';
 
 /**
  * Escritura doble del cifrado de datos personales (ADR-0027, fase de expansión): todo escritor de CUIT, DNI, CBU, alias
@@ -141,10 +126,7 @@ export class PiiService {
 
   /** Versión de la clave con que se calculan los índices de la inmobiliaria; la fila queda tomada con `FOR KEY SHARE`. */
   async indexVersion(db: PiiDb, tenantId: string): Promise<number> {
-    const rows = await db.$queryRaw<Array<{ v: number }>>`
-      SELECT "piiIndexKeyVersion"::int AS v FROM "tenants" WHERE id = ${tenantId} FOR KEY SHARE`;
-    if (rows.length === 0) throw new FileCryptoUsageError('la inmobiliaria no existe');
-    return rows[0].v;
+    return tenantIndexVersion(db, tenantId);
   }
 
   /**
@@ -179,10 +161,19 @@ export class PiiService {
   async lockedIdentity(db: PiiDb, personId: string, fallback: IdentityInput | null, data?: Record<string, unknown>): Promise<IdentityInput | null> {
     // Una edición que no toca el CUIT, el DNI ni el tipo no vuelve a sellar nada: no hace falta bloquear la fila.
     if (data && data.cuit === undefined && data.dni === undefined && data.personType === undefined) return fallback;
-    const rows = await db.$queryRaw<IdentityInput[]>`
+    const rows = await db.$queryRaw<Array<{ tenantId: string; cuit: string | null; dni: string | null; cuitEnc: Uint8Array | null; dniEnc: Uint8Array | null; personType: string }>>`
       -- incluye eliminados: la ficha que se escribe ya se leyó (la edición de una eliminada se rechaza antes).
-      SELECT cuit, dni, "personType"::text AS "personType" FROM "persons" WHERE id = ${personId} FOR NO KEY UPDATE`;
-    return rows[0] ?? fallback;
+      SELECT "tenantId", cuit, dni, "cuitEnc", "dniEnc", "personType"::text AS "personType" FROM "persons" WHERE id = ${personId} FOR NO KEY UPDATE`;
+    const row = rows[0];
+    if (!row) return fallback;
+    // Con el texto en claro vacío (después de retirarlo) la identidad vigente es la cifrada: leer solo el claro borraría el otro dato.
+    const needsOpen = (row.cuit === null && row.cuitEnc) || (row.dni === null && row.dniEnc);
+    if (needsOpen) await this.requireKey();
+    return {
+      cuit: row.cuit ?? (row.cuitEnc ? this.open('cuit', row.tenantId, personId, row.cuitEnc) : null),
+      dni: row.dni ?? (row.dniEnc ? this.open('dni', row.tenantId, personId, row.dniEnc) : null),
+      personType: row.personType,
+    };
   }
 
   /**
@@ -228,6 +219,12 @@ export class PiiService {
     } catch {
       return false;
     }
+  }
+
+  /** Exige la clave: con el registro vacío reintenta la verificación y, sin clave, responde 503. */
+  private async requireKey(): Promise<void> {
+    if (!this.keys.ready && this.keyring) await this.keyring.verify();
+    if (!this.keys.ready) throw new DataKeyUnavailableError('unverified');
   }
 
   /** Descifra un campo (la verificación del relleno y los vectores de prueba; las lecturas de la API todavía usan el claro). */

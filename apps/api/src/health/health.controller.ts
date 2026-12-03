@@ -23,7 +23,8 @@ import { PiiBackfillService } from '../common/pii/pii-backfill.service';
  * Mismo criterio: 503 mientras no esté disponible.
  *
  * `pii` dice si quedan filas de personas o cuentas con datos personales sin cifrar (ADR-0027): `pending` o `ok` (el relleno
- * de la API las va bajando a 0). Es informativo: no cambia el estado ni el código de respuesta. `null` si no se pudo contar.
+ * de la API las va bajando a 0). Mientras el relleno del arranque no termina, `pending` responde 503 (sin índice ciego una
+ * ficha queda fuera de los únicos de identidad); después es informativo. `null` si no se pudo contar.
  * El número no se publica (esta ruta no pide sesión y el total sería un dato de la plataforma): lo da `cifrar-datos-personales
  * --verificar`.
  *
@@ -55,13 +56,17 @@ export class HealthController {
     const pending = db === 'connected' ? ((await this.backfill?.pendingForHealth()) ?? null) : null;
     const filesReady = keyState === 'ready';
     const pdfReady = pdfState === 'ready';
-    if (!filesReady || !pdfReady) res.status(HttpStatus.SERVICE_UNAVAILABLE);
+    const piiPending = !!pending && pending.persons + pending.bankAccounts > 0;
+    // Mientras el relleno del arranque no termina, quedan filas sin índice ciego fuera de los únicos: Railway no pasa a un
+    // despliegue nuevo hasta que la salud responda bien. Después de ese primer pase, pendiente es solo informativo.
+    const piiStarting = piiPending && this.backfill?.startupFinished === false;
+    if (!filesReady || !pdfReady || piiStarting) res.status(HttpStatus.SERVICE_UNAVAILABLE);
     return {
-      status: db === 'connected' && filesReady && pdfReady ? 'ok' : 'degraded',
+      status: db === 'connected' && filesReady && pdfReady && !piiStarting ? 'ok' : 'degraded',
       db,
       files: filesReady ? 'ready' : 'unavailable',
       pdf: pdfReady ? 'ready' : 'unavailable',
-      pii: pending ? (pending.persons + pending.bankAccounts > 0 ? 'pending' : 'ok') : null,
+      pii: pending ? (piiPending ? 'pending' : 'ok') : null,
       buildSha: process.env.BUILD_SHA?.trim() || null,
       timestamp: new Date().toISOString(),
     };

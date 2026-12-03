@@ -1,44 +1,66 @@
-import { documentSearchConditions } from './document-search';
+import { piiKeyRegistry } from '../../common/pii/pii-key-registry';
+import { fakeIndexDb, testIndex, testKeyring } from '../../common/pii/pii.testing';
+import { documentSearchConditions, documentSearchKeys } from './document-search';
 
-const cuits = (word: string) => documentSearchConditions(word).flatMap((c: any) => (c.cuit ? [c.cuit] : []));
-const cuitFragments = (word: string): string[] => cuits(word).map((c: any) => c.contains);
-const dnis = (word: string): string[] => documentSearchConditions(word).flatMap((c: any) => (c.dni ? [c.dni.contains] : []));
+beforeAll(() => piiKeyRegistry.load(testKeyring()));
+afterAll(() => piiKeyRegistry.clear());
+
+const T = 't1';
+const conditions = (...words: string[]) => documentSearchConditions(fakeIndexDb(), T, ...words);
+const dni = (key: string) => testIndex(T, 'dni', key);
+const cuit = (key: string) => testIndex(T, 'cuit', key);
+
+describe('documentSearchKeys (CP-3302)', () => {
+  it('un DNI de 7 u 8 dígitos se normaliza sin puntos, espacios ni ceros a la izquierda', () => {
+    for (const word of ['12345678', '12.345.678', '12 345 678', '012345678']) expect(documentSearchKeys(word)).toEqual({ cuit: [], dni: ['12345678'] });
+    expect(documentSearchKeys('1.234.567')).toEqual({ cuit: [], dni: ['1234567'] });
+  });
+
+  it('un CUIT o CUIL de 11 dígitos busca por CUIT y, si es de una persona física, por el DNI que trae', () => {
+    for (const word of ['20123456786', '20-12345678-6', '20.12345678.6']) {
+      expect(documentSearchKeys(word)).toEqual({ cuit: ['20123456786'], dni: ['12345678'] });
+    }
+    // Una persona jurídica (30-) no trae DNI.
+    expect(documentSearchKeys('30-71234567-1')).toEqual({ cuit: ['30712345671'], dni: [] });
+  });
+
+  it('un documento con letras se busca completo (clave `T:`) y con al menos 6 caracteres', () => {
+    expect(documentSearchKeys('AAB-123.456')).toEqual({ cuit: [], dni: ['T:AAB123456'] });
+    expect(documentSearchKeys('aab 123456')).toEqual({ cuit: [], dni: ['T:AAB123456'] });
+    expect(documentSearchKeys('AB12')).toEqual({ cuit: [], dni: [] });
+  });
+
+  it('un fragmento, un DNI de relleno o más dígitos que un CUIT no buscan por documento', () => {
+    for (const word of ['5678', '123456', '201234567', '201234567861', '-', '', '..']) expect(documentSearchKeys(word)).toEqual({ cuit: [], dni: [] });
+  });
+});
 
 describe('documentSearchConditions (CP-3302)', () => {
-  it('un CUIT completo se compara por igualdad con sus dos formas guardadas, como lo haya escrito la persona', () => {
-    for (const word of ['20123456786', '20-12345678-6', '20.12345678.6']) {
-      expect(cuits(word)).toEqual([{ in: ['20-12345678-6', '20123456786'] }]);
-    }
+  it('compara contra los índices ciegos, nunca contra el texto: cuitBidx, dniBidx y cuilDniBidx', async () => {
+    const found = await conditions('20-12345678-6');
+    expect(found).toEqual([
+      { cuitBidx: { in: [cuit('20123456786')] } },
+      { dniBidx: { in: [dni('12345678')] } },
+      { cuilDniBidx: { in: [dni('12345678')] } },
+    ]);
+    expect(JSON.stringify(found)).not.toContain('12345678"');
   });
 
-  it('un fragmento del CUIT se busca con cada forma en que puede aparecer dentro de la forma única, y solo con dígitos', () => {
-    expect(cuitFragments('2012345')).toEqual(expect.arrayContaining(['2012345', '20-12345']));
-    expect(cuitFragments('56786')).toEqual(expect.arrayContaining(['56786', '5678-6']));
-    expect(cuitFragments('678-6')).toEqual(expect.arrayContaining(['6786', '678-6']));
-    // Alguno de los fragmentos aparece dentro del CUIT guardado, y no hay repetidos.
-    const stored = '20-12345678-6';
-    for (const fragment of ['2012345', '12345678', '678-6', '0-1']) {
-      const found = cuitFragments(fragment);
-      expect(found.some((f) => stored.includes(f))).toBe(true);
-      expect(new Set(found).size).toBe(found.length);
-    }
+  it('el texto entero sin separadores también cuenta («12 345 678» como tres palabras es un solo DNI)', async () => {
+    const found = await conditions('12', '12345678');
+    expect(found).toEqual([{ dniBidx: { in: [dni('12345678')] } }, { cuilDniBidx: { in: [dni('12345678')] } }]);
   });
 
-  it('un DNI se busca sin puntos y con los puntos de los miles de un DNI de 7 u 8 dígitos', () => {
-    expect(dnis('28999888')).toEqual(expect.arrayContaining(['28999888', '28.999.888']));
-    expect(dnis('28.999.888')).toEqual(expect.arrayContaining(['28999888', '28.999.888']));
-    expect(dnis('1234567')).toEqual(expect.arrayContaining(['1234567', '1.234.567']));
-    expect(dnis('999888')).toEqual(expect.arrayContaining(['999888', '999.888']));
-    // Más largo que un DNI: solo el CUIT.
-    expect(dnis('201234567')).toEqual([]);
-    expect(dnis('20123456786')).toEqual([]);
+  it('lo que no es un documento completo no agrega condiciones', async () => {
+    for (const word of ['Pérez', 'juan@test.com', '5678', '']) expect(await conditions(word)).toEqual([]);
   });
 
-  it('lo que no es un número de documento no agrega condiciones', () => {
-    for (const word of ['Pérez', 'juan@test.com', '-', '20-1234x', '']) {
-      expect(documentSearchConditions(word)).toEqual([]);
+  it('sin la clave maestra cargada falla con 503 en lugar de buscar sin documento', async () => {
+    piiKeyRegistry.clear();
+    try {
+      await expect(conditions('12345678')).rejects.toMatchObject({ status: 503 });
+    } finally {
+      piiKeyRegistry.load(testKeyring());
     }
-    // Más dígitos que un CUIT: nada que comparar.
-    expect(documentSearchConditions('201234567861')).toEqual([]);
   });
 });

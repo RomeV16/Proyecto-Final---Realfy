@@ -1,4 +1,5 @@
 import { byCode } from '../../../common/compare';
+import { cbuKey } from '../../../common/pii/identity-keys';
 import {
   UNDECIDED_EXPIRED,
   OCCUPYING_STATUSES,
@@ -79,10 +80,10 @@ async function resolveLessors(db: Db, ctx: ImportContext, row: ImportContractRow
       : null;
     let bankAccountId: string | null = null;
     if (l.bankAccountCbu) {
-      const account = await db.personBankAccount.findFirst({
-        where: { tenantId: ctx.tenantId, personId, cbu: l.bankAccountCbu },
-        select: { id: true },
-      });
+      // El CBU está cifrado: se comparan en memoria las cuentas de esa persona (son pocas) sobre lo descifrado.
+      const wanted = cbuKey(l.bankAccountCbu);
+      const accounts = await db.personBankAccount.findMany({ where: { tenantId: ctx.tenantId, personId }, select: { id: true, cbu: true } });
+      const account = accounts.find((a: { cbu: string | null }) => a.cbu === l.bankAccountCbu || (wanted !== null && cbuKey(a.cbu) === wanted));
       if (!account) {
         throw new ImportRowError('REFERENCE_NOT_FOUND', `The lessor has no bank account with CBU ${l.bankAccountCbu}`, `${field}.bankAccountCbu`, { kind: 'lessorBankAccount', cbu: l.bankAccountCbu });
       }

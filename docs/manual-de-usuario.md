@@ -391,7 +391,7 @@ cuántos días de anticipación se avisa de un vencimiento.
 
 ### Cargar una persona
 
-**Personas** (`/persons`) es el directorio único: titulares, inquilinos,
+**Personas** (`/persons`) es el directorio único (la búsqueda encuentra un DNI o un CUIT solo si se escribe completo, con o sin puntos y guiones; una parte del número ya no encuentra por documento, sí por nombre, correo o teléfono): titulares, inquilinos,
 garantes, proveedores, compradores e interesados convertidos son todos registros de
 persona. El listado muestra a cada persona con sus roles y sus datos de contacto,
 con accesos para llamarla o escribirle un correo. Se busca por nombre completo
@@ -447,6 +447,7 @@ teléfono la pantalla busca si ya hay alguien con ese dato:
 - con el mismo CUIT o DNI (el DNI se compara sin puntos y también contra el que trae un CUIL) no
   deja guardar y lleva a la ficha de esa persona, o a restaurarla si está eliminada; quien no puede
   ver documentos recibe el aviso sin el nombre y se lo pide a un Admin o a un Gerente;
+- con el mismo DNI y un CUIL distinto (libreta de enrolamiento y cívica) avisa y, para seguir, hay que confirmar que es otra persona; un tercero con ese DNI no se deja guardar;
 - con el mismo correo o teléfono solo avisa, porque puede ser un familiar: muestra a las personas
   que coinciden y, para seguir, hay que marcar *Es otra persona: crearla igual*.
 
@@ -2867,6 +2868,7 @@ el sistema.
 Los controles son:
 
 - *Personas repetidas*: mismo CUIT o CUIL, DNI (también el que lleva el CUIL), CBU, teléfono, correo o nombre. Se comparan sin importar guiones, puntos, mayúsculas, tildes, el +54, el 9, el 0 ni el 15 del teléfono. Dos personas con el mismo nombre pero documentos distintos no se marcan.
+- *Conflicto de identidad*: fichas que repiten el CUIT o el DNI de otra persona de antes de que esos datos fueran únicos. Quedan fuera del control de duplicados hasta resolverlas: el hallazgo muestra la ficha marcada junto con la persona que comparte su documento y se resuelven con *Unir* (o corrigiendo el documento que esté mal en la ficha; al corregirlo la marca se quita; al unirlas, la ficha que se conserva la pierde si nadie más tiene su documento). Un mismo DNI con CUIL distintos (libreta de enrolamiento y cívica) es legítimo: se confirma al cargar la segunda persona y no aparece como repetido.
 - *Locadores que no suman 100 %*: contratos activos cuyos locadores vigentes no reparten el cobro completo. Se corrige en la pestaña de locadores del contrato.
 - *Titulares que no suman 100 %*, *Propiedades sin titular*, *Cobran por transferencia sin cuenta* y *Locadores sin CUIT ni DNI*: titularidades incompletas.
 - *Vencidos sin decisión*: contratos vencidos cuyo fin (el real, si hay prórroga, o el pactado) ya pasó y que no tienen renovación ni cierre. Se resuelven renovando o cerrando el contrato.
@@ -2880,7 +2882,7 @@ En un hallazgo de personas repetidas, el Admin tiene el botón *Unir*. Se elige 
 
 - todo lo que apuntaba a las otras personas pasa a la conservada, en una sola operación: o se hace todo o no se hace nada;
 - los datos que la conservada tenía vacíos (correo, teléfonos, CUIT, DNI, domicilio, forma de cobro...) se completan con los de las otras;
-- las otras quedan dadas de baja, sin CUIT, con una nota que dice con quién se unieron; no se borran, y siguen consultables entre las personas inactivas;
+- las otras quedan dadas de baja, sin CUIT ni DNI (ya no conservan ningún documento: el valor queda en la auditoría de la unión y el DNI liberado se puede cargar en la que se conserva), con una nota que dice con quién se unieron; no se borran, y siguen consultables entre las personas inactivas;
 - queda una fila de auditoría con el antes y el después de cada persona.
 
 La unión se rechaza con un aviso, sin cambiar nada, si hay datos que no se pueden combinar: las dos personas tienen perfil de proveedor, acceso al portal, puntaje de inquilino, una rendición del mismo contrato y período, un movimiento de cuenta corriente del mismo origen (por ejemplo, las dos tienen saldo inicial en la misma moneda), un estado de cuenta del mismo mes y moneda o una custodia en la misma moneda, o hay un poder entre ellas. Hay que resolver eso primero (por ejemplo, dar de baja el perfil que sobra). Si las dos tienen acceso al portal de inquilinos, el aviso lo dice: se desactiva el acceso de la que no se conserva (en su ficha, sección *Acceso al portal de inquilinos*, *Desactivar acceso*; Admin y Gerente) y se vuelve a unir; el acceso desactivado queda con la persona unida. Si la conservada tiene el acceso desactivado y la unida el único activo, no hace falta nada: el activo pasa a la conservada. La unión no se deshace sola: si hubo un error, se corrige a mano con la auditoría a la vista.

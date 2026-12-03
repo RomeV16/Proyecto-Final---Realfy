@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const DATA_QUALITY_CHECKS = [
   { id: 'duplicate-cuit', group: 'duplicates' },
   { id: 'duplicate-dni', group: 'duplicates' },
+  { id: 'identity-conflict', group: 'duplicates' },
   { id: 'duplicate-cbu', group: 'duplicates' },
   { id: 'duplicate-phone', group: 'duplicates' },
   { id: 'duplicate-email', group: 'duplicates' },
