@@ -3,7 +3,8 @@
  * CP-60 — Smoke sobre un despliegue (docs/calidad/02-plan-de-pruebas.md, nivel "smoke").
  *
  * Verifica que una instancia recién desplegada arranca, conecta a la base,
- * autentica y sirve el módulo de índices. Sin dependencias: Node ≥ 20 con fetch.
+ * autentica, sirve el módulo de índices, encola y termina una generación de liquidaciones (202 + tarea) y aplica la
+ * regla de destinatarios de reportes (solo personal activo). Sin dependencias: Node ≥ 20 con fetch.
  *
  *   node apps/api/test/smoke/smoke.mjs --url https://api.ejemplo.com
  *   pnpm --filter @realfy/api test:smoke -- --url http://localhost:3001
@@ -82,7 +83,7 @@ try {
     expect(status === 200, `HTTP ${status}`);
     expect(json?.status === 'ok', `status=${json?.status}`);
     expect(json?.db === 'connected', `db=${json?.db}`);
-    return `db=${json.db}`;
+    return `db=${json.db} sha=${json.buildSha ?? 'sin dato'}`;
   });
 
   await step('POST /api/auth/register crea una inmobiliaria y devuelve tokens', async () => {
@@ -136,6 +137,39 @@ try {
     const icl = Array.isArray(json) ? json.find((r) => r.indexType === 'ICL') : null;
     expect(icl && Number(icl.latest?.value) === 36.94, 'el ICL cargado no aparece como último valor');
     return 'ICL=36.94';
+  });
+
+  await step('POST /api/liquidaciones/generate encola la generación (202) y la tarea termina', async () => {
+    const now = new Date();
+    const { status, json } = await call('POST', '/api/liquidaciones/generate', {
+      auth: true,
+      body: { month: now.getUTCMonth() + 1, year: now.getUTCFullYear() },
+    });
+    // 202 + jobId es lo normal; 201 + resumen es la salida de emergencia (GENERATION_JOBS_INLINE=1).
+    expect(status === 202 || status === 201, `HTTP ${status}: ${JSON.stringify(json).slice(0, 200)}`);
+    if (status === 201) return 'generación en línea (201)';
+    expect(typeof json?.jobId === 'string', 'la respuesta 202 no trae jobId');
+    const deadline = Date.now() + 120_000;
+    let job = json;
+    while (job.status !== 'Terminada') {
+      expect(job.status !== 'Fallida', `la generación falló: ${job.error}`);
+      expect(Date.now() < deadline, `la generación sigue en ${job.status} tras 120 s`);
+      await new Promise((r) => setTimeout(r, 1_000));
+      const poll = await call('GET', `/api/liquidaciones/generate/${job.jobId}`, { auth: true });
+      expect(poll.status === 200, `consulta de la tarea: HTTP ${poll.status}`);
+      job = poll.json;
+    }
+    return `jobId=${job.jobId} Terminada`;
+  });
+
+  await step('POST /api/report-schedules solo acepta destinatarios del personal activo', async () => {
+    const mail = `smoke-${stamp}@realfy.test`;
+    const base = { reportType: 'cashFlow', frequency: 'monthly' };
+    const outside = await call('POST', '/api/report-schedules', { auth: true, body: { ...base, recipients: [`ajeno-${stamp}@example.com`] } });
+    expect(outside.status === 400 && outside.json?.error === 'REPORT_RECIPIENT_NOT_ALLOWED', `un correo ajeno debía dar 400 REPORT_RECIPIENT_NOT_ALLOWED, dio HTTP ${outside.status}`);
+    const own = await call('POST', '/api/report-schedules', { auth: true, body: { ...base, recipients: [mail] } });
+    expect(own.status === 201, `un usuario del personal debía dar 201, dio HTTP ${own.status}: ${JSON.stringify(own.json).slice(0, 200)}`);
+    return 'ajeno 400, del personal 201';
   });
 
   await step('GET /api/index-data sin token responde 401', async () => {

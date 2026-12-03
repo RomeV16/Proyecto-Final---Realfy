@@ -26,6 +26,10 @@ import { PiiBackfillService } from '../common/pii/pii-backfill.service';
  * de la API las va bajando a 0). Es informativo: no cambia el estado ni el código de respuesta. `null` si no se pudo contar.
  * El número no se publica (esta ruta no pide sesión y el total sería un dato de la plataforma): lo da `cifrar-datos-personales
  * --verificar`.
+ *
+ * `buildSha` es el commit con el que se construyó la imagen (argumento de construcción `BUILD_SHA` del Dockerfile, que
+ * pone el flujo de despliegue desde CI): permite comprobar qué código corre en cada ambiente. `null` en una imagen
+ * construida a mano. Es un dato público (el repositorio lo es) y no cambia el estado ni el código de respuesta.
  */
 @Controller('health')
 export class HealthController {
@@ -58,6 +62,7 @@ export class HealthController {
       files: filesReady ? 'ready' : 'unavailable',
       pdf: pdfReady ? 'ready' : 'unavailable',
       pii: pending ? (pending.persons + pending.bankAccounts > 0 ? 'pending' : 'ok') : null,
+      buildSha: process.env.BUILD_SHA?.trim() || null,
       timestamp: new Date().toISOString(),
     };
   }

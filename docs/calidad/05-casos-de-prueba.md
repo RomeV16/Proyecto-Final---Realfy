@@ -3988,3 +3988,20 @@ Dos reglas del responsable del producto: el dueño del correo prueba que lo cont
 | CP-4588 | Aislamiento y permisos de la revisión | no avisa de un acceso desactivado, de una persona eliminada ni de otra inmobiliaria; solo Admin y Gerente ven y deciden; el pedido de otro sitio se rechaza | `test/e2e/verificacion-de-correo.e2e-spec.ts::CP-4588`; `portal-access-review.test.tsx::CP-4588` | verde (2 dic, local) |
 | CP-4589 | Proceso diario | con el cerrojo de la base una sola corrida a la vez, dos corridas simultáneas no duplican la revisión (índice único parcial), el cron no corre en pruebas; la revisión y sus avisos se escriben en la misma transacción: si el aviso falla, no queda una revisión abierta sin avisar (DEF-807) | `test/e2e/verificacion-de-correo.e2e-spec.ts::CP-4589`; `persons/portal-access-review.scheduler.spec.ts::CP-4589`; `portal-access-review.service.spec.ts::CP-4589` | verde (2 dic, local) |
 
+
+## Despliegue desde CI, `BUILD_SHA` en la salud y control diario (CP-4750 a CP-4759, DEF-829 y DEF-830)
+
+Origen: la revisión de seguridad de documentos, ítem O1. El despliegue ya no depende de una computadora personal y cada ambiente dice qué commit corre. Los flujos son manuales (`workflow_dispatch`) y los secretos de Railway los carga Manuel en GitHub.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4750 | `/api/health` informa el commit | con `BUILD_SHA` en el ambiente devuelve `buildSha` y no cambia el estado ni el código de respuesta; el resto de los campos sigue igual | `src/health/health.controller.spec.ts::CP-4750` | verde (3 dic, local) |
+| CP-4751 | Sin `BUILD_SHA` o degradado | vacío o ausente devuelve `null`; con la clave maestra caída responde 503 y aun así informa el commit | `src/health/health.controller.spec.ts::CP-4750` | verde (3 dic, local) |
+| CP-4752 | La imagen recibe el commit | `Dockerfile.api` declara `ARG BUILD_SHA` y `ENV BUILD_SHA` en la imagen final | `test/unit/despliegue-desde-ci.spec.ts::CP-4752` | verde (3 dic, local) |
+| CP-4753 | Solo manual y desde `main` | el flujo de despliegue solo tiene `workflow_dispatch` (sin empuje, PR ni programación), ambiente `demo` o `piloto`, y rechaza otra rama | `test/unit/despliegue-desde-ci.spec.ts::CP-4753` | verde (3 dic, local) |
+| CP-4754 | Piloto con freno | piloto exige escribir `DESPLEGAR PILOTO`, marcar la copia tomada y pasa por el ambiente de GitHub con revisores; cada ambiente usa su propio secreto | `test/unit/despliegue-desde-ci.spec.ts::CP-4754` | verde (3 dic, local) |
+| CP-4755 | Falta el secreto | falla con el nombre del secreto que falta antes de tocar Railway | `test/unit/despliegue-desde-ci.spec.ts::CP-4755` | verde (3 dic, local) |
+| CP-4756 | Despliegue verificado | fija `BUILD_SHA`, corre `railway up` y espera a que la salud devuelva ese commit | `test/unit/despliegue-desde-ci.spec.ts::CP-4756` | verde (3 dic, local) |
+| CP-4757 | Control diario | programado, consulta demo y piloto, falla solo si no responde 200 y un commit distinto del de `main` es solo un aviso | `test/unit/despliegue-desde-ci.spec.ts::CP-4757` | verde (3 dic, local) |
+| CP-4758 | Smoke de la generación en segundo plano y los destinatarios | el smoke acepta 202 con `jobId`, consulta la tarea hasta `Terminada` y verifica que un destinatario ajeno al personal da 400 `REPORT_RECIPIENT_NOT_ALLOWED` y uno del personal 201 | `test/smoke/smoke.mjs` (corre en el CI sobre el despliegue efímero) | verde (CI) |
+| CP-4759 | Documentación de despliegue | `docs/despliegue.md` describe la creación de los buckets sin `mc`, `connection_limit` en `DATABASE_URL` y el flujo de despliegue | inspección de `docs/despliegue.md` («Almacén de archivos cifrados», «Despliegue desde CI») | verde (3 dic, inspección) |

@@ -29,7 +29,7 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
       const body = await health.check(res);
       expect(res.status).toHaveBeenCalledWith(503);
       expect(body).toMatchObject({ status: 'degraded', db: 'connected', files: 'unavailable' });
-      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'pdf', 'pii', 'status', 'timestamp']);
+      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['buildSha', 'db', 'files', 'pdf', 'pii', 'status', 'timestamp']);
       expect(JSON.stringify(body)).not.toContain(state);
     },
   );
@@ -83,5 +83,33 @@ describe('HealthController — CP-4148: pendientes de cifrar, sin números', () 
     expect(body.pii).toBe(expected);
     expect(body).not.toHaveProperty('piiPending');
     expect(JSON.stringify(body)).not.toMatch(/"(persons|bankAccounts)"/);
+  });
+});
+
+describe('HealthController — CP-4750: el commit desplegado sale en /api/health (O1)', () => {
+  const original = process.env.BUILD_SHA;
+  afterEach(() => {
+    if (original === undefined) delete process.env.BUILD_SHA;
+    else process.env.BUILD_SHA = original;
+  });
+
+  it('con BUILD_SHA en el ambiente lo devuelve tal cual, sin cambiar el estado', async () => {
+    process.env.BUILD_SHA = '0123456789abcdef0123456789abcdef01234567';
+    const { health, res } = controller(true, 'ready');
+    expect(await health.check(res)).toMatchObject({ status: 'ok', buildSha: '0123456789abcdef0123456789abcdef01234567' });
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '', '   '])('sin BUILD_SHA (%j, imagen construida a mano) devuelve null', async (value) => {
+    if (value === undefined) delete process.env.BUILD_SHA;
+    else process.env.BUILD_SHA = value;
+    const { health, res } = controller(true, 'ready');
+    expect((await health.check(res)).buildSha).toBeNull();
+  });
+
+  it('degradado (503) también informa el commit: sirve para saber qué versión falló', async () => {
+    process.env.BUILD_SHA = 'abc1234';
+    const { health, res } = controller(true, 'key-missing');
+    expect(await health.check(res)).toMatchObject({ status: 'degraded', buildSha: 'abc1234' });
   });
 });
