@@ -17,9 +17,11 @@ beta el 18/08/2026 y completada con la revisión de calidad hasta el 28/10/2026:
 describen el sistema antes del piloto y sus cifras son las de esas mediciones, que
 se conservan sin reescribir para que se pueda ver de dónde partió el trabajo. La
 sección 9 es la validación en uso real en una inmobiliaria, que empezó el
-30/10/2026, e incluye la tabla única de cifras del sistema, con su fecha y su
-fuente de medición (sección 9.10). Donde una cifra de las secciones 1 a 8 difiere de
-esa tabla, vale la de la tabla; los resultados de campo que todavía no existen
+30/10/2026, e incluye la tabla de cifras del sistema, con su fecha y su
+fuente de medición (sección 9.10). La sección 10 recoge lo que cambió después de la
+revisión del profesor y trae la medición de cierre del 3/12/2026 (sección 10.7).
+Donde una cifra de las secciones 1 a 8 difiere de
+esa tabla, vale la de la tabla, y sobre las dos la de la sección 10.7; los resultados de campo que todavía no existen
 figuran como «a completar» con la fecha del ciclo que los produce.
 
 ---
@@ -258,7 +260,7 @@ redactan las plantillas deterministas.
 La arquitectura general está en `03-arquitectura.md` y las decisiones, con su
 contexto, sus alternativas y sus consecuencias, en los registros de
 `docs/adr/`: seis al cierre de la primera versión, a los que el piloto sumó trece
-(sección 9.4). El monorepo con Turborepo sobre espacios de trabajo de pnpm es el
+(sección 9.4) y la revisión posterior, nueve más (sección 10). El monorepo con Turborepo sobre espacios de trabajo de pnpm es el
 ADR-0001; la elección de NestJS, Next.js y Prisma sobre PostgreSQL, el ADR-0002;
 el aislamiento por fila, el ADR-0003; el sistema de tarjetas para las pantallas
 con registros repetidos, el ADR-0004; la respuesta uniforme de error, el ADR-0005;
@@ -458,7 +460,9 @@ consecuencia ya se pagó una vez: un error de contrato entre la pantalla y el
 servidor no lo detecta ninguna de las dos suites. La sección siguiente lo trata
 como desvío.
 
-**No hay pruebas de carga sobre liquidaciones ni reportes.** El ítem 27 del
+**No hay pruebas de carga sobre liquidaciones ni reportes.** (Esto describe el cierre
+de la primera versión: la revisión posterior sumó dos corridas de estrés de toda la
+API, en la sección 10.5.) El ítem 27 del
 cronograma las contemplaba, acotadas a esas dos operaciones, y no se hicieron. Los
 puntos donde el rendimiento puede ser un problema están identificados (la
 generación del mes recorre todos los contratos activos y los reportes agregan
@@ -1578,3 +1582,178 @@ están confirmados; la mensajería está implementada pero apagada; el ingreso b
 usuario sólo por su correo, que podría repetirse entre inmobiliarias, y el
 consentimiento para publicar cifras está pendiente. En el informe de la tesis
 figuran como L-13 a L-18.
+
+---
+
+## 10. Revisión posterior al piloto y estado de cierre
+
+Después del piloto, el 27/11/2026 el profesor de la tesis revisó el sistema y dejó
+veintiséis observaciones sobre personas y usuarios, el uso diario del
+backoffice, la infraestructura y la seguridad. El criterio con que se las atendió fue
+que, para la presentación final, cada botón y cada función de la aplicación tenía que
+funcionar, la interfaz tenía que estar completa en español y en inglés sin
+incongruencias, y toda eliminación tenía que ser lógica. Esta sección describe qué
+cambió, con la medición de cierre del 3/12/2026. Lo anterior (secciones 1 a 9) se
+conserva como se escribió, por la misma razón que se explica al comienzo del informe:
+se puede ver de dónde partió el trabajo.
+
+### 10.1. Qué se hizo, por tema
+
+| Tema de la revisión | Qué quedó en el sistema | Dónde está documentado |
+|---|---|---|
+| Eliminación lógica | Lo que se elimina conserva su fila con quién y cuándo (`deletedAt`); la restauración existe para personas, propiedades, interesados y proveedores; los documentos económicos (contratos, liquidaciones, cobros, recibos, comprobantes, caja) solo se anulan; una baja se bloquea si la relación sigue abierta | ADR-0020; manual, «Restaurar algo eliminado» |
+| Personas y usuarios | Un solo camino de alta de personas (interactivo, formulario público e importación) con control de duplicados: el CUIT y el DNI bloquean, el correo y el teléfono advierten; roles múltiples para personas y para el equipo (los permisos son la unión de los de cada rol); un correo, una cuenta en todo el sistema; el buscador de personas ofrece el alta rápida desde el contrato, la propiedad y el interesado | ADR-0025, ADR-0026; manual, «Cargar una persona» y «Usuarios» |
+| Acceso por enlace | Una sola tabla de enlaces de acceso (token guardado como hash, un solo uso, vencimiento, rotación y revocación) para el equipo, los inquilinos y los titulares; las invitaciones salen por correo transaccional aunque la mensajería esté apagada; el dueño del correo lo verifica antes de ingresar | ADR-0028; manual, «Acceso al portal» |
+| Portal de titulares | Los propietarios entran con la misma credencial y ven sus propiedades, contratos en curso, cuenta corriente, estados de cuenta emitidos y rendiciones, con su PDF; cuando ya no hay contrato vigente, el sistema avisa y la inmobiliaria decide si mantiene o quita el acceso (no se corta solo) | ADR-0028; manual, «El portal de titulares» |
+| Seguridad de los datos | CUIT, DNI y CBU cifrados en la base con clave maestra versionada; la identidad se busca por índice ciego, sin guardar el dato en claro; política de lectura por rol, con enmascarado | ADR-0021, ADR-0027; `privacidad-datos.md` |
+| Archivos | Almacén de archivos cifrados con descarga autenticada y registro de cada acceso; documentos de personas, adjuntos de reclamos, boletas y libro de IVA se guardan cifrados; las fotos publicadas van a un bucket público aparte; los PDF subidos se revisan (sin JavaScript, adjuntos ni descompresión desmedida) | ADR-0021, ADR-0024; manual, «Permisos de lectura» |
+| Sesiones | La sesión del equipo y la del portal viajan en cookies `HttpOnly`; los tokens de renovación se guardan solo como su SHA-256; los pedidos que cambian datos y vienen de otro sitio se rechazan | `api.md`, sección de autenticación |
+| Idioma | Interfaz y errores completos en español y en inglés, con el idioma guardado en la cuenta y fechas e importes según el idioma; los PDF, las planillas y las notificaciones siguen en español y está declarado | Manual, «El idioma de la interfaz» |
+| Listados y filtros | Los filtros multiopción admiten varias selecciones, la búsqueda ignora acentos y mayúsculas y los listados tienen el selector de eliminados | Manual, «Cargar una persona» |
+| Infraestructura | Copias diarias cifradas con `age` hacia dos destinatarios, política de copias con RPO de 24 horas y RTO de 2 horas, ensayo de restauración en un proyecto aparte y dos corridas de la prueba de estrés | `politica-de-backups.md`, `ensayo-de-restauracion.md`, `prueba-de-estres.md` |
+| Backoffice | Barrido funcional botón por botón: dinero (cobros, anulaciones, importes sin coma flotante, monedas y fechas locales), facturación con reserva y conciliación, contratos y ocupación, fichas, comercial y auditoría; generación de liquidaciones en segundo plano; supresión de una persona a pedido del titular | ADR-0022, ADR-0023; manual; `operacion-piloto.md` |
+
+### 10.2. Arquitectura
+
+Cuatro cambios de fondo respecto de lo descripto en la sección 3. El primero es que
+la eliminación lógica pasó a ser una extensión más del cliente de base de datos, que
+se monta junto a la de inmobiliaria (ADR-0020): las lecturas dejan afuera lo eliminado
+por defecto, y lo que opera sobre registros existentes lo pide de forma explícita. El
+segundo es la capa de datos personales (ADR-0027): el valor se cifra al escribir, se
+guarda un índice ciego para buscar y comparar sin descifrar, y la política de lectura
+decide quién ve el dato en claro; el detalle de qué se cifra y qué no está en
+`privacidad-datos.md`. El tercero es el almacén de archivos cifrados (ADR-0021 y
+ADR-0024): cada archivo tiene su clave de datos, protegida con una clave maestra
+versionada que vive solo en el entorno de la API, y se descarga por una ruta
+autenticada que registra el acceso. Si falta la clave maestra, `/api/health` responde
+503 y el despliegue nuevo no reemplaza al anterior. El cuarto es el acceso por
+enlaces (ADR-0028) y las sesiones en cookies, que unifican cómo entran el equipo, los
+inquilinos y los titulares sin mezclar sus ámbitos.
+
+Los registros de arquitectura pasaron de diecinueve en la remedición del 4/11 a
+veintiocho: de la 0020 a la 0028, nueve decisiones, todas aceptadas, con sus
+relaciones con las anteriores en `docs/adr/README.md`.
+
+### 10.3. Seguridad
+
+Las decisiones se tomaron sobre un modelo de amenazas concreto: el repositorio es
+público, el ambiente piloto tiene datos reales y la base y el almacenamiento los
+administra un tercero. De ahí la combinación de tres medidas: lo sensible va cifrado
+en la base y en los archivos (la política del bucket sola no alcanza), la clave
+maestra no está en el proveedor del servicio sino en la variable de entorno de la API
+y en una copia en custodia fuera del servidor, y el acceso de unas personas a los
+datos de otras pasa por permisos por rol, con registro. Quedan dos límites
+declarados: quien administra el servicio en ejecución puede leer la clave del entorno
+(lo cubren las medidas organizativas del piloto, ADR-0021 y ADR-0014), y los PDF
+subidos por terceros se aceptan solo como descarga (riesgo R-16 de
+`calidad/04-riesgos.md`). Las copias de seguridad conservan lo que se suprimió hasta
+que vencen; la respuesta al titular lo informa, y después de restaurar una copia hay
+que volver a aplicar el libro de supresiones (`operacion-piloto.md`).
+
+### 10.4. Verificación
+
+El catálogo de casos de prueba tiene 3.002 renglones (identificadores de CP-01 a
+CP-4589, sin repetidos: la prueba de integridad de la documentación falla si uno se
+repite o si queda una marca de conflicto) y el registro tiene 483 defectos, de DEF-01
+a DEF-815. Los cambios de dinero, facturación y contratos pasaron por revisiones
+independientes del código antes de integrarse, y las que tocan concurrencia llevan
+además pruebas con barreras que fuerzan el entrelazado. Las pruebas de navegador siguen
+sin existir como recorridos contra la aplicación levantada: el hueco que describe la
+sección 4 se achicó con las pruebas de pantalla de la web, pero no desapareció.
+
+Cada cambio con migraciones pasa por un ensayo sobre datos sintéticos: setenta y seis
+verificaciones numeradas (la última, la 87) que cargan filas como las del piloto,
+migran por etapas y comprueban el resultado. La integración continua corre doce
+trabajos: compilación, estilo, pruebas unitarias con cobertura, código muerto y
+duplicación, migraciones desde cero, la integración de la API en tres tandas más el
+trabajo que las reúne, el contrato con las fuentes externas (BCRA e INDEC), el
+despliegue efímero con humo y estrés, y SonarCloud con su puerta de calidad.
+
+### 10.5. Rendimiento
+
+La sección 4 decía que no había mediciones de capacidad. Ahora hay dos corridas con el
+mismo método, el mismo volumen y los mismos escenarios (`docs/prueba-de-estres.md`),
+sobre un proyecto efímero de Railway con una sola réplica de la API: 10
+inmobiliarias, 500 propiedades, 1.000 personas, 600 contratos y 24 meses de
+liquidaciones y cobros. La primera mostró que con 10 usuarios simultáneos la API
+cumplía y con 25 no, que se rompía entre 30 y 50, que la base de datos casi no
+trabajaba y que el cuello estaba en patrones de la aplicación. Se corrigieron
+(DEF-723 a DEF-729) y se repitió.
+
+| Medida | Primera corrida | Segunda corrida |
+|---|---|---|
+| p95 con 10 usuarios | 1,18 s | 0,45 s |
+| p95 con 25 usuarios | 3,09 s (no cumple) | 0,73 s (cumple) |
+| Máximo de pedidos por segundo | 7,0 | 17,7 |
+| Usuarios con los que el p95 pasa de 2 s | 30 | 80 |
+| Errores | más de 1 % a los 50 usuarios | sin errores relevantes hasta 150 usuarios (un 503 reintentable en 27.019 pedidos) |
+
+Cada corrida se hizo una sola vez, sin barras de error, y los números incluyen unos 130
+a 150 ms de red entre el cliente y Railway. Quedan dos puntos lentos: el inicio de
+sesión y la generación de liquidaciones de un mes grande, que ahora corre en segundo
+plano con su avance en pantalla en lugar de dentro del pedido.
+
+### 10.6. Despliegue y operación
+
+El procedimiento de despliegue (`docs/despliegue.md`) exige copia previa de la base,
+consultas de solo lectura sobre lo que cada migración va a tocar, la clave maestra
+cargada y verificada contra su huella, el humo posterior y la comprobación de que no
+hay errores 5xx. Las copias diarias a las 04:30 de Argentina se cifran con `age` hacia
+dos destinatarios (el operador y la custodia) y nunca se escriben sin cifrar en disco;
+la subida a un segundo proveedor está implementada y a la espera de su cuenta. El
+ensayo de restauración del 1/12/2026 recuperó una base de demostración en un proyecto
+aparte en unos 6 minutos de recorrido técnico, frente a la meta de 2 horas; el margen
+se lo llevan las decisiones y los pasos con personas, no el volumen de datos. Encontró
+tres defectos del procedimiento (DEF-690 a DEF-692), corregidos en su documento. Los
+archivos y el descifrado con `age` quedaron fuera de ese primer ensayo y figuran como
+no cubiertos.
+
+### 10.7. Cifras de cierre
+
+Medición del 3 de diciembre de 2026 sobre `d27ede6d` (último commit de `main` al
+escribir esta sección, con los doce trabajos de la integración continua en verde,
+ejecución 47014356449). La columna «Cierre anterior» es la remedición de cierre de
+la sección 9.10 (`7759554`, 4/11/2026). Donde difiere de las tablas anteriores, vale
+esta.
+
+| Dimensión | Cierre anterior (`7759554`) | Cierre de la revisión (`d27ede6d`) | Fuente |
+|---|---|---|---|
+| Módulos de la API | 45 | 47 | Carpetas de `apps/api/src/modules` |
+| Entidades y enumeraciones del modelo | 103 y 118 | 115 y 131 | `model` y `enum` en `apps/api/prisma/schema.prisma` |
+| Migraciones versionadas | 71 | 122 | Carpetas de `apps/api/prisma/migrations` (la última, `20261203002122`) |
+| Controladores y rutas | 55 y 437 | 61 y 526 | Archivos con `@Controller` y decoradores de ruta en `apps/api/src`, sin pruebas |
+| Registros de arquitectura | 19 | 28 | `docs/adr/` |
+| Casos de uso | 50 | 50 | `02-roles-y-casos-uso.md` |
+| Casos de prueba del catálogo | 771 | 3.002, hasta el CP-4589 | Renglones de `../calidad/05-casos-de-prueba.md` |
+| Defectos registrados | 68 | 483, hasta el DEF-815 | Registros de `../calidad/06-registro-de-defectos.md` |
+| Verificaciones del ensayo de migraciones | — | 76 (la última, la 87) | `apps/api/test/migration-data/checks/` |
+| Pruebas unitarias de la API | 2.772 en 207 archivos | 4.936 en 370 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
+| Pruebas unitarias del paquete compartido | 1.162 en 51 archivos | 1.367 en 67 archivos | Ídem |
+| Pruebas de la aplicación web | 1.727 en 151 archivos | 3.410 en 312 archivos | Ídem (vitest) |
+| Pruebas del Worker de recepción de correo | — | 64 en 4 archivos | Ídem |
+| Pruebas de integración de la API | 932 en 67 archivos | 2.209 en 133 archivos | Ídem, las tres tandas de «API E2E» (833, 658 y 718) |
+| Cobertura de la API (líneas, sentencias, funciones, ramas) | 81,65 %, 81,74 %, 82,44 %, 73,86 % | 81,10 %, 80,18 %, 79,75 %, 70,23 % | Ídem |
+| Cobertura de líneas del paquete compartido y de la web | 75,43 % y 79,76 % | 96,49 % y 95,97 % | Ídem |
+| Commits de trabajo y pedidos integrados | 851 y 148 | 1.904 y 237 | Historial de `main`: commits que no son de integración, y commits de integración |
+
+Dos aclaraciones. La cobertura unitaria de la API es un punto más baja que en la
+remedición anterior pese a las pruebas agregadas; no se investigó la causa y no se la
+usa como argumento. La cobertura de integración, que atraviesa esos mismos servicios,
+no entra en esta medición: la combina SonarCloud, que exige el 80 % del código nuevo
+en cada pedido. Y los saltos de la cobertura de la web y del paquete compartido
+respecto de 9.10 son los que imprime cada suite; no se verificó qué parte se debe a
+código nuevo bien cubierto y qué parte a un cambio de alcance de la medición.
+
+### 10.8. Lo que queda y lo que se declara
+
+El sistema entregado cubre el circuito completo y las observaciones del profesor están
+atendidas en el código y en la documentación. Lo que sigue pendiente figura en la
+sección 9.11 y en los documentos de operación: la validación en uso real depende del
+calendario de la inmobiliaria y de terceros; la facturación electrónica real solo se
+verificó en modo simulado y el paso a producción contra el organismo está bloqueado
+por una variable hasta que se pruebe en homologación (`docs/homologacion-arca.md`); el
+envío de mensajes del ambiente piloto sigue apagado; el segundo proveedor de copias de
+seguridad espera su cuenta; y la limitación que la sección 9.11 anotaba sobre el
+ingreso por un correo que podía repetirse entre inmobiliarias quedó resuelta con la
+regla de un correo, una cuenta. Las pruebas de navegador, la medición con el cliente
+dentro de Railway y un volumen diez veces mayor son el trabajo futuro más claro.

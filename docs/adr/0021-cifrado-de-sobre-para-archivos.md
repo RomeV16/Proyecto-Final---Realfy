@@ -385,3 +385,7 @@ revisado, revisión de accesos y acceso de emergencia registrado.
   503 mientras la clave no esté verificada; el detalle queda en el registro.
 - Al cargar una clave en un ambiente con datos reales, su huella se compara con
   la de la copia en custodia antes de cifrar el primer archivo.
+
+## Adenda (3 de diciembre de 2026): quién la usa hoy
+
+La biblioteca ya no está sin uso: la usan el almacén de archivos cifrados (ADR-0024) con los documentos de persona, las fotos de propiedades y de reclamos, el Libro IVA y las boletas, y el cifrado de campos (ADR-0027). El formato no cambió. Los archivos del contrato siguen mudándose de a uno.

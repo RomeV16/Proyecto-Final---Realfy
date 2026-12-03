@@ -80,7 +80,7 @@ El frontend consume la API del backend a través de un cliente HTTP tipado, con 
 
 Estas piezas viven en `apps/web/src` y son el lugar único para su tema. Antes de escribir un helper en una pantalla, se busca acá; si falta algo, se agrega acá y no en el archivo.
 
-- **Cliente de API** (`lib/api-client.ts`, `lib/portal-api-client.ts`, `lib/create-api-client.ts`). `createApiClient` concentra el envío, la renovación única de la sesión ante un 401 y el reintento; el personal (cookies httpOnly) y el portal (token Bearer) solo aportan su configuración. Todo error sale como `ApiRequestError` con `status`, `errorCode`, `message`, `correlationId` y `details` (el contexto que agrega el servicio, como `problems`). El `correlationId` es el `x-request-id` que la API devuelve en cada respuesta y repite en el cuerpo de los errores. Las respuestas binarias pasan por `apiBlob`.
+- **Cliente de API** (`lib/api-client.ts`, `lib/portal-api-client.ts`, `lib/create-api-client.ts`). `createApiClient` concentra el envío, la renovación única de la sesión ante un 401 y el reintento; el personal y el portal (los dos con cookies httpOnly) solo aportan su configuración. Todo error sale como `ApiRequestError` con `status`, `errorCode`, `message`, `correlationId` y `details` (el contexto que agrega el servicio, como `problems`). El `correlationId` es el `x-request-id` que la API devuelve en cada respuesta y repite en el cuerpo de los errores. Las respuestas binarias pasan por `apiBlob`.
 - **Descargas** (`lib/download.ts`). `downloadFile(path, nombre)` baja el archivo por el cliente de API, de modo que lleva la sesión. No se usa `window.open` ni `<a href>` directo a la API: no envían el token y se rompen con la sesión.
 - **Formatos** (`lib/format.ts`, `ui/money-text.tsx`, `ui/date-text.tsx`). Dinero, fechas y porcentajes se formatean ahí, con el locale de next-intl. Las fechas de solo día (vencimientos, inicio y fin de contrato, períodos) llegan como medianoche UTC y se leen en UTC con `formatDate`; los instantes (`createdAt`, `paidAt`) usan `formatLocalDate` o `formatDateTime`, en la zona del usuario. Un `toLocaleDateString` suelto en una pantalla vuelve a mostrar el día anterior en Argentina.
 - **Permisos** (`lib/permissions.ts`). `can(rol, acción)` y `useCan(acción)` leen una matriz acción -> roles con nombres de lo que habilitan (`contracts.manage`, `liquidaciones.act`, `indexData.manage`). La API sigue siendo la que impone el permiso; la matriz decide qué se muestra. El menú pasa por `useVisibleNavItems()`, y un `NavItem` puede declarar la acción que lo habilita.
@@ -109,7 +109,17 @@ El detalle de la decisión de row-level se documenta en el ADR 0003, y el del co
 
 Se utiliza JWT de acceso de corta duración (configurable, por defecto 15 minutos) y refresh tokens persistidos en la tabla `RefreshToken`. Cuando un refresh se usa, se rota: el anterior queda invalidado y se emite uno nuevo. Esto permite revocar sesiones puntualmente.
 
-El portal del inquilino tiene su propio flujo con la tabla `InquilinoCredential` y `PortalRefreshToken`, totalmente separado del flujo de usuarios internos. No hay reutilización de tokens entre ámbitos.
+El portal (inquilinos y titulares, con una sola credencial por persona) tiene su propio flujo con la tabla `InquilinoCredential` y `PortalRefreshToken`, totalmente separado del flujo de usuarios internos. No hay reutilización de tokens entre ámbitos.
+
+Las dos sesiones viajan en cookies `HttpOnly` (la del portal con otro nombre: `portal_access_token` y `portal_refresh_token`), y los tokens de renovación se guardan solo como su SHA-256. Un pedido que cambia datos y viene de otro sitio se rechaza con 403 `CROSS_SITE_REQUEST`. Las cuentas nuevas se activan con un enlace de acceso (`AccessLink`: token en hash, un solo uso, vencimiento, rotación y revocación) y quedan sin verificar hasta que el dueño del correo abre el enlace que le llega; esos correos son transaccionales y salen aunque la mensajería del ambiente esté apagada (ADR-0028).
+
+## Datos sensibles y archivos
+
+El CUIT, el DNI y el CBU se guardan cifrados, con un índice ciego para buscar y detectar duplicados sin descifrar (ADR-0027); quién los ve en claro lo decide la política de lectura por rol, que con varios roles vale por unión (ADR-0025). Los archivos se guardan cifrados con una clave de datos por archivo, protegida con una clave maestra versionada que vive en la variable de entorno de la API (ADR-0021), y se descargan por una ruta autenticada que registra el acceso (ADR-0024); las fotos publicadas son la excepción: van a un bucket público aparte. Lo que se elimina no se borra: lleva `deletedAt` y se filtra por defecto con una extensión del cliente de base de datos que se monta junto a la de inmobiliaria (ADR-0020); la supresión física es solo un procedimiento de operación, a pedido del titular (`operacion-piloto.md`).
+
+## Operación y recuperación
+
+Las copias diarias de la base se cifran con `age` hacia dos destinatarios y la política fija un RPO de 24 horas y un RTO de 2 horas (`docs/politica-de-backups.md`); el ensayo de restauración midió unos 6 minutos de recorrido técnico (`docs/ensayo-de-restauracion.md`). La capacidad medida en una réplica está en `docs/prueba-de-estres.md`, y la generación de liquidaciones de un mes corre como trabajo en segundo plano, con avance consultable y reanudación tras un reinicio.
 
 ## i18n
 
