@@ -926,6 +926,8 @@
    "FILES_KEY_UNAVAILABLE": "Los archivos no están disponibles en este momento.",
    "EMAIL_EXISTS": "Ya existe una cuenta con ese correo electrónico.",
    "NOT_FOUND": "No se encontró lo que buscabas.",
+   "LEGACY_TOO_LARGE": "No se pudo abrir el archivo anterior: es demasiado grande. Pedí ayuda a soporte.",
+   "S3_DELETE_FAILED": "No se pudo borrar el archivo del almacén. Volvé a intentar.",
    "S3_UPLOAD_FAILED": "No se pudo guardar el archivo. Volvé a intentar.",
    "IDEMPOTENCY_KEY_CONFLICT": "Ese pedido ya se envió con otros datos. Actualizá la pantalla y volvé a intentar.",
    "EXTERNAL_REF_TAKEN": "Otro registro ya usa esa referencia externa.",
