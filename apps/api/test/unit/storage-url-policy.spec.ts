@@ -54,6 +54,7 @@ const PENDING_SDK_FILES: Record<string, string> = {
   'common/media/s3.service.ts': 'S9: se retiran getObjectUrl y getPresignedUrl',
   'common/media/media.service.ts': 'S5: las fotos de reclamos todavía suben por uploadProcessed',
   'modules/bills-intake/bill-document-storage.service.ts': 'S9: solo da el enlace de lectura de las boletas anteriores al almacén; se retira con las columnas',
+  'operations/files-migration.service.ts': 'S8: comando del operador que lee del bucket anterior para copiar al almacén cifrado; se retira con S9',
 };
 
 /** Controladores con subida que todavía no pasan por el almacén, o que no guardan el archivo. */
@@ -166,6 +167,10 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       // La supresión a pedido solo borra objetos (nunca los lee): operations/erase-person*.ts.
       'operations/erase-person.cli.ts',
       'operations/erase-person.ts',
+      // Comandos del operador sobre el almacén (S8): recuperación, migración de lo anterior y nueva envoltura de claves.
+      'operations/file-recovery.service.ts',
+      'operations/files-migration.service.ts',
+      'operations/files-rewrap.service.ts',
     ]);
   });
 });

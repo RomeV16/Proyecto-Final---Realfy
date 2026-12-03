@@ -27,7 +27,7 @@ describe('ops:rewrap — nueva envoltura de las claves de datos (e2e)', () => {
   let after: INestApplication;
   let tenantId = '';
   let admin: { Authorization: string };
-  let fileIds: string[] = [];
+  const fileIds: string[] = [];
 
   async function instance(versions: Record<number, Buffer>, active: number): Promise<INestApplication> {
     const env = keyEnv(versions, active);
