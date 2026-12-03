@@ -8080,3 +8080,16 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el registro crea la cuenta pendiente, manda la verificación y no abre sesión (un registro sin verificar de más de 7 días no reserva la dirección); el cupo se reserva en la misma transacción que rota el token (sin cupo, no cambia nada); completar exige la entrega por correo; la migración marca verificadas solo las cuentas activas y reactivar una nunca verificada la deja pendiente; «Quitar acceso» reclama la revisión y desactiva el acceso en una transacción; la revisión y sus avisos se escriben juntos.
 - **Prueba de regresión:** CP-4572, CP-4575, CP-4576, CP-4587 y CP-4589.
 - **Estado:** corregido (2 dic).
+
+## DEF-835 — Primer arranque con cifrado sin datos cifrados: la clave quedaba bloqueada
+
+- **Requisito afectado:** clave maestra de datos y verificación al arrancar (ADR-0021).
+- **Origen:** despliegue del piloto, una base que pasó de antes del cifrado a la versión con cifrado de una vez.
+- **Casos que lo detectan:** CP-4790 y CP-4791.
+- **Severidad:** alta.
+- **Resultado obtenido:** la migración deja `piiIndexKeyVersion = 1` en cada inmobiliaria; esa versión figuraba «en uso» sin testigo (la tabla `encryption_key_checks` estaba vacía), el arranque la trataba como clave equivocada y la salud respondía 503 con los archivos deshabilitados y el relleno de datos cifrados detenido.
+- **Resultado esperado:** sin ningún dato cifrado no hay nada que la clave haya envuelto: el arranque sella el testigo como en una instalación nueva. Con datos cifrados y sin testigo (o con un testigo que no abre) sigue cerrado.
+- **Causa raíz:** la lista de versiones en uso sumaba siempre la versión de índice ciego de las inmobiliarias, aunque no hubiera ningún valor ni archivo cifrado.
+- **Corrección:** la versión de índice ciego solo cuenta cuando hay algún dato cifrado.
+- **Prueba de regresión:** CP-4790, CP-4791 y CP-4792 (CP-4792 verifica que el cierre con datos cifrados se mantiene).
+- **Estado:** corregido (3 dic).
