@@ -1,0 +1,52 @@
+name: Control diario
+
+# Una vez al día consulta /api/health de demo y piloto. Falla si no responde 200; informa el commit desplegado
+# (`buildSha`) y avisa, sin fallar, si no es el último de main. Ver docs/despliegue.md, «Despliegue desde CI».
+on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  salud:
+    name: Salud de ${{ matrix.ambiente }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ambiente: demo
+            url: https://api.demo.realfy.app/api/health
+          - ambiente: piloto
+            url: https://api.realfy.app/api/health
+    steps:
+      - name: Consultar /api/health
+        env:
+          AMBIENTE: ${{ matrix.ambiente }}
+          URL: ${{ matrix.url }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          codigo=000
+          for intento in 1 2 3; do
+            codigo=$(curl -sS -m 20 -o salud.json -w '%{http_code}' "$URL" || echo 000)
+            [ "$codigo" = "200" ] && break
+            echo "intento $intento: HTTP $codigo"; sleep 30
+          done
+          cat salud.json 2>/dev/null || true; echo
+          sha=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("salud.json","utf8")).buildSha||"")}catch{console.log("")}')
+          {
+            echo "### $AMBIENTE"
+            echo "- HTTP: $codigo"
+            echo "- buildSha: ${sha:-sin dato}"
+            echo "- último de main: $MAIN_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$codigo" != "200" ]; then
+            echo "::error::$AMBIENTE respondió HTTP $codigo en $URL"; exit 1
+          fi
+          if [ -n "$sha" ] && [ "$sha" != "$MAIN_SHA" ]; then
+            echo "::notice::$AMBIENTE corre $sha, distinto del último de main ($MAIN_SHA)."
+          fi
