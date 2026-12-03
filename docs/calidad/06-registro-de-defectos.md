@@ -576,6 +576,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-813 | La supresión de una persona dejaba en la auditoría lo que el titular escribió en un interesado (nombre, correo, teléfono), en las rutas anidadas, en el acceso al portal y en las acciones del portal con su IP y su navegador | Alta | Ley 25.326, art. 16 | CP-4652 | — | Corregido (2 dic) |
 | DEF-814 | La baja de comunicaciones de una persona suprimida se guardaba como hash que la política de consentimiento nunca consultaba (y sin clave, reversible): quien volvía a registrar la dirección recibía mensajes | Alta | Ley 25.326, art. 16; ADR-0013 | CP-4651, CP-4669 | — | Corregido (2 dic) |
 | DEF-815 | La supresión se saltaba las protecciones de la baja normal, dejaba restaurar o proponer restaurar la ficha suprimida, conservaba conversaciones por interesado, mensajes de la misma dirección y avisos pendientes, y no dejaba nada para reintentar si el proceso caía antes de borrar los objetos | Media | Ley 25.326, art. 16 | CP-4654, CP-4660, CP-4669 | — | Corregido (2 dic) |
+| DEF-826 | Eliminar una foto de propiedad o un documento de persona borraba la fila (y, en las filas anteriores al almacén, su objeto), sin dejar quién ni cuándo; el borrado a pedido de una persona habría ignorado el objeto en claro de un documento eliminado | Media | Ley 25.326, art. 16 | CP-4730, CP-4732, CP-4734, CP-4736, CP-4737 | — | Corregido (3 dic) |
 
 ---
 
@@ -8080,3 +8081,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** el registro crea la cuenta pendiente, manda la verificación y no abre sesión (un registro sin verificar de más de 7 días no reserva la dirección); el cupo se reserva en la misma transacción que rota el token (sin cupo, no cambia nada); completar exige la entrega por correo; la migración marca verificadas solo las cuentas activas y reactivar una nunca verificada la deja pendiente; «Quitar acceso» reclama la revisión y desactiva el acceso en una transacción; la revisión y sus avisos se escriben juntos.
 - **Prueba de regresión:** CP-4572, CP-4575, CP-4576, CP-4587 y CP-4589.
 - **Estado:** corregido (2 dic).
+
+## DEF-826 — Quitar una foto o un documento los borraba
+
+- **Requisito afectado:** eliminación lógica uniforme (ADR-0020) y supresión a pedido del titular.
+- **Origen:** cierre del plan de eliminación lógica (PR 6, adjuntos).
+- **Casos que lo detectan:** CP-4730, CP-4732, CP-4734, CP-4736 y CP-4737.
+- **Severidad:** media.
+- **Resultado obtenido:** eliminar una foto de propiedad o un documento de persona borraba la fila y, en las filas anteriores al almacén cifrado, el objeto en claro; no quedaba quién lo quitó ni cuándo.
+- **Causa raíz:** `PropertyMedia` y `PersonDocument` seguían fuera de `SOFT_DELETE_MODELS`; la baja escribía `delete` y limpiaba el almacenamiento. Al conservar el objeto de un documento eliminado, el cálculo de objetos en claro del borrado a pedido (`erase-person`) debía incluir las filas eliminadas.
+- **Corrección:** las dos tablas llevan `deletedAt` y `deletedById`, la baja las marca y da de baja el archivo en la misma transacción sin borrar ningún objeto, y el SQL de la supresión incluye las filas eliminadas.
+- **Prueba de regresión:** CP-4730, CP-4732, CP-4734, CP-4736 y CP-4737.
+- **Estado:** corregido (3 dic).

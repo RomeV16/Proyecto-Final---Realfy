@@ -33,12 +33,10 @@ function build(options: { roles?: string[]; person?: Record<string, unknown> | n
     setSharedWith: jest.fn().mockResolvedValue(undefined),
   };
   const readPolicy = { getPolicy: jest.fn().mockResolvedValue(DEFAULT_READ_POLICY) };
-  const tenantContext = { getTenantId: () => 't-1', getUserRoles: () => roles };
+  const tenantContext = { getTenantId: () => 't-1', getUserId: () => 'u-1', getUserRoles: () => roles };
   const service = new PersonsService(
     { client } as any,
     tenantContext as any,
-    {} as any,
-    { delete: jest.fn(), keyFromObjectUrl: jest.fn() } as any,
     {} as any,
     files as any,
     readPolicy as any,
@@ -127,10 +125,14 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
     await expect(nothing.service.updateDocument('p-1', 'd-1', {})).rejects.toMatchObject({ response: { error: 'VALIDATION_ERROR' } });
   });
 
-  it('CP-4359 — eliminar un documento del almacén borra la fila y marca el archivo eliminado, sin tocar el almacenamiento anterior', async () => {
+  it('CP-4359 — eliminar un documento del almacén marca la fila eliminada y da de baja su archivo, sin borrar nada', async () => {
     const { service, client, files } = build();
     await service.deleteDocument('p-1', 'd-1');
-    expect(client.personDocument.delete).toHaveBeenCalledWith({ where: { id: 'd-1' } });
+    expect(client.personDocument.update).toHaveBeenCalledWith({
+      where: { id: 'd-1' },
+      data: expect.objectContaining({ deletedAt: expect.any(Date), deletedById: 'u-1' }),
+    });
+    expect(client.personDocument.delete).not.toHaveBeenCalled();
     expect(files.remove).toHaveBeenCalledWith('f-1', client);
   });
 
@@ -143,7 +145,7 @@ describe('PersonsService: documentos de persona sobre el almacén cifrado', () =
 
     const deleted = build({ person: { id: 'p-1', deletedAt: new Date() } });
     await expect(deleted.service.deleteDocument('p-1', 'd-1')).rejects.toMatchObject({ status: 409 });
-    expect(deleted.client.personDocument.delete).not.toHaveBeenCalled();
+    expect(deleted.client.personDocument.update).not.toHaveBeenCalled();
     const missing = build({ person: null });
     await expect(missing.service.deleteDocument('p-x', 'd-1')).rejects.toBeInstanceOf(NotFoundException);
   });

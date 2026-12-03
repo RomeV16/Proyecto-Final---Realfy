@@ -128,8 +128,9 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
   }),
 
-  // Adjuntos y datos de persona y propiedad
-  ...pending('borrado físico y del archivo', 6, {
+  // Adjuntos: una foto o un documento eliminado deja de verse, de abrirse y de publicarse, y su archivo se da de baja;
+  // el objeto queda (la supresión física es solo a pedido del titular). Sin restauración.
+  ...soft({
     'DELETE /properties/:id/media/:mediaId': 'PropertyMedia',
     'DELETE /persons/:id/documents/:docId': 'PersonDocument',
   }),

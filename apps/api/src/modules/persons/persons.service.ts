@@ -14,8 +14,6 @@ import { PiiService } from '../../common/pii/pii.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { MediaService } from '../../common/media/media.service';
-import { S3Service } from '../../common/media/s3.service';
 import { pdfUploadsEnabled } from '../../common/files/file-purposes';
 import { FileService } from '../../common/files/file.service';
 import { checkStaff } from '../../common/files/file-access.policy';
@@ -117,8 +115,6 @@ export class PersonsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
-    private readonly media: MediaService,
-    private readonly s3: S3Service,
     private readonly audit: AuditService,
     private readonly files: FileService,
     @Optional() private readonly readPolicy?: ReadPolicyService,
@@ -732,6 +728,10 @@ export class PersonsService {
     });
   }
 
+  /**
+   * Quitar un documento es una eliminación lógica (ADR-0020): la fila se marca con `deletedAt` y `deletedById`, su archivo
+   * se da de baja y deja de abrirse, y no se restaura. El objeto no se borra: la supresión física es solo a pedido del titular.
+   */
   async deleteDocument(personId: string, docId: string) {
     const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() } });
     if (!person) {
@@ -749,47 +749,13 @@ export class PersonsService {
       });
     }
 
-    if (doc.fileId) {
-      // Primero la fila: sin ella el archivo ya no se abre; después se lo marca eliminado (el objeto queda hasta la purga).
-      // Todo en una transacción: si la marca falla, la fila vuelve y no se pierde la fila `Delete` del registro.
-      const fileId = doc.fileId;
-      await this.prisma.client.$transaction(async (tx) => {
-        await tx.personDocument.delete({ where: { id: docId } });
-        await this.files.remove(fileId, tx);
-      });
-      this.logger.log(`Document deleted: personId=${personId} docId=${docId}`);
-      return { deleted: true };
-    }
-
-    // Fila anterior al almacén: se limpia el objeto en claro como hasta ahora.
-    const tenantId = this.tenantContext.getTenantId()!;
-
-    // Best-effort S3 cleanup. La clave sale de la URL guardada del documento: los subidos antes
-    // de que la clave dejara de depender del nombre pueden tener una clave que no se puede
-    // reconstruir (por ejemplo, con `./properties/x`), y ese objeto no puede quedar sin borrar.
-    const docPrefix = `${tenantId}/persons/${personId}/${docId}`;
-    const keys = new Set<string>();
-    const storedKey = doc.url ? this.s3.keyFromObjectUrl(doc.url) : null;
-    const ownsKey = (key: string) =>
-      (key === docPrefix || key.startsWith(`${docPrefix}.`) || key.startsWith(`${docPrefix}/`)) &&
-      !key.split('/').includes('..');
-    if (storedKey && ownsKey(storedKey)) {
-      keys.add(storedKey);
-      if (storedKey.endsWith('/original.jpg')) keys.add(`${storedKey.slice(0, -'original.jpg'.length)}thumb.jpg`);
-    } else if (doc.url) {
-      this.logger.warn(`Document ${docId}: stored URL is not under its own prefix; not used to delete objects`);
-    }
-    keys.add(doc.mimeType.startsWith('image/') ? `${docPrefix}/original.jpg` : `${docPrefix}.pdf`);
-    if (doc.mimeType.startsWith('image/')) keys.add(`${docPrefix}/thumb.jpg`);
-    await Promise.all([...keys].map((key) => this.s3.delete(key)));
-
-    await this.prisma.client.personDocument.delete({
-      where: { id: docId },
+    // Todo en una transacción: si la baja del archivo falla, la fila vuelve a estar viva.
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.personDocument.update({ where: { id: docId }, data: softDeleteData(this.tenantContext.getUserId()) });
+      if (doc.fileId) await this.files.remove(doc.fileId, tx);
     });
 
-    this.logger.log(
-      `Document deleted: personId=${personId} docId=${docId}`,
-    );
+    this.logger.log(`Document deleted: personId=${personId} docId=${docId}`);
 
     return { deleted: true };
   }

@@ -752,6 +752,10 @@ model PropertyMedia {
   isPrimary    Boolean  @default(false)
   tenantId     String
   createdAt    DateTime @default(now())
+  /// Eliminación lógica (ADR-0020): quitar una foto escribe estas columnas y da de baja su archivo (`StoredFile`); el
+  /// objeto queda. `deletedById` es el usuario, sin clave foránea.
+  deletedAt    DateTime?
+  deletedById  String?
 
   property  Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   file      StoredFile? @relation("PropertyMediaFile", fields: [fileId], references: [id], onDelete: Restrict)
@@ -759,6 +763,7 @@ model PropertyMedia {
 
   @@index([tenantId])
   @@index([propertyId, sortOrder])
+  @@index([tenantId, deletedAt])
   @@map("property_media")
 }
 
@@ -990,12 +995,17 @@ model PersonDocument {
   kind       PersonDocumentKind @default(Otro)
   fileId     String?            @unique
   uploadedAt DateTime           @default(now())
+  /// Eliminación lógica (ADR-0020): quitar un documento escribe estas columnas y da de baja su archivo (`StoredFile`);
+  /// el objeto queda. `deletedById` es el usuario, sin clave foránea.
+  deletedAt   DateTime?
+  deletedById String?
 
   person Person      @relation(fields: [personId], references: [id], onDelete: Restrict)
   file   StoredFile? @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([personId])
+  @@index([tenantId, deletedAt])
   @@map("person_documents")
 }
 

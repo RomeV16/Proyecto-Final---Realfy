@@ -475,7 +475,9 @@ y deja un registro de quién lo abrió. Si tu rol puede abrir los archivos (por 
 `/configuracion/permisos`) también podés marcar *Compartir con el inquilino* o *con el propietario*; quien sube pero no puede
 abrir (por ejemplo Ventas) ve el tipo, el tamaño y la fecha, sin el botón de descarga, y no decide con quién se comparte. El
 tipo se cambia desde la lista. Los PDF todavía no se aceptan: subí una foto del documento. Los documentos cargados antes de
-esta versión conservan su nombre y su enlace hasta que se pasen al almacén cifrado. En una persona eliminada los documentos se
+esta versión conservan su nombre y su enlace hasta que se pasen al almacén cifrado. Eliminar un documento (o una foto de una
+propiedad) lo saca de la ficha y de la galería, pero no se borra del sistema: queda guardado, sin poder abrirse, y no se puede
+restaurar. En una persona eliminada los documentos se
 ven en la lista pero no se abren; al restaurarla vuelven a abrirse. Al unir dos personas, los documentos pasan a la persona que
 se conserva. Admin y Gerente ven además la sección de puntaje del
 inquilino.

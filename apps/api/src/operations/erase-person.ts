@@ -784,6 +784,7 @@ export class ErasePersonService {
     const { tid, all } = ctx;
     const out: string[] = [];
     const docs = await this.count(tx, Prisma.sql`
+      -- incluye eliminados: un documento eliminado conserva su objeto en claro y también impide aplicar
       SELECT count(*)::int AS n FROM person_documents WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) AND url IS NOT NULL AND "fileId" IS NULL`);
     if (docs > 0) out.push(`${docs} documentos de persona con el objeto en claro anterior al almacén cifrado`);
     const att = await this.count(tx, Prisma.sql`

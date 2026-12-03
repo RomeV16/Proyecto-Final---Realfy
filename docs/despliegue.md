@@ -1784,6 +1784,24 @@ SELECT 'tasación', id, "tenantId", "propertyId", "deletedAt" FROM property_valu
 ORDER BY 3, 4, 5;
 ```
 
+### Eliminación lógica de fotos de propiedad y documentos de persona
+
+La migración `20261203025228_eliminacion_logica_adjuntos` agrega `deletedAt` y `deletedById` (e índice con `tenantId`) a
+`property_media` y `person_documents`. No transforma datos ni rellena nada: hasta acá quitar una foto o un documento borraba
+la fila, así que no hay nada eliminado que marcar (verificación 90). Desde el despliegue, eliminar una foto o un documento lo
+marca, da de baja su archivo y deja el objeto en el almacenamiento (también el de las filas anteriores al almacén cifrado).
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: lo eliminado después del despliegue vuelve a
+verse en galerías y fichas. Listarlo (solo lectura) antes de volver atrás:
+
+```sql
+-- E6. Fotos y documentos eliminados desde el despliegue.
+SELECT 'foto' AS tipo, id, "tenantId", "propertyId" AS dueno, "deletedAt" FROM property_media WHERE "deletedAt" IS NOT NULL
+UNION ALL
+SELECT 'documento', id, "tenantId", "personId", "deletedAt" FROM person_documents WHERE "deletedAt" IS NOT NULL
+ORDER BY 3, 4, 5;
+```
+
 ### Eliminación lógica de borradores de liquidación
 
 La migración `20261202065818_eliminacion_logica_borradores_de_liquidacion` agrega `deletedAt` y `deletedById` a `liquidaciones` y cambia `liquidaciones_contractId_period_key`
