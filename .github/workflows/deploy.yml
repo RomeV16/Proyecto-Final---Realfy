@@ -1,0 +1,123 @@
+name: Deploy
+
+# Despliegue a mano (nunca por un empuje) de api y web a un ambiente de Railway. Corre `railway up` desde el commit
+# exacto de `main` y espera a que /api/health devuelva ese mismo `buildSha`. Ver docs/despliegue.md, «Despliegue desde CI».
+on:
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente de destino
+        type: choice
+        options: [demo, piloto]
+        required: true
+      servicios:
+        description: Servicios a desplegar
+        type: choice
+        options: [api y web, solo api, solo web]
+        default: api y web
+        required: true
+      confirmacion:
+        description: 'Solo piloto: escribir DESPLEGAR PILOTO'
+        type: string
+        required: false
+      copia_tomada:
+        description: 'Solo piloto: ya se tomó la copia lógica de la base de hoy'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-${{ inputs.ambiente }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Desplegar ${{ inputs.ambiente }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # El ambiente `piloto` de GitHub lleva revisores obligatorios; `demo` no.
+    environment: ${{ inputs.ambiente }}
+    env:
+      AMBIENTE: ${{ inputs.ambiente }}
+      SERVICIOS: ${{ inputs.servicios }}
+      RAILWAY_TOKEN: ${{ inputs.ambiente == 'piloto' && secrets.RAILWAY_TOKEN_PILOTO || secrets.RAILWAY_TOKEN_DEMO }}
+    steps:
+      - name: Comprobar que se puede desplegar
+        env:
+          CONFIRMACION: ${{ inputs.confirmacion }}
+          COPIA_TOMADA: ${{ inputs.copia_tomada }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_NAME" != "main" ]; then
+            echo "::error::Solo se despliega desde main (se eligió '$REF_NAME')."; exit 1
+          fi
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            if [ "$AMBIENTE" = "piloto" ]; then secreto=RAILWAY_TOKEN_PILOTO; else secreto=RAILWAY_TOKEN_DEMO; fi
+            echo "::error::Falta el secreto $secreto (Settings > Secrets and variables > Actions, o del ambiente '$AMBIENTE'). Es un token de proyecto de Railway del ambiente correspondiente; ver docs/despliegue.md, «Despliegue desde CI»."
+            exit 1
+          fi
+          if [ "$AMBIENTE" = "piloto" ]; then
+            if [ "$CONFIRMACION" != "DESPLEGAR PILOTO" ]; then
+              echo "::error::Para piloto hay que escribir exactamente 'DESPLEGAR PILOTO' en la confirmación."; exit 1
+            fi
+            if [ "$COPIA_TOMADA" != "true" ]; then
+              echo "::error::Antes de desplegar a piloto se toma la copia lógica de la base (docs/despliegue.md) y se marca 'copia_tomada'."; exit 1
+            fi
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: La integración continua de este commit está en verde
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq '.total_count')
+          if [ "$ok" = "0" ]; then
+            echo "::error::No hay una corrida verde de ci.yml para ${{ github.sha }}. Se despliega solo un commit de main con la integración continua en verde."; exit 1
+          fi
+
+      - name: Instalar la línea de comandos de Railway
+        run: npm install -g @railway/cli@4.35.0
+
+      - name: Fijar BUILD_SHA y desplegar
+        run: |
+          set -euo pipefail
+          case "$AMBIENTE" in
+            piloto) railway_env=piloto ;;
+            *) railway_env=production ;;
+          esac
+          case "$SERVICIOS" in
+            "solo web") lista="web" ;;
+            "solo api") lista="api" ;;
+            *) lista="api web" ;;
+          esac
+          for servicio in $lista; do
+            if [ "$servicio" = "api" ]; then
+              railway variables --service api --environment "$railway_env" --set "BUILD_SHA=${{ github.sha }}" --skip-deploys
+            fi
+            railway up --service "$servicio" --environment "$railway_env" --detach
+          done
+
+      - name: Esperar a que /api/health devuelva este commit
+        if: ${{ inputs.servicios != 'solo web' }}
+        run: |
+          if [ "$AMBIENTE" = "piloto" ]; then api=https://api.realfy.app; else api=https://api.demo.realfy.app; fi
+          fin=$((SECONDS + 1500))
+          while [ $SECONDS -lt $fin ]; do
+            cuerpo=$(curl -sS -m 15 "$api/api/health" || true)
+            sha=$(printf '%s' "$cuerpo" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).buildSha||"")}catch{console.log("")}})')
+            echo "$(date -u +%T) buildSha=${sha:-sin dato}"
+            if [ "$sha" = "${{ github.sha }}" ]; then
+              echo "### $AMBIENTE desplegado: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+              printf '```\n%s\n```\n' "$cuerpo" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::En 25 minutos $api/api/health no devolvió buildSha=${{ github.sha }}. Revisar el despliegue en Railway (el anterior sigue sirviendo si el chequeo de salud falla)."
+          exit 1
