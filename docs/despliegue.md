@@ -1851,7 +1851,7 @@ ORDER BY 3, 4, 5;
 
 ### Eliminación lógica de fotos de propiedad y documentos de persona
 
-La migración `20261203025228_eliminacion_logica_adjuntos` agrega `deletedAt` y `deletedById` (e índice con `tenantId`) a
+La migración `20261203045358_eliminacion_logica_adjuntos` agrega `deletedAt` y `deletedById` (e índice con `tenantId`) a
 `property_media` y `person_documents`. No transforma datos ni rellena nada: hasta acá quitar una foto o un documento borraba
 la fila, así que no hay nada eliminado que marcar (verificación 90). Desde el despliegue, eliminar una foto o un documento lo
 marca, da de baja su archivo y deja el objeto en el almacenamiento (también el de las filas anteriores al almacén cifrado).

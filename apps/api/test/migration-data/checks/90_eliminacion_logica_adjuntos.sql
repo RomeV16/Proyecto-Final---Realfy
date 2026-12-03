@@ -1,4 +1,4 @@
--- migracion: 20261203025228_eliminacion_logica_adjuntos
+-- migracion: 20261203045358_eliminacion_logica_adjuntos
 -- Eliminación lógica de fotos de propiedad y documentos de persona, sin relleno: hasta acá quitar una foto o un
 -- documento borraba la fila, así que no hay nada eliminado que marcar. Ninguna fila (las de las semillas anteriores al
 -- almacén incluidas) nace con marca de eliminación, y los únicos de `fileId` siguen siendo los únicos de las dos tablas.
