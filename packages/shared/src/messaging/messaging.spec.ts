@@ -142,13 +142,14 @@ describe('plantillas', () => {
 });
 
 describe('plantillas transaccionales (CP-3654)', () => {
-  it('CP-3654 — la lista es cerrada: la invitación al equipo, el cambio de correo y las dos del portal, por correo, sin adjunto y con el enlace como secreto (el aviso, sin enlace)', () => {
+  it('CP-3654 — la lista es cerrada: la invitación al equipo, el cambio de correo, las dos del portal y la verificación del correo, por correo, sin adjunto y con el enlace como secreto (el aviso, sin enlace)', () => {
     expect(TRANSACTIONAL_TEMPLATE_KEYS).toEqual([
       'user_invitation',
       'email_change_confirm',
       'email_change_notice',
       'portal_invitation',
       'portal_password_reset',
+      'email_verification',
     ]);
     for (const key of TRANSACTIONAL_TEMPLATE_KEYS) {
       const info = MESSAGE_TEMPLATES[key];
