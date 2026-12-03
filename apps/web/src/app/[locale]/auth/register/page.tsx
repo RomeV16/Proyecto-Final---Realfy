@@ -11,6 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 
+/** El registro es público: la cuenta nace sin verificar y no abre sesión hasta que su dueño abre el enlace que llega a su correo. */
+type RegisterResponse = Omit<AuthResponse, 'tokens'> & { tokens?: AuthResponse['tokens']; emailVerificationPending?: boolean; emailQueued?: boolean };
+
 export default function RegisterPage() {
   const t = useTranslations();
   const router = useRouter();
@@ -25,6 +28,7 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [verification, setVerification] = useState<{ email: string; queued: boolean } | null>(null);
   useDocumentTitle(t('auth.register.title'));
 
   const handleChange = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -73,7 +77,7 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      const res = await apiClient<AuthResponse>('/auth/register', {
+      const res = await apiClient<RegisterResponse>('/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           email: form.email,
@@ -82,6 +86,11 @@ export default function RegisterPage() {
           lastName: form.lastName,
         }),
       });
+
+      if (res.emailVerificationPending) {
+        setVerification({ email: res.user.email, queued: !!res.emailQueued });
+        return;
+      }
 
       // La cuenta nace en español: si se registró desde la pantalla en otro idioma, ese queda guardado.
       const chosen = currentLocale();
@@ -112,6 +121,26 @@ export default function RegisterPage() {
       setLoading(false);
     }
   };
+
+  if (verification) {
+    return (
+      <div className="w-full">
+        <div className="mb-8">
+          <h1 className="h1">{t('auth.register.verifyTitle')}</h1>
+          <p className="lead mt-3 text-base" role="status">
+            {verification.queued
+              ? t('auth.register.verifySent', { email: verification.email })
+              : t('auth.register.verifyNotSent', { email: verification.email })}
+          </p>
+        </div>
+        <p className="text-sm text-[var(--color-muted)]">
+          <Link href="/auth/login" className="link-underline font-medium text-[var(--color-text)]">
+            {t('auth.register.verifyLogin')}
+          </Link>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full">

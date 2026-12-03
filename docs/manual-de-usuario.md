@@ -21,7 +21,8 @@ usar la sesión del portal para entrar a la aplicación interna ni al revés.
 
 La primera cuenta de una inmobiliaria se crea en `/auth/register`. Ese formulario
 da de alta simultáneamente la inmobiliaria y su primer usuario, que queda con rol
-Admin. A partir de ahí las cuentas siguientes no se registran: se invitan desde
+Admin. Al registrarse llega un correo con un enlace: hasta abrirlo la cuenta no puede ingresar (si no llega, se pide el
+reenvío desde la pantalla de ingreso). A partir de ahí las cuentas siguientes no se registran: se invitan desde
 la aplicación, y quien recibe la invitación define su contraseña al aceptarla.
 
 ## Roles
@@ -2585,6 +2586,14 @@ algo, el panel lo dice.
 - **Copiar enlace** genera un enlace nuevo sin mandar ningún correo y lo muestra una sola vez; el que ya salió por correo
   deja de servir. Queda registrado en la auditoría, sin el enlace.
 - **Revocar invitación** deja sin efecto el enlace pendiente.
+- **Correo sin verificar.** Si el acceso se creó con un enlace copiado a mano (no salió por correo a la persona), queda la marca
+  *Correo sin verificar*: la persona eligió su contraseña pero no puede ingresar hasta que abra el enlace que le llega a su
+  correo y pruebe que es suyo. **Reenviar verificación** manda ese correo de nuevo (hasta 3 por día; el enlace nunca se muestra
+  en pantalla). Si la invitación salió por correo, abrirla ya prueba el correo y no hay nada que verificar.
+- **Acceso sin contrato vivo.** Cuando un inquilino ya no tiene ningún contrato vigente (o un titular ya no tiene propiedades) y
+  sigue con acceso, el panel lo avisa y el equipo recibe una notificación: nada se corta solo. **Mantener acceso** lo deja como
+  está (no se vuelve a avisar mientras siga igual) y **Quitar acceso** lo desactiva. Las personas por revisar también aparecen
+  en *Notificaciones*.
 - **Desactivar acceso** corta el ingreso y cierra las sesiones abiertas (no se borra nada); **Reactivar acceso** lo devuelve con
   la misma contraseña. Eliminar a la persona también deja sin efecto su acceso y sus invitaciones.
 
@@ -2854,7 +2863,10 @@ puede elegir uno o varios). Al crear la invitación se
 abre una ventana con el enlace para compartir. Si el servicio de correo está
 configurado, la invitación además queda en la bandeja de salida y sale por correo
 según el modo de envío del ambiente (se ve en *Mensajería*). Si no, es el Admin
-quien lo manda a mano, por WhatsApp o el medio que prefiera, con *Copiar enlace*.
+quien lo manda a mano, por WhatsApp o el medio que prefiera, con *Copiar enlace*. Una invitación que llegó por correo prueba
+que la persona controla ese correo y entra de inmediato; con un enlace copiado a mano la persona elige su contraseña pero la
+cuenta queda con la marca *Correo sin verificar* hasta que abra el enlace de confirmación que le llega a su correo (*Reenviar
+verificación* en la fila lo manda de nuevo). Mientras tanto el ingreso responde que falta confirmar el correo.
 El enlace sirve una sola vez, vence a los 7 días y se muestra en esa ventana una única vez: no queda guardado en claro, así
 que si se pierde hay que usar *Reenviar invitación* en la fila, que genera uno
 nuevo e invalida el anterior. Cuando la persona acepta una invitación, las demás

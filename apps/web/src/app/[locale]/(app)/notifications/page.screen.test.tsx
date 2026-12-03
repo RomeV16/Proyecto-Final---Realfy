@@ -263,6 +263,7 @@ describe('NotificationsPage', () => {
     apiClient.mockImplementation((path: string, init?: { method?: string }) => {
       if (init?.method) return Promise.reject(new Error('red'));
       if (path === '/notifications/unread-count') return Promise.resolve({ count: 1 });
+      if (path === '/portal-access-reviews') return Promise.resolve({ items: [] });
       reads += 1;
       return Promise.resolve({ items: [notif({ id: 'n1', title: 'Solo una' })], total: 1 });
     });

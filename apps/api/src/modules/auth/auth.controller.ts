@@ -65,9 +65,11 @@ export class AuthController {
       dto.firstName,
       dto.lastName,
     );
-    // Set httpOnly cookies
-    res.cookie('access_token', result.tokens.accessToken, COOKIE_OPTS_ACCESS);
-    res.cookie('refresh_token', result.tokens.refreshToken, COOKIE_OPTS_REFRESH);
+    // Una cuenta que todavía no probó su correo no abre sesión: sin tokens ni cookies.
+    if (result.tokens) {
+      res.cookie('access_token', result.tokens.accessToken, COOKIE_OPTS_ACCESS);
+      res.cookie('refresh_token', result.tokens.refreshToken, COOKIE_OPTS_REFRESH);
+    }
     return result;
   }
 

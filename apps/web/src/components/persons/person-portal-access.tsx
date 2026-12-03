@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { ShareLinkDialog, type SharedLink } from '@/components/users/share-link-dialog';
+import { Badge } from '@/components/ui/badge';
+import { PortalAccessReviewNotice } from './portal-access-review';
 
 /**
  * Acceso de la persona al portal (Admin y Gerente): a qué portales entraría, el correo con el que entra, el estado de la
@@ -67,6 +69,23 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
 
   const post = (path: string) => apiClient<PortalInvitationLink>(`/persons/${personId}/portal-access/${path}`, { method: 'POST' });
 
+  /** «Reenviar verificación»: el enlace llega solo al correo del acceso, nunca a esta pantalla. */
+  async function resendVerification() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiClient<{ emailQueued: boolean }>(`/persons/${personId}/portal-access/verification/resend`, { method: 'POST' });
+      if (res.emailQueued) toast.success(t('verificationSent', { email: access?.loginEmail ?? '' }));
+      else toast.error(t('verificationNotSent'));
+      await load();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disable() {
     const accepted = await confirm({
       title: t('confirmTitle'),
@@ -116,7 +135,17 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
             {access.lastLoginAt && <p className="text-xs text-slate-500">{t('lastLogin', { date: formatLocalDate(access.lastLoginAt, 'long') })}</p>}
             {portalList.length > 0 && <p className="text-xs text-slate-500">{t('portals', { list: portalList.join(', ') })}</p>}
             {access.resetPending && <p className="text-xs text-slate-500">{t('resetPending')}</p>}
+            {access.emailVerificationPending && (
+              <div className="space-y-1">
+                <Badge variant="warning" dot>
+                  {t('unverified')}
+                </Badge>
+                <p className="text-xs text-slate-500">{t('unverifiedHint')}</p>
+              </div>
+            )}
           </div>
+
+          {access.review && <PortalAccessReviewNotice review={access.review} onDone={() => void load()} />}
 
           {invitation && (
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 space-y-1" role="status">
@@ -161,6 +190,11 @@ export function PersonPortalAccess({ personId, readOnly = false }: { personId: s
               {invitation && (
                 <button type="button" className={dangerClass} disabled={busy} onClick={() => void revoke()}>
                   {t('revoke')}
+                </button>
+              )}
+              {access.emailVerificationPending && access.isActive && (
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => void resendVerification()}>
+                  {t('resendVerification')}
                 </button>
               )}
               {access.hasAccess && access.isActive && (

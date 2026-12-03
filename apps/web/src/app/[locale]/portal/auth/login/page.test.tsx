@@ -13,6 +13,7 @@ vi.mock('@/i18n/navigation', async (importOriginal) => ({
 vi.mock('@/lib/hard-navigation', () => ({ assignLocation, replaceLocation: vi.fn() }));
 vi.mock('@/lib/portal-auth-context', () => ({ usePortalAuth: () => ({ login }) }));
 
+import { ApiRequestError } from '@/lib/api-client';
 import PortalLoginPage from './page';
 
 async function signIn() {
@@ -51,5 +52,27 @@ describe('ingreso al portal', () => {
     await signIn();
     await waitFor(() => expect(push).toHaveBeenCalledWith('/portal'));
     expect(assignLocation).not.toHaveBeenCalled();
+  });
+
+  it('CP-4581 — un acceso sin verificar lo dice, ofrece reenviar la verificación y confirma igual exista o no la cuenta', async () => {
+    login.mockRejectedValue(new ApiRequestError(403, 'EMAIL_NOT_VERIFIED', 'x'));
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderEs(<PortalLoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Todavía no confirmaste tu correo');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reenviar el correo de verificación' }));
+    expect(await screen.findByText(/te mandamos el correo de nuevo/)).toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'ines@correo.test' });
+    expect(push).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('CP-4581 — con credenciales inválidas no ofrece reenviar la verificación', async () => {
+    login.mockRejectedValue(new ApiRequestError(401, 'INVALID_CREDENTIALS', 'x'));
+    renderEs(<PortalLoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Credenciales inválidas');
+    expect(screen.queryByRole('button', { name: 'Reenviar el correo de verificación' })).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ function build(over: Over = {}) {
     return over.credential ?? null;
   });
   const tx: any = {
+    person: { findFirst: jest.fn().mockResolvedValue(person) },
     portalCredential: { findFirst: jest.fn().mockResolvedValue(over.credential ?? null), update: jest.fn().mockResolvedValue({}) },
     portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
   };
@@ -41,12 +42,14 @@ function build(over: Over = {}) {
     send: jest.fn().mockResolvedValue(over.emailQueued ?? true),
     revoke: jest.fn().mockResolvedValue(undefined),
     revokeOpenForPerson: jest.fn().mockResolvedValue(1),
+    startVerificationQuietly: jest.fn().mockResolvedValue(undefined),
   };
   const portalAccess: any = { accessFor: jest.fn().mockResolvedValue(over.portals ?? { inquilino: true, titular: false }) };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   const tenantContext: any = { getTenantId: () => 't1', getUserId: () => 'u1' };
   const email: any = { isConfigured: jest.fn().mockReturnValue(over.mail ?? true) };
-  const service = new PersonPortalAccessService({ client } as any, tenantContext, audit, access, portalAccess, email);
+  const reviews: any = { openFor: jest.fn().mockResolvedValue(null), getPending: jest.fn(), decide: jest.fn() };
+  const service = new PersonPortalAccessService({ client } as any, tenantContext, audit, access, portalAccess, email, reviews);
   return { service, client, tx, access, audit, portalAccess, email };
 }
 
@@ -162,10 +165,16 @@ describe('PersonPortalAccessService', () => {
     });
 
     it('CP-4466 — reactivar necesita el correo de ingreso y una persona viva', async () => {
-      const ok = build({ credential: { id: 'c1', isActive: false, loginEmail: 'vera@ejemplo.test' } });
+      const ok = build({ credential: { id: 'c1', isActive: false, loginEmail: 'vera@ejemplo.test', emailVerifiedAt: new Date() } });
       expect(await ok.service.enable('p1')).toEqual({ personId: 'p1', isActive: true });
       expect(ok.tx.portalCredential.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { isActive: true } });
       expect(ok.audit.record.mock.calls[0][1].metadata.operation).toBe('portal-access-enable');
+      expect(ok.access.startVerificationQuietly).not.toHaveBeenCalled();
+      // Un acceso que nunca probó su correo vuelve pendiente y se le manda la verificación.
+      const unproven = build({ credential: { id: 'c1', isActive: false, loginEmail: 'vera@ejemplo.test', emailVerifiedAt: null, emailVerificationPending: false } });
+      expect(await unproven.service.enable('p1')).toEqual({ personId: 'p1', isActive: true });
+      expect(unproven.tx.portalCredential.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { isActive: true, emailVerificationPending: true } });
+      expect(unproven.access.startVerificationQuietly).toHaveBeenCalledWith({ tenantId: 't1', personId: 'p1', email: 'vera@ejemplo.test', actorId: 'u1' });
       expect(await build({ credential: { id: 'c1', isActive: true, loginEmail: 'x@y.test' } }).service.enable('p1')).toEqual({ personId: 'p1', isActive: true });
       await expect(build({ credential: { id: 'c1', isActive: false, loginEmail: null } }).service.enable('p1')).rejects.toMatchObject({ response: { error: 'PORTAL_NEEDS_INVITATION' } });
       await expect(build({ credential: null }).service.enable('p1')).rejects.toMatchObject({ response: { error: 'PORTAL_ACCESS_NOT_FOUND' } });

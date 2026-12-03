@@ -169,3 +169,46 @@ PDF) son de solo lectura y llevan `@PortalAccess('titular')`.
 - **Sin migración**: todo sale de datos existentes.
 - **Documentos**: la página `/portal/titular/documentos` lista lo compartido con la audiencia `Propietario` (`GET /portal/documents`)
   y se baja con `GET /portal/files/:id`.
+
+## Addendum (2 de diciembre de 2026): el dueño del correo verifica y la inmobiliaria decide el acceso tras el contrato
+
+Dos reglas de negocio decididas por el responsable del producto.
+
+**1. Una cuenta solo ingresa cuando el dueño del correo probó que lo controla.** Un enlace de invitación (del equipo o del
+portal) que un Admin copió a mano («Copiar enlace», o el reemplazo cuando el correo no sale) no prueba nada: quien lo abre
+puede no ser el dueño de la dirección. Decisión:
+
+- `access_links.deliveredToEmail` guarda la dirección a la que se encoló el correo con el token vigente; cualquier rotación del
+  token lo borra. Es la prueba de entrega que el planteo original pensaba tomar de `access_link_sends` (esa tabla no guarda la
+  dirección ni si el envío llegó a encolarse, porque se anota al reservar el cupo, antes de encolar).
+- Al abrir el enlace, si `deliveredToEmail` es la dirección de la cuenta, abrirlo es la prueba y la cuenta nace verificada. Si no,
+  nace con `emailVerificationPending = true`: la contraseña queda elegida, no se abre sesión y se manda un enlace de verificación
+  (nuevo propósito `EmailVerification`, un solo uso, solo el hash, 7 días, plantilla transaccional `email_verification`, contado
+  en los topes de envío). El ingreso del equipo y del portal se rechaza con 403 `EMAIL_NOT_VERIFIED` recién con la contraseña
+  correcta (con otra sigue el 401 de siempre, así el mensaje no revela cuentas).
+- La marca es una columna aparte (`emailVerificationPending`, falso por defecto) y no una fecha nula: ningún otro camino de
+  alta (semillas, pruebas) queda sin ingresar por olvido. `emailVerifiedAt` guarda cuándo se probó; la migración marca
+  verificadas, con su fecha de alta, las cuentas que ya existían y estaban activas (las dadas de baja vuelven pendientes al
+  reactivarlas).
+- Reenviar la verificación: el Admin (equipo) o Admin/Gerente (portal) desde su panel, y la propia persona desde la pantalla de
+  ingreso (pedido público que responde siempre 202). Cada cuenta admite 3 envíos por día y todos cuentan contra los topes de
+  envío; el enlace nunca se devuelve en una respuesta. Un restablecimiento de contraseña del portal que llegó por correo al
+  correo de acceso y la confirmación de un cambio de correo (U4: el enlace va a la dirección nueva) también prueban el correo.
+- El registro público entra en la regla (decisión del dueño: el dueño del correo verifica siempre). `POST /auth/register` crea
+  la cuenta pendiente, manda la verificación (con el presupuesto de los pedidos públicos) y no abre sesión. Un registro sin
+  verificar de más de 7 días no reserva la dirección: quien lo hizo no probó que el correo es suyo, así que el dueño real puede
+  registrarse o aceptar una invitación y esa cuenta queda liberada (correo inválido, desactivada). No hay variable que saltee la
+  verificación: solo con `NODE_ENV` `test`, `development` o `staging` y sin proveedor de correo la cuenta nace verificada.
+- La unión de personas copia con el correo de acceso su estado de verificación, y el cambio de correo que el Admin confirma con
+  un enlace devuelto en la respuesta (el correo no salió) deja la cuenta pendiente.
+- El reenvío reserva el cupo de envío en la misma transacción que rota el token: si no hay cupo, el enlace que la persona ya tenía
+  sigue sirviendo. Completar una verificación exige además la prueba de entrega.
+- Consecuencia: sin servicio de correo, una cuenta registrada o creada con un enlace copiado no puede verificarse (el piloto usa Resend).
+
+**2. El acceso al portal tras terminar el contrato no se corta: avisa la plataforma y decide la inmobiliaria.** Una persona con
+acceso activo cuyos contratos como inquilino terminaron (ninguno `Activo`) o que dejó de ser titular (ninguna titularidad ni
+locación vigente) abre una revisión (`portal_access_reviews`, una abierta por persona por índice único parcial) que un proceso
+diario con cerrojo de la base calcula por inmobiliaria y notifica a Admin y Gerente. «Mantener acceso» recuerda la decisión (no se
+repite el aviso mientras siga igual; si la persona recupera algo vivo la revisión se resuelve y una pérdida futura vuelve a
+avisar) y «Quitar acceso» desactiva el acceso con la misma auditoría de siempre. Quien es inquilino y titular solo aparece cuando
+no le queda nada vivo en ninguno de los dos portales. Los controles de la verificación 84 del ensayo cubren la migración.

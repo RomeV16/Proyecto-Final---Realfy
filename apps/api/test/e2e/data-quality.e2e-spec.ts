@@ -204,6 +204,34 @@ describe('Panel de calidad de datos (e2e)', () => {
     expect(credentials).toHaveLength(2);
   });
 
+  it('CP-4584 — al unir, el correo de acceso pasa con su estado de verificación: una dirección que nadie probó no queda verificada por pasar a otra credencial', async () => {
+    const { token, tenantId } = await setup('admin@dq-verif.test');
+    const keep = await person(tenantId, 'Rosa', 'Portal');
+    const from = await person(tenantId, 'Rosa', 'Portal');
+    const verifiedAt = new Date('2026-01-02T00:00:00Z');
+    // La conservada tiene un acceso desactivado y verificado; la unida, uno activo con el correo sin probar (enlace copiado).
+    await db().portalCredential.create({ data: { tenantId, personId: keep.id, passwordHash: 'viejo', isActive: false, loginEmail: null, emailVerifiedAt: verifiedAt } });
+    await db().portalCredential.create({ data: { tenantId, personId: from.id, passwordHash: 'nuevo', isActive: true, loginEmail: 'rosa@sin-probar.test', emailVerificationPending: true } });
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [from.id] }).expect(201);
+    expect(await db().portalCredential.findFirstOrThrow({ where: { personId: keep.id } })).toMatchObject({
+      isActive: true,
+      loginEmail: 'rosa@sin-probar.test',
+      passwordHash: 'nuevo',
+      emailVerificationPending: true,
+      emailVerifiedAt: null,
+    });
+
+    // Si la unida sí estaba verificada, la conservada la hereda verificada.
+    const keep2 = await person(tenantId, 'Rita', 'Portal');
+    const from2 = await person(tenantId, 'Rita', 'Portal');
+    await db().portalCredential.create({ data: { tenantId, personId: keep2.id, passwordHash: 'viejo', isActive: false, loginEmail: null } });
+    await db().portalCredential.create({ data: { tenantId, personId: from2.id, passwordHash: 'nuevo', isActive: true, loginEmail: 'rita@probada.test', emailVerifiedAt: verifiedAt } });
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep2.id, mergeIds: [from2.id] }).expect(201);
+    const inherited = await db().portalCredential.findFirstOrThrow({ where: { personId: keep2.id } });
+    expect(inherited).toMatchObject({ isActive: true, loginEmail: 'rita@probada.test', emailVerificationPending: false });
+    expect(inherited.emailVerifiedAt?.toISOString()).toBe(verifiedAt.toISOString());
+  });
+
   it('CP-433 — unir personas mueve titularidades, cuentas y contratos, da de baja a la unida y deja auditoría', async () => {
     const { token, tenantId } = await setup('admin@dq-5.test');
     const keep = await person(tenantId, 'Ana', 'Pérez', { cuit: null });

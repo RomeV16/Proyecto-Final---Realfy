@@ -20,6 +20,7 @@ import {
   primaryUserRole,
   sortUserRoles,
   type EmailChangeRequest,
+  type EmailVerificationResend,
   type InvitationLink,
   type TeamMember,
 } from '@realfy/shared';
@@ -76,6 +77,7 @@ export class UsersService {
           isActive: true,
           lastLoginAt: true,
           createdAt: true,
+          emailVerificationPending: true,
         },
       }),
       this.access.listOpenStaff(),
@@ -107,6 +109,7 @@ export class UsersService {
         invitationExpiresAt: null,
         invitationExpired: false,
         pendingEmail: pendingEmails.get(u.id) ?? null,
+        emailVerificationPending: u.emailVerificationPending,
       })),
       ...invitations.map((i: any) => ({
         id: i.id,
@@ -472,6 +475,27 @@ export class UsersService {
   }
 
   /**
+   * «Reenviar verificación»: manda de nuevo al correo de una cuenta sin verificar el enlace con el que su dueño prueba que
+   * lo controla. El enlace nunca vuelve en la respuesta. Admin only; con tope por cuenta y por día; queda auditado.
+   */
+  async resendEmailVerification(userId: string): Promise<EmailVerificationResend> {
+    const { userId: actorId, tenantId } = this.requireAdminContext();
+    const user = await this.findUserOrThrow(userId);
+    if (!user.emailVerificationPending) {
+      throw new ConflictException({ error: 'EMAIL_ALREADY_VERIFIED', message: 'This account already verified its email' });
+    }
+    const emailQueued = await this.access.startVerification({ tenantId, userId, email: user.email, actorId });
+    await this.audit.record(this.prisma.client, {
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: userId,
+      metadata: { operation: 'email-verification-resend', emailQueued },
+    });
+    this.logger.log(`Verification link resent: userId=${userId} queued=${emailQueued}`);
+    return { emailQueued };
+  }
+
+  /**
    * `POST /users/accept-invitation` (alias de `POST /access/complete` por un ciclo): activa la invitación y devuelve el
    * usuario creado, sin abrir sesión. @Public — no JWT required.
    */
@@ -484,6 +508,7 @@ export class UsersService {
       lastName: result.lastName,
       ...rolesView(result.roles),
       tenantId: result.tenantId,
+      emailVerificationPending: result.emailVerificationPending,
     };
   }
 
@@ -646,10 +671,15 @@ export class UsersService {
 
   async reactivate(userId: string) {
     const user = await this.findUserOrThrow(userId);
+    // Una cuenta que nunca probó su correo (se dio de baja antes de la verificación) vuelve sin poder ingresar hasta que su dueño lo pruebe.
+    const unproven = !user.emailVerifiedAt && !user.emailVerificationPending;
     const updated = await this.prisma.client.user.update({
       where: { id: user.id },
-      data: { isActive: true },
+      data: { isActive: true, ...(unproven ? { emailVerificationPending: true } : {}) },
     });
+    if (unproven) {
+      await this.access.startVerificationQuietly({ tenantId: user.tenantId, userId: user.id, email: user.email, actorId: this.tenantContext.getUserId() ?? null });
+    }
 
     this.logger.log(`User reactivated: userId=${userId}`);
     return { id: updated.id, email: updated.email, isActive: updated.isActive };

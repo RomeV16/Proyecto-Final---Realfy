@@ -53,6 +53,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
     },
     user: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(async ({ data }: any) => ({ id: 'u-1', ...data })),
     },
   };
@@ -70,7 +71,7 @@ function build(opts: { mailConfigured?: boolean; enqueueFails?: boolean; env?: R
       : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
   };
   const portalAccess: any = { accessFor: jest.fn().mockResolvedValue({ inquilino: true, titular: false }), portalName: jest.fn().mockReturnValue('portal de inquilinos') };
-  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, { record: jest.fn() } as any);
+  const service = new AccessLinksService({ client, baseClient } as any, config, email, outbox, portalAccess, { record: jest.fn() } as any, { getTenantId: () => 't1', setTenantId: jest.fn() } as any);
   return { service, rows, sends, accessLinkSend, accessLink, client, baseClient, tx, outbox, email, messageOutbox };
 }
 
@@ -326,6 +327,43 @@ describe('AccessLinksService', () => {
       expect(tx.$queryRaw.mock.calls[0][0].values).toEqual(['realfy:email:nueva@ejemplo.com']);
       // CP-4129 — no vence ninguna otra invitación (de esta ni de otra inmobiliaria): el control de correo ocupado alcanza.
       expect(tx.accessLink.updateMany.mock.calls.every(([a]: any) => a.where.email === undefined)).toBe(true);
+    });
+
+    it('CP-4570 — un enlace copiado a mano (nunca salió por correo a esa dirección) crea la cuenta pendiente de verificar', async () => {
+      const { service, tx } = build();
+      const issued = await service.issueStaff(staff);
+      const user = await service.completeStaff({ token: issued.token, ...GOOD });
+      expect(tx.user.create.mock.calls[0][0].data).toMatchObject({ emailVerificationPending: true, emailVerifiedAt: null });
+      expect(user.emailVerificationPending).toBe(true);
+    });
+
+    it('CP-4570 — un enlace que salió por correo a esa dirección prueba el correo: la cuenta nace verificada', async () => {
+      const { service, tx, rows } = build();
+      const issued = await service.issueStaff(staff, { forSend: true });
+      expect(await service.send(issued, 'me')).toBe(true);
+      expect(rows[0].deliveredToEmail).toBe('nueva@ejemplo.com');
+      const user = await service.completeStaff({ token: issued.token, ...GOOD });
+      expect(tx.user.create.mock.calls[0][0].data).toMatchObject({ emailVerificationPending: false, emailVerifiedAt: expect.any(Date) });
+      expect(user.emailVerificationPending).toBe(false);
+    });
+
+    it('CP-4571 — rotar el token (copiar el enlace después de mandarlo) borra la prueba: el enlace nuevo solo se copió', async () => {
+      const { service, tx, rows } = build();
+      const issued = await service.issueStaff(staff, { forSend: true });
+      await service.send(issued, 'me');
+      const copied = await service.rotate('al-1');
+      expect(rows[0].deliveredToEmail).toBeNull();
+      await service.completeStaff({ token: copied.token, ...GOOD });
+      expect(tx.user.create.mock.calls[0][0].data.emailVerificationPending).toBe(true);
+    });
+
+    it('CP-4571 — sin servicio de correo el envío no sale y el enlace sigue sin prueba', async () => {
+      const { service, tx, rows } = build({ mailConfigured: false });
+      const issued = await service.issueStaff(staff);
+      expect(await service.send(issued, 'me')).toBe(false);
+      expect(rows[0].deliveredToEmail ?? null).toBeNull();
+      await service.completeStaff({ token: issued.token, ...GOOD });
+      expect(tx.user.create.mock.calls[0][0].data.emailVerificationPending).toBe(true);
     });
 
     it('CP-4130 — el reclamo exige el token vigente: uno rotado mientras se calculaba el hash no crea la cuenta', async () => {

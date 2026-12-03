@@ -14,7 +14,7 @@ function build(users: unknown[]) {
   const jwt: any = { sign: jest.fn().mockReturnValue('jwt') };
   const config: any = { get: jest.fn((_k: string, d?: string) => d) };
   const tenantContext: any = { setBypassTenantFilter: jest.fn() };
-  return { service: new AuthService(prisma, jwt, config, tenantContext, {} as any, {} as any), findMany, prisma };
+  return { service: new AuthService(prisma, jwt, config, tenantContext, {} as any, {} as any, {} as any, {} as any), findMany, prisma };
 }
 
 const user = (id: string, createdAt: string) => ({

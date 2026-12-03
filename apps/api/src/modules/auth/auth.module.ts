@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller';
 import { PasswordResetService } from './password-reset.service';
 import { JwtStrategy } from '../../common/auth/jwt.strategy';
 import { PipelinesModule } from '../pipelines/pipelines.module';
+import { AccessLinksModule } from '../../common/access/access-links.module';
 import { resolveJwtSecret } from '../../common/auth/jwt-secret';
 
 @Module({
@@ -23,6 +24,7 @@ import { resolveJwtSecret } from '../../common/auth/jwt-secret';
       inject: [ConfigService],
     }),
     PipelinesModule,
+    AccessLinksModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, PasswordResetService, JwtStrategy],

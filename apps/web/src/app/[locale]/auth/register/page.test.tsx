@@ -64,4 +64,24 @@ describe('registro: idioma de la cuenta nueva', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
     expect(JSON.parse(localStorage.getItem('user')!).locale).toBe('es');
   });
+
+  it('una cuenta sin verificar no abre sesión: avisa que llegó el correo y no guarda el usuario', async () => {
+    window.history.replaceState(null, '', '/en/auth/register');
+    apiClient.mockResolvedValue({ user: ana, emailVerificationPending: true, emailQueued: true });
+    renderEs(<RegisterPage />);
+    await register();
+    expect(await screen.findByText(/Te mandamos un enlace a ana@example.test/)).toBeTruthy();
+    expect(apiClient).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(localStorage.getItem('user')).toBeNull();
+  });
+
+  it('si el correo de verificación no pudo salir, lo dice y manda al ingreso para pedir el reenvío', async () => {
+    window.history.replaceState(null, '', '/es/auth/register');
+    apiClient.mockResolvedValue({ user: ana, emailVerificationPending: true, emailQueued: false });
+    renderEs(<RegisterPage />);
+    await register();
+    expect(await screen.findByText(/no pudo salir/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ir al ingreso' })).toBeTruthy();
+  });
 });

@@ -508,7 +508,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const handled = new Set([
       // se borran siempre o sin obligaciones (erase-person.ts)
       'access_links', 'inquilino_credentials', 'leads', 'person_bank_accounts', 'person_documents', 'person_role_assignments',
-      'portal_invitations', 'portal_refresh_tokens', 'powers_of_attorney', 'property_ownerships', 'provider_profiles', 'tenant_scores', 'ticket_quotes',
+      'portal_access_reviews', 'portal_invitations', 'portal_refresh_tokens', 'powers_of_attorney', 'property_ownerships', 'provider_profiles', 'tenant_scores', 'ticket_quotes',
       // sostienen una obligación de conservación: la persona pasa al modo con obligaciones
       'arca_issuers', 'compensations', 'contract_deposits', 'contract_lessors', 'contract_persons', 'fees', 'financial_accounts',
       'lessor_invoice_jobs', 'owner_ledger_entries', 'owner_rendiciones', 'owner_statements', 'sales_parties', 'staff_commissions',

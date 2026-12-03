@@ -391,6 +391,29 @@ describe('TeamManager', () => {
     expect(apiClient.mock.calls.find(([p]) => p === '/users/invitations/i1/revoke')![1].method).toBe('POST');
   });
 
+  it('CP-4576 — una cuenta sin verificar lleva la marca «Correo sin verificar» y «Reenviar verificación» llama a la API y avisa a qué correo salió', async () => {
+    team = [ME, member({ ...VENTAS, emailVerificationPending: true }), BAJA];
+    mockApi({ 'POST /users/u2/verification/resend': () => ({ emailQueued: true }) });
+    const { user, table } = await setup();
+    const row = table().getByText('Beto Ventas').closest('tr')!;
+    expect(within(row).getByText('Correo sin verificar')).toBeInTheDocument();
+    expect(table().getAllByText('Correo sin verificar')).toHaveLength(1);
+    await user.click(within(row).getByRole('button', { name: 'Reenviar verificación' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Verificación enviada a beto@example.test.'));
+    expect(apiClient.mock.calls.find(([p]) => p === '/users/u2/verification/resend')![1].method).toBe('POST');
+    // Una cuenta verificada no ofrece reenviar.
+    expect(within(table().getByText('Carla Baja').closest('tr')!).queryByRole('button', { name: 'Reenviar verificación' })).toBeNull();
+  });
+
+  it('CP-4576 — si el correo no pudo salir, «Reenviar verificación» lo dice y no muestra ningún enlace', async () => {
+    team = [ME, member({ ...VENTAS, emailVerificationPending: true })];
+    mockApi({ 'POST /users/u2/verification/resend': () => ({ emailQueued: false }) });
+    const { user, table } = await setup();
+    await user.click(within(table().getByText('Beto Ventas').closest('tr')!).getByRole('button', { name: 'Reenviar verificación' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No se pudo mandar el correo de verificación')));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('CP-3661 — cancelar la confirmación no revoca', async () => {
     const { user, table } = await setup();
     const row = table().getAllByText('nuevo@example.test')[0].closest('tr')!;

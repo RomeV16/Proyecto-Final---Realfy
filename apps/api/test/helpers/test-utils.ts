@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
+import { AccessLinksService } from '../../src/common/access/access-links.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole, TenantTier } from '@realfy/shared';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
@@ -16,6 +17,21 @@ import { FakeObjectStorage } from './fake-object-storage';
 
 let app: INestApplication;
 let prisma: PrismaService;
+
+const accessLinks = AccessLinksService.prototype as unknown as { arrivedByEmail: (...args: unknown[]) => boolean };
+const realArrivedByEmail = accessLinks.arrivedByEmail;
+
+/**
+ * Casi todas las pruebas necesitan una cuenta activa después de abrir un enlace de acceso, y sus enlaces se copian de la
+ * respuesta (nadie los recibe por correo). Por defecto el enlace cuenta como llegado por correo; las pruebas de la
+ * verificación del correo llaman a `useRealEmailProof` para volver a la regla verdadera (solo vale lo que salió por correo).
+ */
+export function useRealEmailProof(): void {
+  accessLinks.arrivedByEmail = realArrivedByEmail;
+}
+export function assumeEmailProof(): void {
+  accessLinks.arrivedByEmail = () => true;
+}
 
 /** Almacenamiento de objetos en memoria de la app compartida: CI no tiene un bucket, y lo guardado se puede inspeccionar. */
 export const testObjectStorage = new FakeObjectStorage();
@@ -48,6 +64,7 @@ export async function setupTestApp(): Promise<{
   // La guarda de escritura de datos personales falla (en lugar de avisar) en todos los e2e: un escritor que se salte
   // `PiiService` rompe la prueba (ADR-0027).
   process.env.PII_STRICT_WRITES ??= '1';
+  assumeEmailProof();
 
   // El almacén de archivos privados es el falso en memoria: ninguna prueba toca un bucket.
   const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -120,6 +137,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
 
   // S06 tables (Notification → ServicePayment → Service, before other FK targets)
   await db.notification.deleteMany();
+  await db.portalAccessReview.deleteMany();
   await db.lessorInvoiceJob.deleteMany();
   await db.liquidacionGenerationJob.deleteMany();
   await db.ownerLedgerEntry.deleteMany();
@@ -309,6 +327,21 @@ export async function registerUser(
     .send(data)
     .expect(201);
 
+  if (res.body.emailVerificationPending) {
+    // Con el servicio de correo activo (algunas pruebas lo simulan) el registro no abre sesión: nadie abre el enlace, así
+    // que se marca verificada la cuenta en la base y se ingresa. Las pruebas del registro no pasan por acá.
+    const db = app.get(PrismaService).baseClient as any;
+    const user = await db.user.findFirstOrThrow({ where: { email: data.email.trim().toLowerCase() } });
+    await db.user.update({ where: { id: user.id }, data: { emailVerificationPending: false, emailVerifiedAt: new Date() } });
+    // Y se borra lo que dejó el envío de la verificación (el enlace, su correo y el cupo gastado): el registro de prueba queda
+    // como antes de la regla y no altera los topes ni los correos que cuentan las pruebas.
+    const links = await db.accessLink.findMany({ where: { userId: user.id, purpose: 'EmailVerification' }, select: { id: true } });
+    await db.messageOutbox.deleteMany({ where: { relatedType: 'AccessLink', relatedId: { in: links.map((l: { id: string }) => l.id) } } });
+    await db.accessLinkSend.deleteMany({ where: { tenantId: user.tenantId } });
+    await db.accessLink.deleteMany({ where: { userId: user.id, purpose: 'EmailVerification' } });
+    return loginUser(app, data.email, data.password);
+  }
+
   return {
     accessToken: res.body.tokens.accessToken,
     refreshToken: res.body.tokens.refreshToken,
@@ -397,6 +430,8 @@ export async function createUserDirect(
       ...(overrides.roles ? { roles: overrides.roles } : { role: overrides.role ?? UserRole.Admin }),
       tenantId,
       isActive: overrides.isActive ?? true,
+      // Como una cuenta activa anterior a la verificación (la migración la da por probada): reactivarla no pide probar de nuevo.
+      emailVerifiedAt: (overrides.isActive ?? true) ? new Date() : null,
     },
   });
 }

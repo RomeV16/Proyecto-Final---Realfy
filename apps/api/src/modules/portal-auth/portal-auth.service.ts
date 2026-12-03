@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
   Logger,
@@ -85,6 +86,15 @@ export class PortalAuthService {
         throw new UnauthorizedException({
           error: 'INVALID_CREDENTIALS',
           message: 'Invalid email or password',
+        });
+      }
+
+      // El acceso se creó con un enlace copiado a mano: no entra hasta que su dueño pruebe que controla el correo.
+      if (credential.emailVerificationPending) {
+        this.logger.warn(`Portal login refused, email not verified: personId=${credential.personId}`);
+        throw new ForbiddenException({
+          error: 'EMAIL_NOT_VERIFIED',
+          message: 'Verify your email to sign in: open the link we sent to your address',
         });
       }
 

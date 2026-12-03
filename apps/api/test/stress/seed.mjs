@@ -137,6 +137,7 @@ async function seedTenant(t, plan) {
     });
   const email = `admin-${t}@estres.test`;
   const reg = await call('POST', '/auth/register', null, { email, password: PASSWORD, firstName: 'Admin', lastName: `Estres${t}` });
+  if (!reg.tokens) throw new Error('El registro dejó la cuenta sin verificar (NODE_ENV=production o con servicio de correo): corré la siembra contra un API en desarrollo o staging sin correo.');
   // El token de acceso dura 15 minutos: se renueva con un inicio de sesión cuando un pedido responde 401.
   let token = reg.tokens.accessToken;
   const relogin = async () => {

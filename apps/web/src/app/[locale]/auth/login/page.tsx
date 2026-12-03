@@ -21,9 +21,10 @@ const API_BASE_URL =
 /** Lo que se le dice a quien no pudo ingresar: credenciales mal, demasiados intentos, falla del servidor o de la red. */
 function loginErrorText(
   err: unknown,
-  text: { generic: string; rateLimited: string; server: string; credentials: string },
+  text: { generic: string; rateLimited: string; server: string; credentials: string; notVerified: string },
 ): string {
   if (!(err instanceof ApiRequestError)) return text.generic;
+  if (err.errorCode === 'EMAIL_NOT_VERIFIED') return text.notVerified;
   if (err.statusCode === 429) return text.rateLimited;
   if (err.statusCode >= 500) return text.server;
   return text.credentials;
@@ -38,6 +39,8 @@ export default function LoginPage() {
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
   const [exiting, setExiting] = useState(false);
+  const [notVerified, setNotVerified] = useState(false);
+  const [resent, setResent] = useState(false);
   useDocumentTitle(t('auth.login.title'));
 
   const validate = () => {
@@ -52,9 +55,25 @@ export default function LoginPage() {
     return false;
   };
 
+  /** Pide de nuevo el correo de verificación del correo escrito; la respuesta es la misma exista o no la cuenta. */
+  const resendVerification = async () => {
+    try {
+      await fetch(`${API_BASE_URL}/access/verification/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+    } catch {
+      /* la respuesta no dice nada de la cuenta: se confirma igual */
+    }
+    setResent(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError('');
+    setNotVerified(false);
+    setResent(false);
     if (!validate()) return;
     setLoading(true);
     try {
@@ -67,6 +86,11 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (!loginRes.ok) {
+        const code = loginRes.status === 403 ? ((await loginRes.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+        if (code === 'EMAIL_NOT_VERIFIED') {
+          setNotVerified(true);
+          throw new ApiRequestError(loginRes.status, 'EMAIL_NOT_VERIFIED', 'Email not verified');
+        }
         throw new ApiRequestError(loginRes.status, loginRes.status === 429 ? 'RATE_LIMITED' : 'INVALID_CREDENTIALS', 'Login failed');
       }
       const res = await loginRes.json() as AuthResponse;
@@ -95,6 +119,7 @@ export default function LoginPage() {
           rateLimited: t('auth.login.rateLimited'),
           server: t('auth.login.serverError'),
           credentials: t('auth.login.error'),
+          notVerified: t('auth.login.emailNotVerified'),
         }),
       );
       setLoading(false);
@@ -116,6 +141,17 @@ export default function LoginPage() {
         {serverError && (
           <div role="alert" className="bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] text-[var(--color-danger)] text-sm rounded-lg px-4 py-3 border border-[color-mix(in_srgb,var(--color-danger)_30%,transparent)] animate-[fade-in_0.4s_var(--ease-luxe)]">
             {serverError}
+            {notVerified && (
+              <div className="mt-2">
+                {resent ? (
+                  <p role="status">{t('auth.login.verificationResent')}</p>
+                ) : (
+                  <button type="button" className="link-underline font-medium" onClick={() => void resendVerification()}>
+                    {t('auth.login.resendVerification')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         <Input

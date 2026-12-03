@@ -5,6 +5,9 @@
  },
  "auth": {
   "login": {
+   "emailNotVerified": "Todavía no confirmaste tu correo. Abrí el enlace que te mandamos para poder ingresar.",
+   "resendVerification": "Reenviar el correo de verificación",
+   "verificationResent": "Si la cuenta espera confirmación, te mandamos el correo de nuevo.",
    "title": "Iniciar sesión",
    "subtitle": "Ingresá con el correo y la contraseña de tu cuenta.",
    "email": "Correo electrónico",
@@ -33,7 +36,11 @@
    "passwordMin": "La contraseña debe tener al menos 8 caracteres",
    "firstNameRequired": "El nombre es obligatorio",
    "lastNameRequired": "El apellido es obligatorio",
-   "emailExists": "Ya existe una cuenta con este correo electrónico"
+   "emailExists": "Ya existe una cuenta con este correo electrónico",
+   "verifyTitle": "Revisá tu correo",
+   "verifySent": "Te mandamos un enlace a {email}. Abrilo para verificar tu cuenta: hasta entonces no se puede ingresar. Si no llega, pedí el reenvío desde la pantalla de ingreso.",
+   "verifyNotSent": "Creamos tu cuenta con {email}, pero el correo de verificación no pudo salir. Pedí el reenvío desde la pantalla de ingreso.",
+   "verifyLogin": "Ir al ingreso"
   },
   "email": {
    "required": "El correo electrónico es obligatorio",
@@ -61,6 +68,21 @@
    "mismatch": "Las contraseñas no coinciden"
   },
   "activate": {
+   "emailVerification": {
+    "title": "Confirmá tu correo",
+    "intro": "Confirmá que el correo de tu cuenta en {agency} es tuyo.",
+    "confirm": "Confirmar el correo",
+    "confirming": "Confirmando…",
+    "doneTitle": "Correo confirmado",
+    "done": "Listo: ya podés iniciar sesión con tu contraseña.",
+    "loginLink": "Iniciar sesión",
+    "error": "No se pudo confirmar el correo. Pedile a la inmobiliaria que te lo reenvíe."
+   },
+   "verifyPending": {
+    "title": "Falta confirmar tu correo",
+    "body": "Elegiste tu contraseña, pero la cuenta se activa cuando confirmes que el correo es tuyo. Te mandamos un enlace a tu dirección: abrilo y después iniciá sesión.",
+    "loginLink": "Ir a iniciar sesión"
+   },
    "title": "Activá tu acceso",
    "intro": "{agency} te invitó a sumarte a su equipo en Realfy. Tu correo: {email}.",
    "loading": "Revisando tu enlace…",
@@ -431,6 +453,10 @@
    "READ_FORBIDDEN": "Tu rol no puede leer los datos de esta exportación, o no se pudo verificar el acceso de lectura."
   },
   "codes": {
+   "EMAIL_NOT_VERIFIED": "Tu correo todavía no está verificado. Abrí el enlace que te mandamos a tu dirección para poder ingresar.",
+   "EMAIL_ALREADY_VERIFIED": "Este correo ya está verificado.",
+   "EMAIL_VERIFICATION_LIMIT": "Ya se mandó el correo de verificación demasiadas veces hoy. Probá de nuevo mañana.",
+   "PORTAL_REVIEW_NOT_FOUND": "Esta revisión ya se resolvió o no existe.",
    "REQUEST_TIMEOUT": "El pedido tardó demasiado en responder. Esperá unos segundos y volvé a intentar.",
    "SERVER_BUSY": "El servidor está atendiendo muchos pedidos. Esperá unos segundos y volvé a intentar.",
    "AGENT_NOT_FOUND": "La persona apoderada no existe.",
@@ -1362,6 +1388,7 @@
   }
  },
  "users": {
+  "unverified": "Correo sin verificar",
   "title": "Usuarios",
   "subtitle": "Gestioná el equipo de tu inmobiliaria",
   "invite": "Invitar usuario",
@@ -1398,6 +1425,7 @@
    "Lectura": "Solo lectura"
   },
   "actions": {
+   "resendVerification": "Reenviar verificación",
    "changeRole": "Cambiar roles",
    "deactivate": "Desactivar",
    "activate": "Activar",
@@ -1446,6 +1474,8 @@
    }
   },
   "confirm": {
+   "verificationSent": "Verificación enviada a {email}.",
+   "verificationNotSent": "No se pudo mandar el correo de verificación: el servicio de correo no está disponible.",
    "deactivateTitle": "Desactivar usuario",
    "deactivateBody": "{name} no va a poder ingresar y se cierran sus sesiones abiertas. Podés reactivarlo cuando quieras.",
    "deactivateConfirm": "Desactivar",
@@ -1966,6 +1996,28 @@
  },
  "persons": {
   "portalAccess": {
+   "unverified": "Correo sin verificar",
+   "unverifiedHint": "El acceso se creó con un enlace copiado a mano: no puede ingresar hasta que la persona abra el enlace que le llega a su correo.",
+   "resendVerification": "Reenviar verificación",
+   "verificationSent": "Verificación enviada a {email}.",
+   "verificationNotSent": "No se pudo mandar el correo de verificación: el servicio de correo no está disponible.",
+   "review": {
+    "kinds": {
+     "inquilino": "portal de inquilinos",
+     "titular": "portal de titulares"
+    },
+    "notice": "Sigue con acceso al {kinds} pero ya no tiene nada vivo (contrato o propiedad). La inmobiliaria decide: mantené o quitá el acceso.",
+    "keptNote": "Se decidió mantener el acceso aunque ya no tenga nada vivo ({kinds}).",
+    "keep": "Mantener acceso",
+    "revoke": "Quitar acceso",
+    "revokeTitle": "Quitar el acceso al portal",
+    "revokeBody": "{name} ya no va a poder ingresar al portal y se cierran sus sesiones. No se borra nada y se puede reactivar.",
+    "kept": "Se mantiene el acceso de {name}.",
+    "revoked": "Se quitó el acceso de {name}.",
+    "listTitle": "Accesos al portal para revisar",
+    "listIntro": "Estas personas siguen con acceso al portal pero ya no tienen contrato vivo ni propiedad. No se corta nada solo: decidí por cada una.",
+    "row": "sigue con acceso al {kinds} sin nada vivo."
+   },
    "title": "Acceso al portal",
    "none": "No tiene acceso al portal.",
    "active": "Tiene acceso al portal activo.",
@@ -3561,6 +3613,7 @@
    "days": "Hace {count} d"
   },
   "types": {
+   "PortalAccessReview": "Acceso al portal sin contrato vivo",
    "ServiceDueReminder": "Vencimiento de servicio",
    "ContractExpiring": "Contrato por vencer",
    "LiquidacionOverdue": "Liquidación vencida",

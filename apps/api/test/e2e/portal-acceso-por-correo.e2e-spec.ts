@@ -598,7 +598,7 @@ describe('Acceso al portal por correo (e2e)', () => {
         expect(src.slice(src.lastIndexOf('@Public()', at), at)).toContain('@Throttle(CREDENTIALS_THROTTLE)');
       }
       const access = (await import('node:fs')).readFileSync((await import('node:path')).join(__dirname, '../../src/modules/access/access.controller.ts'), 'utf8');
-      expect((access.match(/@Throttle\(CREDENTIALS_THROTTLE\)/g) ?? []).length).toBe(2);
+      expect((access.match(/@Throttle\(CREDENTIALS_THROTTLE\)/g) ?? []).length).toBe(3);
     });
 
     it('CP-4468 — un mismo enlace se manda como mucho 5 veces: el sexto es 429 ACCESS_LINK_SEND_LIMIT y no encola nada', async () => {

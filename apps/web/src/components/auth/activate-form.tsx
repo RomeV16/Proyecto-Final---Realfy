@@ -27,6 +27,9 @@ const INITIAL_PORTAL = { password: '', confirmPassword: '' };
 
 const isPortal = (purpose: string) => purpose === 'PortalInvitation' || purpose === 'PortalPasswordReset';
 
+/** Respuesta de activar con un enlace copiado a mano: la cuenta existe pero no abre sesión hasta verificar el correo. */
+type PendingVerification = { emailVerificationPending: true };
+
 type Inspection = { state: 'loading' } | { state: 'ready'; data: AccessInspection } | { state: 'failed'; error: unknown };
 
 /**
@@ -80,6 +83,9 @@ export function ActivateForm({ token }: { token: string | null }) {
   if (inspection.data.purpose === 'StaffEmailChange') {
     return <ConfirmEmailChange token={token} agency={inspection.data.agencyName} />;
   }
+  if (inspection.data.purpose === 'EmailVerification') {
+    return <ConfirmEmailChange token={token} agency={inspection.data.agencyName} kind="emailVerification" />;
+  }
 
   return isPortal(inspection.data.purpose) ? (
     <PortalActivation token={token} inspection={inspection.data} />
@@ -88,9 +94,34 @@ export function ActivateForm({ token }: { token: string | null }) {
   );
 }
 
+/** La contraseña quedó elegida pero el enlace se copió a mano: falta que su dueño pruebe que el correo es suyo. */
+function VerificationPending({ portal }: { portal: boolean }) {
+  const t = useTranslations('auth.activate.verifyPending');
+  return (
+    <div className="space-y-5">
+      <h1 className="h1">{t('title')}</h1>
+      <p role="status" className="lead text-base">
+        {t('body')}
+      </p>
+      <p className="text-sm">
+        {portal ? (
+          <a href={localizedPath('/portal/auth/login')} className="link-underline font-medium text-[var(--color-text)]">
+            {t('loginLink')}
+          </a>
+        ) : (
+          <Link href="/auth/login" className="link-underline font-medium text-[var(--color-text)]">
+            {t('loginLink')}
+          </Link>
+        )}
+      </p>
+    </div>
+  );
+}
+
 function StaffActivation({ token, inspection }: { token: string; inspection: AccessInspection }) {
   const t = useTranslations('auth.activate');
   const router = useRouter();
+  const [pending, setPending] = useState(false);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: AcceptInvitationFormSchema,
     initialValues: INITIAL,
@@ -98,7 +129,7 @@ function StaffActivation({ token, inspection }: { token: string; inspection: Acc
   });
 
   const handleSubmit = submit(async (data) => {
-    const session = await apiClient<AuthResponse>('/access/complete', {
+    const session = await apiClient<AuthResponse | PendingVerification>('/access/complete', {
       method: 'POST',
       body: JSON.stringify({
         token,
@@ -107,9 +138,15 @@ function StaffActivation({ token, inspection }: { token: string; inspection: Acc
         lastName: data.lastName,
       }),
     });
+    if ('emailVerificationPending' in session) {
+      setPending(true);
+      return;
+    }
     setStoredUser(session.user);
     router.push('/');
   });
+
+  if (pending) return <VerificationPending portal={false} />;
 
   return (
     <div>
@@ -158,11 +195,12 @@ function StaffActivation({ token, inspection }: { token: string; inspection: Acc
 }
 
 /**
- * Confirmación de un cambio de correo del equipo: no pide contraseña ni abre sesión. Quien tiene el enlace (que llegó a la
- * casilla nueva) lo confirma y después entra con el correo nuevo.
+ * Confirmación de un correo: un cambio de correo del equipo (`emailChange`) o la verificación de una cuenta nueva
+ * (`emailVerification`). No pide contraseña ni abre sesión: quien tiene el enlace (que llegó a esa casilla) lo confirma
+ * y después entra.
  */
-function ConfirmEmailChange({ token, agency }: { token: string; agency: string }) {
-  const t = useTranslations('auth.activate.emailChange');
+function ConfirmEmailChange({ token, agency, kind = 'emailChange' }: { token: string; agency: string; kind?: 'emailChange' | 'emailVerification' }) {
+  const t = useTranslations(`auth.activate.${kind}`);
   const [state, setState] = useState<{ status: 'idle' | 'working' | 'done' } | { status: 'failed'; error: unknown }>({ status: 'idle' });
 
   async function confirm() {
@@ -215,6 +253,7 @@ function ConfirmEmailChange({ token, agency }: { token: string; agency: string }
  */
 function PortalActivation({ token, inspection }: { token: string; inspection: AccessInspection }) {
   const t = useTranslations('auth.activate');
+  const [pending, setPending] = useState(false);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: ActivatePortalFormSchema,
     initialValues: INITIAL_PORTAL,
@@ -225,10 +264,14 @@ function PortalActivation({ token, inspection }: { token: string; inspection: Ac
   const portalName = portals?.inquilino && portals.titular ? 'both' : portals?.titular ? 'owner' : 'tenant';
 
   const handleSubmit = submit(async (data) => {
-    const session = await apiClient<PortalAuthResponse>('/access/complete', {
+    const session = await apiClient<PortalAuthResponse | PendingVerification>('/access/complete', {
       method: 'POST',
       body: JSON.stringify({ token, password: data.password }),
     });
+    if ('emailVerificationPending' in session) {
+      setPending(true);
+      return;
+    }
     // La API dejó la sesión en cookies; acá solo se guarda la persona para pintar la interfaz.
     setPortalPerson({
       id: session.person.id,
@@ -240,6 +283,8 @@ function PortalActivation({ token, inspection }: { token: string; inspection: Ac
     });
     assignLocation(localizedPath('/portal'));
   });
+
+  if (pending) return <VerificationPending portal />;
 
   return (
     <div>

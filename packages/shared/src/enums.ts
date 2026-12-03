@@ -9,11 +9,24 @@ export enum UserRole {
 }
 
 /** A quién va dirigido un enlace de acceso (`AccessLink`). Hoy solo se emite el del personal; el resto deja el tipo preparado. */
+/** Estado de una revisión del acceso al portal de quien ya no tiene contrato vivo ni propiedad. */
+export enum PortalAccessReviewStatus {
+  /** Detectada: la inmobiliaria todavía no decidió. */
+  Pending = 'Pending',
+  /** La inmobiliaria resolvió mantener el acceso: no se vuelve a avisar mientras siga igual. */
+  Kept = 'Kept',
+  /** La inmobiliaria quitó el acceso. */
+  Revoked = 'Revoked',
+  /** Dejó de aplicar (volvió a tener contrato o propiedad, o su acceso ya no está activo). */
+  Resolved = 'Resolved',
+}
+
 export enum AccessLinkPurpose {
   StaffInvitation = 'StaffInvitation',
   PortalInvitation = 'PortalInvitation',
   PortalPasswordReset = 'PortalPasswordReset',
   StaffEmailChange = 'StaffEmailChange',
+  EmailVerification = 'EmailVerification',
 }
 
 export enum TenantTier {
@@ -716,6 +729,8 @@ export enum NotificationType {
   InboxSlaBreached = 'InboxSlaBreached',
   /** Le asignaron una consulta de la bandeja. */
   InboxAssigned = 'InboxAssigned',
+  /** Una persona sigue con acceso al portal sin contrato vivo ni propiedad: la inmobiliaria decide si lo mantiene o lo quita. */
+  PortalAccessReview = 'PortalAccessReview',
 }
 
 // ─── Mensajería saliente (ADR-0013) ─────────────────────

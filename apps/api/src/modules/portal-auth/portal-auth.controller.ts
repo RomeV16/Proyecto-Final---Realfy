@@ -111,6 +111,7 @@ export class PortalAuthController {
     assertSameSiteJson(req);
     const done = await this.access.complete({ token: dto.token, password: dto.password }, 'portal');
     if (done.kind !== 'portal') throw new BadRequestException({ error: 'ACCESS_LINK_INVALID', message: 'This link is not valid' });
+    if (done.emailVerificationPending) return { emailVerificationPending: true };
     const { person, tokens } = await this.portalAuthService.startSession(done.personId, done.tenantId);
     setPortalSessionCookies(res, tokens);
     return { person };

@@ -359,6 +359,7 @@ model Tenant {
   users               User[]
   invitations         UserInvitation[]
   accessLinks         AccessLink[]
+  portalAccessReviews PortalAccessReview[]
   accessLinkSends     AccessLinkSend[]
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
@@ -387,24 +388,29 @@ model Tenant {
 }
 
 model User {
-  id           String     @id @default(uuid())
-  email        String
-  passwordHash String
-  firstName    String
-  lastName     String
+  id                       String     @id @default(uuid())
+  email                    String
+  passwordHash             String
+  firstName                String
+  lastName                 String
   /// Rol principal: el primero de `roles` en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte, Marketing,
   /// Lectura. Lo mantiene el disparador `users_sync_roles` mientras dure la transición a roles múltiples; el código
   /// decide los permisos solo con `roles`.
-  role         UserRole   @default(Lectura)
+  role                     UserRole   @default(Lectura)
   /// Roles del usuario (al menos uno, lo exige `users_roles_not_empty`): sus permisos son la unión de los de cada rol.
-  roles        UserRole[] @default([])
-  tenantId     String
-  isActive     Boolean    @default(true)
+  roles                    UserRole[] @default([])
+  tenantId                 String
+  isActive                 Boolean    @default(true)
   /// Idioma de la interfaz que eligió la persona (`es` o `en`): la web la lleva a él al ingresar desde cualquier dispositivo.
-  locale       String     @default("es")
-  lastLoginAt  DateTime?
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  locale                   String     @default("es")
+  /// El correo de ingreso todavía no se probó: la cuenta se creó con un enlace copiado a mano y no puede ingresar hasta
+  /// que su dueño abra el enlace que le llega al correo.
+  emailVerificationPending Boolean    @default(false)
+  /// Cuándo se probó el correo (las cuentas anteriores a la regla quedan con su fecha de alta).
+  emailVerifiedAt          DateTime?
+  lastLoginAt              DateTime?
+  createdAt                DateTime   @default(now())
+  updatedAt                DateTime   @updatedAt
 
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   refreshTokens       RefreshToken[]
@@ -416,10 +422,11 @@ model User {
   importBatches       ImportBatch[]        @relation("ImportBatchCreator")
   notifications       Notification[]
 
-  ticketsCreated    Ticket[]           @relation("TicketCreator")
-  ticketsAssigned   Ticket[]           @relation("TicketAssignee")
-  ticketComments    TicketComment[]    @relation("TicketCommentUser")
-  portalInvitations PortalInvitation[] @relation("PortalInvitedByUser")
+  ticketsCreated             Ticket[]             @relation("TicketCreator")
+  ticketsAssigned            Ticket[]             @relation("TicketAssignee")
+  ticketComments             TicketComment[]      @relation("TicketCommentUser")
+  portalInvitations          PortalInvitation[]   @relation("PortalInvitedByUser")
+  portalAccessReviewsDecided PortalAccessReview[] @relation("PortalAccessReviewDecider")
 
   assignedLeads      Lead[]
   interactionsLogged LeadInteraction[] @relation("InteractionUser")
@@ -507,6 +514,8 @@ enum AccessLinkPurpose {
   PortalInvitation
   PortalPasswordReset
   StaffEmailChange
+  /// Comprobación de que quien tiene la cuenta controla su correo: va al usuario (`userId`) o a la persona (`personId`).
+  EmailVerification
 }
 
 /// Enlace de acceso de un solo uso (invitación del equipo; después, del portal). Solo se guarda el SHA-256 del token:
@@ -514,30 +523,33 @@ enum AccessLinkPurpose {
 /// destino (índice único parcial `access_links_open_staff_email`, que Prisma no describe). Reemplaza a `UserInvitation`,
 /// que queda sin escritura hasta su retiro.
 model AccessLink {
-  id          String            @id @default(uuid())
-  tenantId    String
-  purpose     AccessLinkPurpose
+  id               String            @id @default(uuid())
+  tenantId         String
+  purpose          AccessLinkPurpose
   /// Destino, siempre en minúsculas.
-  email       String
+  email            String
   /// Roles con los que se crea el usuario al aceptar (`StaffInvitation`).
-  roles       UserRole[]        @default([])
+  roles            UserRole[]        @default([])
   /// El usuario creado al aceptar (`StaffInvitation`) o el afectado (`StaffEmailChange`).
-  userId      String?
+  userId           String?
   /// Persona destinataria de un enlace del portal.
-  personId    String?
+  personId         String?
   /// Correo nuevo de un `StaffEmailChange`.
-  newEmail    String?
-  tokenHash   String            @unique
-  expiresAt   DateTime
-  usedAt      DateTime?
-  revokedAt   DateTime?
-  revokedById String?
-  createdById String?
-  sendCount   Int               @default(0)
-  lastSentAt  DateTime?
-  locale      String            @default("es")
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  newEmail         String?
+  tokenHash        String            @unique
+  expiresAt        DateTime
+  usedAt           DateTime?
+  revokedAt        DateTime?
+  revokedById      String?
+  createdById      String?
+  sendCount        Int               @default(0)
+  lastSentAt       DateTime?
+  /// Dirección a la que se encoló el correo con el token vigente (NULL: el enlace solo se copió o se entregó a mano).
+  /// Abrir un enlace llegado por correo prueba que la persona controla ese correo. Rotar el token la borra.
+  deliveredToEmail String?
+  locale           String            @default("es")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   person    Person? @relation("AccessLinkPerson", fields: [personId], references: [id], onDelete: Restrict)
@@ -839,6 +851,7 @@ model Person {
   accessLinks            AccessLink[]         @relation("AccessLinkPerson")
   portalRefreshTokens    PortalRefreshToken[]
   portalInvitations      PortalInvitation[]
+  portalAccessReviews    PortalAccessReview[]
   tenantScores           TenantScore[]
   pendingCharges         PendingCharge[]
   custodyAccounts        FinancialAccount[]   @relation("CustodyOwner")
@@ -1288,16 +1301,16 @@ model PowerOfAttorney {
 
 /// Quién es titular de una propiedad. Opcional y sin obligación de sumar 100.
 model PropertyOwnership {
-  id         String    @id @default(uuid())
-  tenantId   String
-  propertyId String
-  personId   String
-  sharePct   Decimal?  @db.Decimal(7, 4)
-  title      String?
-  since      DateTime?
-  until      DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id          String    @id @default(uuid())
+  tenantId    String
+  propertyId  String
+  personId    String
+  sharePct    Decimal?  @db.Decimal(7, 4)
+  title       String?
+  since       DateTime?
+  until       DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   /// Eliminación lógica (ADR-0020): quitar un titular escribe estas columnas. `deletedById` es el usuario, sin clave
   /// foránea. Sin único: una persona puede volver a figurar como titular.
   deletedAt   DateTime?
@@ -2753,6 +2766,7 @@ enum NotificationType {
   InboundMessageReceived
   InboxSlaBreached
   InboxAssigned
+  PortalAccessReview
 }
 
 model EmailTemplate {
@@ -2940,16 +2954,16 @@ enum TicketPriority {
 // ─── Ticket Models ──────────────────────────────────────
 
 model TicketCategory {
-  id        String   @id @default(uuid())
-  tenantId  String
-  name      String
-  icon      String?
-  color     String?
+  id          String    @id @default(uuid())
+  tenantId    String
+  name        String
+  icon        String?
+  color       String?
   /// Pausada (`PATCH isActive: false`): sigue a la vista y se reactiva. No significa eliminada.
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
   deletedAt   DateTime?
   deletedById String?
@@ -3108,26 +3122,66 @@ model TicketAttachment {
 /// Acceso de una persona al portal (inquilino y/o titular: a cuáles entra se deduce en cada pedido, no se guarda). La tabla
 /// conserva su nombre original (`inquilino_credentials`) para poder volver al código anterior.
 model PortalCredential {
-  id           String    @id @default(uuid())
-  personId     String    @unique
-  tenantId     String
+  id                       String    @id @default(uuid())
+  personId                 String    @unique
+  tenantId                 String
   /// Correo con el que entra, en minúsculas y único en toda la base (hoy hay una inmobiliaria por base). Aparte de
   /// `person.email`, que no es único y que el personal corrige: un cambio en la ficha no cambia con qué entra la persona.
   /// NULL: la credencial quedó sin correo de acceso (choque al migrar) y esa persona tiene que ser invitada de nuevo.
-  loginEmail   String?   @unique
-  passwordHash String
-  isActive     Boolean   @default(true)
+  loginEmail               String?   @unique
+  passwordHash             String
+  isActive                 Boolean   @default(true)
   /// Idioma de la interfaz que eligió el inquilino en su portal (`es` o `en`).
-  locale       String    @default("es")
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  locale                   String    @default("es")
+  /// Igual que en `User`: la credencial se creó con un enlace copiado y su correo no se probó; no puede ingresar.
+  emailVerificationPending Boolean   @default(false)
+  emailVerifiedAt          DateTime?
+  lastLoginAt              DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([tenantId, isActive])
   @@map("inquilino_credentials")
+}
+
+/// Estado de una revisión del acceso al portal de una persona que ya no tiene contrato vivo ni propiedad.
+enum PortalAccessReviewStatus {
+  /// Detectada: la inmobiliaria todavía no decidió.
+  Pending
+  /// La inmobiliaria resolvió mantener el acceso: no se vuelve a avisar mientras siga igual.
+  Kept
+  /// La inmobiliaria quitó el acceso.
+  Revoked
+  /// Dejó de aplicar (la persona volvió a tener contrato o propiedad, o su acceso ya no está activo).
+  Resolved
+}
+
+/// Aviso de que una persona sigue con acceso activo al portal aunque ya no tiene contrato vivo (inquilino) ni propiedad
+/// (titular). No corta nada: la inmobiliaria decide. Una sola abierta (`Pending` o `Kept`) por persona (índice único parcial
+/// `portal_access_reviews_open_person`, que Prisma no describe): un `Kept` es la decisión recordada.
+model PortalAccessReview {
+  id          String                   @id @default(uuid())
+  tenantId    String
+  personId    String
+  /// Portales sin nada vivo: `inquilino` y/o `titular`.
+  kinds       String[]
+  status      PortalAccessReviewStatus @default(Pending)
+  detectedAt  DateTime                 @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  person    Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  decidedBy User?  @relation("PortalAccessReviewDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([personId])
+  @@map("portal_access_reviews")
 }
 
 model PortalRefreshToken {
@@ -3219,22 +3273,22 @@ enum ArcaDelegationStatus {
 /// and its private key are stored under envelope encryption: the payload is
 /// sealed with a per-row DEK, and the DEK itself is wrapped with the master key.
 model ArcaCertificate {
-  id            String   @id @default(uuid())
-  tenantId      String   @unique
+  id            String    @id @default(uuid())
+  tenantId      String    @unique
   commonName    String
   notBefore     DateTime
   notAfter      DateTime
-  isProduction  Boolean  @default(false)
-  isActive      Boolean  @default(true)
+  isProduction  Boolean   @default(false)
+  isActive      Boolean   @default(true)
   certEncrypted Bytes
   keyEncrypted  Bytes
   dekWrapped    Bytes
   /// Clave de datos (envuelta) con la que se cifró la clave privada; vacía en los certificados guardados antes de tener
   /// esta columna, que no se pueden descifrar y hay que volver a subir.
   keyDekWrapped Bytes?
-  kekVersion    Int      @default(1)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  kekVersion    Int       @default(1)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
   /// Eliminación lógica (ADR-0020): la fila queda con nombre, vigencia, quién y cuándo, y el material cifrado se
   /// vacía. Subir otro certificado reutiliza la fila (una por inmobiliaria).
   deletedAt     DateTime?
@@ -3306,16 +3360,16 @@ model ArcaIssuer {
 }
 
 model ArcaPuntoDeVenta {
-  id         String    @id @default(uuid())
-  tenantId   String
-  issuerId   String
-  number     Int
-  nombre     String?
-  tipo       String?
-  bloqueado  Boolean   @default(false)
-  lastSyncAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id          String    @id @default(uuid())
+  tenantId    String
+  issuerId    String
+  number      Int
+  nombre      String?
+  tipo        String?
+  bloqueado   Boolean   @default(false)
+  lastSyncAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   /// Eliminación lógica (ADR-0020). Los comprobantes guardan el número, no la fila: lo emitido no cambia.
   /// Darlo de alta otra vez o sincronizarlo con ARCA reactiva la fila (el único por emisor y número sigue completo).
   deletedAt   DateTime?

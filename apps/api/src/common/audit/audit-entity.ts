@@ -18,6 +18,7 @@ export const ROUTE_ENTITY: Readonly<Record<string, string>> = {
   custody: 'FinancialAccount',
   'data-quality': 'Person',
   'email-templates': 'EmailTemplate',
+  'portal-access-reviews': 'PortalAccessReview',
   fees: 'Fee',
   'financial-accounts': 'FinancialAccount',
   'follow-ups': 'ContractFollowUp',

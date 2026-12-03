@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { sortUserRoles, type EmailChangeRequest, type InvitationLink, type ShareableLink, type TeamMember } from '@realfy/shared';
+import { sortUserRoles, type EmailChangeRequest, type EmailVerificationResend, type InvitationLink, type ShareableLink, type TeamMember } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -111,6 +111,14 @@ export function TeamManager() {
     if (data) showOrNotify('copy', data, member.email);
   }
 
+  /** «Reenviar verificación»: el enlace llega solo al correo de la cuenta; nunca se muestra en pantalla. */
+  async function resendVerification(member: TeamMember) {
+    const data = await run<EmailVerificationResend>(`/users/${member.id}/verification/resend`, { method: 'POST' });
+    if (!data) return;
+    if (data.emailQueued) toast.success(t('confirm.verificationSent', { email: member.email }));
+    else toast.error(t('confirm.verificationNotSent'));
+  }
+
   async function resetLink(member: TeamMember) {
     const data = await run<ShareableLink>(`/users/${member.id}/password-reset-link`, { method: 'POST' });
     if (data) setShared({ kind: 'reset', data });
@@ -147,6 +155,11 @@ export function TeamManager() {
         <>
           {m.email}
           {m.pendingEmail && <span className="block text-xs text-amber-700">{t('pendingEmail', { email: m.pendingEmail })}</span>}
+          {m.emailVerificationPending && (
+            <Badge variant="warning" dot data-testid="unverified-badge">
+              {t('unverified')}
+            </Badge>
+          )}
         </>
       ),
     },
@@ -214,6 +227,11 @@ export function TeamManager() {
               <Button size="sm" variant="ghost" onClick={() => setRoleTarget(m)}>
                 {t('actions.changeRole')}
               </Button>
+              {m.emailVerificationPending && (
+                <Button size="sm" variant="ghost" onClick={() => resendVerification(m)}>
+                  {t('actions.resendVerification')}
+                </Button>
+              )}
               {m.status === 'active' && (
                 <Button size="sm" variant="ghost" onClick={() => resetLink(m)}>
                   {t('actions.resetLink')}

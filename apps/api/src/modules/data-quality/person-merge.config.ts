@@ -43,6 +43,7 @@ export const MERGE_MODELS: Record<string, string> = {
   portalRefreshToken: 'PortalRefreshToken',
   portalInvitation: 'PortalInvitation',
   accessLink: 'AccessLink',
+  portalAccessReview: 'PortalAccessReview',
   personRoleAssignment: 'PersonRoleAssignment',
   contractPerson: 'ContractPerson',
   ownerRendicion: 'OwnerRendicion',
@@ -86,6 +87,8 @@ export const MERGE_RULES: MergeRule[] = [
   // Enlaces de acceso del portal (invitación, restablecimiento): el historial pasa a la conservada. Los abiertos de la unida
   // se revocan antes (solo hay uno abierto por persona y propósito).
   { kind: 'repoint', delegate: 'accessLink', field: 'personId' },
+  // Las revisiones del acceso al portal: las abiertas de la unida ya se resolvieron; el historial pasa a la conservada.
+  { kind: 'repoint', delegate: 'portalAccessReview', field: 'personId' },
   // Honorarios: quien paga y la persona que cobra la comisión pasan a la conservada.
   { kind: 'repoint', delegate: 'fee', field: 'payerPersonId' },
   { kind: 'repoint', delegate: 'staffCommission', field: 'personId' },
