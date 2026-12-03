@@ -35,8 +35,6 @@ interface Party {
 interface Attachment {
   id: string;
   /** Los adjuntos nuevos van cifrados (`fileId`) y no tienen dirección; los anteriores todavía la conservan. */
-  url?: string | null;
-  thumbnailUrl?: string | null;
   fileId?: string | null;
   thumbFileId?: string | null;
 }

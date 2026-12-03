@@ -17,15 +17,14 @@ import { PropertyMediaUpload } from './property-media-upload';
 
 interface Item {
   id: string;
-  url?: string | null;
   fileId?: string | null;
   isPrimary: boolean;
   sortOrder: number;
 }
 
 const media: Item[] = [
-  { id: 'm-1', url: 'https://archivos.prueba.test/a.jpg', isPrimary: true, sortOrder: 0 },
-  { id: 'm-2', url: 'https://archivos.prueba.test/b.jpg', isPrimary: false, sortOrder: 1 },
+  { id: 'm-1', fileId: 'f-1', isPrimary: true, sortOrder: 0 },
+  { id: 'm-2', fileId: 'f-2', isPrimary: false, sortOrder: 1 },
 ];
 
 /** La ficha guarda la lista en un estado, como la pantalla real. */
@@ -85,8 +84,8 @@ describe('PropertyMediaUpload', () => {
 
   it('CP-2121 — marcar como principal se guarda en el servidor: primero la elegida y la lista queda como la devuelve', async () => {
     const saved = [
-      { id: 'm-2', url: media[1].url, isPrimary: true, sortOrder: 0 },
-      { id: 'm-1', url: media[0].url, isPrimary: false, sortOrder: 1 },
+      { id: 'm-2', fileId: media[1].fileId, isPrimary: true, sortOrder: 0 },
+      { id: 'm-1', fileId: media[0].fileId, isPrimary: false, sortOrder: 1 },
     ];
     apiClient.mockResolvedValue(saved);
     renderEs(<Harness />);
@@ -141,7 +140,7 @@ describe('PropertyMediaUpload', () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       running -= 1;
       count += 1;
-      return { id: `n-${count}`, url: `https://archivos.prueba.test/n${count}.jpg`, isPrimary: count === 1, sortOrder: count - 1 };
+      return { id: `n-${count}`, fileId: `f-n${count}`, isPrimary: count === 1, sortOrder: count - 1 };
     });
     const { container } = renderEs(<Harness initial={[]} />);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;

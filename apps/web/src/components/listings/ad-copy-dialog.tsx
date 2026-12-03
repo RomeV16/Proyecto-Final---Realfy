@@ -144,7 +144,7 @@ export function AdCopyDialog({ propertyId, operationType, portals, initialPortal
                     <li key={p.id} className="relative overflow-hidden rounded-lg border border-[var(--color-border)]">
                       <div className="relative aspect-square w-full">
                         <PhotoImage
-                          photo={{ url: p.url, thumbnailUrl: p.url, fileId: p.url ? null : p.fileId }}
+                          photo={{ url: p.url, fileId: p.url ? null : p.fileId }}
                           variant="thumb"
                           alt={t('photoAlt', { position: p.position })}
                         />

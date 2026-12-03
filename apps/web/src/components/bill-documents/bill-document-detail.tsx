@@ -51,27 +51,6 @@ function StoredPdf({ fileId }: { fileId: string }) {
   );
 }
 
-/** Un PDF anterior al almacén cifrado, en un visor embebido; el enlace es temporal (10 minutos), así que se pide al abrir la pantalla. */
-function PdfViewer({ id }: { id: string }) {
-  const t = useTranslations('billDocuments.detail');
-  const file = useQuery({
-    queryKey: ['bill-documents', id, 'file'],
-    queryFn: () => apiClient<{ url: string }>(`${BILL_DOCUMENTS_PATH}/${id}/file`),
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  if (file.isPending) return <Skeleton className="h-[70vh] w-full" />;
-  if (file.error || !file.data) return <p role="alert" className="text-sm text-[var(--color-danger)]">{t('fileError')}</p>;
-  return (
-    <div className="space-y-2">
-      <iframe src={file.data.url} title={t('viewerTitle')} className="h-[70vh] w-full rounded-lg border border-[var(--color-border)] bg-white" />
-      <a href={file.data.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-600 hover:text-brand-700">
-        {t('openFile')}
-      </a>
-    </div>
-  );
-}
-
 function ReadData({ doc }: { doc: BillDocumentDetail }) {
   const t = useTranslations('billDocuments.detail');
   const tReasons = useTranslations('billDocuments.reasons');
@@ -224,8 +203,6 @@ export function BillDocumentDetailScreen({ id }: { id: string }) {
           <h2 id="bill-viewer-title" className="text-base font-semibold text-[var(--color-text)]">{t('detail.viewer')}</h2>
           {data.fileId ? (
             <StoredPdf fileId={data.fileId} />
-          ) : data.hasFile ? (
-            <PdfViewer id={id} />
           ) : (
             <p className="text-sm text-[var(--color-muted)]">{t('detail.noFile')}</p>
           )}

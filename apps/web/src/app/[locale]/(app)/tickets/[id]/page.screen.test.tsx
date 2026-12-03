@@ -67,7 +67,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
         content: 'Primer comentario ficticio',
         createdAt: '2026-11-02T10:00:00.000Z',
         user: { id: 'u9', firstName: 'Carla', lastName: 'Ejemplo' },
-        attachments: [{ id: 'a-1', url: 'https://archivos.prueba.test/a.png', thumbnailUrl: 'https://archivos.prueba.test/t.png' }],
+        attachments: [{ id: 'a-1', fileId: 'f-a1', thumbFileId: 'f-a1t' }],
       },
       {
         id: 'cm-3',
@@ -75,7 +75,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
         createdAt: '2026-11-05T12:00:00.000Z',
         user: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
         internalNote: false,
-        attachments: [{ id: 'a-2', url: null, thumbnailUrl: null, fileId: 'f-9', thumbFileId: 't-9' }],
+        attachments: [{ id: 'a-2', fileId: 'f-9', thumbFileId: 't-9' }],
       },
       {
         id: 'cm-2',

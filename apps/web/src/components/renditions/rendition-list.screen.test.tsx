@@ -44,7 +44,6 @@ function item(id: string, overrides: Record<string, unknown> = {}) {
     period: '2026-11-01T00:00:00.000Z',
     rentCollected: '100000',
     netDeposit: '91500',
-    pdfUrl: 'https://example.test/r.pdf',
     owner: { firstName: 'Carla', lastName: 'Ejemplo' },
     contract: { id: 'c-1', property: { id: 'p-1', title: 'Depto de prueba' } },
     ...overrides,
@@ -83,7 +82,7 @@ describe('RenditionList', () => {
       page([
         item('r-1'),
         item('r-2', { status: 'Borrador', owner: null, ownerName: 'Nora Muestra', netDeposit: '0', rentCollected: '0' }),
-        item('r-3', { status: 'Aprobada', pdfUrl: null, owner: null, contract: undefined }),
+        item('r-3', { status: 'Aprobada', owner: null, contract: undefined }),
         item('r-4', { status: 'Depositada', depositedAt: '2026-11-12T12:00:00.000Z', commissionAmount: '6000', adminFeeAmount: '1000', deductionTotal: '1500' }),
         item('r-5', { month: undefined, year: undefined, period: '2026-09-01T00:00:00.000Z', sentAt: '2026-10-02T12:00:00.000Z' }),
         item('r-6', { month: undefined, year: undefined, period: null }),

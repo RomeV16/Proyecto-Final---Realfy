@@ -64,7 +64,7 @@ const items = [
     operations: [
       { id: 'op-1', operationType: 'Alquiler', state: 'Disponible', price: '100000', currency: 'ARS' },
     ],
-    media: [{ id: 'm-1', url: 'https://archivos.prueba.test/f.jpg', thumbnailUrl: 'https://archivos.prueba.test/t.jpg', isPrimary: true, sortOrder: 0 }],
+    media: [{ id: 'm-1', fileId: 'f-1', isPrimary: true, sortOrder: 0 }],
     isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
@@ -84,7 +84,7 @@ const items = [
     title: 'Local sin precio',
     type: 'Local',
     operations: [{ id: 'op-3', operationType: 'Venta', state: 'Borrador' }],
-    media: [{ id: 'm-3', url: 'https://archivos.prueba.test/g.jpg', thumbnailUrl: 'https://archivos.prueba.test/g-t.jpg', isPrimary: false, sortOrder: 0 }],
+    media: [{ id: 'm-3', fileId: 'f-3', isPrimary: false, sortOrder: 0 }],
     isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
@@ -98,6 +98,10 @@ describe('PropertyList', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
     apiClient.mockReset();
+    apiBlob.mockReset();
+    apiBlob.mockResolvedValue({ blob: new Blob(['x']), filename: null });
+    URL.createObjectURL = vi.fn(() => 'blob:foto');
+    URL.revokeObjectURL = vi.fn();
     auth.role = 'Admin';
   });
 
@@ -135,7 +139,7 @@ describe('PropertyList', () => {
     URL.revokeObjectURL = vi.fn();
     apiClient.mockResolvedValue(
       page({
-        items: [{ ...items[0], media: [{ id: 'm-9', url: null, thumbnailUrl: null, fileId: 'f-9', isPrimary: true, sortOrder: 0 }] }],
+        items: [{ ...items[0], media: [{ id: 'm-9', fileId: 'f-9', isPrimary: true, sortOrder: 0 }] }],
         total: 1,
       }),
     );

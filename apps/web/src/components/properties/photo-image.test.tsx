@@ -14,7 +14,7 @@ describe('PhotoImage', () => {
     URL.revokeObjectURL = vi.fn();
   });
 
-  it('CP-4407 — una foto anterior al almacén muestra su dirección directa', () => {
+  it('CP-4407 — una foto con dirección pública (aviso para copiar) muestra esa dirección', () => {
     render(<PhotoImage photo={{ url: 'https://viejo.test/o.jpg' }} variant="full" alt="Frente" />);
     expect(screen.getByAltText('Frente')).toHaveAttribute('src', 'https://viejo.test/o.jpg');
     expect(apiBlob).not.toHaveBeenCalled();
