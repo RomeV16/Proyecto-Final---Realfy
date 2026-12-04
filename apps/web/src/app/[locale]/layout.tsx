@@ -2,12 +2,9 @@ import { NextIntlClientProvider, hasLocale } from 'next-intl';
 import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import { routing } from '@/i18n/routing';
 import { LoginToPanel } from '@/components/transition/login-to-panel';
-
-export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
-}
 
 type Props = {
   children: React.ReactNode;
@@ -22,6 +19,9 @@ export async function generateMetadata({ params }: Pick<Props, 'params'>): Promi
 }
 
 export default async function LocaleLayout({ children, params }: Props) {
+  // Cada página se arma por pedido: así Next pone en sus scripts el nonce de la política de contenido.
+  // Una página prerenderizada saldría sin nonce y, con la política en vigor, el navegador bloquearía sus scripts.
+  await connection();
   const { locale } = await params;
 
   if (!hasLocale(routing.locales, locale)) {

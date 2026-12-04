@@ -1500,8 +1500,11 @@ y `Permissions-Policy`.
 | `CSP_EXTRA_IMG_SRC`, `CSP_EXTRA_CONNECT_SRC` | Ejecución | Orígenes adicionales separados por coma, si el reporte muestra uno legítimo. |
 
 El origen de la API sale de `NEXT_PUBLIC_API_URL` (si es relativa, `'self'` alcanza).
-Las páginas prerenderizadas no reciben el nonce en sus scripts propios y pueden
-aparecer en el reporte. Para pasar a vigor: una semana sin violaciones legítimas
+Toda página se arma por pedido (el marco de idioma llama a `connection()`), porque
+una página prerenderizada no tendría el nonce en sus scripts y, con la política en
+vigor, quedaría sin funcionar; ninguna ruta debe declarar `generateStaticParams`,
+`dynamic = 'force-static'` ni `revalidate` (CP-4872). Las imágenes propias de la
+web van en `apps/web/public`, no en orígenes externos. Para pasar a vigor: una semana sin violaciones legítimas
 en el registro de la web, agregar a las variables los orígenes que falten y
 fijar `CSP_MODE=enforce` en el servicio `web` (reinicio, sin reconstruir).
 Volver atrás es `CSP_MODE=report-only`.
