@@ -4216,3 +4216,18 @@ Banda CP-4870 a CP-4879 (usados CP-4870 a CP-4872). Origen: el reporte de la pol
 | CP-4871 | Política de contenido | la imagen del costado del ingreso se sirve desde la propia web (`/images/acceso.jpg`), sin un origen externo fuera de `img-src` | `app/[locale]/auth/layout.test.tsx::CP-4871` | verde (4 dic, local) |
 | CP-4872 | Política de contenido | ninguna página ni marco declara `generateStaticParams`, `dynamic = 'force-static'` o `revalidate`, que volverían a prerenderizar una página sin nonce | `app/no-prerender.test.ts::CP-4872` | verde (4 dic, local) |
 
+
+## Pruebas unitarias de los comandos de operación (CP-4900 a CP-4906)
+
+Pruebas unitarias agregadas para devolver la cobertura de líneas de la API por encima del 81 % (informe, sección 10.7). Ejercitan
+con una base y un almacén simulados los servicios y comandos que hasta entonces solo cubría la integración.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4900 | Rotación completa de la clave de datos | sobre una base en memoria, una corrida vuelve a sellar personas, cuentas y auditoría con la versión de destino, reindexa la inmobiliaria, reescribe la baja cuya dirección conoce y deja la que no; una segunda corrida no escribe nada; una ficha con el índice de otra versión se corrige; un campo que no se escribe, una auditoría ilegible, un fallo de archivos o de una ficha se informan con tabla, id y campo, sin valores | `operations/key-rotation.service.run.spec.ts::CP-4900` | verde (4 dic, local) |
+| CP-4901 | Comandos de archivos: ambiente y purga | el ambiente nombra base, host y huella sin credenciales; la purga en seco informa, y la real exige base y huella copiadas de `--env-check`, operador y la cantidad de la pasada en seco; el detalle se corta en 50 filas; un error sale solo con su código | `operations/files-ops.cli.run.spec.ts::CP-4901` | verde (4 dic, local) |
+| CP-4902 | Comandos de archivos: nueva envoltura y descifrado | los códigos de salida distinguen lo hecho (0), lo incompleto (1) y los errores de uso (2); sin clave lista o sin operador no se hace nada; el descifrado informa sin el contenido; sin `DATABASE_URL` el punto de entrada se niega | `operations/files-ops.cli.run.spec.ts::CP-4902` | verde (4 dic, local) |
+| CP-4903 | Descifrado del operador | exige operador, id válido y confirmación antes de tocar nada; solo escribe un archivo directo del directorio de recuperación (0600, sin pisar); registra concedido o rechazado con el motivo; si no queda la fila concedida o falla el descifrado, no deja el archivo | `operations/file-recovery.service.spec.ts::CP-4903` | verde (4 dic, local) |
+| CP-4904 | Purga: claves y códigos | una clave del bucket anterior solo se acepta de la inmobiliaria del archivo y sin segmentos vacíos, `..` ni caracteres de control; la miniatura implícita sale solo de `original.<ext>`; el código de un error no lleva su mensaje | `operations/files-purge.service.spec.ts::CP-4904` | verde (4 dic, local) |
+| CP-4905 | Purga: verificación, registro y borrado | borra original y miniatura con una fila `Purge` por objeto antes de cada borrado; en seco no escribe; respeta la edad mínima; verifica estado, hash y tamaño; un borrado fallido deja fila rechazada y conserva la anotación | `operations/files-purge.service.spec.ts::CP-4905` | verde (4 dic, local) |
+| CP-4906 | Nueva envoltura de las claves de archivo | rechaza destino no activo, versiones iguales o sin clave de origen; envuelve, registra `Rewrap` y verifica; en seco solo cuenta; un conflicto no registra; los errores salen con su código | `operations/files-rewrap.service.spec.ts::CP-4906` | verde (4 dic, local) |

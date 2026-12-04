@@ -1726,7 +1726,7 @@ esta.
 | Controladores y rutas | 55 y 437 | 61 y 526 | Archivos con `@Controller` y decoradores de ruta en `apps/api/src`, sin pruebas |
 | Registros de arquitectura | 19 | 28 | `docs/adr/` |
 | Casos de uso | 50 | 50 | `02-roles-y-casos-uso.md` |
-| Casos de prueba del catálogo | 771 | 3.171, hasta el CP-4850 | Renglones de `../calidad/05-casos-de-prueba.md` |
+| Casos de prueba del catálogo | 771 | 3.181 con este pedido (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
 | Defectos registrados | 68 | 496, hasta el DEF-830 | Registros de `../calidad/06-registro-de-defectos.md` |
 | Verificaciones del ensayo de migraciones | — | 78 (la última, la 94) | `apps/api/test/migration-data/checks/` |
 | Pruebas unitarias de la API | 2.772 en 207 archivos | 4.998 en 376 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
@@ -1734,14 +1734,21 @@ esta.
 | Pruebas de la aplicación web | 1.727 en 151 archivos | 3.412 en 313 archivos | Ídem (vitest) |
 | Pruebas del Worker de recepción de correo | — | 64 en 4 archivos | Ídem |
 | Pruebas de integración de la API | 932 en 67 archivos | 2.312 en 141 archivos | Ídem, las tres tandas de «API E2E» (695, 806 y 811) |
-| Cobertura de la API (líneas, sentencias, funciones, ramas) | 81,65 %, 81,74 %, 82,44 %, 73,86 % | 79,97 %, 79,05 %, 78,91 %, 68,86 % | Ídem |
+| Cobertura de la API (líneas, sentencias, funciones, ramas) | 81,65 %, 81,74 %, 82,44 %, 73,86 % | 81,29 %, 80,36 %, 79,85 %, 70,06 % | Ídem, con las pruebas de la rama `test/cobertura-api` (siete casos, CP-4900 a CP-4906) |
+| Análisis de SonarCloud sobre `main` (4/12/2026): cobertura combinada, duplicación, líneas de código, defectos, vulnerabilidades, puntos de seguridad y puerta de calidad | 83,9 % y 1,1 % (`7759554`) | 93,4 %, 0,5 %, 164.069, 4, 1, 0 y aprobada | API pública de SonarCloud, análisis del 3/12/2026 14:25 UTC sobre `08e6809a` |
 | Cobertura de líneas del paquete compartido y de la web | 75,43 % y 79,76 % | 96,49 % y 95,97 % | Ídem |
 | Commits de trabajo y pedidos integrados | 851 y 148 | 1.944 y 244 | Historial de `main`: commits que no son de integración, y commits de integración |
 
-Dos aclaraciones. La cobertura unitaria de la API es casi dos puntos más baja que en la
-remedición anterior (las líneas quedan en 79,97 %, por debajo del 80 %) pese a las pruebas agregadas; no se investigó la causa y no se la
-usa como argumento. La cobertura de integración, que atraviesa esos mismos servicios,
-no entra en esta medición: la combina SonarCloud, que exige el 80 % del código nuevo
+Dos aclaraciones. La cobertura unitaria de la API había bajado a 79,97 % de líneas en `abd95f0a` (81,65 % en la remedición
+anterior). La causa es de composición: el código agregado desde entonces es en su mayor parte lógica de base de datos y comandos
+de operación que solo ejercita la integración (`erase-person.ts` 6 % de líneas en las pruebas unitarias, `payment-void.service.ts` 10 %,
+`contract.importer.ts` 7 %, `key-rotation.service.ts` 23 %, `file-access.service.ts` 16 %), de modo que cada pedido sumaba líneas
+que el denominador de esta tabla cuenta y su numerador no. Siete casos nuevos de pruebas unitarias (CP-4900 a CP-4906: rotación de
+clave sobre una base simulada, comandos de archivos, purga, nueva envoltura y descifrado del operador) llevan las líneas a 81,29 %,
+medido con la suite unitaria completa partida en ocho tandas y sumadas (la corrida única supera el tope de memoria de la máquina de
+trabajo). Las cifras de SonarCloud de la fila anterior son las del análisis publicado el 3/12/2026; ese análisis combina unitarias e
+integración, por eso su cobertura (93,4 %) no es comparable con la unitaria. La cobertura de integración, que atraviesa esos mismos servicios,
+no entra en la cifra unitaria: la combina SonarCloud, que exige el 80 % del código nuevo
 en cada pedido. Y los saltos de la cobertura de la web y del paquete compartido
 respecto de 9.10 son los que imprime cada suite; no se verificó qué parte se debe a
 código nuevo bien cubierto y qué parte a un cambio de alcance de la medición.
