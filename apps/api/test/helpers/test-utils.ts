@@ -240,7 +240,6 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   // Portal tables (delete before persons because of FK references)
   await db.accessLink.deleteMany();
   await db.portalRefreshToken.deleteMany();
-  await db.portalInvitation.deleteMany();
   await db.portalCredential.deleteMany();
 
   // Person tables
@@ -263,7 +262,6 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   await db.reportSchedule.deleteMany();
   await db.auditLog.deleteMany();
   await db.accessLink.deleteMany();
-  await db.userInvitation.deleteMany();
   await db.passwordResetToken.deleteMany();
   await db.refreshToken.deleteMany();
   await db.user.deleteMany();
@@ -412,8 +410,9 @@ export async function createUserDirect(
     password: string;
     firstName: string;
     lastName: string;
+    /** Un solo rol: atajo de `roles: [role]`. */
     role: UserRole;
-    /** Varios roles: si viene, manda sobre `role` (la base deja `role` en el principal). */
+    /** Varios roles: si viene, manda sobre `role`. */
     roles: UserRole[];
     isActive: boolean;
   }> = {},
@@ -427,7 +426,7 @@ export async function createUserDirect(
       passwordHash,
       firstName: overrides.firstName ?? 'Test',
       lastName: overrides.lastName ?? 'User',
-      ...(overrides.roles ? { roles: overrides.roles } : { role: overrides.role ?? UserRole.Admin }),
+      roles: overrides.roles ?? [overrides.role ?? UserRole.Admin],
       tenantId,
       isActive: overrides.isActive ?? true,
       // Como una cuenta activa anterior a la verificación (la migración la da por probada): reactivarla no pide probar de nuevo.

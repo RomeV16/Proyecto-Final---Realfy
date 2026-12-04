@@ -15,7 +15,6 @@ describe('PersonsService.softDelete', () => {
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       providerProfile: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
       portalCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
-      portalInvitation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       accessLink: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       messageOutbox: { updateMany: jest.fn() },
       ...removalMocks({ contracts, sales }),

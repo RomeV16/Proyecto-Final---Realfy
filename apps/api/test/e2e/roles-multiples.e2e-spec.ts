@@ -338,48 +338,32 @@ describe('Roles múltiples del equipo (e2e)', () => {
     });
   });
 
-  describe('sincronización de `role` y `roles` en la base (CP-3532)', () => {
-    it('CP-3532 — escribir solo `role` deja `roles = [role]`; escribir `roles` deja `role` = el principal; vacío no se puede', async () => {
+  describe('la base guarda solo `roles` (CP-3532)', () => {
+    it('CP-3532 — no queda la columna `role` ni su disparador; `roles` se guarda tal cual y vacío no se puede', async () => {
       const { tenantId } = await agency('disparador', {});
-      const legacy = await createUserDirect(prisma, tenantId, { email: 'legacy@disparador.test', role: Ventas });
-      expect(legacy).toMatchObject({ role: Ventas, roles: [Ventas] });
+      const columns = await prisma.baseClient.$queryRaw<{ column_name: string }[]>`
+        SELECT column_name FROM information_schema.columns WHERE table_name IN ('users', 'user_invitations') AND column_name = 'role'`;
+      expect(columns).toEqual([]);
+      const triggers = await prisma.baseClient.$queryRaw<{ tgname: string }[]>`
+        SELECT tgname FROM pg_trigger WHERE tgname IN ('users_sync_roles', 'user_invitations_sync_roles') AND NOT tgisinternal`;
+      expect(triggers).toEqual([]);
 
-      await prisma.baseClient.$executeRaw`UPDATE users SET role = 'Soporte' WHERE id = ${legacy.id}`;
-      expect(await prisma.baseClient.user.findUnique({ where: { id: legacy.id }, select: { role: true, roles: true } })).toEqual({
-        role: Soporte,
-        roles: [Soporte],
-      });
-
-      const multi = await prisma.baseClient.user.update({ where: { id: legacy.id }, data: { roles: [Lectura, Ventas, Liquidaciones] } });
-      expect(multi.role).toBe(Liquidaciones);
+      const user = await createUserDirect(prisma, tenantId, { email: 'legacy@disparador.test', role: Ventas });
+      expect(user.roles).toEqual([Ventas]);
+      const multi = await prisma.baseClient.user.update({ where: { id: user.id }, data: { roles: [Lectura, Ventas, Liquidaciones] } });
       expect(multi.roles).toEqual([Lectura, Ventas, Liquidaciones]);
-
       const created = await createUserDirect(prisma, tenantId, { email: 'nuevo@disparador.test', roles: [Marketing, Gerente] });
-      expect(created).toMatchObject({ role: Gerente, roles: [Marketing, Gerente] });
+      expect(created.roles).toEqual([Marketing, Gerente]);
 
-      await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = '{}' WHERE id = ${legacy.id}`).rejects.toThrow(/users_roles_not_empty/);
-
-      const invitation = await prisma.baseClient.userInvitation.create({
-        data: { email: 'inv@disparador.test', role: Marketing, tenantId, invitedByUserId: legacy.id, token: 'hash-de-prueba', expiresAt: new Date(Date.now() + 86_400_000) },
-      });
-      expect(invitation.roles).toEqual([Marketing]);
-      await expect(prisma.baseClient.$executeRaw`UPDATE user_invitations SET roles = '{}' WHERE id = ${invitation.id}`).rejects.toThrow(
-        /user_invitations_roles_not_empty/,
-      );
+      await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = '{}' WHERE id = ${user.id}`).rejects.toThrow(/users_roles_not_empty/);
     });
 
-    it('CP-3546 — la base rechaza una lista de roles con un nulo o con un rol repetido, también en las invitaciones', async () => {
+    it('CP-3546 — la base rechaza una lista de roles con un nulo o con un rol repetido', async () => {
       const { tenantId } = await agency('lista', {});
       const user = await createUserDirect(prisma, tenantId, { email: 'lista@lista.test', roles: [Ventas] });
       await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = ARRAY['Ventas', NULL]::"UserRole"[] WHERE id = ${user.id}`).rejects.toThrow(/users_roles_not_empty/);
       await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = '{Ventas,Ventas}' WHERE id = ${user.id}`).rejects.toThrow(/users_roles_not_empty/);
       await expect(createUserDirect(prisma, tenantId, { email: 'dup@lista.test', roles: [Gerente, Gerente] })).rejects.toThrow(/users_roles_not_empty/);
-      const invitation = await prisma.baseClient.userInvitation.create({
-        data: { email: 'inv@lista.test', role: Ventas, tenantId, invitedByUserId: user.id, token: 'hash-lista', expiresAt: new Date(Date.now() + 86_400_000) },
-      });
-      await expect(prisma.baseClient.$executeRaw`UPDATE user_invitations SET roles = '{Soporte,Soporte}' WHERE id = ${invitation.id}`).rejects.toThrow(
-        /user_invitations_roles_not_empty/,
-      );
       expect(await prisma.baseClient.user.findUnique({ where: { id: user.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
     });
 
@@ -392,7 +376,7 @@ describe('Roles múltiples del equipo (e2e)', () => {
         .send({ token, password: PASSWORD, firstName: 'Nueva', lastName: 'Persona' })
         .expect((res) => expect([200, 201]).toContain(res.status));
       const created = await prisma.baseClient.user.findFirst({ where: { email: 'nueva@acepta.test' } });
-      expect(created).toMatchObject({ roles: [Soporte], role: Soporte });
+      expect(created).toMatchObject({ roles: [Soporte] });
     });
   });
 

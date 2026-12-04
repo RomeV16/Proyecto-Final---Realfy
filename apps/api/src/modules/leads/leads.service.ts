@@ -26,6 +26,7 @@ import {
   UserRole,
   hasAnyUserRole,
   personName,
+  primaryUserRole,
   sortUserRoles,
   normalizeSearch,
 } from '@realfy/shared';
@@ -48,7 +49,7 @@ const LEAD_INCLUDES = {
   currentStage: true,
   property: { select: { id: true, title: true, deletedAt: true } },
   assignedToUser: {
-    select: { id: true, firstName: true, lastName: true, email: true, role: true, roles: true },
+    select: { id: true, firstName: true, lastName: true, email: true, roles: true },
   },
 } as const;
 
@@ -93,10 +94,13 @@ export class LeadsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const users = await this.prisma.client.user.findMany({
       where: { tenantId, isActive: true, roles: { hasSome: [...SALES_ROLES] } },
-      select: { id: true, firstName: true, lastName: true, role: true, roles: true },
+      select: { id: true, firstName: true, lastName: true, roles: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
     });
-    return users.map((u) => ({ ...u, roles: sortUserRoles(u.roles) }));
+    return users.map((u) => {
+      const roles = sortUserRoles(u.roles);
+      return { ...u, role: primaryUserRole(roles) ?? UserRole.Lectura, roles };
+    });
   }
 
   // ─── List Leads (with filters + pagination) ───────────

@@ -524,7 +524,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const collection = await prisma.baseClient.collectionCase.create({
       data: { tenantId, contractId, overdueSince: new Date('2026-01-11'), openedOn: new Date('2026-01-20') } as never,
     });
-    const admins = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId, role: UserRole.Admin } });
+    const admins = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId, roles: { has: UserRole.Admin } } });
     await prisma.baseClient.tenantScore.create({ data: { tenantId, personId: p1, scoredByUserId: admins.id } as never });
 
     await post(A, '/owner-statements/generate?period=2026-01', {}).expect(200);
@@ -614,7 +614,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     });
     // Un documento de la persona 1 en el almacén de archivos, con un nombre centinela: el barrido abre el archivo y
     // sus metadatos con cada rol (GET /files/:id y /files/:id/meta).
-    const adminUser = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId, role: UserRole.Admin } });
+    const adminUser = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId, roles: { has: UserRole.Admin } } });
     const storedDocument = await app.get(ClsService).run(async () => {
       app.get(TenantContextService).setTenantId(tenantId);
       app.get(TenantContextService).setUserId(adminUser.id);
