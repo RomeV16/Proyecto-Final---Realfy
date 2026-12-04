@@ -307,7 +307,7 @@ describe('Cobranza escalonada (e2e)', () => {
     // Contrato cerrado con deuda, y la inquilina eliminada como la convierte el despliegue
     // (directo en la base: la baja por la API la bloquean sus liquidaciones impagas).
     await prisma.baseClient.contract.update({ where: { id: d.contractId }, data: { status: 'Rescindido' } });
-    await rawPrisma().person.update({ where: { id: d.tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: d.tenantPerson }, data: { deletedAt: new Date() } });
 
     expect(await runOn(a.token, '2026-03-14')).toMatchObject({ opened: 1, failed: 0 });
     expect(await runOn(a.token, '2026-03-15')).toMatchObject({ remindersQueued: 1, failed: 0 });
@@ -337,7 +337,7 @@ describe('Cobranza escalonada (e2e)', () => {
     // Si no queda nadie vivo, se registra «sin medio de contacto» y no falla.
     const b = await agency('cob-9');
     const e = await debtor(b, 'cob-9');
-    await rawPrisma().person.update({ where: { id: e.tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: e.tenantPerson }, data: { deletedAt: new Date() } });
     await runOn(b.token, '2026-03-14');
     expect(await runOn(b.token, '2026-03-15')).toMatchObject({ remindersQueued: 0, failed: 0 });
     expect(await queued(b.tenantId)).toHaveLength(0);

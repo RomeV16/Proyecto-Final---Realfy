@@ -258,7 +258,7 @@ describe('Panel de calidad de datos (e2e)', () => {
       ]),
     );
     expect(preview.discarded).toEqual([{ entity: 'personRoleAssignment', field: 'personId', count: 1 }]);
-    expect((await db().person.findUnique({ where: { id: dup.id } }))!.isActive).toBe(true);
+    expect((await db().person.findUnique({ where: { id: dup.id } }))!.deletedAt).toBeNull();
 
     const merged = (
       await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201)
@@ -266,11 +266,11 @@ describe('Panel de calidad de datos (e2e)', () => {
     expect(merged.merged).toBe(1);
 
     const after = await db().person.findUnique({ where: { id: keep.id } });
-    expect(after).toMatchObject({ isActive: true, cuit: '20-12345678-6', email: 'ana@ejemplo.test', payoutMethod: 'Transferencia' });
+    expect(after).toMatchObject({ deletedAt: null, cuit: '20-12345678-6', email: 'ana@ejemplo.test', payoutMethod: 'Transferencia' });
     // La unida queda eliminada en forma lógica: no se lee con el cliente de la aplicación.
     expect(await db().person.findUnique({ where: { id: dup.id } })).toBeNull();
     const gone = await rawPrisma().person.findUnique({ where: { id: dup.id } });
-    expect(gone).toMatchObject({ isActive: false, cuit: null, mergedIntoId: keep.id });
+    expect(gone).toMatchObject({ cuit: null, mergedIntoId: keep.id });
     expect(gone!.deletedAt).not.toBeNull();
     expect(gone!.notes).toContain(keep.id);
     expect(await db().contractLessor.count({ where: { personId: keep.id } })).toBe(1);
@@ -333,7 +333,7 @@ describe('Panel de calidad de datos (e2e)', () => {
       .send({ keepId: keep.id, mergeIds: [dup.id] })
       .expect(409);
     expect(res.body.error).toBe('MERGE_CONFLICT');
-    expect((await db().person.findUnique({ where: { id: dup.id } }))!.isActive).toBe(true);
+    expect((await db().person.findUnique({ where: { id: dup.id } }))!.deletedAt).toBeNull();
     expect(await db().propertyOwnership.count({ where: { personId: dup.id } })).toBe(1);
 
     await http()

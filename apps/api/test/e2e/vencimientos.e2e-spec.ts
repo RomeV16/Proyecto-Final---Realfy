@@ -494,7 +494,7 @@ describe('Vencimientos (e2e)', () => {
       const blocked = await http().delete(`/api/persons/${guarantor}`).set(auth(token)).expect(409);
       expect(blocked.body.error).toBe('PERSON_HAS_OPEN_CONTRACTS');
 
-      await rawPrisma().person.update({ where: { id: guarantor }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: guarantor }, data: { deletedAt: new Date() } });
       const render = jest.spyOn(app.get(PdfRendererService), 'render');
       await http().get(`/api/contracts/${contractId}/periods/2/addendum`).set(auth(token)).expect(200);
       expect(JSON.stringify(render.mock.calls[0][0])).toContain('Garante Sintético');
@@ -579,7 +579,7 @@ describe('Vencimientos (e2e)', () => {
       const { token, admin } = await agency('vhist');
       const tenantId = admin.user.tenantId as string;
       const eliminar = (id: string) =>
-        rawPrisma().person.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+        rawPrisma().person.update({ where: { id }, data: { deletedAt: new Date() } });
       // Un locador que cedió su parte hace un año (vigencia cerrada) y después se eliminó.
       const withFormer = async (prefix: string) => {
         const id = await expiredContract(token, prefix, -40);

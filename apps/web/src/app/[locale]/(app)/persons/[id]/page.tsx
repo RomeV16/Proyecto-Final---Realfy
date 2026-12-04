@@ -67,7 +67,6 @@ interface PersonDetail {
   payoutMethod?: string | null;
   bankAccounts?: PersonBankAccount[];
   notes?: string;
-  isActive: boolean;
   /** Persona eliminada: la ficha se muestra solo para consulta. */
   deletedAt?: string | null;
   deletedBy?: { id: string; name: string } | null;

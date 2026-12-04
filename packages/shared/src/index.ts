@@ -225,11 +225,6 @@ export type { TermsPatch, CreateContractAgreementInput } from './schemas/contrac
 export {
   DELETED_FILTERS,
   DeletedFilterSchema,
-  LegacyActiveFilterSchema,
-  deletedFromLegacy,
-  deletedFilterFields,
-  resolveDeletedFilter,
-  withDeletedParam,
 } from './schemas/deleted-filter.schema';
 export type { DeletedFilter } from './schemas/deleted-filter.schema';
 

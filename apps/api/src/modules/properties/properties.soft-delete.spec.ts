@@ -7,7 +7,7 @@ describe('PropertiesService.softDelete', () => {
     const tx = {
       ...removalMocks({ contracts, sales }),
       service: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
-      property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', isActive: false }) },
+      property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', deletedAt: new Date() }) },
     };
     const client = {
       property: { findFirst: jest.fn().mockResolvedValue(property), update: tx.property.update },
@@ -30,12 +30,13 @@ describe('PropertiesService.softDelete', () => {
     endDate: new Date('2028-01-01T00:00:00Z'),
   });
 
-  it('CP-1733 — elimina la propiedad (deletedAt, autor e isActive) sin tocar el estado de sus servicios', async () => {
+  it('CP-1733 — elimina la propiedad (deletedAt y autor) sin tocar el estado de sus servicios', async () => {
     const { service, tx } = build([]);
-    await expect(service.softDelete('pr-1')).resolves.toMatchObject({ isActive: false });
+    await expect(service.softDelete('pr-1')).resolves.toMatchObject({ id: 'pr-1' });
     const { where, data } = tx.property.update.mock.calls[0][0];
     expect(where).toEqual({ id: 'pr-1' });
-    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data).toMatchObject({ deletedById: 'u-1' });
+    expect(data).not.toHaveProperty('isActive');
     expect(data.deletedAt).toBeInstanceOf(Date);
     expect(tx.service.updateMany).not.toHaveBeenCalled();
   });

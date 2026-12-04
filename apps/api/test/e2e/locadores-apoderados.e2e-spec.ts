@@ -405,7 +405,7 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
         }).expect(201)
       ).body;
       // A se elimina después (por ejemplo, una baja anterior que la migración convirtió).
-      await rawPrisma().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: a }, data: { deletedAt: new Date() } });
       const rows = await lessorsOf(token, created.id);
       const aRow = rows.find((l) => l.personId === a)!;
       const bRow = rows.find((l) => l.personId === b)!;
@@ -418,7 +418,7 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
       expect(lessors.find((l) => l.personId === a).person.deletedAt).toEqual(expect.any(String));
 
       const c = await createPerson(token, 'Carla');
-      await rawPrisma().person.update({ where: { id: c }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: c }, data: { deletedAt: new Date() } });
       const nueva = await http()
         .put(`/api/contracts/${created.id}/lessors`)
         .set(auth(token))

@@ -468,7 +468,7 @@ export class ErasePersonService {
       -- de una ficha conservada siguen bloqueando un alta nueva; sin ellos nada la encontraría.
       WITH u AS (UPDATE persons SET email = NULL, phone = NULL, phone2 = NULL, address = NULL, "maritalStatus" = NULL,
           nationality = NULL, notes = NULL, "externalRef" = NULL,
-          "isActive" = false, "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
+          "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
         WHERE "tenantId" = ${tid} AND id = ANY(${retain}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM u`));
 

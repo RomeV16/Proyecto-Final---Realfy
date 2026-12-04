@@ -10,7 +10,6 @@ const LEAD_ID = 'l0000000-0000-0000-0000-000000000001';
 const MOCK_LEAD = {
   id: LEAD_ID,
   status: 'active',
-  isActive: true,
   source: 'web',
 };
 
@@ -24,7 +23,7 @@ function buildMocks() {
     assign: jest.fn().mockResolvedValue({ ...MOCK_LEAD, assignedToId: 'user-002' }),
     convert: jest.fn().mockResolvedValue({ lead: MOCK_LEAD, person: { id: 'person-001' } }),
     lose: jest.fn().mockResolvedValue({ ...MOCK_LEAD, status: 'lost', lostReason: 'price' }),
-    remove: jest.fn().mockResolvedValue({ ...MOCK_LEAD, isActive: false }),
+    remove: jest.fn().mockResolvedValue({ ...MOCK_LEAD, deletedAt: new Date() }),
   };
   return { leadsService };
 }
@@ -59,18 +58,13 @@ describe('LeadsController', () => {
       expect(result).toMatchObject({ items: [MOCK_LEAD], total: 1 });
     });
 
-    it('CP-1734 — translates the legacy isActive into deleted', async () => {
-      await controller.findAll({ isActive: 'true' });
-      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'exclude' });
-      await controller.findAll({ isActive: 'false' });
+    it('CP-1734 — passes the deleted filter through and no longer translates isActive (CP-4883)', async () => {
+      await controller.findAll({ deleted: 'only' });
       expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'only' });
-      await controller.findAll({ isActive: 'all', page: '2' });
+      await controller.findAll({ deleted: 'include', page: '2' });
       expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'include', page: '2' });
-    });
-
-    it('an explicit deleted wins over isActive', async () => {
-      await controller.findAll({ isActive: 'false', deleted: 'include' });
-      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'include' });
+      await controller.findAll({ isActive: 'false' });
+      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ isActive: 'false' });
     });
   });
 
@@ -152,7 +146,7 @@ describe('LeadsController', () => {
   describe('DELETE /leads/:id', () => {
     it('soft-deletes lead', async () => {
       const result = await controller.remove(LEAD_ID);
-      expect(result).toMatchObject({ isActive: false });
+      expect(result).toMatchObject({ id: expect.any(String) });
       expect(mocks.leadsService.remove).toHaveBeenCalledWith(LEAD_ID);
     });
   });

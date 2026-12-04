@@ -56,7 +56,7 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
           loadCatalog('tiposCbte'),
         ]);
         if (cancelled) return;
-        const usable = list.filter((i) => i.isActive && i.delegationStatus === 'Active');
+        const usable = list.filter((i) => i.delegationStatus === 'Active');
         setIssuers(usable);
         setTiposCbte(tipos);
         if (!value.issuerId && usable.length === 1) {

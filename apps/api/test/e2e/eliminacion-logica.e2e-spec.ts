@@ -151,7 +151,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
 
     // La ficha propia existe, marcada; editarla ya no se puede.
     const ficha = await http().get(`/api/persons/${inquilino.id}`).set(auth(token)).expect(200);
-    expect(ficha.body).toMatchObject({ isActive: false, deletedById: user.user.id, deletedBy: { name: 'Ada Admin' } });
+    expect(ficha.body).toMatchObject({ deletedById: user.user.id, deletedBy: { name: 'Ada Admin' } });
     expect(ficha.body.deletedAt).toEqual(expect.any(String));
     const edicion = await http().patch(`/api/persons/${inquilino.id}`).set(auth(token)).send({ notes: 'x' }).expect(409);
     expect(edicion.body.error).toBe('PERSON_INACTIVE');
@@ -176,7 +176,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     expect(panel.body.totalProperties).toBe(0);
   });
 
-  it('CP-1742 — deleted=only queda para quien puede eliminar; include y la equivalencia con isActive siguen andando', async () => {
+  it('CP-1742 — deleted=only queda para quien puede eliminar; include sigue andando y isActive ya no filtra (CP-4883)', async () => {
     const user = await admin('cp1742');
     const token = user.accessToken;
     const ventas = await withRole(user.user.tenantId, 'cp1742', UserRole.Ventas);
@@ -200,14 +200,11 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     );
     await http().get('/api/persons?deleted=todos').set(auth(token)).expect(400);
 
-    // El parámetro anterior, durante una versión.
-    expect(idsOf((await http().get('/api/persons?isActive=false').set(auth(token)).expect(200)).body)).toEqual([baja.id]);
-    expect(idsOf((await http().get('/api/persons?isActive=true').set(auth(token)).expect(200)).body)).toEqual([viva.id]);
-    expect(idsOf((await http().get('/api/persons?isActive=all').set(auth(token)).expect(200)).body)).toEqual(
-      expect.arrayContaining([viva.id, baja.id]),
-    );
-    await http().get('/api/persons?isActive=false').set(auth(ventas)).expect(403);
-    expect(idsOf((await http().get('/api/persons?isActive=all&deleted=exclude').set(auth(token)).expect(200)).body)).toEqual([viva.id]);
+    // El parámetro anterior, `isActive`, se retiró: no filtra ni abre la vista de eliminados.
+    for (const isActive of ['false', 'all', 'true']) {
+      expect(idsOf((await http().get(`/api/persons?isActive=${isActive}`).set(auth(token)).expect(200)).body)).toEqual([viva.id]);
+    }
+    await http().get('/api/persons?isActive=false').set(auth(ventas)).expect(200);
   });
 
   it('CP-1743 — el alta con el CUIT o la referencia de un eliminado se bloquea con su id, también al importar', async () => {
@@ -264,7 +261,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
 
     const persona_ = await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } });
     const arrastrado = await rawPrisma().lead.findUniqueOrThrow({ where: { id: vivo.id } });
-    expect(arrastrado).toMatchObject({ deletedVia: p.id, isActive: false, deletedById: user.user.id });
+    expect(arrastrado).toMatchObject({ deletedVia: p.id, deletedById: user.user.id });
     expect(arrastrado.deletedAt).toEqual(persona_.deletedAt);
     const yaEliminado = await rawPrisma().lead.findUniqueOrThrow({ where: { id: antes.id } });
     expect(yaEliminado.deletedVia).toBeNull();
@@ -310,7 +307,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
 
     const merged = await rawPrisma().person.findUniqueOrThrow({ where: { id: dup.id } });
-    expect(merged).toMatchObject({ mergedIntoId: keep.id, isActive: false, cuit: null, deletedById: user.user.id });
+    expect(merged).toMatchObject({ mergedIntoId: keep.id, cuit: null, deletedById: user.user.id });
     expect(merged.deletedAt).not.toBeNull();
     expect((await http().get(`/api/persons/${dup.id}`).set(auth(token)).expect(200)).body.mergedIntoId).toBe(keep.id);
     expect(idsOf((await http().get('/api/persons').set(auth(token)).expect(200)).body)).toEqual([keep.id]);
@@ -410,7 +407,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
   // ─── Revisión: lo eliminado sigue existiendo para su historia ───
 
   const eliminar = (model: 'person' | 'property' | 'lead', id: string) =>
-    (rawPrisma() as any)[model].update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+    (rawPrisma() as any)[model].update({ where: { id }, data: { deletedAt: new Date() } });
 
   it('CP-1759 — la ficha de un interesado, una persona y una propiedad eliminados se lee entera y no se modifica (409 claro)', async () => {
     const user = await admin('cp1759');
@@ -700,7 +697,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
         await tx.$queryRaw`SELECT id FROM persons WHERE id = ${a.id} FOR UPDATE`;
         pending = alta(a.id).then((r) => r);
         await waitsForLock();
-        await tx.person.update({ where: { id: a.id }, data: { isActive: false, deletedAt: new Date() } });
+        await tx.person.update({ where: { id: a.id }, data: { deletedAt: new Date() } });
       },
       { timeout: 20_000 },
     );
@@ -727,7 +724,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     expect((await raw.person.findUniqueOrThrow({ where: { id: b.id } })).deletedAt).toBeNull();
   });
 
-  it('CP-1762 — al arrancar, la API repara lo que una versión anterior eliminó solo con isActive, y no toca nada más', async () => {
+  it('CP-1762 — al arrancar, la API arrastra los interesados abiertos de una persona eliminada sin la cascada, y no toca nada más', async () => {
     const user = await admin('cp1762');
     const token = user.accessToken;
     const p = await persona(token, 'Revertida');
@@ -735,17 +732,13 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     const abierto = await interesado(token, p.id);
     const convertido = await interesado(token, p.id);
     await rawPrisma().lead.update({ where: { id: convertido.id }, data: { status: 'Convertido' } });
-    const casa = await propiedad(token, 'Casa revertida');
-    // Lo que deja el código anterior: solo isActive.
-    await rawPrisma().person.update({ where: { id: p.id }, data: { isActive: false } });
-    await rawPrisma().property.update({ where: { id: casa.id }, data: { isActive: false } });
+    // Lo que deja una versión sin la cascada: la persona eliminada y sus interesados vivos.
+    await rawPrisma().person.update({ where: { id: p.id }, data: { deletedAt: new Date() } });
 
     await app.get(SoftDeleteCoherenceService).onApplicationBootstrap();
-    const reparada = await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } });
-    expect(reparada.deletedAt).toEqual(reparada.updatedAt);
-    expect((await rawPrisma().property.findUniqueOrThrow({ where: { id: casa.id } })).deletedAt).not.toBeNull();
-    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: abierto.id } })).toMatchObject({ deletedVia: p.id, isActive: false });
-    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: convertido.id } })).toMatchObject({ deletedAt: null, isActive: true });
+    expect((await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } })).deletedAt).not.toBeNull();
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: abierto.id } })).toMatchObject({ deletedVia: p.id });
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: convertido.id } })).toMatchObject({ deletedAt: null });
     expect((await rawPrisma().person.findUniqueOrThrow({ where: { id: viva.id } })).deletedAt).toBeNull();
     // Idempotente: una segunda pasada no cambia nada.
     const before = await rawPrisma().lead.findMany({ orderBy: { id: 'asc' } });
@@ -762,7 +755,7 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     await http().post(`/api/leads/${perdido.id}/lose`).set(auth(token)).send({ lostReason: 'precio' }).expect(200);
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
     expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: abierto.id } })).deletedVia).toBe(p.id);
-    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: perdido.id } })).toMatchObject({ deletedAt: null, isActive: true });
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: perdido.id } })).toMatchObject({ deletedAt: null });
 
     const otra = await persona(token, 'Interesada');
     const casa = await propiedad(token, 'Casa de interés');

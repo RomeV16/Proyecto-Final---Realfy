@@ -335,7 +335,7 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     const { a } = await contractWithLessors(token);
     await delegatedIssuer(token, a);
     await put(token, `/persons/${a}/invoicing-settings`, { when: 'AlPagar', scope: 'AlquilerPunitorios' }).expect(200);
-    await rawPlain().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPlain().person.update({ where: { id: a }, data: { deletedAt: new Date() } });
 
     expect((await get(token, `/persons/${a}/invoicing-settings`).expect(200)).body.effective).toMatchObject({ when: 'AlPagar' });
     for (const widen of [{ when: 'AlPagar', scope: 'TodoLocador' }, { when: 'AlEmitirEstado', scope: 'AlquilerPunitorios' }, { when: 'AlPagar', scope: 'AlquilerPunitorios', vatPct: 21 }]) {

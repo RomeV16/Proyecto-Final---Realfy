@@ -163,11 +163,11 @@ describe('Depósitos y liquidación de egreso (e2e)', () => {
       const { token } = await agency('d-eliminado');
       const c = await contract(token, 'd-eliminado');
       await putDeposit(token, c.id, deposit({ heldByPersonId: c.owner }));
-      await rawPrisma().person.update({ where: { id: c.owner }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: c.owner }, data: { deletedAt: new Date() } });
       await putDeposit(token, c.id, deposit({ heldByPersonId: c.owner, notes: 'corrección' }));
       await http().post(`/api/contracts/${c.id}/deposit/installments/1/collect`).set(auth(token)).send({}).expect(200);
       const otro = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Otro', lastName: 'Tenedor' }).expect(201);
-      await rawPrisma().person.update({ where: { id: otro.body.id }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: otro.body.id }, data: { deletedAt: new Date() } });
       const res = await putDeposit(token, c.id, deposit({ heldByPersonId: otro.body.id }), 409);
       expect(res.body.error).toBe('PERSON_INACTIVE');
     });

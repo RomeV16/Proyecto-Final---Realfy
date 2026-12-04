@@ -192,7 +192,7 @@ describe('Properties (e2e)', () => {
       expect(res.body.rooms).toBe(4);
     });
 
-    it('DELETE /properties/:id — soft deletes (sets isActive=false)', async () => {
+    it('DELETE /properties/:id — soft deletes (sets deletedAt)', async () => {
       const user = await registerUser(app, {
         email: 'admin@delete-test.com',
         password: 'Password123!',
@@ -217,7 +217,7 @@ describe('Properties (e2e)', () => {
         .set('Authorization', `Bearer ${user.accessToken}`)
         .expect(200);
 
-      expect(detail.body.isActive).toBe(false);
+      expect(detail.body.deletedAt).not.toBeNull();
     });
 
     it('DELETE /properties/:id — refuses while the property has an active contract (409)', async () => {
@@ -282,7 +282,7 @@ describe('Properties (e2e)', () => {
         .get(`/api/properties/${property.body.id}`)
         .set(auth)
         .expect(200);
-      expect(detail.body.isActive).toBe(true);
+      expect(detail.body.deletedAt).toBeNull();
 
       // Rescindido el contrato con las llaves devueltas, la baja vuelve a estar permitida (sin ellas sigue ocupada).
       await request(app.getHttpServer())

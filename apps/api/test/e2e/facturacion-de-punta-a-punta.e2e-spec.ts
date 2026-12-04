@@ -410,7 +410,7 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
         .send({ cuit: RI_CUIT, businessName: 'Emisor reactivado', fiscalCondition: FiscalCondition.ResponsableInscripto })
         .expect(201);
       expect(again.body.id).toBe(issuerId);
-      expect(again.body.isActive).toBe(true);
+      expect(again.body.deletedAt).toBeNull();
       expect(again.body.businessName).toBe('Emisor reactivado');
       const listed = await http().get('/api/invoices/issuers').set(auth(token)).expect(200);
       expect(listed.body).toHaveLength(1);

@@ -144,7 +144,7 @@ export class CertificateService {
       });
     }
     const issuers = await this.prisma.client.arcaIssuer.findMany({
-      where: { tenantId, isActive: true },
+      where: { tenantId },
       select: { cuit: true },
     });
     if (!issuers.some((i: { cuit: string }) => digitsOnly(i.cuit) === certCuit)) {
@@ -221,7 +221,7 @@ export class CertificateService {
     const certCuit = cuitOf(cert);
     if (certCuit) {
       const own = await this.prisma.client.arcaIssuer.findFirst({
-        where: { tenantId, isSelf: true, isActive: true },
+        where: { tenantId, isSelf: true },
         select: { cuit: true },
       });
       if (own && digitsOnly(own.cuit) !== certCuit) {
@@ -406,7 +406,7 @@ export class CertificateService {
     if (!force) {
       // Block if any issuers are Active
       const activeIssuerCount = await this.prisma.client.arcaIssuer.count({
-        where: { tenantId, isActive: true, delegationStatus: 'Active' },
+        where: { tenantId, delegationStatus: 'Active' },
       });
       if (activeIssuerCount > 0) {
         throw new BadRequestException({

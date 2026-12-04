@@ -6,11 +6,13 @@ Aceptado. El mecanismo entra con la lista de modelos vacía; cada modelo se suma
 con sus columnas en un pedido posterior, sin volver a tocar el mecanismo.
 
 Avance: persona, propiedad e interesado ya están en la lista (con proveedor, que
-es su persona). Mientras dure la transición se escribe también `isActive = false`
-al eliminar, para que la versión anterior del código vea lo mismo si hay que
-volver atrás; los datos existentes se migraron desde `isActive` (lo eliminado lo
-decide el estado actual, y la auditoría solo aporta fecha y autor), y la API repara al
-arrancar las filas que una versión anterior eliminó solo con `isActive`.
+es su persona). Durante la transición se escribió también `isActive = false`
+al eliminar, para poder volver a la versión anterior; los datos existentes se migraron desde `isActive` (lo eliminado lo
+decide el estado actual, y la auditoría solo aporta fecha y autor). Después de un ciclo en el piloto, la migración
+`retira_is_active_de_personas_propiedades_interesados_y_emisores` quitó `isActive` de personas, propiedades, interesados y
+emisores ARCA (con una guarda que se niega si una fila estaba dada de baja solo con `isActive`), y con ella la escritura doble
+y la reparación del arranque de esas filas. Donde `isActive` es una pausa (proveedor, servicio, categoría de reclamo,
+plantillas, embudos, programaciones, llaves, cuentas) o el acceso del portal, la columna sigue.
 
 Avance (30 de noviembre): plantillas de contrato, plantillas de correo y envíos
 programados de reportes también están en la lista. Hasta acá se borraban en duro, así
@@ -26,8 +28,7 @@ Los índices cargados a mano también: el SQL directo del listado y del último 
 filtra `deletedAt`, el cálculo de ajustes lee por la extensión, y el único por
 inmobiliaria, índice y período sigue completo (cargar otra vez el período reactiva la
 fila con un `upsert` que pone `deletedAt: null`). También la configuración de
-ARCA: el emisor (con escritura doble en `isActive`, que solo escribía la baja, y la reparación
-al arrancar), el punto de venta y el certificado. Los únicos siguen completos y dar de alta
+ARCA: el emisor (que tuvo escritura doble en `isActive`, hoy retirada), el punto de venta y el certificado. Los únicos siguen completos y dar de alta
 otra vez reactiva la fila; los comprobantes leen al emisor por la relación a-uno (sin filtro)
 y guardan el número de punto de venta, así que lo emitido sigue legible. Un emisor con
 comprobantes sigue sin poder darse de baja. El certificado eliminado conserva la fila y su

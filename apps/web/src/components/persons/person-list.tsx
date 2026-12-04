@@ -37,7 +37,6 @@ interface PersonItem {
   cuit?: string | null;
   dni?: string | null;
   roles: PersonRoleAssignment[];
-  isActive: boolean;
   createdAt: string;
   deletedAt?: string | null;
   deletedBy?: { id: string; name: string } | null;

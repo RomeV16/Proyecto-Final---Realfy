@@ -208,11 +208,10 @@ describe('Leads (e2e)', () => {
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .expect(200);
 
-      // Lead should still exist, deleted (deletedAt) and inactive (dual write)
+      // Lead should still exist, deleted (deletedAt)
       expect(await prisma.baseClient.lead.findUnique({ where: { id: lead.id } })).toBeNull();
       const raw = await rawPrisma().lead.findUnique({ where: { id: lead.id } });
       expect(raw).not.toBeNull();
-      expect(raw!.isActive).toBe(false);
       expect(raw!.deletedAt).not.toBeNull();
     });
   });
