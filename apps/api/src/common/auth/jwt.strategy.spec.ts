@@ -24,12 +24,10 @@ describe('JwtStrategy.validate: roles múltiples y tipo de token (CP-3523)', () 
     expect(tenantContext.setTenantId).toHaveBeenCalledWith('tenant-1');
   });
 
-  it('CP-3523 — un token emitido antes de los roles múltiples (solo `role`, sin `type`) sigue sirviendo', async () => {
-    const { strategy } = build(ACTIVE);
-    await expect(strategy.validate({ sub: 'u1', tenantId: 'tenant-1', role: UserRole.Ventas } as never)).resolves.toMatchObject({
-      userId: 'u1',
-      roles: [UserRole.Liquidaciones, UserRole.Ventas],
-    });
+  it('CP-3523 — un token anterior a los roles múltiples (solo `role`, sin `type`) ya no entra: los tokens duran 15 minutos y todos llevan `type`', async () => {
+    const { strategy, findUnique } = build(ACTIVE);
+    await expect(strategy.validate({ sub: 'u1', tenantId: 'tenant-1', role: UserRole.Ventas } as never)).resolves.toBeNull();
+    expect(findUnique).not.toHaveBeenCalled();
   });
 
   it('CP-3523 — un token del portal, o uno sin `type` ni `role`, no entra a las rutas del personal y no consulta la base', async () => {

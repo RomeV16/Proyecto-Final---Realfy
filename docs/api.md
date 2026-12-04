@@ -15,9 +15,8 @@ lo omiten por brevedad: donde dice `GET /properties`, la ruta real es
 La autenticación es por JWT, que viaja en `Authorization: Bearer <token>` o en
 la cookie de sesión. La del portal es otra (`portal_access_token`, con `type: 'portal'`) y la API la lee antes que el encabezado; con la sesión en cookie, todo pedido que cambia datos y viene de otro sitio (`Sec-Fetch-Site: cross-site` u `Origin` fuera de `CORS_ORIGINS`) responde 403 `CROSS_SITE_REQUEST`. Los tokens de renovación del personal y del portal se guardan como su SHA-256. El token del personal lleva `type: 'staff'`, `roles` y el
 rol principal en `role`; los permisos no salen del token sino de la base, que se
-relee en cada pedido. Un token emitido antes de los roles múltiples (sin `type`
-y con `role`) sigue sirviendo; uno del portal (`type: 'portal'`) o sin tipo ni
-rol responde 401 en las rutas del personal. El guard de autenticación es global: toda ruta lo exige
+relee en cada pedido. Uno del portal (`type: 'portal'`) o sin `type` (también el
+anterior a los roles múltiples, que ya venció) responde 401 en las rutas del personal. El guard de autenticación es global: toda ruta lo exige
 salvo las marcadas como públicas. El `tenantId` sale siempre del token, nunca del
 cuerpo ni de la consulta, y se propaga por el contexto de la petición hasta la
 capa de persistencia.
