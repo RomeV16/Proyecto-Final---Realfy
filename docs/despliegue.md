@@ -172,22 +172,37 @@ tráfico que entra por el frontend. El límite general es de 600 peticiones por
 minuto, y los endpoints que reciben credenciales tienen el suyo, mucho más
 estricto: 5 por minuto.
 
-Cuántos saltos de proxy son de confianza lo fija `TRUST_PROXY_HOPS` (por defecto
-`1`, el proxy de Railway; un entero de 0 a 5, otro valor no arranca la API). Si
-delante de Railway se pone otro salto (una CDN), se sube a `2`. Confiar de más
-deja que un cliente elija con `X-Forwarded-For` la IP que queda en el registro de
-accesos y con la que cuenta el limitador; confiar de menos deja la del proxy.
-**Cómo comprobarlo** después de cambiarlo o de cambiar lo que hay delante:
+Cuántos saltos de proxy son de confianza lo fija `TRUST_PROXY_HOPS` (un entero
+de 0 a 5, otro valor no arranca la API; sin la variable vale `1`). **En Railway
+va en `2`**: la entrada de la plataforma agrega dos direcciones a
+`X-Forwarded-For` (la del visitante y, después, una propia), así que con `1` la
+API toma una dirección de Railway y no la del visitante. Medido en demo el 4 de
+diciembre de 2026; demo y piloto quedan en `2`. Si delante de Railway se pone
+otro salto (por ejemplo, el proxy de Cloudflare, hoy apagado: los registros DNS
+de la API son «solo DNS»), se sube a `3`. Confiar de más deja que un cliente
+elija con `X-Forwarded-For` la IP que queda en el registro de accesos y con la
+que cuenta el limitador; confiar de menos deja la del proxy.
 
-1. Desde una máquina cuya IP pública se conoce (`curl https://ifconfig.me`), con
-   una sesión del personal, pedir un archivo que no existe:
-   `curl -H 'Authorization: Bearer <token>' -H 'X-Forwarded-For: 203.0.113.7' https://<api>/api/files/00000000-0000-4000-8000-000000000000`
-   (responde 404).
-2. En la base, la última fila del registro de ese usuario:
-   `SELECT "ipAddress", "createdAt" FROM sensitive_access_logs WHERE "actorId" = '<id del usuario>' ORDER BY "createdAt" DESC LIMIT 1;`
-3. Tiene que ser la IP conocida. Si es `203.0.113.7` (la que escribió el cliente),
-   se confía de más: bajar `TRUST_PROXY_HOPS`. Si es una IP interna o la del
-   proxy, se confía de menos: subirlo.
+El valor solo sirve si el servicio `web` llega a la API por la **red privada**
+(`API_PROXY_TARGET=http://api.railway.internal:3001`, ver «Variables del servicio
+`web`»). Si apunta al dominio público de la API, cada pedido del navegador entra
+dos veces por la plataforma y la API ve como visitante la salida del servicio
+`web`: todos los usuarios comparten una IP en el registro y en el limitador.
+**Cómo comprobarlo** después de cambiarlo o de cambiar lo que hay delante, por
+los dos caminos (directo a la API y a través del frontend):
+
+1. Desde una máquina cuya IP pública se conoce (`curl -4 https://ifconfig.me`),
+   con una sesión del personal, pedir un archivo que no existe, una vez a la API
+   y otra al frontend, con un `User-Agent` reconocible:
+   `curl -4 -A prueba-ip-api -H 'Authorization: Bearer <token>' -H 'X-Forwarded-For: 203.0.113.7' https://<api>/api/files/00000000-0000-4000-8000-000000000000`
+   y lo mismo contra `https://<web>/api/files/...` con `-A prueba-ip-web`
+   (los dos responden 404).
+2. En la base, las filas de esos pedidos:
+   `SELECT "userAgent", "ipAddress", "createdAt" FROM sensitive_access_logs WHERE "userAgent" LIKE 'prueba-ip-%' ORDER BY "createdAt" DESC LIMIT 2;`
+3. Las dos tienen que ser la IP conocida. Si es `203.0.113.7` (la que escribió
+   el cliente), se confía de más: bajar `TRUST_PROXY_HOPS`. Si es una IP de
+   Railway o la de salida del servicio `web`, se confía de menos o el frontend
+   no usa la red privada.
 
 ### Variables del servicio `api`
 
@@ -209,7 +224,7 @@ Las opcionales, con su valor por defecto:
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `PORT` | `3001` | Puerto de escucha. La plataforma normalmente lo inyecta. |
-| `TRUST_PROXY_HOPS` | `1` | Saltos de proxy de confianza para leer la IP del visitante (0 a 5; otro valor no arranca la API). Cómo comprobarlo, arriba. |
+| `TRUST_PROXY_HOPS` | `1` | Saltos de proxy de confianza para leer la IP del visitante (0 a 5; otro valor no arranca la API). **En Railway, `2`**, con el frontend por la red privada. Cómo comprobarlo, arriba. |
 | `JWT_ACCESS_EXPIRY` | `15m` | Vida del token de acceso. |
 | `JWT_REFRESH_DAYS` | `7` | Vida del token de refresco. |
 | `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión (personal y portal). Dejarlo vacío: la cookie queda atada al host. **Nunca** el dominio padre (`.realfy.app`): llegaría a los micrositios `<slug>.sitios.realfy.app`, que son contenido de terceros. La API no arranca si vale el dominio de los micrositios o uno de sus padres (`MICROSITE_BASE_DOMAIN`, por defecto `sitios.realfy.app`). |
@@ -1475,7 +1490,7 @@ plataforma, evitando el problema de CORS y de cookies entre dominios.
 | Variable | Cuándo se aplica | Valor |
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | Construcción | URL pública de la API, terminada en `/api`. Por defecto `http://localhost:3001/api`. |
-| `API_PROXY_TARGET` | Construcción y ejecución | URL del servicio de la API, sin el `/api` final. Por defecto `http://localhost:3001`. En producción conviene la dirección interna. |
+| `API_PROXY_TARGET` | Construcción y ejecución | URL del servicio de la API, sin el `/api` final. Por defecto `http://localhost:3001`. En Railway, la dirección interna `http://api.railway.internal:3001`: con el dominio público la API no ve la IP del visitante (ver `TRUST_PROXY_HOPS`). Como va en las reescrituras, cambiarla reconstruye el servicio. |
 | `NODE_ENV` | Ejecución | `production`. Ya viene fijado en el `Dockerfile`. |
 | `PORT` | Ejecución | `3000`. Ya viene fijado en el `Dockerfile`. |
 
@@ -1719,12 +1734,14 @@ con `railway up`. Sigue siendo a mano: solo corre con **Actions > Deploy > Run w
 - **Qué hace:** fija `BUILD_SHA` (el commit) en el servicio `api`, corre `railway up` por cada servicio y espera hasta 25
   minutos a que `GET /api/health` del ambiente devuelva `buildSha` igual a ese commit. Si no lo devuelve, el flujo falla;
   el despliegue anterior sigue sirviendo mientras el chequeo de salud del nuevo falle.
-- **Lo que prepara Manuel una vez, en GitHub (no se versiona):**
+- **Preparado una vez en GitHub (4 de diciembre de 2026; no se versiona):**
   1. Secretos `RAILWAY_TOKEN_DEMO` y `RAILWAY_TOKEN_PILOTO` (Settings > Secrets and variables > Actions): un token de
-     proyecto de Railway por ambiente (Project settings > Tokens, eligiendo el ambiente `production` o `piloto`). Un
-     token de proyecto solo alcanza a su ambiente.
-  2. Ambientes de GitHub `demo` y `piloto` (Settings > Environments); en `piloto`, revisores obligatorios y, si se
-     quiere, solo la rama `main`. Así cada despliegue a piloto necesita además una aprobación.
+     proyecto de Railway por ambiente (`github-actions-demo` sobre `production`, `github-actions-piloto` sobre
+     `piloto`). Un token de proyecto solo alcanza a su ambiente. Para rotarlos: crear uno nuevo en Project settings >
+     Tokens, reemplazar el secreto y borrar el anterior.
+  2. Ambientes de GitHub `demo` y `piloto` (Settings > Environments); `piloto` con revisor obligatorio (Manuel) y solo
+     la rama `main`. Así cada despliegue a piloto necesita además una aprobación.
+  Primera corrida: `demo` con 08e6809a, salud con ese `buildSha` en menos de 2 minutos.
 - Con `BUILD_SHA`, `curl -s https://api.realfy.app/api/health` dice qué código corre (campo `buildSha`; `null` si la
   imagen se construyó a mano sin la variable).
 - Las reglas de arriba siguen valiendo: primero `demo`, verificar y recién después `piloto`; las migraciones se ensayan
