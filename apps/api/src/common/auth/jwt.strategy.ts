@@ -15,7 +15,7 @@ export interface JwtPayload {
   type: 'staff';
   /** Roles al emitirse: solo informan a la interfaz; los permisos se leen de la base en cada pedido. */
   roles: UserRole[];
-  /** Rol principal, para el código anterior a los roles múltiples. Se retira con la columna `users.role`. */
+  /** Rol principal, calculado desde `roles` (ya no hay columna `users.role`): lo leen clientes y tokens anteriores. */
   role?: UserRole;
   iat?: number;
   exp?: number;

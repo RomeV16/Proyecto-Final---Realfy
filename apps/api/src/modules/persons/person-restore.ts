@@ -216,9 +216,8 @@ export async function restorePersonInTx(
   const separate = deletedLeads.filter((l) => l.deletedVia !== personId);
   const { restored, pipelineDeleted } = await restoreDraggedLeads(tx, ids.tenantId, dragged.map((l) => l.id));
 
-  const [credential, invitations, links] = await Promise.all([
+  const [credential, links] = await Promise.all([
     tx.portalCredential.findFirst({ where: { personId }, select: { id: true } }),
-    tx.portalInvitation.count({ where: { personId } }),
     tx.accessLink.count({ where: { personId, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] } } }),
   ]);
 
@@ -231,7 +230,7 @@ export async function restorePersonInTx(
     ],
     providerProfileRestored: profileFell && isProvider,
     providerProfilePaused: profileFell && isProvider ? profile.isActive === false : false,
-    portalAccess: credential || invitations > 0 || links > 0 ? 'needs-invite' : 'none',
+    portalAccess: credential || links > 0 ? 'needs-invite' : 'none',
     dniTwin: dniTwin ? { id: dniTwin.id, name: personName(dniTwin) } : null,
   };
 

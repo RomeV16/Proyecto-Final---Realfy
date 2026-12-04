@@ -28,7 +28,6 @@ describe('ProvidersService.softDelete', () => {
         update: jest.fn().mockResolvedValue({ id: 'prof-1' }),
       },
       portalCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
-      portalInvitation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       accessLink: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       messageOutbox: { updateMany: jest.fn() },
       personRoleAssignment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },

@@ -88,22 +88,7 @@ export async function cascadePersonRemoval(
   // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
   await revokePortalSessions(tx, { personId });
 
-  // Una invitación pendiente de una persona eliminada deja de valer: vence ahora.
   const now = new Date();
-  const invitations: any[] = await tx.portalInvitation.findMany({ where: { personId, acceptedAt: null, expiresAt: { gt: now } } });
-  if (invitations.length) {
-    await tx.portalInvitation.updateMany({ where: { id: { in: invitations.map((i) => i.id) } }, data: { expiresAt: now } });
-    for (const { token: _token, ...safe } of invitations) {
-      await audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'PortalInvitation',
-        entityId: safe.id,
-        before: auditJson(safe),
-        after: auditJson({ ...safe, expiresAt: now }),
-        metadata,
-      });
-    }
-  }
 
   // Los enlaces del portal abiertos (invitación, restablecimiento) dejan de servir y lo que seguía en cola se cancela.
   const links: { id: string; purpose: string }[] = await tx.accessLink.findMany({
@@ -133,6 +118,5 @@ export async function cascadePersonRemoval(
   return {
     providerProfileId: (profile?.id ?? null) as string | null,
     credentialId: (credential?.id ?? null) as string | null,
-    invitationIds: invitations.map((i) => i.id as string),
   };
 }

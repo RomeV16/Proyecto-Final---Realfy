@@ -386,12 +386,9 @@ export class ErasePersonService {
       WITH d AS (DELETE FROM leads WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
 
-    // 5. Acceso al portal: credencial, sesiones, invitaciones y enlaces de acceso.
+    // 5. Acceso al portal: credencial, sesiones y enlaces de acceso.
     add('portal_refresh_tokens', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM portal_refresh_tokens WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
-      SELECT count(*)::int AS n FROM d`));
-    add('portal_invitations', 'delete', await this.count(tx, Prisma.sql`
-      WITH d AS (DELETE FROM portal_invitations WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
     add('inquilino_credentials', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM inquilino_credentials WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
@@ -711,7 +708,6 @@ export class ErasePersonService {
         UNION ALL SELECT id FROM lead_visits WHERE "tenantId" = ${tid} AND "leadId" = ANY(${leadIds}::text[])
         UNION ALL SELECT id FROM provider_profiles WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM inquilino_credentials WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
-        UNION ALL SELECT id FROM portal_invitations WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM access_links WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM key_sets WHERE "tenantId" = ${tid} AND "holderPersonId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM key_movements WHERE "tenantId" = ${tid} AND "holderPersonId" = ANY(${all}::text[])

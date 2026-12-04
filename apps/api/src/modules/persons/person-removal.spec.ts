@@ -3,7 +3,7 @@ import { softDeletePerson } from './person-removal';
 describe('softDeletePerson: lo que cae con la persona', () => {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
 
-  function build(opts: { profile?: any; credential?: any; invitations?: any[]; links?: any[] } = {}) {
+  function build(opts: { profile?: any; credential?: any; links?: any[] } = {}) {
     audit.record.mockClear();
     const tx: any = {
       person: { update: jest.fn().mockResolvedValue({ id: 'p-1', isActive: false }) },
@@ -22,10 +22,6 @@ describe('softDeletePerson: lo que cae con la persona', () => {
         updateMany: jest.fn().mockResolvedValue({ count: ((opts as any).links ?? []).length }),
       },
       messageOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      portalInvitation: {
-        findMany: jest.fn().mockResolvedValue(opts.invitations ?? []),
-        updateMany: jest.fn().mockResolvedValue({ count: (opts.invitations ?? []).length }),
-      },
     };
     return tx;
   }
@@ -76,17 +72,6 @@ describe('softDeletePerson: lo que cae con la persona', () => {
     expect(result.credentialId).toBeNull();
   });
 
-  it('CP-2866 (DEF-525) — las invitaciones pendientes del portal vencen en la misma baja', async () => {
-    const tx = build({ invitations: [{ id: 'inv-1', personId: 'p-1', token: 'secreto', expiresAt: new Date('2027-01-01'), acceptedAt: null }] });
-    const result = await run(tx);
-    const where = tx.portalInvitation.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({ personId: 'p-1', acceptedAt: null, expiresAt: { gt: expect.any(Date) } });
-    const update = tx.portalInvitation.updateMany.mock.calls[0][0];
-    expect(update.where).toEqual({ id: { in: ['inv-1'] } });
-    expect(update.data.expiresAt).toBeInstanceOf(Date);
-    expect(result.invitationIds).toEqual(['inv-1']);
-  });
-
   it('CP-4457 — los enlaces del portal abiertos de la persona se revocan y su correo en cola se cancela sin el enlace', async () => {
     const tx = build({ links: [{ id: 'al-1', purpose: 'PortalInvitation' }, { id: 'al-2', purpose: 'PortalPasswordReset' }] });
     await run(tx);
@@ -115,23 +100,21 @@ describe('softDeletePerson: lo que cae con la persona', () => {
     expect(tx.messageOutbox.updateMany).not.toHaveBeenCalled();
   });
 
-  it('CP-2867 — cada perfil, credencial e invitación que cae deja su auditoría con el antes y el después, sin hash ni token', async () => {
+  it('CP-2867 — cada perfil y credencial que cae deja su auditoría con el antes y el después, sin hash ni token', async () => {
     const tx = build({
       profile: { id: 'pp-1', personId: 'p-1', isActive: true, deletedAt: null },
       credential: { id: 'cr-1', personId: 'p-1', isActive: true, passwordHash: 'hash-secreto' },
-      invitations: [{ id: 'inv-1', personId: 'p-1', token: 'tok-secreto', expiresAt: new Date('2027-01-01'), acceptedAt: null }],
     });
     await run(tx);
     const calls = audit.record.mock.calls.map(([, input]) => input);
     expect(calls.map((c) => [c.action, c.entity, c.entityId, c.metadata])).toEqual([
       ['UPDATE', 'ProviderProfile', 'pp-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
       ['UPDATE', 'PortalCredential', 'cr-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
-      ['UPDATE', 'PortalInvitation', 'inv-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
     ]);
     expect(calls[0].before).toMatchObject({ id: 'pp-1', deletedAt: null });
     expect(calls[0].after).toMatchObject({ id: 'pp-1', deletedAt: expect.any(String), deletedById: 'u-1' });
     expect(calls[1].before).toMatchObject({ isActive: true });
     expect(calls[1].after).toMatchObject({ isActive: false });
-    expect(JSON.stringify(calls)).not.toMatch(/hash-secreto|tok-secreto/);
+    expect(JSON.stringify(calls)).not.toMatch(/hash-secreto/);
   });
 });

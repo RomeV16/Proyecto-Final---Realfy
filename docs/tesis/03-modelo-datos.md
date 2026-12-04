@@ -17,8 +17,8 @@ Inmobiliaria. Es el ancla de aislamiento del sistema.
 
 Usuario interno de una inmobiliaria.
 
-- `id`, `tenantId`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `lastLoginAt`.
-- `role` toma uno de los siete valores de `UserRole`. Relación N-1 con `Tenant`, 1-N con `RefreshToken` y `AuditLog`.
+- `id`, `tenantId`, `email`, `passwordHash`, `firstName`, `lastName`, `roles`, `isActive`, `lastLoginAt`.
+- `roles` es una lista de uno o más de los siete valores de `UserRole`, sin repetidos (el `CHECK` `users_roles_not_empty`). El rol principal que muestran la API y el token se calcula desde `roles`: ya no hay columna `role`. Relación N-1 con `Tenant`, 1-N con `RefreshToken` y `AuditLog`.
 
 ### RefreshToken
 
@@ -31,12 +31,7 @@ Token de refresco emitido al usuario, rotado en cada uso.
 
 Enlace de acceso de un solo uso (invitación del equipo; el portal del inquilino y del titular usarán la misma tabla). `purpose` (`StaffInvitation`, `PortalInvitation`, `PortalPasswordReset`, `StaffEmailChange`), `email` en minúsculas, `roles`, `tokenHash` único (SHA-256; el token en claro no se guarda), `expiresAt`, `usedAt`, `revokedAt`/`revokedById`, `createdById`, `sendCount`, `lastSentAt`. Un índice único parcial deja una sola invitación abierta por correo e inmobiliaria. Reemplaza a `UserInvitation`, que queda sin escritura hasta su retiro.
 
-### UserInvitation
-
-Invitación pendiente para incorporar un usuario nuevo.
-
-- `id`, `tenantId`, `invitedByUserId`, `email`, `role`, `token`, `expiresAt`, `acceptedAt`.
-- `token` guarda el SHA-256 en hexadecimal de un valor aleatorio de 256 bits; el valor en claro se entrega una sola vez, al Admin. Dura 7 días y se consume al aceptarse. Reenviar la invitación reemplaza el hash.
+La tabla `user_invitations` (invitación del equipo) y la columna `users.role` se retiraron: la invitación vive en `AccessLink` con propósito `StaffInvitation`.
 
 ### PasswordResetToken
 
@@ -896,7 +891,7 @@ Credenciales del inquilino para el portal de autogestión.
 
 - `id`, `tenantId`, `personId`, `passwordHash`, `isActive`, `lastLoginAt`.
 - No guarda un correo propio: el inquilino ingresa con el correo de su `Person`, de modo que no hay dos direcciones que puedan divergir.
-- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción, sus sesiones (`PortalRefreshToken`) se revocan y sus invitaciones pendientes (`PortalInvitation`) vencen. Restaurar a la persona no reactiva nada: hay que volver a invitarla. Aceptar una invitación bloquea y mira a la persona dentro de su transacción, así que una baja simultánea no deja una credencial activa.
+- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción, sus sesiones (`PortalRefreshToken`) se revocan y sus enlaces de acceso del portal abiertos se revocan. Restaurar a la persona no reactiva nada: hay que volver a invitarla. Aceptar una invitación bloquea y mira a la persona dentro de su transacción, así que una baja simultánea no deja una credencial activa.
 
 ### PortalRefreshToken
 
@@ -904,11 +899,7 @@ Equivalente al `RefreshToken` de los usuarios internos, acotado al portal.
 
 - `id`, `token`, `personId`, `tenantId`, `expiresAt`, `isRevoked`.
 
-### PortalInvitation
-
-Invitación al inquilino para activar su acceso.
-
-- `id`, `tenantId`, `personId`, `invitedByUserId`, `token`, `expiresAt`, `acceptedAt`.
+La tabla `portal_invitations` se retiró: la invitación al portal vive en `AccessLink` con propósito `PortalInvitation`.
 
 ## Puntaje, notificaciones y reportes
 
