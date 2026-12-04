@@ -29,7 +29,6 @@ FROM "persons" p
 WHERE p."personType" <> 'Fisica'
    OR p."externalRef" IS NOT NULL
    OR p."payoutMethod" IS NOT NULL
-   OR p."dni" IS NOT NULL
    OR p."address" IS NOT NULL
 
 UNION ALL

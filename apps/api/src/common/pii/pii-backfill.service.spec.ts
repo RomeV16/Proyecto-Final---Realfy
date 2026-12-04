@@ -22,23 +22,19 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
 
   it('CP-4045 — un error del relleno no tumba la API: se registra y el próximo pase corre', async () => {
     const { service, prisma } = setup(true);
+    prisma.baseClient.$queryRaw.mockResolvedValue([]);
     prisma.baseClient.$transaction.mockRejectedValueOnce(new Error('la base se cayó'));
     await expect(service.runOnce('prueba')).resolves.toBeUndefined();
     prisma.baseClient.$transaction.mockResolvedValue([]);
-    prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
     await expect(service.runOnce('prueba')).resolves.toBeUndefined();
-    expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(4);
+    expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(2);
   });
 
-  it('CP-4046 — el contador de la salud se reutiliza 30 segundos y es null si no se puede contar', async () => {
+  it('CP-4046 — sin columnas en claro no hay filas pendientes: el contador de la salud da cero y no consulta la base', async () => {
     const { service, prisma } = setup(true);
-    prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 3 }]);
-    expect(await service.pendingForHealth()).toEqual({ persons: 3, bankAccounts: 3 });
-    expect(await service.pendingForHealth()).toEqual({ persons: 3, bankAccounts: 3 });
-    expect(prisma.baseClient.$queryRaw).toHaveBeenCalledTimes(2);
-    const failing = setup(true);
-    failing.prisma.baseClient.$queryRaw.mockRejectedValue(new Error('x'));
-    expect(await failing.service.pendingForHealth()).toBeNull();
+    expect(await service.pendingForHealth()).toEqual({ persons: 0, bankAccounts: 0 });
+    expect(await service.countPending()).toEqual({ persons: 0, bankAccounts: 0 });
+    expect(prisma.baseClient.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('CP-4047 — el relleno automático está apagado en pruebas', async () => {
@@ -66,15 +62,7 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
     }
   });
 
-  it('CP-4148 — un error al contar también se recuerda 30 segundos (no vuelve a la base en cada consulta)', async () => {
-    const { service, prisma } = setup(true);
-    prisma.baseClient.$queryRaw.mockRejectedValue(new Error('x'));
-    expect(await service.pendingForHealth()).toBeNull();
-    expect(await service.pendingForHealth()).toBeNull();
-    expect(prisma.baseClient.$queryRaw).toHaveBeenCalledTimes(2);
-  });
-
-  it('CP-4146 — los lotes (personas, cuentas y auditoría) toman las filas con FOR NO KEY UPDATE y no con FOR UPDATE (no frenan a las FK)', async () => {
+  it('CP-4146 — los lotes de la auditoría toman las filas con FOR NO KEY UPDATE y no con FOR UPDATE (no frenan a las FK)', async () => {
     const { service, prisma } = setup(true);
     const sqls: string[] = [];
     const tx = {
@@ -87,7 +75,7 @@ describe('PiiBackfillService (relleno del cifrado)', () => {
     prisma.baseClient.$queryRaw.mockResolvedValue([{ n: 0 }]);
     await service.run();
     const selects = sqls.filter((sql) => sql.includes('SKIP LOCKED'));
-    expect(selects).toHaveLength(3);
+    expect(selects).toHaveLength(1);
     for (const sql of selects) {
       expect(sql).toContain('FOR NO KEY UPDATE');
       expect(sql).not.toMatch(/FOR UPDATE/);

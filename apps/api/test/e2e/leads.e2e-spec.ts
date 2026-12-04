@@ -344,13 +344,13 @@ describe('Leads (e2e)', () => {
       // Delete the ventas user first to prevent auto-assignment
       await prisma.baseClient.user.update({
         where: { id: ventasUser.id },
-        data: { role: UserRole.Lectura },
+        data: { roles: [UserRole.Lectura] },
       });
       await createLeadViaApi(admin.accessToken, pipeline.id);
       // Restore ventas role
       await prisma.baseClient.user.update({
         where: { id: ventasUser.id },
-        data: { role: UserRole.Ventas },
+        data: { roles: [UserRole.Ventas] },
       });
 
       const res = await request(app.getHttpServer())

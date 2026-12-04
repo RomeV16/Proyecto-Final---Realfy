@@ -31,6 +31,7 @@ import {
   normalizeTimeZone,
   UserRole,
   hasAnyUserRole,
+  primaryUserRole,
   sortUserRoles,
 } from '@realfy/shared';
 import { SUPPORT_ROLES } from '../../common/auth/role-groups';
@@ -226,10 +227,13 @@ export class TicketsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const users = await this.prisma.client.user.findMany({
       where: { tenantId, isActive: true, roles: { hasSome: [...SUPPORT_ROLES] } },
-      select: { id: true, firstName: true, lastName: true, role: true, roles: true },
+      select: { id: true, firstName: true, lastName: true, roles: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
     });
-    return users.map((u) => ({ ...u, roles: sortUserRoles(u.roles) }));
+    return users.map((u) => {
+      const roles = sortUserRoles(u.roles);
+      return { ...u, role: primaryUserRole(roles) ?? UserRole.Lectura, roles };
+    });
   }
 
   /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona tickets. */
