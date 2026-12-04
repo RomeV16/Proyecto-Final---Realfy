@@ -8,15 +8,19 @@ const folder = readdirSync(MIGRATIONS).find((d) => d.endsWith('_retiro_del_rol_u
 const sql = readFileSync(join(MIGRATIONS, folder, 'migration.sql'), 'utf8');
 // El bloque DO de la guarda, tal como corre en la migración (antes de cualquier DROP).
 const guard = /DO \$guarda\$[\s\S]*?\$guarda\$;/.exec(sql)![0];
+// La consulta de solo lectura que se corre antes de desplegar (la misma que la guarda).
+const preDeploy = readFileSync(join(__dirname, '../../prisma/pre-deploy/retiro-rol-unico.sql'), 'utf8').replace(/;\s*$/, '');
 
 class Rollback extends Error {}
 
 /**
  * Corre la guarda de la migración contra tablas temporales que tapan a las de `public` (con la forma de antes del retiro)
- * y deshace todo. Devuelve el mensaje con el que se negó, o `null` si dejó pasar.
+ * y deshace todo. Devuelve el mensaje con el que se negó, o `null` si dejó pasar. La consulta previa al despliegue corre sobre los
+ * mismos datos y tiene que dar filas exactamente cuando la guarda se niega.
  */
 async function runGuard(setup: string): Promise<string | null> {
   let message: string | null = null;
+  let pending: unknown[] = [];
   try {
     await rawPrisma().$transaction(async (tx) => {
       for (const statement of [
@@ -30,6 +34,7 @@ async function runGuard(setup: string): Promise<string | null> {
       ]) {
         await tx.$executeRawUnsafe(statement);
       }
+      pending = await tx.$queryRawUnsafe<unknown[]>(preDeploy);
       try {
         await tx.$executeRawUnsafe(guard);
       } catch (error) {
@@ -40,6 +45,7 @@ async function runGuard(setup: string): Promise<string | null> {
   } catch (error) {
     if (!(error instanceof Rollback)) throw error;
   }
+  expect(pending.length === 0).toBe(message === null);
   return message;
 }
 

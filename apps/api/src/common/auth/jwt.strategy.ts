@@ -28,13 +28,9 @@ export interface StaffRequestUser {
   roles: UserRole[];
 }
 
-/**
- * Un token del personal: `type: 'staff'`, o uno emitido antes de los roles múltiples, sin `type` y con `role`.
- * Cualquier otro (el del portal, o uno sin tipo ni rol) no entra a las rutas del personal.
- */
+/** Un token del personal lleva `type: 'staff'`; cualquier otro (el del portal, o uno sin tipo) no entra a las rutas del personal. */
 function isStaffToken(payload: Record<string, unknown>): boolean {
-  if (payload.type === 'staff') return true;
-  return payload.type === undefined && typeof payload.role === 'string' && payload.role.length > 0;
+  return payload.type === 'staff';
 }
 
 /**

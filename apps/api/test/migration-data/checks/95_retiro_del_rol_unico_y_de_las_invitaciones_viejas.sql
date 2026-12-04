@@ -1,4 +1,4 @@
--- migracion: 20261204100000_retiro_del_rol_unico_y_de_las_invitaciones_viejas
+-- migracion: 20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas
 -- Retiro de `users.role`, de los disparadores de sincronización y de las tablas `user_invitations` y `portal_invitations`:
 -- no queda ninguno, y los usuarios conservan sus roles, los enlaces de acceso y el CHECK de la lista de roles. La guarda
 -- que rechaza perder información se ensaya aparte (ver CP-4852 y CP-4853). Devuelve filas SOLO si algo salió mal.

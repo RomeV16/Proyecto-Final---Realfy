@@ -231,6 +231,18 @@ no resuelve nada de infraestructura.
 Si el incidente involucra datos personales, además se aplica lo que indica
 `privacidad-datos.md`.
 
+## Retiro del rol único y de las invitaciones viejas (U3)
+
+Día del despliegue de `20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas` (piloto y demo, uno a la vez):
+
+1. Copia cifrada de la base (ver «Copia previa y ensayo de migraciones») y, aparte, `pg_dump -t user_invitations -t portal_invitations`:
+   la migración borra quién invitó a quién y cuándo se aceptó.
+2. Correr en solo lectura `psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/retiro-rol-unico.sql`: tiene que dar **cero filas**. Si da
+   alguna, reinvitar o revocar la invitación o completar `roles` del usuario, y repetir. No se despliega con filas ahí.
+3. Desplegar. Si la migración se niega, el arranque queda trabado en P3009: `prisma migrate resolve --rolled-back
+   20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas` con la `DATABASE_URL` del ambiente, corregir y volver a desplegar.
+4. Para volver a la imagen anterior con la migración ya aplicada, el SQL compensatorio de `docs/despliegue.md` (no hace falta restaurar la copia).
+
 ## Archivos anteriores al almacén cifrado
 
 Los documentos de persona, las fotos de propiedades y de reclamos, el Libro IVA y las boletas que se subieron antes del
