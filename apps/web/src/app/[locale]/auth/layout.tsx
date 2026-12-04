@@ -41,7 +41,7 @@ export default async function AuthLayout({ children, params }: Props) {
       {/* Right — full-bleed editorial image panel */}
       <div aria-hidden="true" className="relative hidden lg:block overflow-hidden bg-gradient-auth">
         <img
-          src="https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1500&q=80"
+          src="/images/acceso.jpg"
           alt=""
           aria-hidden="true"
           className="absolute inset-0 h-full w-full object-cover opacity-90"

@@ -8323,3 +8323,15 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4815, CP-4818.
 - **Evidencia rojo/verde:** antes del cambio la API quedaba con 503. Ejecutado en local (3 dic).
 
+## DEF-845 — Con la política de contenido en vigor, las páginas prerenderizadas quedaban sin scripts
+
+- **Requisito afectado:** pasar la política de contenido de solo reporte a vigor sin romper la web (DEF-765).
+- **Origen:** registro de la web en el demo y en el piloto con la política en modo de reporte (2 a 4 de diciembre).
+- **Casos que lo detectan:** CP-4870, CP-4871, CP-4872.
+- **Severidad:** alta para el paso a vigor (el ingreso dejaba de funcionar); sin efecto mientras la política solo reporta.
+- **Resultado obtenido:** el reporte registró `script-src-elem` en todos los scripts de `/es/auth/login` y `/en/auth/login` (archivos de `_next/static` y scripts en línea) e `img-src` para `images.unsplash.com`. Las páginas de ingreso, registro, recuperación de clave, activación, invitación y del portal se servían prerenderizadas (`x-nextjs-prerender: 1`) sin nonce en ningún script.
+- **Causa raíz:** el marco de idioma declaraba `generateStaticParams` y ninguna de esas páginas leía datos del pedido, así que Next las armaba en la compilación, antes de que exista el nonce; la imagen del costado del ingreso apuntaba a Unsplash.
+- **Corrección:** el marco de idioma llama a `connection()` y ya no declara `generateStaticParams`, de modo que toda página se arma por pedido con el nonce; la imagen se sirve desde `public/images/acceso.jpg`.
+- **Prueba de regresión:** CP-4870 a CP-4872.
+- **Evidencia rojo/verde:** con el código anterior las tres pruebas fallan y con el cambio pasan. Ejecutado en local (4 dic), con `next build` y un servidor de producción local con `CSP_MODE=enforce`.
+

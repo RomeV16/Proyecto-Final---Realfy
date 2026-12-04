@@ -14,8 +14,10 @@ vi.mock('next-intl/server', async () => {
   };
 });
 vi.mock('@/components/transition/login-to-panel', () => ({ LoginToPanel: () => null }));
+const connection = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('next/server', () => ({ connection }));
 
-import { generateMetadata } from './layout';
+import LocaleLayout, { generateMetadata } from './layout';
 
 describe('CP-1561: la descripción del sitio va en el idioma de la página', () => {
   it('español e inglés', async () => {
@@ -29,5 +31,15 @@ describe('CP-1561: la descripción del sitio va en el idioma de la página', () 
 
   it('un idioma que no existe no genera metadatos', async () => {
     expect(await generateMetadata({ params: Promise.resolve({ locale: 'fr' }) })).toEqual({});
+  });
+});
+
+describe('CP-4870: cada página se arma por pedido para llevar el nonce de la política', () => {
+  it('el marco de idioma pide la conexión antes de armar la página', async () => {
+    connection.mockClear();
+    const page = await LocaleLayout({ children: null, params: Promise.resolve({ locale: 'es' }) });
+    expect(connection).toHaveBeenCalledTimes(1);
+    expect(page.type).toBe('html');
+    expect(page.props.lang).toBe('es');
   });
 });

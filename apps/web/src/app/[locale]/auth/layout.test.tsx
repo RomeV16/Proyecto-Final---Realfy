@@ -44,3 +44,12 @@ describe('CP-1560: el marco del acceso y su título siguen el idioma', () => {
     expect(screen.queryByText(/inmobiliaria/i)).not.toBeInTheDocument();
   });
 });
+
+describe('CP-4871: la imagen del acceso se sirve desde la propia web', () => {
+  it('no depende de un origen externo que la política de contenido bloquearía', async () => {
+    const { container } = render(await AuthLayout({ children: null, params: params('es') }));
+    const sources = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src') ?? '');
+    expect(sources.length).toBeGreaterThan(0);
+    for (const src of sources) expect(src).toMatch(/^\/(?!\/)/);
+  });
+});

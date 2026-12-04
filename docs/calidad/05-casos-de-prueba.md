@@ -4205,3 +4205,14 @@ Banda CP-4800 a CP-4829 (usados CP-4800 a CP-4818, salvo CP-4813 que va con la e
 | CP-4816 | Custodia de la clave nueva | `--aplicar` pide `--huella-clave` (o `DATA_KEY_CUSTODY_FINGERPRINT`) y se niega, sin tocar nada, si falta o no coincide con la clave cargada | `test/e2e/rotacion-de-clave-de-datos.e2e-spec.ts::CP-4816` | verde (3 dic, local) |
 | CP-4817 | Importación en una transacción | la importación por archivo lee la versión del índice y guarda la ficha en la misma transacción: espera a una rotación y queda con el índice de la versión vigente | `test/e2e/rotacion-de-clave-de-datos.e2e-spec.ts::CP-4817` | verde (3 dic, local) |
 | CP-4818 | Custodia, formato de las bajas y códigos | la huella de la clave es una opción; el informe nombra las bajas mal formadas y las fichas corregidas; el patrón de las bajas pide el formato completo; el código de un error no lleva su mensaje | `operations/key-rotation.spec.ts::CP-4818` | verde (3 dic, local) |
+
+## Política de contenido en vigor: nonce en todas las páginas (DEF-845)
+
+Banda CP-4870 a CP-4879 (usados CP-4870 a CP-4872). Origen: el reporte de la política de contenido en el demo y en el piloto (2 a 4 de diciembre) mostró que las páginas prerenderizadas (ingreso, registro, recuperación de clave, activación, invitación y portal) salían sin nonce en sus scripts, y que la imagen del ingreso venía de un origen externo.
+
+| ID | Módulo | Caso y resultado esperado | Prueba | Estado |
+|---|---|---|---|---|
+| CP-4870 | Política de contenido | el marco de idioma pide la conexión (`connection()`) antes de armar la página: toda página se arma por pedido y Next pone el nonce en sus scripts | `app/[locale]/layout.test.tsx::CP-4870` | verde (4 dic, local) |
+| CP-4871 | Política de contenido | la imagen del costado del ingreso se sirve desde la propia web (`/images/acceso.jpg`), sin un origen externo fuera de `img-src` | `app/[locale]/auth/layout.test.tsx::CP-4871` | verde (4 dic, local) |
+| CP-4872 | Política de contenido | ninguna página ni marco declara `generateStaticParams`, `dynamic = 'force-static'` o `revalidate`, que volverían a prerenderizar una página sin nonce | `app/no-prerender.test.ts::CP-4872` | verde (4 dic, local) |
+
