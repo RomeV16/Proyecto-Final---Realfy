@@ -166,7 +166,7 @@ describe('Restauración de eliminados (e2e)', () => {
       leadsNotRestored: [],
       providerProfileRestored: false,
       portalAccess: 'none',
-      person: { id: p.id, deletedAt: null, deletedBy: null, isActive: true },
+      person: { id: p.id, deletedAt: null, deletedBy: null },
     });
 
     // Listado, búsqueda del selector y filtro por rol.
@@ -188,11 +188,11 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(audits[0]).toMatchObject({ action: 'UPDATE', entity: 'Person', userId: user.user.id });
     const changes = audits[0].changes as any;
     expect(changes.before.deletedAt).toEqual(expect.any(String));
-    expect(changes.after).toMatchObject({ deletedAt: null, isActive: true });
+    expect(changes.after).toMatchObject({ deletedAt: null });
     expect(JSON.stringify(changes)).not.toContain('20123456786');
     expect(JSON.stringify(changes)).not.toContain('r@cp3090.test');
     const raw = await rawPlain().person.findUniqueOrThrow({ where: { id: p.id } });
-    expect(raw).toMatchObject({ deletedAt: null, deletedById: null, isActive: true });
+    expect(raw).toMatchObject({ deletedAt: null, deletedById: null });
   });
 
   it('CP-3091 — el perfil de proveedor que cayó con la persona vuelve con ella; el que se dio de baja antes, no', async () => {
@@ -248,7 +248,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const vivos = idsOf((await http().get('/api/leads?limit=50').set(auth(token)).expect(200)).body);
     expect(vivos.sort(byText)).toEqual([arrastrado.id, perdido.id].sort(byText));
     const fila = await rawPlain().lead.findUniqueOrThrow({ where: { id: arrastrado.id } });
-    expect(fila).toMatchObject({ deletedAt: null, deletedById: null, deletedVia: null, isActive: true });
+    expect(fila).toMatchObject({ deletedAt: null, deletedById: null, deletedVia: null });
 
     // Ya vivo: restaurarlo otra vez es un 409 claro. El separado se restaura solo, ahora que la persona vive.
     expect((await http().post(`/api/leads/${arrastrado.id}/restore`).set(auth(token)).expect(409)).body.error).toBe('LEAD_NOT_DELETED');
@@ -400,7 +400,7 @@ describe('Restauración de eliminados (e2e)', () => {
       listingsPaused: [],
       operations: [{ operationType: 'Venta', state: 'Disponible' }],
       parentDeleted: true,
-      property: { id: casa.id, deletedAt: null, isActive: true, externalRef: 'U-3097' },
+      property: { id: casa.id, deletedAt: null, externalRef: 'U-3097' },
     });
     expect(idsOf((await http().get('/api/properties').set(auth(token)).expect(200)).body)).toEqual([casa.id]);
     await http().patch(`/api/properties/${casa.id}`).set(auth(token)).send({ title: 'Unidad 1 (vuelta)' }).expect(200);
@@ -530,7 +530,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const tenantId = user.user.tenantId as string;
     const raw = rawPlain();
     // Datos viejos: el mismo CUIT escrito de dos formas, las dos fichas eliminadas.
-    const gone = { deletedAt: new Date(), isActive: false };
+    const gone = { deletedAt: new Date() };
     const a = await legacy(tenantId, { firstName: 'Ana', lastName: 'Vieja', cuit: '20123456786', ...gone, identityConflict: false });
     const b = await legacy(tenantId, { firstName: 'Ana', lastName: 'Copia', cuit: '20-12345678-6', ...gone });
 
@@ -646,8 +646,8 @@ describe('Restauración de eliminados (e2e)', () => {
   /** Baja hecha por una versión anterior, que no tenía los bloqueos de hoy (dato del piloto). */
   const legacyDelete = (table: 'person' | 'property', id: string) =>
     table === 'person'
-      ? rawPlain().person.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } })
-      : rawPlain().property.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      ? rawPlain().person.update({ where: { id }, data: { deletedAt: new Date() } })
+      : rawPlain().property.update({ where: { id }, data: { deletedAt: new Date() } });
 
   it('CP-3114 — una propiedad eliminada con un contrato rescindido pendiente de entrega vuelve ocupada, no se puede volver a eliminar y la entrega la libera', async () => {
     const user = await admin('cp3114');
@@ -744,7 +744,7 @@ describe('Restauración de eliminados (e2e)', () => {
         );
         // Con B ya libre, la restauración tiene que volver a esperar, ahora por A, y ver su baja.
         await waitsForLock();
-        await holdA.person.update({ where: { id: a.id }, data: { deletedAt: new Date(), isActive: false } });
+        await holdA.person.update({ where: { id: a.id }, data: { deletedAt: new Date() } });
       },
       { timeout: 30_000 },
     );
@@ -907,7 +907,6 @@ describe('Restauración de eliminados (e2e)', () => {
         firstName: 'Unida',
         lastName: 'Vieja',
         deletedAt: new Date(),
-        isActive: false,
         notes: `Cliente de 2019\nUnida con Prueba, Conservada (${keep.id}) el 2026-10-01`,
       },
     });
@@ -915,7 +914,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(res.body).toMatchObject({ error: 'PERSON_MERGED', mergedIntoId: keep.id, mergedInto: { id: keep.id, name: 'Conservada Prueba' } });
     // Una nota que solo menciona la unión, sin el formato de la unión, no alcanza: se restaura.
     const ambigua = await raw.person.create({
-      data: { tenantId, firstName: 'Nota', lastName: 'Libre', deletedAt: new Date(), isActive: false, notes: 'Unida con su hermana en el contrato' },
+      data: { tenantId, firstName: 'Nota', lastName: 'Libre', deletedAt: new Date(), notes: 'Unida con su hermana en el contrato' },
     });
     await http().post(`/api/persons/${ambigua.id}/restore`).set(auth(token)).expect(200);
   });

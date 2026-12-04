@@ -11,7 +11,10 @@ Aceptado. Entra en tres pasos que se despliegan por separado:
    auditoría con los roles antes y después, escrita por el servicio en la misma transacción del cerrojo. La pantalla
    del equipo usa casillas con lo que habilita cada rol y un resumen de las áreas que suma la combinación (las que
    tienen una acción en el menú), y la de permisos de lectura aclara que con varios roles vale la unión.
-3. **Retiro.** Después de un ciclo en el piloto se quitan la columna `role`, su disparador y el `role` del token.
+3. **Retiro.** Después de un ciclo en el piloto se quitaron la columna `users.role`, su disparador (`users_sync_roles`), las
+   funciones `realfy_sync_roles` y `realfy_primary_role` y las tablas de invitación viejas (migración
+   `retiro_del_rol_unico_y_de_las_invitaciones_viejas`, con una guarda que se niega si se perdería información). El rol
+   principal sigue en las respuestas y en el token, pero se calcula desde `roles` (`primaryUserRole`): ya no se guarda.
 
 ## Fecha
 
@@ -32,7 +35,7 @@ rutas (`role-groups.ts`) también son listas de permitidos.
 
 ## Decisión
 
-**Modelo.** `users.roles` y `user_invitations.roles` son un arreglo del enum `UserRole`, con un `CHECK`
+**Modelo.** `users.roles` (y `access_links.roles`, para la invitación) son un arreglo del enum `UserRole`, con un `CHECK`
 (`realfy_valid_roles`) que exige al menos un rol, sin nulos ni repetidos. No se usa una tabla de asignaciones:
 
 - hay siete valores fijos y la asignación no lleva datos propios;
@@ -51,7 +54,7 @@ rol no le resta nada.
 
 **Rol principal.** Es el primero de los roles del usuario en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte,
 Marketing, Lectura. La regla está escrita una vez en el código compartido (`USER_ROLE_PRIORITY`) y una vez en la base
-(`realfy_primary_role`). Solo sirve para mostrar y para la columna `role` de la transición: los permisos nunca se
+(`realfy_primary_role`, retirada con el paso 3). Solo sirve para mostrar: los permisos nunca se
 deciden con él.
 
 **Transición segura.**
@@ -111,7 +114,7 @@ La migración `enlaces_de_acceso` pasa los correos del equipo a minúsculas salv
   si tiene el rol, atiende.
 - Mientras dure la transición, las respuestas traen `roles` y el principal en `role`. La web que lee un solo rol sigue
   funcionando sin cambios.
-- Prisma no describe ni el `CHECK` ni el disparador: el diff del esquema de la integración continua no los ve. Los
+- Prisma no describe el `CHECK` (ni describía el disparador, ya retirado): el diff del esquema de la integración continua no los ve. Los
   controla la verificación 57 del ensayo de migraciones.
 - La política de lectura sigue siendo por rol. Con varios roles vale la unión, y la pantalla de la política lo aclara
   (paso 2).

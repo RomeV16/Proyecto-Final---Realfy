@@ -248,7 +248,7 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
 
     it('CP-1597b: un interesado eliminado no impide eliminar el embudo: queda en él, con el embudo marcado (ADR-0020)', async () => {
       const { admin, pipeline, lead } = await setup();
-      await rawPrisma().lead.update({ where: { id: lead.id }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().lead.update({ where: { id: lead.id }, data: { deletedAt: new Date() } });
       await request(app.getHttpServer())
         .delete(`/api/pipelines/${pipeline.id}`)
         .set(auth(admin.accessToken))

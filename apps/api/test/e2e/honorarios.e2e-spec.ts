@@ -381,8 +381,8 @@ describe('Honorarios (e2e)', () => {
     const { token } = await agency('hon-eliminados');
     const { contract, tenantPerson, propertyId } = await rental(token);
     await rawPrisma().contract.update({ where: { id: contract.id }, data: { status: 'Rescindido', isActive: false } });
-    await rawPrisma().person.update({ where: { id: tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
-    await rawPrisma().property.update({ where: { id: propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: tenantPerson }, data: { deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: propertyId }, data: { deletedAt: new Date() } });
     const body = {
       kind: 'AltaAlquiler',
       contractId: contract.id,
@@ -397,7 +397,7 @@ describe('Honorarios (e2e)', () => {
     expect(fee.property.deletedAt).toEqual(expect.any(String));
     expect(fee.payer.deletedAt).toEqual(expect.any(String));
     const outsider = (await post(token, '/persons', { firstName: 'Otra', lastName: 'Persona' }).expect(201)).body.id;
-    await rawPrisma().person.update({ where: { id: outsider }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: outsider }, data: { deletedAt: new Date() } });
     const ajeno = await post(token, '/fees', { ...body, payers: [{ role: 'Inquilino', personId: outsider }] });
     expect([ajeno.status, ajeno.body.error]).toEqual([409, 'PERSON_INACTIVE']);
   });

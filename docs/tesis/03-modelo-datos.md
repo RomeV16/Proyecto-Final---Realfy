@@ -17,8 +17,8 @@ Inmobiliaria. Es el ancla de aislamiento del sistema.
 
 Usuario interno de una inmobiliaria.
 
-- `id`, `tenantId`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `lastLoginAt`.
-- `role` toma uno de los siete valores de `UserRole`. Relación N-1 con `Tenant`, 1-N con `RefreshToken` y `AuditLog`.
+- `id`, `tenantId`, `email`, `passwordHash`, `firstName`, `lastName`, `roles`, `isActive`, `lastLoginAt`.
+- `roles` es una lista de uno o más de los siete valores de `UserRole`, sin repetidos (el `CHECK` `users_roles_not_empty`). El rol principal que muestran la API y el token se calcula desde `roles`: ya no hay columna `role`. Relación N-1 con `Tenant`, 1-N con `RefreshToken` y `AuditLog`.
 
 ### RefreshToken
 
@@ -31,12 +31,7 @@ Token de refresco emitido al usuario, rotado en cada uso.
 
 Enlace de acceso de un solo uso (invitación del equipo; el portal del inquilino y del titular usarán la misma tabla). `purpose` (`StaffInvitation`, `PortalInvitation`, `PortalPasswordReset`, `StaffEmailChange`), `email` en minúsculas, `roles`, `tokenHash` único (SHA-256; el token en claro no se guarda), `expiresAt`, `usedAt`, `revokedAt`/`revokedById`, `createdById`, `sendCount`, `lastSentAt`. Un índice único parcial deja una sola invitación abierta por correo e inmobiliaria. Reemplaza a `UserInvitation`, que queda sin escritura hasta su retiro.
 
-### UserInvitation
-
-Invitación pendiente para incorporar un usuario nuevo.
-
-- `id`, `tenantId`, `invitedByUserId`, `email`, `role`, `token`, `expiresAt`, `acceptedAt`.
-- `token` guarda el SHA-256 en hexadecimal de un valor aleatorio de 256 bits; el valor en claro se entrega una sola vez, al Admin. Dura 7 días y se consume al aceptarse. Reenviar la invitación reemplaza el hash.
+La tabla `user_invitations` (invitación del equipo) y la columna `users.role` se retiraron: la invitación vive en `AccessLink` con propósito `StaffInvitation`.
 
 ### PasswordResetToken
 
@@ -61,7 +56,7 @@ Persona física o jurídica genérica. Una misma persona puede tener varios role
 - `id`, `tenantId`, `firstName`, `lastName`, `email`, `phone`, `phone2`, `cuit`, `fiscalCondition`, `personType`, `dni`, `address`, `maritalStatus`, `nationality`, `payoutMethod`, `externalRef`, `notes`, `isActive`.
 - `personType` es `Fisica` (por defecto) o `Juridica`; `payoutMethod` es la forma de cobro del propietario (`Transferencia`, `Efectivo` o `Custodia`) y puede quedar vacía. `dni`, `address` (texto libre por ahora), `maritalStatus` y `nationality` son opcionales y alimentan los datos del contrato.
 - `externalRef` es el identificador que la persona tenía en otro sistema (planilla, programa anterior). Es único por inmobiliaria (`@@unique([tenantId, externalRef])`); Postgres admite varias personas sin referencia. Una referencia repetida responde 409 `EXTERNAL_REF_TAKEN`.
-- **Eliminación y restauración (ADR-0020):** `deletedAt` y `deletedById` marcan la baja lógica (`isActive` en falso por la escritura doble de la transición); `mergedIntoId` es la persona con la que se unió, si la baja vino de una unión de duplicados. `POST /persons/:id/restore` vuelve a poner `deletedAt`, `deletedById` en nulo e `isActive` en verdadero, y restaura lo que cayó con ella: el `ProviderProfile` con la misma `deletedAt` y los `Lead` con `deletedVia` = la persona. Una persona con `mergedIntoId` no se restaura. No se agregan columnas de restauración: quién y cuándo restauró queda en `AuditLog` (`UPDATE`, `operation: "persons.restore"`).
+- **Eliminación y restauración (ADR-0020):** `deletedAt` y `deletedById` marcan la baja lógica (la columna `isActive` se retiró); `mergedIntoId` es la persona con la que se unió, si la baja vino de una unión de duplicados. `POST /persons/:id/restore` vuelve a poner `deletedAt` y `deletedById` en nulo, y restaura lo que cayó con ella: el `ProviderProfile` con la misma `deletedAt` y los `Lead` con `deletedVia` = la persona. Una persona con `mergedIntoId` no se restaura. No se agregan columnas de restauración: quién y cuándo restauró queda en `AuditLog` (`UPDATE`, `operation: "persons.restore"`).
 - **Datos personales cifrados (ADR-0027):** `cuit` y `dni` ya no se guardan en claro: viven en `cuitEnc` y `dniEnc` (con los índices ciegos `cuitBidx`, `dniBidx` y `cuilDniBidx`) y las columnas en claro quedan vacías, fuera del cliente de Prisma, hasta que se eliminen. Lo mismo en `PersonBankAccount` con `cbu`, `alias` y `holder` (`cbuEnc`, `aliasEnc`, `holderEnc`). La API los entrega descifrados.
 - **Columnas deprecadas:** `bankName`, `cbu` y `bankAlias` ya no se leen ni se escriben. La fuente única de los datos bancarios es `PersonBankAccount`; el cliente de Prisma las omite en toda lectura. Quedan en la tabla una versión más, solo para poder volver atrás, y se eliminan en la migración siguiente. Reversa de la migración: ver la cabecera de `20261031030500_personas_datos_y_referencias`.
 
@@ -775,7 +770,7 @@ Auditoría de cada desencriptado de la clave privada del certificado, de forma q
 
 CUIT en nombre del cual la inmobiliaria puede facturar: el propio (`isSelf`) o el de un propietario que le delegó el servicio de facturación electrónica (WSFE) en ARCA.
 
-- `id`, `tenantId`, `cuit`, `businessName`, `fiscalCondition`, `delegationStatus` (Pending, Active, Revoked), `delegationVerifiedAt`, `delegationLastError`, `isSelf`, `isActive`, `personId?` (el locador cuya delegación usa; vacío = emisor propio de la inmobiliaria), `invoicingSettings?` (JSON: `scope`, `when`, `vatPct` que el locador pisa y `autoSince`, desde cuándo factura solo; vacío = valores de `operationalDefaults.invoicing`).
+- `id`, `tenantId`, `cuit`, `businessName`, `fiscalCondition`, `delegationStatus` (Pending, Active, Revoked), `delegationVerifiedAt`, `delegationLastError`, `isSelf`, `personId?` (el locador cuya delegación usa; vacío = emisor propio de la inmobiliaria), `invoicingSettings?` (JSON: `scope`, `when`, `vatPct` que el locador pisa y `autoSince`, desde cuándo factura solo; vacío = valores de `operationalDefaults.invoicing`).
 - Único por `(tenantId, cuit)` y por `(tenantId, personId)`. Relación 1-N con `ArcaPuntoDeVenta` y con `Comprobante`; relación N-1 opcional con `Person` (`ON DELETE RESTRICT`). El emisor delegado no guarda clave: se factura con el certificado de la inmobiliaria (ADR-0017).
 
 ### ArcaPuntoDeVenta
@@ -896,7 +891,7 @@ Credenciales del inquilino para el portal de autogestión.
 
 - `id`, `tenantId`, `personId`, `passwordHash`, `isActive`, `lastLoginAt`.
 - No guarda un correo propio: el inquilino ingresa con el correo de su `Person`, de modo que no hay dos direcciones que puedan divergir.
-- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción, sus sesiones (`PortalRefreshToken`) se revocan y sus invitaciones pendientes (`PortalInvitation`) vencen. Restaurar a la persona no reactiva nada: hay que volver a invitarla. Aceptar una invitación bloquea y mira a la persona dentro de su transacción, así que una baja simultánea no deja una credencial activa.
+- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción, sus sesiones (`PortalRefreshToken`) se revocan y sus enlaces de acceso del portal abiertos se revocan. Restaurar a la persona no reactiva nada: hay que volver a invitarla. Aceptar una invitación bloquea y mira a la persona dentro de su transacción, así que una baja simultánea no deja una credencial activa.
 
 ### PortalRefreshToken
 
@@ -904,11 +899,7 @@ Equivalente al `RefreshToken` de los usuarios internos, acotado al portal.
 
 - `id`, `token`, `personId`, `tenantId`, `expiresAt`, `isRevoked`.
 
-### PortalInvitation
-
-Invitación al inquilino para activar su acceso.
-
-- `id`, `tenantId`, `personId`, `invitedByUserId`, `token`, `expiresAt`, `acceptedAt`.
+La tabla `portal_invitations` se retiró: la invitación al portal vive en `AccessLink` con propósito `PortalInvitation`.
 
 ## Puntaje, notificaciones y reportes
 

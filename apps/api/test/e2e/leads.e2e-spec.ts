@@ -208,11 +208,10 @@ describe('Leads (e2e)', () => {
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .expect(200);
 
-      // Lead should still exist, deleted (deletedAt) and inactive (dual write)
+      // Lead should still exist, deleted (deletedAt)
       expect(await prisma.baseClient.lead.findUnique({ where: { id: lead.id } })).toBeNull();
       const raw = await rawPrisma().lead.findUnique({ where: { id: lead.id } });
       expect(raw).not.toBeNull();
-      expect(raw!.isActive).toBe(false);
       expect(raw!.deletedAt).not.toBeNull();
     });
   });
@@ -344,13 +343,13 @@ describe('Leads (e2e)', () => {
       // Delete the ventas user first to prevent auto-assignment
       await prisma.baseClient.user.update({
         where: { id: ventasUser.id },
-        data: { role: UserRole.Lectura },
+        data: { roles: [UserRole.Lectura] },
       });
       await createLeadViaApi(admin.accessToken, pipeline.id);
       // Restore ventas role
       await prisma.baseClient.user.update({
         where: { id: ventasUser.id },
-        data: { role: UserRole.Ventas },
+        data: { roles: [UserRole.Ventas] },
       });
 
       const res = await request(app.getHttpServer())

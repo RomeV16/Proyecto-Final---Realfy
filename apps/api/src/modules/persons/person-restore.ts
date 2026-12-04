@@ -41,8 +41,8 @@ export interface PersonRestoreSummary {
 }
 
 /** Lo que se guarda de la persona en la auditoría de la restauración: sin documento, cuentas ni contacto. */
-function snapshot(person: { id: string; deletedAt: Date | null; deletedById: string | null; isActive: boolean }) {
-  return { id: person.id, deletedAt: person.deletedAt, deletedById: person.deletedById, isActive: person.isActive };
+function snapshot(person: { id: string; deletedAt: Date | null; deletedById: string | null }) {
+  return { id: person.id, deletedAt: person.deletedAt, deletedById: person.deletedById };
 }
 
 const notDeleted = (personId: string) =>
@@ -103,8 +103,7 @@ function cuitConflict(twin: TwinRow): ConflictException {
  * Restaura una persona eliminada (ADR-0020) dentro de la transacción que recibe, y con ella exactamente lo
  * que cayó por su baja (`softDeletePerson`):
  *
- * - la persona vuelve viva (`deletedAt`, `deletedById` en nulo y, por la escritura doble, `isActive = true`;
- *   si no, la reparación del arranque la volvería a dar por eliminada);
+ * - la persona vuelve viva (`deletedAt` y `deletedById` en nulo);
  * - su perfil de proveedor vuelve si su `deletedAt` es el de la persona (cayó con ella). Uno dado de baja antes
  *   (dejó de ser proveedor con otra fecha) sigue de baja, salvo que quien llama lo pida (`restoreProfile:
  *   'always'`: la restauración de un proveedor que conserva el rol). La pausa del perfil y los roles no se tocan;
@@ -174,7 +173,7 @@ export async function restorePersonInTx(
   const dniTwin = await liveTwin(tx, ids.tenantId, personId, 'dni', indexes?.dniBidx ?? null);
 
   try {
-    await tx.person.update({ where: { id: personId, ...includeDeleted() }, data: { ...restoreData(), isActive: true } });
+    await tx.person.update({ where: { id: personId, ...includeDeleted() }, data: restoreData() });
   } catch (err) {
     // Defensa: el alta ya bloquea el CUIT y la referencia de una persona eliminada, así que esto no debería pasar.
     if ((err as { code?: string })?.code === 'P2002') {
@@ -216,9 +215,8 @@ export async function restorePersonInTx(
   const separate = deletedLeads.filter((l) => l.deletedVia !== personId);
   const { restored, pipelineDeleted } = await restoreDraggedLeads(tx, ids.tenantId, dragged.map((l) => l.id));
 
-  const [credential, invitations, links] = await Promise.all([
+  const [credential, links] = await Promise.all([
     tx.portalCredential.findFirst({ where: { personId }, select: { id: true } }),
-    tx.portalInvitation.count({ where: { personId } }),
     tx.accessLink.count({ where: { personId, purpose: { in: ['PortalInvitation', 'PortalPasswordReset'] } } }),
   ]);
 
@@ -231,7 +229,7 @@ export async function restorePersonInTx(
     ],
     providerProfileRestored: profileFell && isProvider,
     providerProfilePaused: profileFell && isProvider ? profile.isActive === false : false,
-    portalAccess: credential || invitations > 0 || links > 0 ? 'needs-invite' : 'none',
+    portalAccess: credential || links > 0 ? 'needs-invite' : 'none',
     dniTwin: dniTwin ? { id: dniTwin.id, name: personName(dniTwin) } : null,
   };
 
@@ -240,7 +238,7 @@ export async function restorePersonInTx(
     entity: 'Person',
     entityId: personId,
     before: snapshot(person),
-    after: { id: personId, deletedAt: null, deletedById: null, isActive: true },
+    after: { id: personId, deletedAt: null, deletedById: null },
     metadata: {
       operation,
       leadsRestored: summary.leadsRestored.map((l) => l.id),
@@ -297,14 +295,14 @@ async function restoreDraggedLeads(
     const fallback = stages.find((s) => s.isDefault) ?? stages[0];
     await tx.lead.update({
       where: { id: lead.id, ...onlyDeleted() },
-      data: { ...restoreData({ clearVia: true }), isActive: true, currentStageId: fallback.id },
+      data: { ...restoreData({ clearVia: true }), currentStageId: fallback.id },
     });
     restored.push({ id: lead.id, stageChanged: true });
   }
   if (keepStage.length > 0) {
     await tx.lead.updateMany({
       where: { id: { in: keepStage }, ...onlyDeleted() },
-      data: { ...restoreData({ clearVia: true }), isActive: true },
+      data: restoreData({ clearVia: true }),
     });
   }
   return { restored, pipelineDeleted };

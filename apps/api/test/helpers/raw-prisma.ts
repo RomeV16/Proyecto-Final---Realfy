@@ -173,8 +173,9 @@ export function rawPlain(): PlainPrisma {
 }
 
 /**
- * Una persona como la dejaba un escritor anterior al cifrado: el texto en claro en la tabla, sin cifrado ni índices (el
- * relleno de la API la cifra). Es la única forma de volver a escribir texto en claro, por SQL.
+ * Una persona con un CUIT o un DNI "de antes" (por ejemplo, con otro formato de guiones), cargada directo en la base y ya
+ * sellada con sus índices, como la dejaba el relleno. `identityConflict` la deja fuera de los únicos, como una ficha repetida
+ * de antes de que existieran.
  */
 export async function legacyPerson(data: {
   tenantId: string;
@@ -184,10 +185,16 @@ export async function legacyPerson(data: {
   dni?: string | null;
   createdAt?: Date;
   deletedAt?: Date | null;
+  identityConflict?: boolean;
 }): Promise<{ id: string }> {
   const id = randomUUID();
   const deleted = data.deletedAt ?? null;
-  await rawPrisma().$executeRaw`INSERT INTO persons (id, "tenantId", "firstName", "lastName", cuit, dni, "createdAt", "deletedAt", "isActive", "updatedAt")
-    VALUES (${id}, ${data.tenantId}, ${data.firstName}, ${data.lastName}, ${data.cuit ?? null}, ${data.dni ?? null}, ${data.createdAt ?? new Date()}, ${deleted}, ${deleted === null}, now())`;
+  // Los campos que el esquema conoce van tipados (un campo retirado, como `isActive`, no compila); `cuit` y `dni` los traduce el
+  // cliente al cifrado y por eso se agregan aparte.
+  const base: Prisma.PersonUncheckedCreateInput = {
+    id, tenantId: data.tenantId, firstName: data.firstName, lastName: data.lastName,
+    createdAt: data.createdAt ?? new Date(), deletedAt: deleted, identityConflict: data.identityConflict ?? false,
+  };
+  await rawPlain().person.create({ data: { ...base, cuit: data.cuit ?? null, dni: data.dni ?? null } });
   return { id };
 }

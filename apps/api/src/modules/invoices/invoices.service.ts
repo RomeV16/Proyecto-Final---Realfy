@@ -120,7 +120,7 @@ export class InvoicesService {
 
     // Fall back to self-issuer
     const selfIssuer = await this.prisma.client.arcaIssuer.findFirst({
-      where: { tenantId, isSelf: true, isActive: true },
+      where: { tenantId, isSelf: true },
     });
 
     if (selfIssuer) return selfIssuer;
@@ -132,8 +132,8 @@ export class InvoicesService {
   }
 
   /** Un emisor dado de baja no emite nada nuevo (ADR-0020). */
-  private assertIssuerActive(issuer: { id: string; deletedAt: Date | null; isActive: boolean }) {
-    if (issuer.deletedAt || !issuer.isActive) {
+  private assertIssuerActive(issuer: { id: string; deletedAt: Date | null }) {
+    if (issuer.deletedAt) {
       throw new BadRequestException({ error: 'ISSUER_INACTIVE', message: `ArcaIssuer ${issuer.id} is inactive` });
     }
   }

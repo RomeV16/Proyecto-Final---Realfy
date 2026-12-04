@@ -352,7 +352,7 @@ export class InvoicesController {
 
     if (!resolvedIssuerId) {
       const issuers = await this.issuersService.listIssuers();
-      const active = (issuers as any[]).find((i: any) => i.isActive);
+      const active = (issuers as any[])[0];
       if (active) {
         resolvedIssuerId = active.id;
         resolvedCuit = active.cuit;
@@ -442,7 +442,7 @@ export class InvoicesController {
 
   /**
    * DELETE /invoices/issuers/:id
-   * Soft-delete via isActive=false. Blocked if comprobantes exist.
+   * Soft-delete via deletedAt. Blocked if comprobantes exist.
    */
   @Roles(...BILLING_ROLES)
   @ReadResource('invoices')

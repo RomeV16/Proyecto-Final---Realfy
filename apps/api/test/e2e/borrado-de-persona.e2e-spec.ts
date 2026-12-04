@@ -84,7 +84,6 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     await db().personRoleAssignment.create({ data: { tenantId: tid, personId: pid, role: 'Inquilino' as never } });
     await db().portalCredential.create({ data: { tenantId: tid, personId: pid, loginEmail: `b-${pid}@borrable.test`, passwordHash: 'x' } });
     await db().portalRefreshToken.create({ data: { tenantId: tid, personId: pid, token: randomUUID(), expiresAt: new Date(Date.now() + 1e9) } });
-    await db().portalInvitation.create({ data: { tenantId: tid, personId: pid, invitedByUserId: adminId, token: randomUUID(), expiresAt: new Date(Date.now() + 1e9) } });
     await db().accessLink.create({ data: { tenantId: tid, personId: pid, purpose: 'PortalInvitation', email: 'b@borrable.test', tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 1e9) } });
     await db().tenantScore.create({ data: { tenantId: tid, personId: pid, scoredByUserId: adminId } });
 
@@ -187,7 +186,6 @@ describe('Borrado de una persona a pedido (e2e)', () => {
       'person_documents:delete': 1,
       'person_role_assignments:delete': 1,
       'persons:delete': 1,
-      'portal_invitations:delete': 1,
       'portal_refresh_tokens:delete': 1,
       'stored_files:delete': 3,
       'tenant_scores:delete': 1,
@@ -217,7 +215,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const out = await apply(pid, report.code, 'PED-2026-17');
     expect(out).toMatchObject({ kind: 'applied', orphans: [] });
     expect(await db().person.count({ where: { id: pid } })).toBe(0);
-    for (const table of ['personDocument', 'personBankAccount', 'personRoleAssignment', 'portalCredential', 'portalRefreshToken', 'portalInvitation', 'accessLink', 'tenantScore', 'lead', 'conversation', 'inboundMessage', 'messageOutbox', 'ticketComment']) {
+    for (const table of ['personDocument', 'personBankAccount', 'personRoleAssignment', 'portalCredential', 'portalRefreshToken', 'accessLink', 'tenantScore', 'lead', 'conversation', 'inboundMessage', 'messageOutbox', 'ticketComment']) {
       expect(await (db() as never as Record<string, { count: (a: unknown) => Promise<number> }>)[table].count({ where: table === 'conversation' || table === 'ticketComment' ? { personId: pid } : { personId: pid } })).toBe(0);
     }
     expect(await db().storedFile.count({ where: { id: { in: files.map((f) => f.id) } } })).toBe(0);
@@ -343,7 +341,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
 
     await apply(pid, report.code);
     const kept = await db().person.findUniqueOrThrow({ where: { id: pid } });
-    expect(kept).toMatchObject({ firstName: 'Ramon', lastName: 'Retenido', dni: '12345678', email: null, phone: null, phone2: null, address: null, notes: null, isActive: false });
+    expect(kept).toMatchObject({ firstName: 'Ramon', lastName: 'Retenido', dni: '12345678', email: null, phone: null, phone2: null, address: null, notes: null });
     expect(kept.deletedAt).not.toBeNull();
     const idx = await db().$queryRaw<{ cuitBidx: string | null; dniBidx: string | null; cuilDniBidx: string | null; dniEnc: Buffer | null }[]>`
       SELECT "cuitBidx", "dniBidx", "cuilDniBidx", "dniEnc" FROM persons WHERE id = ${pid}`;
@@ -419,7 +417,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
 
   it('CP-4658 — las fichas unidas a la persona se suprimen con ella, cada una según sus obligaciones, y una ficha ya unida no se puede pedir', async () => {
     const survivor = await person(tenantId, { firstName: 'Sara', lastName: 'Vigente', dni: null });
-    const dup = await person(tenantId, { firstName: 'Sara', lastName: 'Duplicada', dni: null, mergedIntoId: survivor.id, deletedAt: new Date(), isActive: false });
+    const dup = await person(tenantId, { firstName: 'Sara', lastName: 'Duplicada', dni: null, mergedIntoId: survivor.id, deletedAt: new Date() });
     await upload(dup.id as string).expect((res) => expect([201, 404, 409]).toContain(res.status));
     for (const amount of [5, -5]) {
       await db().ownerLedgerEntry.create({ data: { tenantId, personId: survivor.id as string, date: new Date(), period: new Date(), type: 'Alquiler', amount, currency: 'ARS', description: 'A', sourceType: 'x', sourceId: randomUUID() } });
@@ -486,7 +484,6 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     await apply(pid, report.code);
     expect(await db().portalCredential.count({ where: { personId: pid } })).toBe(0);
     expect(await db().portalRefreshToken.count({ where: { personId: pid } })).toBe(0);
-    expect(await db().portalInvitation.count({ where: { personId: pid } })).toBe(0);
     expect(await db().accessLink.count({ where: { personId: pid } })).toBe(0);
   });
 
@@ -515,7 +512,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const handled = new Set([
       // se borran siempre o sin obligaciones (erase-person.ts)
       'access_links', 'inquilino_credentials', 'leads', 'person_bank_accounts', 'person_documents', 'person_role_assignments',
-      'portal_access_reviews', 'portal_invitations', 'portal_refresh_tokens', 'powers_of_attorney', 'property_ownerships', 'provider_profiles', 'tenant_scores', 'ticket_quotes',
+      'portal_access_reviews', 'portal_refresh_tokens', 'powers_of_attorney', 'property_ownerships', 'provider_profiles', 'tenant_scores', 'ticket_quotes',
       // sostienen una obligación de conservación: la persona pasa al modo con obligaciones
       'arca_issuers', 'compensations', 'contract_deposits', 'contract_lessors', 'contract_persons', 'fees', 'financial_accounts',
       'lessor_invoice_jobs', 'owner_ledger_entries', 'owner_rendiciones', 'owner_statements', 'sales_parties', 'staff_commissions',
@@ -541,7 +538,8 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const out = await run(pid, { apply: true, confirm: forced.code, forceRetain: true });
     expect(out.kind).toBe('applied');
     const kept = await db().person.findUniqueOrThrow({ where: { id: pid } });
-    expect(kept).toMatchObject({ email: null, isActive: false });
+    expect(kept).toMatchObject({ email: null });
+    expect(kept.deletedAt).not.toBeNull();
     expect(kept.erasedAt).not.toBeNull();
     expect(await db().ownerLedgerEntry.count({ where: { personId: pid } })).toBe(3);
     const text: string[] = [];

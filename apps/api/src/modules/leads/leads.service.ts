@@ -26,6 +26,7 @@ import {
   UserRole,
   hasAnyUserRole,
   personName,
+  primaryUserRole,
   sortUserRoles,
   normalizeSearch,
 } from '@realfy/shared';
@@ -48,7 +49,7 @@ const LEAD_INCLUDES = {
   currentStage: true,
   property: { select: { id: true, title: true, deletedAt: true } },
   assignedToUser: {
-    select: { id: true, firstName: true, lastName: true, email: true, role: true, roles: true },
+    select: { id: true, firstName: true, lastName: true, email: true, roles: true },
   },
 } as const;
 
@@ -93,10 +94,13 @@ export class LeadsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const users = await this.prisma.client.user.findMany({
       where: { tenantId, isActive: true, roles: { hasSome: [...SALES_ROLES] } },
-      select: { id: true, firstName: true, lastName: true, role: true, roles: true },
+      select: { id: true, firstName: true, lastName: true, roles: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
     });
-    return users.map((u) => ({ ...u, roles: sortUserRoles(u.roles) }));
+    return users.map((u) => {
+      const roles = sortUserRoles(u.roles);
+      return { ...u, role: primaryUserRole(roles) ?? UserRole.Lectura, roles };
+    });
   }
 
   // ─── List Leads (with filters + pagination) ───────────
@@ -546,10 +550,9 @@ export class LeadsService {
       });
     }
 
-    // `isActive = false` por la escritura doble de la transición (ADR-0020).
     await this.prisma.client.lead.update({
       where: { id },
-      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log(`Lead soft-deleted`, {
@@ -640,7 +643,7 @@ export class LeadsService {
 
       await tx.lead.update({
         where: { id, ...includeDeleted() },
-        data: { ...restoreData({ clearVia: true }), isActive: true, currentStageId: stageId },
+        data: { ...restoreData({ clearVia: true }), currentStageId: stageId },
       });
       await this.audit.record(tx, {
         action: 'UPDATE',

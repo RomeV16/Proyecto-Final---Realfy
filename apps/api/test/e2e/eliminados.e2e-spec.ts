@@ -53,14 +53,14 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     // Sin parámetros, como lo pide la web.
     const sin = await request(app.getHttpServer()).get(listUrl).set(auth(token)).expect(200);
     expect(idsOf(sin.body)).not.toContain(id);
-    // Con isActive=false aparece solo en la vista de eliminados.
+    // Con deleted=only aparece solo en la vista de eliminados.
     const inactivos = await request(app.getHttpServer())
-      .get(`${listUrl}?isActive=false`)
+      .get(`${listUrl}?deleted=only`)
       .set(auth(token))
       .expect(200);
     expect(idsOf(inactivos.body)).toContain(id);
     const activos = await request(app.getHttpServer())
-      .get(`${listUrl}?isActive=true`)
+      .get(`${listUrl}?deleted=exclude`)
       .set(auth(token))
       .expect(200);
     expect(idsOf(activos.body)).not.toContain(id);
@@ -374,7 +374,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     const res = await http().delete(`/api/providers/${proveedor.id}`).set(auth(token));
     expect([res.status, res.body.scope]).toEqual([200, 'profile']);
     const after = await http().get(`/api/persons/${proveedor.id}`).set(auth(token)).expect(200);
-    expect(after.body.isActive).toBe(true);
+    expect(after.body.deletedAt).toBeNull();
   });
 
   it('CP-1484 — un contrato Vencido bloquea la baja de sus partes y de su propiedad', async () => {
@@ -412,12 +412,12 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     expect([pr.status, pr.body.error]).toEqual([409, 'PROPERTY_HAS_OPEN_SALES']);
 
     // La parte existente se da de baja por fuera (datos viejos): editar la operación no falla por ella.
-    await rawPrisma().person.update({ where: { id: vendedor.id }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: vendedor.id }, data: { deletedAt: new Date() } });
     const mismaParte = { parties: [{ role: 'Vendedor', personId: vendedor.id, sharePct: '100' }] };
     await http().put(`/api/sales-operations/${venta.id}/parties`).set(auth(token)).send(mismaParte).expect(200);
 
     const eliminado = await persona(token, 'Comprador eliminado');
-    await rawPrisma().person.update({ where: { id: eliminado.id }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: eliminado.id }, data: { deletedAt: new Date() } });
     const nueva = await http()
       .put(`/api/sales-operations/${venta.id}/parties`)
       .set(auth(token))
@@ -443,7 +443,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
       .expect(201);
     expect(lead.body.personId).not.toBe(vieja.body.id);
     const nueva = await prisma.baseClient.person.findUnique({ where: { id: lead.body.personId } });
-    expect(nueva!.isActive).toBe(true);
+    expect(nueva!.deletedAt).toBeNull();
   });
 
   it('CP-1489 — la consulta del formulario público tampoco usa una persona eliminada', async () => {
@@ -466,7 +466,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     expect(lead!.personId).not.toBe(vieja.body.id);
   });
 
-  it('CP-1489 — isActive=all trae activos y eliminados para los históricos', async () => {
+  it('CP-1489 — deleted=include trae activos y eliminados para los históricos', async () => {
     const user = await admin('admin@eliminados-all.test');
     const token = user.accessToken;
     const viva = await persona(token, 'Viva');
@@ -475,9 +475,9 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     const props = [await propiedad(token, 'Viva'), await propiedad(token, 'Baja')];
     await http().delete(`/api/properties/${props[1].id}`).set(auth(token)).expect(200);
 
-    const personas = idsOf((await http().get('/api/persons?isActive=all').set(auth(token)).expect(200)).body);
+    const personas = idsOf((await http().get('/api/persons?deleted=include').set(auth(token)).expect(200)).body);
     expect(personas).toEqual(expect.arrayContaining([viva.id, baja.id]));
-    const propiedades = idsOf((await http().get('/api/properties?isActive=all').set(auth(token)).expect(200)).body);
+    const propiedades = idsOf((await http().get('/api/properties?deleted=include').set(auth(token)).expect(200)).body);
     expect(propiedades).toEqual(expect.arrayContaining([props[0].id, props[1].id]));
   });
 
@@ -539,7 +539,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     // Un reclamo abierto bloquea una baja nueva (CP-1775): la propiedad queda eliminada como la
     // convierte el despliegue, con el reclamo de antes todavía abierto.
     expect((await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(409)).body.error).toBe('PROPERTY_HAS_OPEN_TICKETS');
-    await rawPrisma().property.update({ where: { id: property.id }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: property.id }, data: { deletedAt: new Date() } });
 
     const mayo = await http().get('/api/service-bills/sheet?period=2026-05').set(auth(token)).expect(200);
     expect(JSON.stringify(mayo.body)).toContain(servicio.id);

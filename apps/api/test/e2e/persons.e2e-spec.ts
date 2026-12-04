@@ -144,7 +144,7 @@ describe('Persons (e2e)', () => {
       expect(res.body.phone).toBe('+5411-9999-0000');
     });
 
-    it('DELETE /persons/:id — soft deletes (sets isActive=false)', async () => {
+    it('DELETE /persons/:id — soft deletes (sets deletedAt)', async () => {
       const user = await registerUser(app, {
         email: 'admin@delete-person.com',
         password: 'Password123!',
@@ -169,7 +169,7 @@ describe('Persons (e2e)', () => {
         .set('Authorization', `Bearer ${user.accessToken}`)
         .expect(200);
 
-      expect(detail.body.isActive).toBe(false);
+      expect(detail.body.deletedAt).not.toBeNull();
     });
   });
 

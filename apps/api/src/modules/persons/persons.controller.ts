@@ -1,4 +1,3 @@
-import { withDeletedParam } from '@realfy/shared';
 import {
   Controller,
   Get,
@@ -51,8 +50,7 @@ export class PersonsController {
         coerced[field] = Number(coerced[field]);
       }
     }
-    // `isActive` es el parámetro anterior: equivale a `deleted` durante una versión (docs/api.md).
-    return this.personsService.findAll(withDeletedParam(coerced));
+    return this.personsService.findAll(coerced);
   }
 
   /**

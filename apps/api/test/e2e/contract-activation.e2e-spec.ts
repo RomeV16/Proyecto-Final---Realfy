@@ -241,7 +241,7 @@ describe('Contract activation (e2e)', () => {
         { personId: guarantor, role: PersonRole.Garante },
       ]);
       for (const id of [owner, tenant, guarantor]) {
-        await rawPrisma().person.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+        await rawPrisma().person.update({ where: { id }, data: { deletedAt: new Date() } });
       }
       const res = await http().post(`/api/contracts/${contractId}/activate`).set('Authorization', `Bearer ${token}`).expect(400);
       expect(res.body.error).toBe('CONTRACT_NOT_ACTIVATABLE');

@@ -117,8 +117,6 @@ describe('Eliminación lógica de emisor, punto de venta y certificado ARCA (e2e
     const fila = await rawPrisma().arcaIssuer.findUniqueOrThrow({ where: { id: issuerId } });
     expect(fila.deletedAt).toBeInstanceOf(Date);
     expect(fila.deletedById).toBe(userId);
-    // Escritura doble mientras dure la transición (ADR-0020).
-    expect(fila.isActive).toBe(false);
 
     expect((await http().get('/api/invoices/issuers').set(auth(token)).expect(200)).body).toHaveLength(0);
     // Emitir con él dice que está dado de baja (no que no existe).
@@ -136,7 +134,7 @@ describe('Eliminación lógica de emisor, punto de venta y certificado ARCA (e2e
     expect(again.body.id).toBe(issuerId);
     expect(again.body.puntosDeVenta.map((p: any) => p.number)).toEqual([1]);
     const viva = await rawPrisma().arcaIssuer.findUniqueOrThrow({ where: { id: issuerId } });
-    expect([viva.deletedAt, viva.deletedById, viva.isActive]).toEqual([null, null, true]);
+    expect([viva.deletedAt, viva.deletedById]).toEqual([null, null]);
     await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId)).expect(201);
 
     expect(await rawPrisma().auditLog.count({ where: { action: 'DELETE', entityId: issuerId } })).toBeGreaterThanOrEqual(1);
@@ -152,7 +150,7 @@ describe('Eliminación lógica de emisor, punto de venta y certificado ARCA (e2e
     expect((await rawPrisma().arcaIssuer.findUniqueOrThrow({ where: { id: issuerId } })).deletedAt).toBeNull();
 
     // Uno dado de baja por otra vía (una versión anterior, una reparación): su comprobante se sigue leyendo entero.
-    await rawPrisma().arcaIssuer.update({ where: { id: issuerId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().arcaIssuer.update({ where: { id: issuerId }, data: { deletedAt: new Date() } });
     const detail = await http().get(`/api/invoices/${emitted.id}`).set(auth(token)).expect(200);
     expect([detail.body.issuerId, detail.body.puntoDeVenta, detail.body.cae]).toEqual([issuerId, 1, emitted.cae]);
     const list = await http().get('/api/invoices').set(auth(token)).expect(200);

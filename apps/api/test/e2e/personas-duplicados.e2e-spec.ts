@@ -41,6 +41,21 @@ describe('Duplicados de personas (e2e)', () => {
     return { admin: admin.accessToken, tenantId: admin.user.tenantId as string, ventas: ventas.accessToken, lectura: lectura.accessToken };
   }
 
+  /**
+   * El interceptor deja la fila de auditoría de cada escritura sin esperar a la respuesta: con la máquina cargada llega después.
+   * Antes de tomar la cuenta de referencia se espera a que deje de crecer.
+   */
+  async function settledAuditCount(tenantId: string): Promise<number> {
+    let last = -1;
+    for (let i = 0; i < 40; i++) {
+      const now = await prisma.baseClient.auditLog.count({ where: { tenantId } });
+      if (now === last) return now;
+      last = now;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    return last;
+  }
+
   const createPerson = (token: string, body: Record<string, unknown>) => http().post('/api/persons').set(auth(token)).send(body);
 
   describe('DNI repetido bloquea (CP-3644)', () => {
@@ -158,7 +173,7 @@ describe('Duplicados de personas (e2e)', () => {
       const a = await agency('match');
       await http().put('/api/tenants/me/read-policy').set(auth(a.admin)).send({ ...DEFAULT_READ_POLICY, 'persons.document': Object.values(UserRole) }).expect(200);
       const ana = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Match', dni: '12345678', email: 'ana@match.test' }).expect(201);
-      const before = await prisma.baseClient.auditLog.count({ where: { tenantId: a.tenantId } });
+      const before = await settledAuditCount(a.tenantId);
 
       const res = await http()
         .post('/api/persons/match')
@@ -173,7 +188,7 @@ describe('Duplicados de personas (e2e)', () => {
       expect(own.body).toEqual({ blocking: [], warnings: [] });
 
       await http().post('/api/persons/match').set(auth(a.lectura)).send({ dni: '12345678' }).expect(403);
-      expect(await prisma.baseClient.auditLog.count({ where: { tenantId: a.tenantId } })).toBe(before);
+      expect(await settledAuditCount(a.tenantId)).toBe(before);
     });
 
     it('CP-3646 — a quien no lee documentos, la coincidencia por CUIT o DNI no dice quién es (sí por correo)', async () => {

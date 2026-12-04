@@ -15,7 +15,6 @@ export interface PickerProperty {
   street?: string | null;
   number?: string | null;
   city?: string | null;
-  isActive?: boolean;
 }
 
 /** Nombre para mostrar de una propiedad: título y, si hay, calle y ciudad. */

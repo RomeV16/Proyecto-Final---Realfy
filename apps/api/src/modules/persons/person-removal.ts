@@ -11,8 +11,7 @@ export const CLOSED_LEAD_STATUSES = [LeadStatus.Convertido, LeadStatus.Perdido] 
  * Elimina una persona en forma lógica (ADR-0020), dentro de la transacción que recibe.
  * Los bloqueos de negocio (contratos abiertos, ventas) los comprueba antes quien llama.
  *
- * - La persona recibe `deletedAt` y `deletedById` y, por la escritura doble de la
- *   transición, `isActive = false`.
+ * - La persona recibe `deletedAt` y `deletedById`.
  * - Sus interesados abiertos y vivos caen con ella, con `deletedVia` = la persona: un
  *   interesado de alguien eliminado no sigue en el embudo, y al restaurarla vuelven
  *   exactamente estos (no los que ya estaban eliminados antes). Los convertidos y los
@@ -30,11 +29,11 @@ export const CLOSED_LEAD_STATUSES = [LeadStatus.Convertido, LeadStatus.Perdido] 
  */
 export async function softDeletePerson(tx: any, personId: string, userId: string | null | undefined, audit: AuditService) {
   const data = softDeleteData(userId);
-  const person = await tx.person.update({ where: { id: personId }, data: { ...data, isActive: false } });
+  const person = await tx.person.update({ where: { id: personId }, data });
   // La extensión agrega `deletedAt: null` al where: solo caen los interesados vivos.
   const leads = await tx.lead.updateMany({
     where: { personId, status: { notIn: [...CLOSED_LEAD_STATUSES] } },
-    data: { ...data, deletedVia: personId, isActive: false },
+    data: { ...data, deletedVia: personId },
   });
   const cascade = await cascadePersonRemoval(tx, personId, data, audit);
   return {
@@ -88,22 +87,7 @@ export async function cascadePersonRemoval(
   // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
   await revokePortalSessions(tx, { personId });
 
-  // Una invitación pendiente de una persona eliminada deja de valer: vence ahora.
   const now = new Date();
-  const invitations: any[] = await tx.portalInvitation.findMany({ where: { personId, acceptedAt: null, expiresAt: { gt: now } } });
-  if (invitations.length) {
-    await tx.portalInvitation.updateMany({ where: { id: { in: invitations.map((i) => i.id) } }, data: { expiresAt: now } });
-    for (const { token: _token, ...safe } of invitations) {
-      await audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'PortalInvitation',
-        entityId: safe.id,
-        before: auditJson(safe),
-        after: auditJson({ ...safe, expiresAt: now }),
-        metadata,
-      });
-    }
-  }
 
   // Los enlaces del portal abiertos (invitación, restablecimiento) dejan de servir y lo que seguía en cola se cancela.
   const links: { id: string; purpose: string }[] = await tx.accessLink.findMany({
@@ -133,6 +117,5 @@ export async function cascadePersonRemoval(
   return {
     providerProfileId: (profile?.id ?? null) as string | null,
     credentialId: (credential?.id ?? null) as string | null,
-    invitationIds: invitations.map((i) => i.id as string),
   };
 }

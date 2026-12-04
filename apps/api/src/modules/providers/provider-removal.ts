@@ -41,11 +41,10 @@ export const HAS_PROVIDER_ROLE_AND_PROFILE = {
 };
 
 /**
- * Proveedor vigente: persona activa, con el rol, y con un perfil que no está pausado ni eliminado. Es lo
+ * Proveedor vigente: persona viva (la extensión excluye lo eliminado), con el rol, y con un perfil que no está pausado ni eliminado. Es lo
  * que exige asignarle un ticket o pedirle un presupuesto.
  */
 export const CURRENT_PROVIDER = {
-  isActive: true,
   ...providerRoleAndProfile(),
 };
 

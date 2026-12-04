@@ -5,7 +5,6 @@ import { MessageChannel, normalizeEmail, normalizePhone } from '@realfy/shared';
 import { byCode } from '../common/compare';
 import { assertPersonRemovable } from '../common/errors/assert-person-removable';
 import { optOutAddressHash, optOutKeyReady, tenantIndexVersion } from '../common/messaging/opt-out-key';
-import { ERASED_DEPRECATED_BANK_COLUMNS } from '../common/pii/erasure-columns';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../common/storage/object-storage';
 
@@ -387,12 +386,9 @@ export class ErasePersonService {
       WITH d AS (DELETE FROM leads WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
 
-    // 5. Acceso al portal: credencial, sesiones, invitaciones y enlaces de acceso.
+    // 5. Acceso al portal: credencial, sesiones y enlaces de acceso.
     add('portal_refresh_tokens', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM portal_refresh_tokens WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
-      SELECT count(*)::int AS n FROM d`));
-    add('portal_invitations', 'delete', await this.count(tx, Prisma.sql`
-      WITH d AS (DELETE FROM portal_invitations WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
     add('inquilino_credentials', 'delete', await this.count(tx, Prisma.sql`
       WITH d AS (DELETE FROM inquilino_credentials WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[]) RETURNING 1)
@@ -468,10 +464,11 @@ export class ErasePersonService {
       WITH d AS (DELETE FROM persons WHERE "tenantId" = ${tid} AND id = ANY(${full}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`));
     add('persons', 'anonymize', await this.count(tx, Prisma.sql`
-      -- incluye eliminados: la ficha puede estar dada de baja
+      -- incluye eliminados: la ficha puede estar dada de baja. Los índices ciegos del documento se conservan: con ellos el CUIT y el DNI
+      -- de una ficha conservada siguen bloqueando un alta nueva; sin ellos nada la encontraría.
       WITH u AS (UPDATE persons SET email = NULL, phone = NULL, phone2 = NULL, address = NULL, "maritalStatus" = NULL,
-          nationality = NULL, notes = NULL, "externalRef" = NULL, ${ERASED_DEPRECATED_BANK_COLUMNS},
-          "isActive" = false, "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
+          nationality = NULL, notes = NULL, "externalRef" = NULL,
+          "deletedAt" = COALESCE("deletedAt", now()), "erasedAt" = now()
         WHERE "tenantId" = ${tid} AND id = ANY(${retain}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM u`));
 
@@ -711,7 +708,6 @@ export class ErasePersonService {
         UNION ALL SELECT id FROM lead_visits WHERE "tenantId" = ${tid} AND "leadId" = ANY(${leadIds}::text[])
         UNION ALL SELECT id FROM provider_profiles WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM inquilino_credentials WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
-        UNION ALL SELECT id FROM portal_invitations WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM access_links WHERE "tenantId" = ${tid} AND "personId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM key_sets WHERE "tenantId" = ${tid} AND "holderPersonId" = ANY(${all}::text[])
         UNION ALL SELECT id FROM key_movements WHERE "tenantId" = ${tid} AND "holderPersonId" = ANY(${all}::text[])

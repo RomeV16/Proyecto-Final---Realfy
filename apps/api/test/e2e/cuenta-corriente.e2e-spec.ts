@@ -327,7 +327,7 @@ describe('Cuenta corriente del locador (e2e)', () => {
     const x = (await contractWithLessors(token, 'Otra unidad')).a;
     const tenantPerson = contract.persons.find((p: any) => p.role === PersonRole.Inquilino).personId;
     const eliminar = async (model: 'person' | 'property', id: string) =>
-      (rawPrisma() as any)[model].update({ where: { id }, data: { isActive: false, deletedAt: new Date('2026-01-02T00:00:00Z') } });
+      (rawPrisma() as any)[model].update({ where: { id }, data: { deletedAt: new Date('2026-01-02T00:00:00Z') } });
     // Con mail: el de la liquidación igual no le sale, porque está eliminado (CP-1766).
     await rawPrisma().person.update({ where: { id: tenantPerson }, data: { email: 'ines@cc-eliminados.test' } });
     for (const id of [b, x, tenantPerson]) await eliminar('person', id);

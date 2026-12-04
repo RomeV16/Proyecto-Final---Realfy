@@ -292,7 +292,7 @@ describe('Listados y filtros (e2e)', () => {
     const activo = await person(token, { firstName: 'Activa', lastName: 'Propietaria' }, [PersonRole.Propietario]);
     const baja = await person(token, { firstName: 'Baja', lastName: 'Propietaria' }, [PersonRole.Propietario]);
     const conSaldo = await person(token, { firstName: 'Saldo', lastName: 'Propietaria' }, [PersonRole.Propietario]);
-    await rawPrisma().person.updateMany({ where: { id: { in: [baja, conSaldo] } }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.updateMany({ where: { id: { in: [baja, conSaldo] } }, data: { deletedAt: new Date() } });
     const tenantId = (await rawPrisma().person.findUniqueOrThrow({ where: { id: conSaldo } })).tenantId;
     await prisma.baseClient.ownerLedgerEntry.create({
       data: {

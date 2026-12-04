@@ -23,7 +23,6 @@ const ISSUER: ArcaIssuerDTO = {
   fiscalCondition: 'ResponsableInscripto',
   delegationStatus: 'Active',
   isSelf: true,
-  isActive: true,
   puntosDeVenta: [{ id: 'pdv-1', number: 1, nombre: 'Web Services', bloqueado: false }],
 };
 

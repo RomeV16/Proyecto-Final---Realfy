@@ -129,6 +129,173 @@ reinicios. Por eso:
 
 Desplegar S9 antes de S8 no cambia la base, pero deja el despliegue trabado hasta el `migrate resolve`.
 
+**Retiro del rol único y de las invitaciones viejas (U3).** `20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas`
+quita `users.role`, su disparador (`users_sync_roles`), las funciones de la sincronización y las tablas `user_invitations` y
+`portal_invitations`. Tiene la misma guarda que S9 (se niega y no cambia nada si perdería información) y el mismo riesgo: queda
+registrada como fallida (P3009) y traba el arranque. Por eso:
+
+1. **El día del despliegue, antes:** copia cifrada de la base y, aparte, `pg_dump -t user_invitations -t portal_invitations`
+   (la migración borra quién invitó a quién y cuándo se aceptó; las invitaciones vigentes ya viven en `access_links`).
+2. **Antes de desplegar**, correr en solo lectura contra piloto y demo la consulta de la guarda
+   (`psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/retiro-rol-unico.sql`): tiene que dar cero filas. Es la misma consulta
+   que usa la migración (la prueba CP-4856 compara el texto). Si da filas: reinvitar o revocar las invitaciones y completar
+   `roles` de los usuarios que figuren, y repetir.
+3. **Si igual se negó**: `prisma migrate resolve --rolled-back 20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas`
+   con la `DATABASE_URL` del ambiente, corregir lo que dijo el mensaje y desplegar de nuevo.
+4. **Volver a la imagen anterior después de aplicada.** Con la migración aplicada la imagen anterior se rompe al listar
+   interesados y usuarios asignables (leen `users.role`), al eliminar o restaurar una persona (leen `portal_invitations`) y en el
+   borrado por la Ley 25.326. No hay que restaurar la copia (se perdería lo que el piloto escribió desde el despliegue): alcanza el
+   SQL compensatorio siguiente, que devuelve `users.role` calculado desde `roles`, el disparador y las dos tablas vacías, y borra
+   el registro de la migración en `_prisma_migrations` para que al volver a desplegar la versión nueva corra de nuevo con su guarda.
+   Se corre con la API detenida, en una sola transacción: `psql -1 -v ON_ERROR_STOP=1 -f apps/api/prisma/compensacion/retiro-rol-unico.sql "$DATABASE_URL"`.
+   Está probado contra la base migrada (CP-4857) y su texto es el del archivo. Las filas de invitación no vuelven: si hacen falta,
+   se restauran del `pg_dump` del paso 1. El `migrate deploy` de la imagen anterior no se queja de migraciones aplicadas que
+   no conoce.
+
+```sql
+-- Vuelta atrás de la migración `20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas`: deja la base con la forma que
+-- espera la imagen anterior (`users.role` y su disparador, `user_invitations` y `portal_invitations`) sin perder lo escrito desde
+-- el despliegue. Se corre en una sola transacción (`psql -1 -v ON_ERROR_STOP=1 -f retiro-rol-unico.sql "$DATABASE_URL"`), con la
+-- API detenida o ya desplegada la imagen anterior.
+--
+-- Lo que NO vuelve: las filas de las dos tablas de invitación (la migración las borró; las vigentes ya estaban en `access_links`).
+-- Quedan vacías, que es lo que la imagen anterior tolera. Para recuperar el historial hay que restaurar el `pg_dump -t
+-- user_invitations -t portal_invitations` del día del despliegue (ver docs/despliegue.md).
+
+-- 1. Las funciones de la sincronización de `role` con `roles` (`realfy_valid_roles` nunca se retiró).
+CREATE FUNCTION "realfy_primary_role"(roles "UserRole"[]) RETURNS "UserRole"
+  LANGUAGE sql STABLE
+  AS $$
+  SELECT r FROM unnest(roles) AS r
+  WHERE r IS NOT NULL
+  ORDER BY array_position(
+    ARRAY['Admin', 'Gerente', 'Liquidaciones', 'Ventas', 'Soporte', 'Marketing', 'Lectura']::"UserRole"[], r)
+  LIMIT 1
+$$;
+
+CREATE FUNCTION "realfy_sync_roles"() RETURNS trigger
+  LANGUAGE plpgsql
+  AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW."roles" IS NULL OR cardinality(NEW."roles") = 0 THEN
+      NEW."roles" := ARRAY[NEW."role"];
+    ELSE
+      NEW."role" := realfy_primary_role(NEW."roles");
+    END IF;
+  ELSIF NEW."roles" IS DISTINCT FROM OLD."roles" THEN
+    IF NEW."roles" IS NOT NULL AND cardinality(NEW."roles") > 0 THEN
+      NEW."role" := realfy_primary_role(NEW."roles");
+    END IF;
+  ELSIF NEW."role" IS DISTINCT FROM OLD."role" THEN
+    NEW."roles" := ARRAY[NEW."role"];
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+-- 2. `users.role`: el rol principal de cada usuario, calculado desde sus `roles`, y el disparador (se crea después de rellenar la
+-- columna para no pisar `roles`).
+ALTER TABLE "users" ADD COLUMN "role" "UserRole" NOT NULL DEFAULT 'Lectura';
+UPDATE "users" SET "role" = realfy_primary_role("roles") WHERE cardinality("roles") > 0;
+CREATE TRIGGER "users_sync_roles" BEFORE INSERT OR UPDATE ON "users" FOR EACH ROW EXECUTE FUNCTION "realfy_sync_roles"();
+
+-- 3. Las dos tablas de invitación, vacías, con sus índices y claves foráneas.
+CREATE TABLE "user_invitations" (
+  "id" TEXT NOT NULL,
+  "email" TEXT NOT NULL,
+  "role" "UserRole" NOT NULL,
+  "tenantId" TEXT NOT NULL,
+  "invitedByUserId" TEXT NOT NULL,
+  "token" TEXT NOT NULL,
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  "acceptedAt" TIMESTAMP(3),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "roles" "UserRole"[] DEFAULT ARRAY[]::"UserRole"[],
+  "revokedAt" TIMESTAMP(3),
+  CONSTRAINT "user_invitations_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "user_invitations_roles_not_empty" CHECK (realfy_valid_roles("roles"))
+);
+CREATE UNIQUE INDEX "user_invitations_token_key" ON "user_invitations"("token");
+CREATE INDEX "user_invitations_tenantId_idx" ON "user_invitations"("tenantId");
+CREATE INDEX "user_invitations_token_idx" ON "user_invitations"("token");
+ALTER TABLE "user_invitations" ADD CONSTRAINT "user_invitations_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "user_invitations" ADD CONSTRAINT "user_invitations_invitedByUserId_fkey" FOREIGN KEY ("invitedByUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+CREATE TRIGGER "user_invitations_sync_roles" BEFORE INSERT OR UPDATE ON "user_invitations" FOR EACH ROW EXECUTE FUNCTION "realfy_sync_roles"();
+
+CREATE TABLE "portal_invitations" (
+  "id" TEXT NOT NULL,
+  "personId" TEXT NOT NULL,
+  "tenantId" TEXT NOT NULL,
+  "invitedByUserId" TEXT NOT NULL,
+  "token" TEXT NOT NULL,
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  "acceptedAt" TIMESTAMP(3),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "portal_invitations_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "portal_invitations_token_key" ON "portal_invitations"("token");
+CREATE INDEX "portal_invitations_tenantId_idx" ON "portal_invitations"("tenantId");
+CREATE INDEX "portal_invitations_token_idx" ON "portal_invitations"("token");
+ALTER TABLE "portal_invitations" ADD CONSTRAINT "portal_invitations_personId_fkey" FOREIGN KEY ("personId") REFERENCES "persons"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "portal_invitations" ADD CONSTRAINT "portal_invitations_invitedByUserId_fkey" FOREIGN KEY ("invitedByUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- 4. La migración deja de figurar como aplicada: al volver a desplegar la versión nueva, `migrate deploy` la corre otra vez
+-- (con su guarda) en lugar de saltearla y dejar la base con la forma vieja.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas';
+```
+
+**Retiro de `isActive` de personas, propiedades, interesados y emisores (PR 11).** `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`
+quita la columna y los índices `isActive` de `persons`, `properties`, `leads` y `arca_issuers`, donde solo significaba «eliminado»
+(lo reemplaza `deletedAt`). Tiene guarda (se niega si una fila está dada de baja solo con `isActive`, o un emisor reactivado con la baja
+puesta) y el mismo riesgo de P3009 que las anteriores. Por eso:
+
+1. **Orden de despliegue: el `web` antes o junto con la API, nunca la API sola.** La API nueva ya no devuelve `isActive` en los
+   emisores, y el `web` anterior filtra el paso del emisor de la factura con `i.isActive && …`: con la API nueva descarta todos y el
+   asistente queda sin emisores. El `web` nuevo funciona con la API vieja (la lista ya devolvía solo los activos), por eso se
+   despliega primero (`railway up` del servicio `web`, después el de la API). Con las otras dos migraciones (U3 y las columnas en claro)
+   no hay dependencia del `web`.
+2. **El día del despliegue, antes:** copia cifrada de la base (si las tres migraciones van juntas, una sola copia, antes de todas).
+3. **Antes de desplegar**, correr en solo lectura contra piloto y demo la consulta de la guarda
+   (`psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/retiro-is-active.sql`): tiene que dar cero filas (la prueba CP-4887 compara
+   el texto con el de la migración). Si da filas, se marca `deletedAt` en la fila dada de baja solo con `isActive` (o se limpia en el
+   emisor reactivado) y se repite. Con la versión actual no debería haber ninguna: escribe `isActive` siempre junto con `deletedAt` y
+   la reparación del arranque convierte cualquier resto.
+4. **Si igual se negó**: `prisma migrate resolve --rolled-back 20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores` con la `DATABASE_URL` del ambiente,
+   corregir y desplegar de nuevo.
+5. **Volver a la imagen anterior después de aplicada.** La imagen anterior falla al eliminar o restaurar personas, propiedades e
+   interesados, al unir personas y al dar de baja o reactivar emisores (`Unknown argument isActive`). Hay dos caminos: restaurar la
+   copia (se pierde lo que el piloto escribió desde el despliegue) o el SQL compensatorio siguiente, que devuelve las columnas y
+   los índices y calcula `isActive` desde `deletedAt`, y borra el registro de la migración en `_prisma_migrations` para que la
+   versión nueva la corra de nuevo con su guarda. Se corre con la API detenida, en una sola transacción:
+   `psql -1 -v ON_ERROR_STOP=1 -f apps/api/prisma/compensacion/retiro-is-active.sql "$DATABASE_URL"`. Está probado contra la base migrada
+   (CP-4888) y su texto es el del archivo. Si se volvió también por U3, correr primero este y después el de U3.
+
+```sql
+-- Vuelta atrás de la migración `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`: devuelve `isActive`
+-- (y los dos índices) a personas, propiedades, interesados y emisores ARCA, que es lo que lee y escribe la imagen anterior. Se corre
+-- en una sola transacción (`psql -1 -v ON_ERROR_STOP=1 -f retiro-is-active.sql "$DATABASE_URL"`), con la API detenida o ya desplegada
+-- la imagen anterior. Lo escrito desde el despliegue no se pierde: `isActive` se calcula desde `deletedAt` (falso si la fila está
+-- eliminada), que es la regla que la escritura doble mantenía.
+
+ALTER TABLE "persons" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "properties" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "leads" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "arca_issuers" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+
+UPDATE "persons" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "properties" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "leads" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "arca_issuers" SET "isActive" = ("deletedAt" IS NULL);
+
+CREATE INDEX "persons_tenantId_isActive_idx" ON "persons"("tenantId", "isActive");
+CREATE INDEX "properties_tenantId_isActive_idx" ON "properties"("tenantId", "isActive");
+
+-- La migración deja de figurar como aplicada: al volver a desplegar la versión nueva, `migrate deploy` la corre otra vez (con su
+-- guarda) en lugar de saltearla y dejar la base con las columnas.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores';
+```
+
 Para volver a foja cero durante la etapa de demostración, lo más simple es borrar
 y recrear el servicio de base de datos, o correr `prisma migrate reset` contra
 `DATABASE_URL`. Esto vale solo para `production`: en `piloto` está prohibido
@@ -634,7 +801,8 @@ SELECT
   `realfy_pii_plaintext_null` (las filas nuevas de auditoría quedan sin `piiKeyVersion` y las sella el relleno al volver a PR5, siempre que se creen dentro de la hora
   siguiente a la migración: ver «Auditoría sin revisar» abajo). Con PR3 en marcha, su `--verificar` informa todas las filas como
   discrepancias (compara con el texto, que ahora es `NULL`) y `GET /audit-logs` muestra los `{"$sealed": …}` sin abrir. PR5
-  → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa.
+  → PR2 o anterior: **no se puede**, porque leería el texto en claro vacío; hace falta restaurar la copia cifrada previa. Con PR8b desplegado
+  tampoco se vuelve a PR5: las columnas ya no existen (ver el apartado siguiente).
 - **Sin clave.** Con el texto en claro retirado, sin `DATA_MASTER_KEY_V<n>` no se puede leer un documento (503
   `DATA_KEY_UNAVAILABLE`) ni escribir uno ni registrar un cambio que lo lleve (503). La salud de `files` ya frena el despliegue.
 - **Auditoría sin revisar (`piiKeyVersion` en `NULL`).** Es el estado de lo que existía antes del retiro: el relleno lo sella con la
@@ -644,6 +812,38 @@ SELECT
 - **Revisión de la auditoría sellada.** Un valor sellado que no abre, o un texto en claro dentro de una fila ya sellada, aparece
   en `GET /audit-logs` como `{ "$unreadable": true }` y deja una fila `audit.sealed` / `DECRYPT_FAILED` en el registro de accesos
   sensibles; hay que revisarlo como un incidente de seguridad.
+
+### Eliminación de las columnas en claro (PR8b)
+
+**No desplegar hasta que PR5 lleve 7 días en el piloto sin incidentes, con `cifrar-datos-personales --verificar` en 0 en demo y
+piloto y una copia cifrada de la base con el ensayo completo hecho sobre ella.** La rotación de la clave (PR8a) no lo necesita: se
+rota igual con las columnas vacías, y por eso va en un pedido aparte que se despliega antes. La migración `eliminacion_de_las_columnas_en_claro` borra para siempre las
+columnas que PR5 había dejado vacías: `persons.cuit`, `dni`, `cbu`, `bankAlias`, `bankName`, `person_bank_accounts.cbu`, `alias`,
+`holder`, el único `persons_tenantId_cuit_key` y el disparador `realfy_pii_plaintext_null`.
+
+- **Consulta previa (solo lectura).** La misma de PR5 (con `btrim`), que tiene que dar 0 en `personas_sin_cifrar`, `cuentas_sin_cifrar`
+  y `deprecadas_sin_cuenta`, y la de los únicos de identidad, que tiene que devolver las dos filas:
+
+  ```sql
+  SELECT indexname FROM pg_indexes WHERE indexname IN ('persons_cuitBidx_unique', 'persons_dniBidx_unique');
+  ```
+
+  El procedimiento de vuelta atrás de PR3 a PR2 los borra a mano: si alguna vez se hizo en un ambiente, la migración se niega. Antes de borrar, la migración repite esa comprobación en un bloque `DO` con la misma función de PR5
+  (`realfy_pii_envelope_ok`: un sobre ausente, vacío o con otra forma no vale): si falta alguna copia cifrada válida, o falta alguno de los dos únicos de identidad sobre los índices ciegos (desde PR5 son la única unicidad real), falla entera, no
+  cambia nada y dice cuántas filas son (es preferible que falle a perder un dato). No tiene atajos: ningún ambiente la salta, y el
+  ensayo de migraciones llega con el texto ya vaciado por PR5 y las copias ficticias de su semilla. Las columnas bancarias deprecadas de
+  la persona se eliminan junto con las demás: S9 (#343) se las delegó a esta migración.
+- **Si la guarda se niega (`P3009`).** Prisma deja la migración como fallida y **cualquier arranque posterior, también el de la imagen
+  anterior, se corta con `P3009`** hasta que se la resuelva. Antes de volver a desplegar (o de volver atrás) se corre
+  `prisma migrate resolve --rolled-back 20261203064100_eliminacion_de_las_columnas_en_claro` (dentro del contenedor:
+  `railway ssh --service api 'cd /app && ./node_modules/.bin/prisma migrate resolve --rolled-back 20261203064100_eliminacion_de_las_columnas_en_claro --schema apps/api/prisma/schema.prisma' </dev/null`), se deja terminar el relleno
+  (`--verificar` en 0 pendientes y 0 discrepancias) y se redespliega. Por eso la consulta previa se corre siempre antes de desplegar.
+  Una vez aplicada la migración el camino es solo hacia adelante: no hay `rolled-back` ni imagen anterior que valga.
+- **Después de arrancar.** El relleno de la API ya no tiene nada que cifrar (queda sellar la auditoría anterior y verificar), y
+  `/api/health` da `pii: ok` siempre. `cifrar-datos-personales --verificar` sigue comprobando que todo lo cifrado abre y que los
+  índices coinciden.
+- **Vuelta atrás: no se puede sin restaurar la copia previa.** La imagen de PR5 pide las columnas borradas. Por eso se despliega
+  primero en demo y se espera un ciclo de uso antes del piloto.
 
 ### Rotación de la clave maestra de datos (PR8a)
 
@@ -1764,7 +1964,9 @@ La migración `20261129051805_eliminacion_logica_personas_propiedades_interesado
 propiedades e interesados con `isActive = false`, y elimina los interesados abiertos
 de una persona eliminada (`deletedVia` = la persona). Antes de desplegarla en `piloto`
 se corren estas consultas de solo lectura sobre la restauración local de la copia y
-se revisan sus resultados con la inmobiliaria:
+se revisan sus resultados con la inmobiliaria. Usan `isActive`, que se retiró de esas tablas con la
+migración `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`: sobre
+una base posterior, `NOT p."isActive"` se lee `p."deletedAt" IS NOT NULL` y `l."isActive"`, `l."deletedAt" IS NULL`:
 
 ```sql
 -- Q1. Qué cambia de visibilidad, por inmobiliaria
@@ -2037,7 +2239,7 @@ FROM arca_issuers i WHERE i."isActive" = false ORDER BY 2, 4;
 Un emisor de la lista con comprobantes (no debería haber: la baja los rechazaba) sigue mostrándolos enteros, pero
 conviene revisarlo con la inmobiliaria.
 
-**Volver a la imagen anterior.** La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
+**Volver a la imagen anterior (hasta el retiro de `isActive`).** Después de la migración `retira_is_active_de_personas_propiedades_interesados_y_emisores` para volver a una imagen anterior a ella hay que devolver esas columnas con el SQL compensatorio de «Base de datos y migraciones» (o restaurar la copia): sin ellas el código anterior falla. La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
 mismo. Si con la imagen anterior se reactiva un emisor por CUIT (pone `isActive = true` sin conocer `deletedAt`), al volver
 a la nueva la reparación del arranque le limpia la marca y queda vivo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
 anterior (el certificado, sin material: no se puede usar y hay que subirlo otra vez). Listarlos antes de volver atrás:
@@ -2125,7 +2327,7 @@ ORDER BY 1, 3, 4;
 Las filas con `ultimo_evento = 'DELETE'` son las que la regla del plan habría eliminado; las demás (sin evento o con un
 UPDATE) son pausas.
 
-**Volver a la imagen anterior.** La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
+**Volver a la imagen anterior (hasta el retiro de `isActive`).** Después de la migración `retira_is_active_de_personas_propiedades_interesados_y_emisores` para volver a una imagen anterior a ella hay que devolver esas columnas con el SQL compensatorio de «Base de datos y migraciones» (o restaurar la copia): sin ellas el código anterior falla. La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
 muestra dadas de baja y reactivables. El único parcial de categorías tiene que volver a ser completo: antes, renombrar o
 borrar (con la copia previa) las categorías eliminadas cuyo nombre repite el de una viva.
 

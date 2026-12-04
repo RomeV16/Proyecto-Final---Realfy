@@ -272,7 +272,6 @@ export class FiscalScheduler extends CronBaseService implements OnApplicationBoo
     await this.tenantCron.forEachActiveTenant('fiscal-delegation-healthcheck', async (tenantId) => {
       const issuers = await this.prisma.client.arcaIssuer.findMany({
         where: {
-          isActive: true,
           delegationStatus: { not: 'Revoked' },
         },
         select: {

@@ -143,10 +143,10 @@ describe('LessorInvoicingService — emisor delegado y configuración', () => {
   it('rechaza un segundo emisor y reactiva uno dado de baja', async () => {
     const { service, client, issuers } = build();
     await expect(service.createIssuer('p-1', {})).rejects.toMatchObject({ response: { error: 'LESSOR_ISSUER_EXISTS' } });
-    client.arcaIssuer.findFirst.mockResolvedValue({ ...ISSUER, isActive: false });
+    client.arcaIssuer.findFirst.mockResolvedValue({ ...ISSUER, deletedAt: new Date('2026-12-01T00:00:00Z') });
     await service.createIssuer('p-1', {});
     expect(client.arcaIssuer.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ isActive: true, delegationStatus: 'Pending' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ deletedAt: null, delegationStatus: 'Pending' }) }),
     );
     expect(issuers.createIssuer).not.toHaveBeenCalled();
   });

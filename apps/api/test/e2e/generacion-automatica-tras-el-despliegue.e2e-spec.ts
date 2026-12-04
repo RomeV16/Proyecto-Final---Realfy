@@ -486,9 +486,12 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
 
     it('CP-3234 — en prueba no escribe nada desde antes de crear su contexto: ni la reparación de coherencia del arranque; la sesión es de solo lectura', async () => {
       const { a } = await afterDailyRun({ rescinded: true });
-      // Una persona dada de baja como lo hacía el código viejo (sin deletedAt): la reparación del arranque la tocaría.
+      // Una persona eliminada con una credencial del portal activa (una versión sin la cascada): la reparación del arranque la tocaría.
       const person = (await post(a.admin, '/persons', { firstName: 'Baja', lastName: 'Vieja' }).expect(201)).body;
-      await rawPrisma().person.update({ where: { id: person.id }, data: { isActive: false, deletedAt: null } as any });
+      await rawPrisma().person.update({ where: { id: person.id }, data: { deletedAt: new Date() } });
+      await rawPrisma().portalCredential.create({
+        data: { tenantId: a.tenantId, personId: person.id, loginEmail: 'baja@vieja.test', passwordHash: 'x', isActive: true },
+      });
       const before = await fingerprint();
       const ctx = await openCli({ readOnly: true });
       const result = await commandOn(ctx).finally(() => ctx.close());
