@@ -132,7 +132,7 @@ Desplegar S9 antes de S8 no cambia la base, pero deja el despliegue trabado hast
 **Retiro del rol único y de las invitaciones viejas (U3).** `20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas`
 quita `users.role`, su disparador (`users_sync_roles`), las funciones de la sincronización y las tablas `user_invitations` y
 `portal_invitations`. Tiene la misma guarda que S9 (se niega y no cambia nada si perdería información) y el mismo riesgo: queda
-registrada como fallida (P3009) y trababa el arranque. Por eso:
+registrada como fallida (P3009) y traba el arranque. Por eso:
 
 1. **El día del despliegue, antes:** copia cifrada de la base y, aparte, `pg_dump -t user_invitations -t portal_invitations`
    (la migración borra quién invitó a quién y cuándo se aceptó; las invitaciones vigentes ya viven en `access_links`).

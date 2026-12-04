@@ -314,13 +314,14 @@ describe('Roles múltiples del equipo (e2e)', () => {
       await http().get('/api/auth/me').expect(401);
     });
 
-    it('CP-3531 — un token de antes (solo `role`) sigue sirviendo con los roles de la base; uno del portal o sin tipo ni rol, no', async () => {
+    it('CP-3531 — solo entra un token `type: staff` (con los roles de la base); uno de antes (solo `role`), uno del portal o sin tipo ni rol, no', async () => {
       const { users, tenantId } = await agency('viejo', { ambos: [Ventas, Liquidaciones] });
       const jwt = app.get(JwtService);
       const old = jwt.sign({ sub: users.ambos.id, tenantId, role: Ventas });
-      const me = await get(old, '/auth/me').expect(200);
-      expect(me.body.roles).toEqual([Liquidaciones, Ventas]);
-      await get(old, '/liquidaciones/rent-differences/pending-review').expect(200);
+      await get(old, '/auth/me').expect(401);
+      await get(old, '/liquidaciones/rent-differences/pending-review').expect(401);
+      const staff = jwt.sign({ sub: users.ambos.id, tenantId, type: 'staff', roles: [Ventas], role: Ventas });
+      expect((await get(staff, '/auth/me').expect(200)).body.roles).toEqual([Liquidaciones, Ventas]);
 
       await get(jwt.sign({ sub: users.ambos.id, tenantId }), '/auth/me').expect(401);
       await get(jwt.sign({ sub: users.ambos.id, tenantId, type: 'portal', role: Admin }), '/auth/me').expect(401);
