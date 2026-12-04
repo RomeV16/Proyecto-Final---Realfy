@@ -263,7 +263,7 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
   await assertProviderHasNoOpenWork(client, personId);
 
   const issuer = await client.arcaIssuer.findFirst({
-    where: { personId, isActive: true },
+    where: { personId, deletedAt: null },
     select: { id: true, tenantId: true, invoicingSettings: true },
   });
   if (issuer) {

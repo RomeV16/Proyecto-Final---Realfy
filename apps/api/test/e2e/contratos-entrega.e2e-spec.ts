@@ -679,7 +679,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
 
   describe('lo eliminado y el bloqueo del contrato', () => {
     const softDelete = async (table: 'persons' | 'properties', id: string) => {
-      await prisma.baseClient.$executeRawUnsafe(`UPDATE ${table} SET "deletedAt" = now(), "isActive" = false WHERE id = $1`, id);
+      await prisma.baseClient.$executeRawUnsafe(`UPDATE ${table} SET "deletedAt" = now() WHERE id = $1`, id);
     };
 
     it('CP-2591 — registrar la entrega, rescindir, archivar y deshacer una prórroga funcionan sobre un contrato cuyo inquilino, locador y propiedad se eliminaron', async () => {
@@ -733,7 +733,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       const remover = prisma.baseClient.$transaction(
         async (tx: any) => {
           await tx.$queryRaw`SELECT id FROM persons WHERE id = ${extra.id} FOR UPDATE`;
-          await tx.$executeRaw`UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = ${extra.id}`;
+          await tx.$executeRaw`UPDATE persons SET "deletedAt" = now() WHERE id = ${extra.id}`;
           locked();
           await released;
         },
@@ -1044,7 +1044,7 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       const ctx = await context('e-envio-eliminado');
       const body = (ownerId: string) => ({ reportType: 'ownerStatement', frequency: 'monthly', recipients: ['e-envio-eliminado@entrega.test'], format: 'excel', filters: { ownerId } });
       await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(201);
-      await prisma.baseClient.$executeRawUnsafe('UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = $1', ctx.owner.id);
+      await prisma.baseClient.$executeRawUnsafe('UPDATE persons SET "deletedAt" = now() WHERE id = $1', ctx.owner.id);
       const res = await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(400);
       expect(res.body.error).toBe('REPORT_FILTERS_INVALID');
       expect(res.body.fields).toEqual(['ownerId']);

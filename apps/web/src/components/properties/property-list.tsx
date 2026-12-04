@@ -61,7 +61,6 @@ interface PropertyItem {
   currency?: string;
   operations: PropertyOperation[];
   media: PropertyMedia[];
-  isActive: boolean;
   createdAt: string;
   deletedAt?: string | null;
   deletedBy?: { id: string; name: string } | null;

@@ -243,6 +243,18 @@ Día del despliegue de `20261204053900_retiro_del_rol_unico_y_de_las_invitacione
    20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas` con la `DATABASE_URL` del ambiente, corregir y volver a desplegar.
 4. Para volver a la imagen anterior con la migración ya aplicada, el SQL compensatorio de `docs/despliegue.md` (no hace falta restaurar la copia).
 
+## Retiro de `isActive` de personas, propiedades, interesados y emisores (PR 11)
+
+Día del despliegue de `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores` (piloto y demo, uno a la vez):
+
+1. Desplegar el `web` **antes o junto con** la API (`railway up` del servicio `web` primero): el `web` anterior con la API nueva deja
+   el asistente de factura sin emisores.
+2. Copia cifrada de la base (una sola, antes de la primera migración del lote).
+3. Correr en solo lectura `psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/retiro-is-active.sql`: tiene que dar **cero filas**. Si da
+   alguna, marcar `deletedAt` en esa fila (o limpiarlo en el emisor reactivado) y repetir.
+4. Desplegar la API. Si la migración se niega, `prisma migrate resolve --rolled-back 20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores` con la `DATABASE_URL` del ambiente, corregir y volver a desplegar.
+5. Para volver a la imagen anterior con la migración ya aplicada, el SQL compensatorio de `docs/despliegue.md` (no hace falta restaurar la copia).
+
 ## Archivos anteriores al almacén cifrado
 
 Los documentos de persona, las fotos de propiedades y de reclamos, el Libro IVA y las boletas que se subieron antes del

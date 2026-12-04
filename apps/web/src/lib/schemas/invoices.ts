@@ -49,7 +49,6 @@ export interface ArcaIssuerDTO {
   delegationStatus: string;
   delegationVerifiedAt?: string;
   isSelf: boolean;
-  isActive: boolean;
   puntosDeVenta: ArcaPdvDTO[];
 }
 

@@ -189,11 +189,12 @@ export async function legacyPerson(data: {
 }): Promise<{ id: string }> {
   const id = randomUUID();
   const deleted = data.deletedAt ?? null;
-  await rawPrisma().person.create({
-    data: {
-      id, tenantId: data.tenantId, firstName: data.firstName, lastName: data.lastName, cuit: data.cuit ?? null, dni: data.dni ?? null,
-      createdAt: data.createdAt ?? new Date(), deletedAt: deleted, isActive: deleted === null, identityConflict: data.identityConflict ?? false,
-    } as never,
-  });
+  // Los campos que el esquema conoce van tipados (un campo retirado, como `isActive`, no compila); `cuit` y `dni` los traduce el
+  // cliente al cifrado y por eso se agregan aparte.
+  const base: Prisma.PersonUncheckedCreateInput = {
+    id, tenantId: data.tenantId, firstName: data.firstName, lastName: data.lastName,
+    createdAt: data.createdAt ?? new Date(), deletedAt: deleted, identityConflict: data.identityConflict ?? false,
+  };
+  await rawPlain().person.create({ data: { ...base, cuit: data.cuit ?? null, dni: data.dni ?? null } });
   return { id };
 }

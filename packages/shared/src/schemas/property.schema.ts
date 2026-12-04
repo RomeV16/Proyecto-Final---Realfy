@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
+import { DeletedFilterSchema } from './deleted-filter.schema';
 import {
   PropertyType,
   PropertyOperationType,
@@ -132,7 +132,7 @@ export const PropertyFilterSchema = z.object({
   maxArea: z.number().positive().optional(),
   minRooms: z.number().int().min(0).optional(),
   bedrooms: z.number().int().min(0).optional(),
-  ...deletedFilterFields,
+  deleted: DeletedFilterSchema,
   search: z.string().max(300).optional(),
   externalRef: externalRefSchema.optional(),
   parentPropertyId: z.string().uuid().optional(),
@@ -142,4 +142,4 @@ export const PropertyFilterSchema = z.object({
     .enum(['createdAt', 'updatedAt', 'price', 'area', 'title'])
     .default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
-}).transform(resolveDeletedFilter);
+});

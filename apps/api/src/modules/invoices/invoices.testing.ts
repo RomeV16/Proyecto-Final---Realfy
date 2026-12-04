@@ -26,7 +26,6 @@ export const ISSUER = {
   ingresosBrutos: null,
   fiscalCondition: FiscalCondition.ResponsableInscripto,
   delegationStatus: 'Active',
-  isActive: true,
 };
 
 export type ArcaFailure = 'reject' | 'timeout-before' | 'timeout-after';

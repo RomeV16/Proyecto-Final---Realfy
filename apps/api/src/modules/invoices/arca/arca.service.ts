@@ -166,7 +166,7 @@ export class ArcaService {
       throw new NotFoundException(`ArcaIssuer ${issuerId} not found for tenant ${tenantId}`);
     }
 
-    if (!issuer.isActive || issuer.deletedAt) {
+    if (issuer.deletedAt) {
       throw new BadRequestException({
         error: 'ISSUER_INACTIVE',
         message: `ArcaIssuer ${issuerId} is inactive`,
@@ -620,7 +620,7 @@ export class ArcaService {
   ): Promise<{ afipUp: boolean; taValid: boolean }> {
     // Find any active issuer for this tenant
     const issuer = await this.prisma.client.arcaIssuer.findFirst({
-      where: { tenantId, isActive: true },
+      where: { tenantId },
     });
 
     if (!issuer) {

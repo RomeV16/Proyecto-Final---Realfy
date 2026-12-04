@@ -245,6 +245,57 @@ ALTER TABLE "portal_invitations" ADD CONSTRAINT "portal_invitations_invitedByUse
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204053900_retiro_del_rol_unico_y_de_las_invitaciones_viejas';
 ```
 
+**Retiro de `isActive` de personas, propiedades, interesados y emisores (PR 11).** `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`
+quita la columna y los índices `isActive` de `persons`, `properties`, `leads` y `arca_issuers`, donde solo significaba «eliminado»
+(lo reemplaza `deletedAt`). Tiene guarda (se niega si una fila está dada de baja solo con `isActive`, o un emisor reactivado con la baja
+puesta) y el mismo riesgo de P3009 que las anteriores. Por eso:
+
+1. **Orden de despliegue: el `web` antes o junto con la API, nunca la API sola.** La API nueva ya no devuelve `isActive` en los
+   emisores, y el `web` anterior filtra el paso del emisor de la factura con `i.isActive && …`: con la API nueva descarta todos y el
+   asistente queda sin emisores. El `web` nuevo funciona con la API vieja (la lista ya devolvía solo los activos), por eso se
+   despliega primero (`railway up` del servicio `web`, después el de la API). Con las otras dos migraciones (U3 y las columnas en claro)
+   no hay dependencia del `web`.
+2. **El día del despliegue, antes:** copia cifrada de la base (si las tres migraciones van juntas, una sola copia, antes de todas).
+3. **Antes de desplegar**, correr en solo lectura contra piloto y demo la consulta de la guarda
+   (`psql "$DATABASE_URL" -f apps/api/prisma/pre-deploy/retiro-is-active.sql`): tiene que dar cero filas (la prueba CP-4887 compara
+   el texto con el de la migración). Si da filas, se marca `deletedAt` en la fila dada de baja solo con `isActive` (o se limpia en el
+   emisor reactivado) y se repite. Con la versión actual no debería haber ninguna: escribe `isActive` siempre junto con `deletedAt` y
+   la reparación del arranque convierte cualquier resto.
+4. **Si igual se negó**: `prisma migrate resolve --rolled-back 20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores` con la `DATABASE_URL` del ambiente,
+   corregir y desplegar de nuevo.
+5. **Volver a la imagen anterior después de aplicada.** La imagen anterior falla al eliminar o restaurar personas, propiedades e
+   interesados, al unir personas y al dar de baja o reactivar emisores (`Unknown argument isActive`). Hay dos caminos: restaurar la
+   copia (se pierde lo que el piloto escribió desde el despliegue) o el SQL compensatorio siguiente, que devuelve las columnas y
+   los índices y calcula `isActive` desde `deletedAt`, y borra el registro de la migración en `_prisma_migrations` para que la
+   versión nueva la corra de nuevo con su guarda. Se corre con la API detenida, en una sola transacción:
+   `psql -1 -v ON_ERROR_STOP=1 -f apps/api/prisma/compensacion/retiro-is-active.sql "$DATABASE_URL"`. Está probado contra la base migrada
+   (CP-4888) y su texto es el del archivo. Si se volvió también por U3, correr primero este y después el de U3.
+
+```sql
+-- Vuelta atrás de la migración `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`: devuelve `isActive`
+-- (y los dos índices) a personas, propiedades, interesados y emisores ARCA, que es lo que lee y escribe la imagen anterior. Se corre
+-- en una sola transacción (`psql -1 -v ON_ERROR_STOP=1 -f retiro-is-active.sql "$DATABASE_URL"`), con la API detenida o ya desplegada
+-- la imagen anterior. Lo escrito desde el despliegue no se pierde: `isActive` se calcula desde `deletedAt` (falso si la fila está
+-- eliminada), que es la regla que la escritura doble mantenía.
+
+ALTER TABLE "persons" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "properties" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "leads" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "arca_issuers" ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;
+
+UPDATE "persons" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "properties" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "leads" SET "isActive" = ("deletedAt" IS NULL);
+UPDATE "arca_issuers" SET "isActive" = ("deletedAt" IS NULL);
+
+CREATE INDEX "persons_tenantId_isActive_idx" ON "persons"("tenantId", "isActive");
+CREATE INDEX "properties_tenantId_isActive_idx" ON "properties"("tenantId", "isActive");
+
+-- La migración deja de figurar como aplicada: al volver a desplegar la versión nueva, `migrate deploy` la corre otra vez (con su
+-- guarda) en lugar de saltearla y dejar la base con las columnas.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores';
+```
+
 Para volver a foja cero durante la etapa de demostración, lo más simple es borrar
 y recrear el servicio de base de datos, o correr `prisma migrate reset` contra
 `DATABASE_URL`. Esto vale solo para `production`: en `piloto` está prohibido
@@ -1913,7 +1964,9 @@ La migración `20261129051805_eliminacion_logica_personas_propiedades_interesado
 propiedades e interesados con `isActive = false`, y elimina los interesados abiertos
 de una persona eliminada (`deletedVia` = la persona). Antes de desplegarla en `piloto`
 se corren estas consultas de solo lectura sobre la restauración local de la copia y
-se revisan sus resultados con la inmobiliaria:
+se revisan sus resultados con la inmobiliaria. Usan `isActive`, que se retiró de esas tablas con la
+migración `20261204054400_retira_is_active_de_personas_propiedades_interesados_y_emisores`: sobre
+una base posterior, `NOT p."isActive"` se lee `p."deletedAt" IS NOT NULL` y `l."isActive"`, `l."deletedAt" IS NULL`:
 
 ```sql
 -- Q1. Qué cambia de visibilidad, por inmobiliaria
@@ -2186,7 +2239,7 @@ FROM arca_issuers i WHERE i."isActive" = false ORDER BY 2, 4;
 Un emisor de la lista con comprobantes (no debería haber: la baja los rechazaba) sigue mostrándolos enteros, pero
 conviene revisarlo con la inmobiliaria.
 
-**Volver a la imagen anterior.** La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
+**Volver a la imagen anterior (hasta el retiro de `isActive`).** Después de la migración `retira_is_active_de_personas_propiedades_interesados_y_emisores` para volver a una imagen anterior a ella hay que devolver esas columnas con el SQL compensatorio de «Base de datos y migraciones» (o restaurar la copia): sin ellas el código anterior falla. La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
 mismo. Si con la imagen anterior se reactiva un emisor por CUIT (pone `isActive = true` sin conocer `deletedAt`), al volver
 a la nueva la reparación del arranque le limpia la marca y queda vivo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
 anterior (el certificado, sin material: no se puede usar y hay que subirlo otra vez). Listarlos antes de volver atrás:
@@ -2274,7 +2327,7 @@ ORDER BY 1, 3, 4;
 Las filas con `ultimo_evento = 'DELETE'` son las que la regla del plan habría eliminado; las demás (sin evento o con un
 UPDATE) son pausas.
 
-**Volver a la imagen anterior.** La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
+**Volver a la imagen anterior (hasta el retiro de `isActive`).** Después de la migración `retira_is_active_de_personas_propiedades_interesados_y_emisores` para volver a una imagen anterior a ella hay que devolver esas columnas con el SQL compensatorio de «Base de datos y migraciones» (o restaurar la copia): sin ellas el código anterior falla. La escritura doble deja `isActive` en falso al eliminar, así que el código anterior las
 muestra dadas de baja y reactivables. El único parcial de categorías tiene que volver a ser completo: antes, renombrar o
 borrar (con la copia previa) las categorías eliminadas cuyo nombre repite el de una viva.
 

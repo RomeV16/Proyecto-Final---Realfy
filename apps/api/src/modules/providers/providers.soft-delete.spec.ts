@@ -53,9 +53,10 @@ describe('ProvidersService.softDelete', () => {
     await expect(service.softDelete('pv-1')).resolves.toEqual({ deleted: true, scope: 'person' });
     const { where, data } = tx.person.update.mock.calls[0][0];
     expect(where).toEqual({ id: 'pv-1' });
-    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data).toMatchObject({ deletedById: 'u-1' });
+    expect(data).not.toHaveProperty('isActive');
     expect(data.deletedAt).toBeInstanceOf(Date);
-    expect(tx.lead.updateMany.mock.calls[0][0].data).toMatchObject({ deletedVia: 'pv-1', isActive: false });
+    expect(tx.lead.updateMany.mock.calls[0][0].data).toMatchObject({ deletedVia: 'pv-1' });
     expect(tx.providerProfile.update).toHaveBeenCalledWith({
       where: { id: 'prof-1' },
       data: { deletedAt: data.deletedAt, deletedById: 'u-1' },

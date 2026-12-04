@@ -278,7 +278,7 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     const session = await rawPrisma().portalRefreshToken.create({ data: { personId: pro.id, tenantId: pro.tenantId, token: 'ref-rep', expiresAt: new Date(Date.now() + 86_400_000) } });
     const when = new Date('2026-11-01T10:00:00Z');
     // Lo que deja una versión anterior: la persona eliminada y nada más.
-    await rawPrisma().person.update({ where: { id: pro.id }, data: { deletedAt: when, deletedById: null, isActive: false } });
+    await rawPrisma().person.update({ where: { id: pro.id }, data: { deletedAt: when, deletedById: null } });
 
     await app.get(SoftDeleteCoherenceService).onApplicationBootstrap();
 

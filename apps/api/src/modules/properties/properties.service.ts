@@ -352,14 +352,13 @@ export class PropertiesService {
 
     // Los servicios conservan su estado: los procesos que los toman ignoran los de una
     // propiedad eliminada, y así se distingue un servicio pausado a mano de uno de una baja.
-    // `isActive = false` por la escritura doble de la transición (ADR-0020). La comprobación y la
-    // baja van en la misma transacción.
+    // La comprobación y la baja van en la misma transacción.
     const removed = await this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'properties', existing.tenantId, id);
       await assertPropertyRemovable(tx, id);
       return tx.property.update({
         where: { id },
-        data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+        data: softDeleteData(this.tenantContext.getUserId()),
       });
     });
     // Una propiedad eliminada no se publica: sus fotos dejan el bucket público.
@@ -416,7 +415,7 @@ export class PropertiesService {
         }
       }
 
-      await tx.property.update({ where: { id, ...includeDeleted() }, data: { ...restoreData(), isActive: true } });
+      await tx.property.update({ where: { id, ...includeDeleted() }, data: restoreData() });
       const published = property.listings.filter((l: { status: string }) => l.status === ListingStatus.Publicado);
       if (published.length > 0) {
         await tx.propertyListing.updateMany({
@@ -444,8 +443,8 @@ export class PropertiesService {
         action: 'UPDATE',
         entity: 'Property',
         entityId: id,
-        before: { id, deletedAt: property.deletedAt, deletedById: property.deletedById, isActive: property.isActive },
-        after: { id, deletedAt: null, deletedById: null, isActive: true },
+        before: { id, deletedAt: property.deletedAt, deletedById: property.deletedById },
+        after: { id, deletedAt: null, deletedById: null },
         metadata: { operation: 'properties.restore', listingsPaused },
       });
       return {

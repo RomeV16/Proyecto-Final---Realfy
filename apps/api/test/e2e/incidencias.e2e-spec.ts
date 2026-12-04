@@ -615,8 +615,8 @@ describe('Incidencias y reparaciones (e2e)', () => {
     const caja = await createCaja(token);
     const { ticket } = await worked(token, contract, '80000');
     await pay(token, ticket.id, caja, '80000').expect(201);
-    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { isActive: false, deletedAt: new Date() } });
-    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { deletedAt: new Date() } });
     const res = (await post(token, `/tickets/${ticket.id}/impute`, { chargedTo: 'Locador' }).expect(200)).body;
     expect(res.charge).toMatchObject({ kind: 'Reparacion', chargedTo: 'Locador', lessorPersonId: contract.ownerId });
     // El reclamo sigue mostrando la propiedad, marcada.

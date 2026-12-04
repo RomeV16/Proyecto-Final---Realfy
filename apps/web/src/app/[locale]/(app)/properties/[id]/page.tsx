@@ -103,7 +103,6 @@ interface PropertyDetail {
   price?: string | number;
   currency?: string;
   amenities?: string[];
-  isActive: boolean;
   /** Propiedad eliminada (ADR-0020): la ficha se ve, solo para consulta. */
   deletedAt?: string | null;
   deletedBy?: { id: string; name: string } | null;

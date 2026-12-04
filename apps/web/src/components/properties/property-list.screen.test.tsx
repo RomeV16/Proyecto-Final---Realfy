@@ -65,7 +65,6 @@ const items = [
       { id: 'op-1', operationType: 'Alquiler', state: 'Disponible', price: '100000', currency: 'ARS' },
     ],
     media: [{ id: 'm-1', fileId: 'f-1', isPrimary: true, sortOrder: 0 }],
-    isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
   {
@@ -76,7 +75,6 @@ const items = [
     currency: 'USD',
     operations: [],
     media: [],
-    isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
   {
@@ -85,7 +83,6 @@ const items = [
     type: 'Local',
     operations: [{ id: 'op-3', operationType: 'Venta', state: 'Borrador' }],
     media: [{ id: 'm-3', fileId: 'f-3', isPrimary: false, sortOrder: 0 }],
-    isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
 ];

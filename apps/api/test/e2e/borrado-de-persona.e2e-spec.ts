@@ -341,7 +341,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
 
     await apply(pid, report.code);
     const kept = await db().person.findUniqueOrThrow({ where: { id: pid } });
-    expect(kept).toMatchObject({ firstName: 'Ramon', lastName: 'Retenido', dni: '12345678', email: null, phone: null, phone2: null, address: null, notes: null, isActive: false });
+    expect(kept).toMatchObject({ firstName: 'Ramon', lastName: 'Retenido', dni: '12345678', email: null, phone: null, phone2: null, address: null, notes: null });
     expect(kept.deletedAt).not.toBeNull();
     const idx = await db().$queryRaw<{ cuitBidx: string | null; dniBidx: string | null; cuilDniBidx: string | null; dniEnc: Buffer | null }[]>`
       SELECT "cuitBidx", "dniBidx", "cuilDniBidx", "dniEnc" FROM persons WHERE id = ${pid}`;
@@ -417,7 +417,7 @@ describe('Borrado de una persona a pedido (e2e)', () => {
 
   it('CP-4658 — las fichas unidas a la persona se suprimen con ella, cada una según sus obligaciones, y una ficha ya unida no se puede pedir', async () => {
     const survivor = await person(tenantId, { firstName: 'Sara', lastName: 'Vigente', dni: null });
-    const dup = await person(tenantId, { firstName: 'Sara', lastName: 'Duplicada', dni: null, mergedIntoId: survivor.id, deletedAt: new Date(), isActive: false });
+    const dup = await person(tenantId, { firstName: 'Sara', lastName: 'Duplicada', dni: null, mergedIntoId: survivor.id, deletedAt: new Date() });
     await upload(dup.id as string).expect((res) => expect([201, 404, 409]).toContain(res.status));
     for (const amount of [5, -5]) {
       await db().ownerLedgerEntry.create({ data: { tenantId, personId: survivor.id as string, date: new Date(), period: new Date(), type: 'Alquiler', amount, currency: 'ARS', description: 'A', sourceType: 'x', sourceId: randomUUID() } });
@@ -538,7 +538,8 @@ describe('Borrado de una persona a pedido (e2e)', () => {
     const out = await run(pid, { apply: true, confirm: forced.code, forceRetain: true });
     expect(out.kind).toBe('applied');
     const kept = await db().person.findUniqueOrThrow({ where: { id: pid } });
-    expect(kept).toMatchObject({ email: null, isActive: false });
+    expect(kept).toMatchObject({ email: null });
+    expect(kept.deletedAt).not.toBeNull();
     expect(kept.erasedAt).not.toBeNull();
     expect(await db().ownerLedgerEntry.count({ where: { personId: pid } })).toBe(3);
     const text: string[] = [];

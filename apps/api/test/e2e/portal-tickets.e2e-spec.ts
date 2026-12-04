@@ -212,7 +212,7 @@ describe('Portal Tickets (e2e)', () => {
 
     it('CP-1774 — un reclamo nuevo sobre la propiedad eliminada del contrato da 409 PROPERTY_INACTIVE y no se crea', async () => {
       const setup = await setupPortalWithContract('tc-baja');
-      await rawPrisma().property.update({ where: { id: setup.property.id }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().property.update({ where: { id: setup.property.id }, data: { deletedAt: new Date() } });
       const res = await request(app.getHttpServer())
         .post('/api/portal/tickets')
         .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
