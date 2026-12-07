@@ -259,7 +259,8 @@ cada suite y de los trabajos del pipeline está en
 
 ## Licencia
 
-Software propietario, todos los derechos reservados.
+Software propietario, todos los derechos reservados. El código se publica sólo
+para su consulta con fines académicos; los términos están en [LICENSE](./LICENSE).
 
 El repositorio es público pero no contiene datos reales del piloto: ni nombres,
 ni documentos, ni importes. Los datos reales están únicamente en el ambiente
