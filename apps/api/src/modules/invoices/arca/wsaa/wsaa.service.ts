@@ -143,7 +143,7 @@ function soapPost(url: string, body: string): Promise<string> {
         done();
         const responseText = Buffer.concat(chunks).toString('utf8');
         if ((res.statusCode ?? 200) >= 400) {
-          reject(new Error(`WSAA HTTP ${res.statusCode}: ${responseText.slice(0, 200)}`));
+          reject(new Error(`WSAA HTTP ${res.statusCode}: ${describeSoapFault(responseText)}`));
         } else {
           resolve(responseText);
         }
@@ -165,6 +165,19 @@ function soapPost(url: string, body: string): Promise<string> {
     req.write(bodyBuf);
     req.end();
   });
+}
+
+/**
+ * El código y el texto del SOAP Fault de WSAA (p. ej. «coe.alreadyAuthenticated: El CEE ya posee un TA valido…» o
+ * «cms.sign.invalid: Firma inválida…»). Sin Fault reconocible, los primeros 500 caracteres. Antes se cortaba la
+ * respuesta en 200 caracteres, que alcanzaban sólo para el sobre SOAP: el motivo no llegaba al registro y el control
+ * de «ya posee un TA» nunca coincidía (DEF-731).
+ */
+export function describeSoapFault(responseText: string): string {
+  const code = /<(?:\w+:)?faultcode[^>]*>([^<]*)</.exec(responseText)?.[1]?.trim();
+  const text = /<(?:\w+:)?faultstring[^>]*>([^<]*)</.exec(responseText)?.[1]?.trim();
+  if (code || text) return [code, text].filter(Boolean).join(': ');
+  return responseText.slice(0, 500);
 }
 
 // ─── Service ──────────────────────────────────────────────────────────────────

@@ -5,6 +5,11 @@ las pruebas se escribieron contra el manual del desarrollador de WSFEv1 (RG 4291
 armadas a mano. Hasta completar la lista, la emisión real está bloqueada: `ARCA_PRODUCTION_ENABLED` queda vacío
 (ver `docs/despliegue.md`).
 
+Primer intento (7 de diciembre de 2026, certificado de homologación del CUIT 20-44896288-2, servicio `wsfe`
+autorizado en WSASS, API local sin `ARCA_MOCK`): WSAA rechazó el pedido de ticket con `cms.sign.invalid` porque el TRA
+se firmaba como firma separada (DEF-846). El mismo intento mostró que el error de WSAA se cortaba antes del motivo
+(DEF-847) y una falla latente en las fechas del TRA (DEF-848). Corregidos los tres, el procedimiento sigue abajo.
+
 Cómo se hace: con un certificado de homologación de un CUIT de prueba cargado en un ambiente de desarrollo (sin
 `ARCA_MOCK`), un emisor y un punto de venta de homologación. Cada punto se anota con fecha, quién lo hizo y la
 respuesta cruda de ARCA (sin certificados ni claves). Si un punto no se comporta como el código supone, se corrige el

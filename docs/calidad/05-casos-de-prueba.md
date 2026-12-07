@@ -4231,3 +4231,16 @@ con una base y un almacén simulados los servicios y comandos que hasta entonces
 | CP-4904 | Purga: claves y códigos | una clave del bucket anterior solo se acepta de la inmobiliaria del archivo y sin segmentos vacíos, `..` ni caracteres de control; la miniatura implícita sale solo de `original.<ext>`; el código de un error no lleva su mensaje | `operations/files-purge.service.spec.ts::CP-4904` | verde (4 dic, local) |
 | CP-4905 | Purga: verificación, registro y borrado | borra original y miniatura con una fila `Purge` por objeto antes de cada borrado; en seco no escribe; respeta la edad mínima; verifica estado, hash y tamaño; un borrado fallido deja fila rechazada y conserva la anotación | `operations/files-purge.service.spec.ts::CP-4905` | verde (4 dic, local) |
 | CP-4906 | Nueva envoltura de las claves de archivo | rechaza destino no activo, versiones iguales o sin clave de origen; envuelve, registra `Rewrap` y verifica; en seco solo cuenta; un conflicto no registra; los errores salen con su código | `operations/files-rewrap.service.spec.ts::CP-4906` | verde (4 dic, local) |
+
+## Firma del pedido de acceso a WSAA (DEF-846 a DEF-848)
+
+Banda CP-4910 a CP-4919 (usados CP-4910 a CP-4913). Origen: el primer intento de homologación con un certificado real
+(7 de diciembre, [`../homologacion-arca.md`](../homologacion-arca.md)): WSAA rechazó el pedido de ticket con
+`cms.sign.invalid`, y el registro no mostraba el motivo.
+
+| ID | Módulo | Caso y resultado esperado | Prueba | Estado |
+|---|---|---|---|---|
+| CP-4910 | Facturación electrónica | el CMS firmado lleva el TRA adentro (no es una firma separada) y el digesto firmado es el del TRA | `arca/wsaa/tra-signer.spec.ts::CP-4910` | verde (7 dic, local) |
+| CP-4911 | Facturación electrónica | las fechas del TRA son la hora de Argentina con `-03:00`, también con milisegundos en cero | `arca/wsaa/tra-signer.spec.ts::CP-4911` | verde (7 dic, local) |
+| CP-4912 | Facturación electrónica | el error de WSAA lleva el código y el texto del SOAP Fault, y el control de «ya posee un TA» coincide | `arca/wsaa/wsaa.service.spec.ts::CP-4912` | verde (7 dic, local) |
+| CP-4913 | Facturación electrónica | sin Fault reconocible, el error lleva hasta 500 caracteres de la respuesta | `arca/wsaa/wsaa.service.spec.ts::CP-4913` | verde (7 dic, local) |
