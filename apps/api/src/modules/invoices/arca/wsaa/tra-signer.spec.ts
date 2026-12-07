@@ -7,7 +7,7 @@
  *   decodes to PKCS#7 DER containing the signer's certificate
  */
 
-import { buildTra, signTra } from './tra-signer';
+import { buildTra, buildTraAt, signTra, toAfipIso } from './tra-signer';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const forge = require('node-forge');
@@ -163,5 +163,48 @@ describe('signTra', () => {
   it('throws on invalid key PEM', () => {
     const traXml = buildTra('wsfe');
     expect(() => signTra(traXml, certPem, 'not-a-key')).toThrow();
+  });
+});
+
+describe('firma del TRA para WSAA (DEF-846, DEF-848)', () => {
+  let certPem: string;
+  let keyPem: string;
+
+  beforeAll(() => {
+    ({ certPem, keyPem } = generateTestCert());
+  });
+
+  it('CP-4910: el CMS lleva el TRA adentro (no es una firma separada) y la firma verifica contra ese contenido', () => {
+    const traXml = buildTra('wsfe');
+    const der = forge.util.decode64(signTra(traXml, certPem, keyPem));
+    const asn1 = forge.asn1.fromDer(der);
+    const msg = forge.pkcs7.messageFromAsn1(asn1);
+    const content = msg.rawCapture.content;
+    expect(content).toBeTruthy();
+    // El contenido encapsulado es el TRA tal cual se firmó
+    const inner = forge.asn1.fromDer(forge.asn1.toDer(content.value[0]).getBytes());
+    const bytes = typeof inner.value === 'string' ? inner.value : inner.value.map((v: { value: string }) => v.value).join('');
+    expect(forge.util.decodeUtf8(bytes)).toBe(traXml);
+    // El digesto firmado coincide con el del TRA
+    const digest = forge.md.sha256.create();
+    digest.update(traXml, 'utf8');
+    const attrs = msg.rawCapture.authenticatedAttributes as { value: { value: unknown }[] }[];
+    const md = attrs
+      .map((a) => a.value)
+      .find((v) => forge.asn1.derToOid((v[0] as { value: string }).value) === forge.pki.oids.messageDigest);
+    expect(md).toBeTruthy();
+    const mdValue = ((md![1] as { value: { value: string }[] }).value[0]).value;
+    expect(forge.util.bytesToHex(mdValue)).toBe(digest.digest().toHex());
+  });
+
+  it('CP-4911: las fechas del TRA son la hora de Argentina con -03:00, también cuando los milisegundos son cero', () => {
+    const exacto = new Date('2026-12-07T20:00:00.000Z');
+    expect(toAfipIso(exacto)).toBe('2026-12-07T17:00:00-03:00');
+    expect(new Date(toAfipIso(exacto)).getTime()).toBe(exacto.getTime());
+    const conMs = new Date('2026-12-07T20:00:00.123Z');
+    expect(toAfipIso(conMs)).toBe('2026-12-07T17:00:00-03:00');
+    const tra = buildTraAt('wsfe', exacto);
+    expect(tra).toContain('<generationTime>2026-12-07T16:59:00-03:00</generationTime>');
+    expect(tra).toContain('<expirationTime>2026-12-08T03:00:00-03:00</expirationTime>');
   });
 });

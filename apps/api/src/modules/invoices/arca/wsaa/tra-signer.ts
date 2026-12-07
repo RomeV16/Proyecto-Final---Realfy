@@ -1,6 +1,8 @@
 /**
  * tra-signer.ts — Pure function to sign a TRA (Ticket de Requerimiento de Acceso)
- * as a CMS/PKCS#7 detached signature (SMIME detached, DER), base64-encoded.
+ * as a CMS/PKCS#7 SignedData that CARRIES the TRA (not detached), DER, base64-encoded.
+ * WSAA reads the TRA from inside the CMS: a detached signature is rejected with
+ * cms.sign.invalid (found in homologation, DEF-730).
  *
  * AFIP expects the CMS signed in DER encoding, then base64-encoded, sent inside
  * <loginCms> in the WSAA SOAP envelope.
@@ -18,13 +20,21 @@ const forge = require('node-forge');
  * @returns TRA XML string
  */
 export function buildTra(service: string): string {
-  const now = new Date();
+  return buildTraAt(service, new Date());
+}
+
+/** Fecha y hora de Argentina (UTC−3, sin horario de verano) con su desplazamiento explícito. */
+export function toAfipIso(d: Date): string {
+  const local = new Date(d.getTime() - 3 * 60 * 60 * 1000);
+  return local.toISOString().slice(0, 19) + '-03:00';
+}
+
+/** buildTra con el instante explícito, para poder probar el formato de las fechas. */
+export function buildTraAt(service: string, now: Date): string {
   const genTime = new Date(now.getTime() - 60 * 1000); // now - 60s
   const expTime = new Date(now.getTime() + 10 * 60 * 60 * 1000); // now + 10h
 
-  const uniqueId = Math.floor(Date.now() / 1000);
-
-  const toAfipIso = (d: Date): string => d.toISOString().replace('.000Z', '-03:00');
+  const uniqueId = Math.floor(now.getTime() / 1000);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <loginTicketRequest version="1.0">
@@ -74,7 +84,8 @@ export function signTra(traXml: string, certPem: string, keyPem: string): string
     ],
   });
 
-  p7.sign({ detached: true });
+  // WSAA necesita el TRA dentro del CMS: con detached: true lo rechaza (cms.sign.invalid).
+  p7.sign({ detached: false });
 
   // Convert to DER, then base64
   const der = forge.asn1.toDer(p7.toAsn1()).getBytes();

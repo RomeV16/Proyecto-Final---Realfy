@@ -8335,3 +8335,38 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Prueba de regresión:** CP-4870 a CP-4872.
 - **Evidencia rojo/verde:** con el código anterior las tres pruebas fallan y con el cambio pasan. Ejecutado en local (4 dic), con `next build` y un servidor de producción local con `CSP_MODE=enforce`.
 
+## DEF-846 — El pedido de ticket a WSAA se firmaba sin el TRA adentro
+
+- **Requisito afectado:** emisión de comprobantes ante ARCA (OE-3); sin ticket de acceso no se emite ni se consulta nada.
+- **Origen:** primer intento de homologación con un certificado real (7 de diciembre de 2026).
+- **Casos que lo detectan:** CP-4910.
+- **Severidad:** crítica para la emisión real; sin efecto con el simulador, que no verifica la firma.
+- **Resultado obtenido:** WSAA de homologación respondió `cms.sign.invalid` («Firma inválida o algoritmo no soportado») a los tres pedidos.
+- **Causa raíz:** `tra-signer.ts` firmaba con `p7.sign({ detached: true })`, que deja el TRA fuera del CMS; WSAA lee el TRA desde adentro del mensaje firmado. La prueba existente solo verificaba que el resultado fuera un PKCS#7 con el certificado.
+- **Corrección:** `p7.sign({ detached: false })`.
+- **Prueba de regresión:** CP-4910.
+- **Evidencia rojo/verde:** con `detached: true` CP-4910 falla y con el cambio pasa (7 dic, local). Con el certificado de homologación, el CMS con el TRA adentro verifica con OpenSSL; el separado no tiene contenido.
+
+## DEF-847 — El error de WSAA se cortaba antes del motivo
+
+- **Requisito afectado:** diagnóstico de la emisión y reutilización del ticket vigente (CP-2533).
+- **Origen:** el mismo intento de homologación.
+- **Casos que lo detectan:** CP-4912, CP-4913.
+- **Severidad:** media: el registro mostraba un 500 sin causa, y el control de «ya posee un TA válido» no podía coincidir nunca con una respuesta real.
+- **Resultado obtenido:** el mensaje llevaba los primeros 200 caracteres de la respuesta, que alcanzan solo para el comienzo del sobre SOAP.
+- **Causa raíz:** `wsaa.service.ts` cortaba el texto de la respuesta en lugar de extraer el Fault.
+- **Corrección:** `describeSoapFault` extrae `faultcode` y `faultstring`; sin Fault, los primeros 500 caracteres.
+- **Prueba de regresión:** CP-4912, CP-4913.
+- **Evidencia rojo/verde:** las pruebas se escribieron sobre la función nueva; la respuesta real capturada en homologación figura en la evidencia del procedimiento.
+
+## DEF-848 — Las fechas del TRA podían salir tres horas adelantadas
+
+- **Requisito afectado:** pedido de ticket a WSAA.
+- **Origen:** revisión del código durante la homologación (7 de diciembre de 2026).
+- **Casos que lo detectan:** CP-4911.
+- **Severidad:** baja (alrededor de uno de cada mil pedidos), pero el pedido afectado se rechaza por fecha.
+- **Resultado obtenido:** con milisegundos en cero, la hora UTC se etiquetaba como `-03:00`, tres horas en el futuro; con otros milisegundos salía en UTC.
+- **Causa raíz:** `toISOString().replace('.000Z', '-03:00')` solo reemplaza cuando los milisegundos son cero, y en ese caso no convierte la hora.
+- **Corrección:** `toAfipIso` convierte a la hora de Argentina (UTC−3, sin horario de verano) y siempre agrega `-03:00`.
+- **Prueba de regresión:** CP-4911.
+- **Evidencia rojo/verde:** con la función anterior CP-4911 falla (da `20:00:00-03:00`) y con el cambio pasa.

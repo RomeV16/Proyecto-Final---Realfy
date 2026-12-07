@@ -11,7 +11,7 @@
  */
 
 import { Test } from '@nestjs/testing';
-import { WsaaService } from './wsaa.service';
+import { WsaaService, describeSoapFault } from './wsaa.service';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
 import { CryptoService } from '../../../../common/crypto/crypto.service';
 
@@ -448,5 +448,26 @@ describe('WsaaService', () => {
       await service.getTa('tenant-1', 'wsfe');
       expect(cryptoMock.decrypt).toHaveBeenCalledTimes(4);
     });
+  });
+});
+
+describe('describeSoapFault (DEF-847)', () => {
+  const sobre = (code: string, text: string) =>
+    '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">' +
+    '<soapenv:Body><soapenv:Fault><faultcode xmlns:ns1="http://xml.apache.org/axis/">' + code + '</faultcode>' +
+    '<faultstring>' + text + '</faultstring><detail><ns2:exceptionName xmlns:ns2="http://xml.apache.org/axis/">' +
+    'gov.afip.desein.dvadac.sua.view.wsaa.LoginFault</ns2:exceptionName><ns3:hostname xmlns:ns3="http://xml.apache.org/axis/">' +
+    'wsaaext0.homo.afip.gov.ar</ns3:hostname></detail></soapenv:Fault></soapenv:Body></soapenv:Envelope>';
+
+  it('CP-4912: entrega el código y el texto del Fault aunque el sobre sea largo, y así el control de «ya posee un TA» coincide', () => {
+    const msg = describeSoapFault(sobre('ns1:coe.alreadyAuthenticated', 'El CEE ya posee un TA valido para el acceso al WSN solicitado'));
+    expect(msg).toBe('ns1:coe.alreadyAuthenticated: El CEE ya posee un TA valido para el acceso al WSN solicitado');
+    expect(/ya posee un TA|alreadyAuthenticated/i.test(`WSAA HTTP 500: ${msg}`)).toBe(true);
+    expect(describeSoapFault(sobre('ns1:cms.sign.invalid', 'Firma inválida o algoritmo no soportado'))).toContain('cms.sign.invalid');
+  });
+
+  it('CP-4913: sin Fault reconocible devuelve el comienzo de la respuesta (hasta 500 caracteres)', () => {
+    expect(describeSoapFault('Service Unavailable')).toBe('Service Unavailable');
+    expect(describeSoapFault('x'.repeat(800))).toHaveLength(500);
   });
 });
