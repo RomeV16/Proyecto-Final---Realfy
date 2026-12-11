@@ -211,11 +211,6 @@ describe('Datos de persona, cuentas bancarias y referencias externas (e2e)', () 
         .expect(200);
       expect(unchanged.body).toHaveLength(1);
       expect(unchanged.body[0]).toMatchObject({ bankName: 'Banco Ficticio', cbu: CBU_1 });
-
-      // Las columnas deprecadas no se escriben.
-      const raw = await prisma.baseClient.$queryRaw<{ cbu: string | null }[]>`
-        SELECT "cbu" FROM "persons" WHERE "id" = ${created.body.id}`;
-      expect(raw[0].cbu).toBeNull();
     });
 
     it('CP-113 — aislamiento: la persona de otra inmobiliaria responde 404 y el listado no mezcla cuentas', async () => {

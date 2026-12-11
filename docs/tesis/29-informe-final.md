@@ -1722,13 +1722,13 @@ esta.
 |---|---|---|---|
 | Módulos de la API | 45 | 47 | Carpetas de `apps/api/src/modules` |
 | Entidades y enumeraciones del modelo | 103 y 118 | 115 y 131 | `model` y `enum` en `apps/api/prisma/schema.prisma` |
-| Migraciones versionadas | 71 | 127 | Carpetas de `apps/api/prisma/migrations` (la última, `20261203062700`) |
+| Migraciones versionadas | 71 | 128 | Carpetas de `apps/api/prisma/migrations` (la última, `20261203064100`) |
 | Controladores y rutas | 55 y 437 | 61 y 526 | Archivos con `@Controller` y decoradores de ruta en `apps/api/src`, sin pruebas |
 | Registros de arquitectura | 19 | 28 | `docs/adr/` |
 | Casos de uso | 50 | 50 | `02-roles-y-casos-uso.md` |
-| Casos de prueba del catálogo | 771 | 3.181 con este pedido (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
+| Casos de prueba del catálogo | 771 | 3.185 con este pedido (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
 | Defectos registrados | 68 | 496, hasta el DEF-830 | Registros de `../calidad/06-registro-de-defectos.md` |
-| Verificaciones del ensayo de migraciones | — | 78 (la última, la 94) | `apps/api/test/migration-data/checks/` |
+| Verificaciones del ensayo de migraciones | — | 79 (la última, la 94) | `apps/api/test/migration-data/checks/` |
 | Pruebas unitarias de la API | 2.772 en 207 archivos | 4.998 en 376 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
 | Pruebas unitarias del paquete compartido | 1.162 en 51 archivos | 1.367 en 67 archivos | Ídem |
 | Pruebas de la aplicación web | 1.727 en 151 archivos | 3.412 en 313 archivos | Ídem (vitest) |
