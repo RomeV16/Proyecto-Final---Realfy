@@ -1593,7 +1593,7 @@ backoffice, la infraestructura y la seguridad. El criterio con que se las atendi
 que, para la presentación final, cada botón y cada función de la aplicación tenía que
 funcionar, la interfaz tenía que estar completa en español y en inglés sin
 incongruencias, y toda eliminación tenía que ser lógica. Esta sección describe qué
-cambió, con la medición de cierre sobre `abd95f0a` (3/12/2026). Lo anterior (secciones 1 a 9) se
+cambió, con la medición de cierre sobre `3b8a66d9` (11/12/2026). Lo anterior (secciones 1 a 9) se
 conserva como se escribió, por la misma razón que se explica al comienzo del informe:
 se puede ver de dónde partió el trabajo.
 
@@ -1605,7 +1605,7 @@ se puede ver de dónde partió el trabajo.
 | Personas y usuarios | Un solo camino de alta de personas (interactivo, formulario público e importación) con control de duplicados: el CUIT y el DNI bloquean, el correo y el teléfono advierten; roles múltiples para personas y para el equipo (los permisos son la unión de los de cada rol); un correo, una cuenta en todo el sistema; el buscador de personas ofrece el alta rápida desde el contrato, la propiedad y el interesado | ADR-0025, ADR-0026; manual, «Cargar una persona» y «Usuarios» |
 | Acceso por enlace | Una sola tabla de enlaces de acceso (token guardado como hash, un solo uso, vencimiento, rotación y revocación) para el equipo, los inquilinos y los titulares; las invitaciones salen por correo transaccional aunque la mensajería esté apagada; el dueño del correo lo verifica antes de ingresar | ADR-0028; manual, «Acceso al portal» |
 | Portal de titulares | Los propietarios entran con la misma credencial y ven sus propiedades, contratos en curso, cuenta corriente, estados de cuenta emitidos y rendiciones, con su PDF; cuando ya no hay contrato vigente, el sistema avisa y la inmobiliaria decide si mantiene o quita el acceso (no se corta solo) | ADR-0028; manual, «El portal de titulares» |
-| Seguridad de los datos | CUIT, DNI y CBU cifrados en la base con clave maestra versionada, y el texto en claro retirado (PR5: la guarda de escritura corre siempre y la auditoría sella los valores); la clave se puede rotar (PR8a); la identidad se busca por índice ciego, sin guardar el dato en claro; política de lectura por rol, con enmascarado. Las columnas en claro todavía existen vacías: su baja física (PR8b, #345) espera a las copias verificadas | ADR-0021, ADR-0027; `privacidad-datos.md` |
+| Seguridad de los datos | CUIT, DNI y CBU cifrados en la base con clave maestra versionada, y el texto en claro retirado (PR5: la guarda de escritura corre siempre y la auditoría sella los valores); la clave se puede rotar (PR8a); la identidad se busca por índice ciego, sin guardar el dato en claro; política de lectura por rol, con enmascarado. Las columnas en claro se eliminaron del esquema (PR8b, #345) después de siete días de PR5 en el piloto, con las copias verificadas | ADR-0021, ADR-0027; `privacidad-datos.md` |
 | Archivos | Almacén de archivos cifrados con descarga autenticada y registro de cada acceso; documentos de personas, adjuntos de reclamos, boletas y libro de IVA se guardan cifrados; las fotos publicadas van a un bucket público aparte; los PDF subidos se revisan (sin JavaScript, adjuntos ni descompresión desmedida) | ADR-0021, ADR-0024; manual, «Permisos de lectura» |
 | Sesiones | La sesión del equipo y la del portal viajan en cookies `HttpOnly`; los tokens de renovación se guardan solo como su SHA-256; los pedidos que cambian datos y vienen de otro sitio se rechazan | `api.md`, sección de autenticación |
 | Idioma | Interfaz y errores completos en español y en inglés, con el idioma guardado en la cuenta y fechas e importes según el idioma; los PDF, las planillas y las notificaciones siguen en español y está declarado | Manual, «El idioma de la interfaz» |
@@ -1652,10 +1652,10 @@ que volver a aplicar el libro de supresiones (`operacion-piloto.md`).
 
 ### 10.4. Verificación
 
-El catálogo de casos de prueba tiene 3.171 renglones (identificadores de CP-01 a
-CP-4850, sin repetidos: la prueba de integridad de la documentación falla si uno se
-repite o si queda una marca de conflicto) y el registro tiene 496 defectos, de DEF-01
-a DEF-830. Los cambios de dinero, facturación y contratos pasaron por revisiones
+El catálogo de casos de prueba tiene 3.205 renglones (identificadores de CP-01 a
+CP-4913, sin repetidos: la prueba de integridad de la documentación falla si uno se
+repite o si queda una marca de conflicto) y el registro tiene 646 defectos con su ficha,
+de DEF-01 a DEF-848 (la tabla resumen del comienzo llega al DEF-830). Los cambios de dinero, facturación y contratos pasaron por revisiones
 independientes del código antes de integrarse, y las que tocan concurrencia llevan
 además pruebas con barreras que fuerzan el entrelazado. Las pruebas de navegador siguen
 sin existir como recorridos contra la aplicación levantada: el hueco que describe la
@@ -1710,15 +1710,16 @@ no cubiertos.
 
 ### 10.7. Cifras de cierre
 
-Medición del 3 de diciembre de 2026 sobre `abd95f0a` (último commit de `main` al
-refrescar esta sección, con los doce trabajos de la integración continua en verde,
-ejecución 47074195440). La primera versión de la tabla se midió sobre `d27ede6d`;
+Medición del 11 de diciembre de 2026 sobre `3b8a66d9` (último commit de `main` al
+refrescar esta sección; las pruebas salen de la ejecución 48729888127 de la integración
+continua, con los doce trabajos en verde, sobre el mismo árbol). La primera versión de la tabla se midió sobre `d27ede6d`;
 los siete pedidos integrados desde entonces (#323, #333, #334, #341, #342, #343 y
-el lote de cierre) son los que mueven las cifras. La columna «Cierre anterior» es la remedición de cierre de
+el lote de cierre) son los que mueven las cifras, y la remedición del 11/12 suma #345, #349 y #350 (el retiro
+de las columnas en claro, del rol único y de `isActive`) y #351 a #353. La columna «Cierre anterior» es la remedición de cierre de
 la sección 9.10 (`7759554`, 4/11/2026). Donde difiere de las tablas anteriores, vale
 esta.
 
-| Dimensión | Cierre anterior (`7759554`) | Cierre de la revisión (`abd95f0a`) | Fuente |
+| Dimensión | Cierre anterior (`7759554`) | Cierre de la revisión (`3b8a66d9`) | Fuente |
 |---|---|---|---|
 | Módulos de la API | 45 | 47 | Carpetas de `apps/api/src/modules` |
 | Entidades y enumeraciones del modelo | 103 y 118 | 113 y 131 | `model` y `enum` en `apps/api/prisma/schema.prisma` |
@@ -1726,18 +1727,18 @@ esta.
 | Controladores y rutas | 55 y 437 | 61 y 526 | Archivos con `@Controller` y decoradores de ruta en `apps/api/src`, sin pruebas |
 | Registros de arquitectura | 19 | 28 | `docs/adr/` |
 | Casos de uso | 50 | 50 | `02-roles-y-casos-uso.md` |
-| Casos de prueba del catálogo | 771 | 3.201 con este pedido (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
-| Defectos registrados | 68 | 496, hasta el DEF-830 | Registros de `../calidad/06-registro-de-defectos.md` |
+| Casos de prueba del catálogo | 771 | 3.205 (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
+| Defectos registrados | 68 | 646 fichas, hasta el DEF-848 (496 en la tabla resumen, que llega al DEF-830) | Registros de `../calidad/06-registro-de-defectos.md` |
 | Verificaciones del ensayo de migraciones | — | 81 (la última, la 96) | `apps/api/test/migration-data/checks/` |
-| Pruebas unitarias de la API | 2.772 en 207 archivos | 4.998 en 376 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
-| Pruebas unitarias del paquete compartido | 1.162 en 51 archivos | 1.367 en 67 archivos | Ídem |
-| Pruebas de la aplicación web | 1.727 en 151 archivos | 3.412 en 313 archivos | Ídem (vitest) |
+| Pruebas unitarias de la API | 2.772 en 207 archivos | 5.080 en 383 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
+| Pruebas unitarias del paquete compartido | 1.162 en 51 archivos | 1.365 en 67 archivos | Ídem |
+| Pruebas de la aplicación web | 1.727 en 151 archivos | 3.516 en 314 archivos | Ídem (vitest) |
 | Pruebas del Worker de recepción de correo | — | 64 en 4 archivos | Ídem |
-| Pruebas de integración de la API | 932 en 67 archivos | 2.312 en 141 archivos | Ídem, las tres tandas de «API E2E» (695, 806 y 811) |
-| Cobertura de la API (líneas, sentencias, funciones, ramas) | 81,65 %, 81,74 %, 82,44 %, 73,86 % | 81,29 %, 80,36 %, 79,85 %, 70,06 % | Ídem, con las pruebas de la rama `test/cobertura-api` (siete casos, CP-4900 a CP-4906) |
+| Pruebas de integración de la API | 932 en 67 archivos | 2.322 en 146 archivos | Ídem, las tres tandas de «API E2E» (714, 830 y 778) |
+| Cobertura de la API (líneas, sentencias, funciones, ramas) | 81,65 %, 81,74 %, 82,44 %, 73,86 % | 81,39 %, 80,46 %, 79,92 %, 70,23 % | Ídem (incluye los siete casos de CP-4900 a CP-4906) |
 | Análisis de SonarCloud sobre `main` (4/12/2026): cobertura combinada, duplicación, líneas de código, defectos, vulnerabilidades, puntos de seguridad y puerta de calidad | 83,9 % y 1,1 % (`7759554`) | 93,4 %, 0,5 %, 164.069, 4, 1, 0 y aprobada | API pública de SonarCloud, análisis del 3/12/2026 14:25 UTC sobre `08e6809a` |
-| Cobertura de líneas del paquete compartido y de la web | 75,43 % y 79,76 % | 96,49 % y 95,97 % | Ídem |
-| Commits de trabajo y pedidos integrados | 851 y 148 | 1.944 y 244 | Historial de `main`: commits que no son de integración, y commits de integración |
+| Cobertura de líneas del paquete compartido y de la web | 75,43 % y 79,76 % | 96,48 % y 96,02 % | Ídem |
+| Commits de trabajo y pedidos integrados | 851 y 148 | 1.956 y 253 | Historial de `main`: commits que no son de integración, y commits de integración |
 
 Dos aclaraciones. La cobertura unitaria de la API había bajado a 79,97 % de líneas en `abd95f0a` (81,65 % en la remedición
 anterior). La causa es de composición: el código agregado desde entonces es en su mayor parte lógica de base de datos y comandos
@@ -1746,7 +1747,7 @@ de operación que solo ejercita la integración (`erase-person.ts` 6 % de línea
 que el denominador de esta tabla cuenta y su numerador no. Siete casos nuevos de pruebas unitarias (CP-4900 a CP-4906: rotación de
 clave sobre una base simulada, comandos de archivos, purga, nueva envoltura y descifrado del operador) llevan las líneas a 81,29 %,
 medido con la suite unitaria completa partida en ocho tandas y sumadas (la corrida única supera el tope de memoria de la máquina de
-trabajo). Las cifras de SonarCloud de la fila anterior son las del análisis publicado el 3/12/2026; ese análisis combina unitarias e
+trabajo); en `3b8a66d9` la corrida de la integración continua da 81,39 %, la cifra de la tabla. Las cifras de SonarCloud de la fila anterior son las del análisis publicado el 3/12/2026; ese análisis combina unitarias e
 integración, por eso su cobertura (93,4 %) no es comparable con la unitaria. La cobertura de integración, que atraviesa esos mismos servicios,
 no entra en la cifra unitaria: la combina SonarCloud, que exige el 80 % del código nuevo
 en cada pedido. Y los saltos de la cobertura de la web y del paquete compartido
@@ -1767,21 +1768,18 @@ ingreso por un correo que podía repetirse entre inmobiliarias quedó resuelta c
 regla de un correo, una cuenta. Las pruebas de navegador, la medición con el cliente
 dentro de Railway y un volumen diez veces mayor son el trabajo futuro más claro.
 
-Quedan además cinco tareas técnicas abiertas, declaradas como pendientes y no como
-hechas:
+Tres tareas técnicas que figuraban como abiertas en la versión anterior de esta sección
+se integraron y se desplegaron en la demostración y en el piloto el 11/12/2026: la baja
+física de las columnas en claro (PR8b, #345, después de siete días de PR5 en el piloto y
+con las copias verificadas), el retiro de la columna transitoria `User.role`, de su
+disparador y de las tablas de invitación anteriores (U3, #349) y el retiro de
+`isActive` donde lo reemplazó `deletedAt` (#350). Quedan dos, declaradas como
+pendientes y no como hechas:
 
-- **Baja física de las columnas en claro (PR8b, #345).** El texto en claro de CUIT,
-  DNI y datos de cuentas ya está retirado (PR5) y las columnas están vacías, pero se
-  eliminan recién cuando las copias hechas después del retiro estén verificadas, no
-  antes del 10/12/2026.
-- **Retiro de la columna transitoria `User.role`, de su disparador y de las tablas de
-  invitación anteriores (U3).** Siguen en el esquema por compatibilidad con la
-  transición a roles múltiples y al enlace de acceso único.
-- **Retiro de `isActive`** (PR 11 de la eliminación lógica). Hoy conviven `deletedAt`,
-  que es la fuente de verdad, e `isActive`, que se escribe en paralelo en varias tablas.
 - **Política de contenido (CSP) en modo solo informe por defecto**
-  (`CSP_MODE=report-only`): registra violaciones y no bloquea nada; pasarla a
-  `enforce` es un cambio de variable (`docs/despliegue.md`).
+  (`CSP_MODE=report-only`): sin la variable registra violaciones y no bloquea nada. La
+  demostración y el piloto la tienen en `enforce` desde el 4/12/2026; cambiar el valor
+  por defecto del código sigue pendiente (`docs/despliegue.md`).
 - **Segundo proveedor de copias (R2)**: la subida está implementada y omitida hasta que
   exista la cuenta; mientras tanto las copias diarias cifradas viven en el servidor del
   equipo.
