@@ -537,8 +537,8 @@ describe('Centro de carga (e2e)', () => {
     const { tokens } = await agency('cargo-eliminado');
     const token = tokens[UserRole.Admin];
     const contract = await createContract(token);
-    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { isActive: false, deletedAt: new Date() } });
-    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { deletedAt: new Date() } });
     const conContrato = (
       await post(token, '/charges', {
         contractId: contract.id,

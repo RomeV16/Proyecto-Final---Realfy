@@ -507,7 +507,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       const removed = await ctx.mkProperty('Casa eliminada', 'Av. Rivadavia');
       await http().post('/api/tickets').set(ctx.auth).send({ propertyId: removed.id, title: 'Humedad de una propiedad eliminada' }).expect(201);
       // Dato heredado: la baja de la API no deja eliminar una propiedad con tickets abiertos.
-      await prisma.baseClient.$executeRawUnsafe('UPDATE properties SET "deletedAt" = now(), "isActive" = false WHERE id = $1', removed.id);
+      await prisma.baseClient.$executeRawUnsafe('UPDATE properties SET "deletedAt" = now() WHERE id = $1', removed.id);
       const stats = (await http().get('/api/dashboard/stats').set(ctx.auth).expect(200)).body;
       const list = (await http().get('/api/tickets?open=true').set(ctx.auth).expect(200)).body;
       expect(stats.tickets.open).toBe(1);

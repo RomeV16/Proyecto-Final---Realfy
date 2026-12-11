@@ -10,7 +10,6 @@ export interface LessorIssuer {
   delegationStatus: 'Pending' | 'Active' | 'Revoked';
   delegationVerifiedAt: string | null;
   delegationLastError: string | null;
-  isActive: boolean;
   puntosDeVenta: { id: string; number: number; nombre: string | null; bloqueado: boolean }[];
 }
 

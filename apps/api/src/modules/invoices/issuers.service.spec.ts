@@ -91,7 +91,7 @@ describe('IssuersService', () => {
 
     it('throws Conflict when CUIT already exists for tenant', async () => {
       const prisma = buildPrismaMock();
-      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', isActive: true });
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', deletedAt: null });
       const svc = await buildService(prisma);
 
       await expect(svc.createIssuer(VALID_CREATE)).rejects.toThrow(ConflictException);
@@ -99,20 +99,19 @@ describe('IssuersService', () => {
 
     it('CP-1921: da de alta otra vez un emisor dado de baja sobre la misma fila', async () => {
       const prisma = buildPrismaMock();
-      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', isActive: false, personId: null });
-      prisma.client.arcaIssuer.update = jest.fn().mockResolvedValue({ id: 'existing', isActive: true });
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', deletedAt: new Date('2026-12-01T00:00:00Z'), personId: null });
+      prisma.client.arcaIssuer.update = jest.fn().mockResolvedValue({ id: 'existing', deletedAt: null });
       const svc = await buildService(prisma);
 
       const result = await svc.createIssuer({ ...VALID_CREATE, businessName: 'Nuevo nombre' });
 
-      expect(result).toEqual({ id: 'existing', isActive: true });
+      expect(result).toEqual({ id: 'existing', deletedAt: null });
       expect(prisma.client.arcaIssuer.create).not.toHaveBeenCalled();
       expect(prisma.client.arcaIssuer.update).toHaveBeenCalledWith(
         expect.objectContaining({
           // También si está eliminado (ADR-0020): la reactivación limpia la marca.
           where: { id: 'existing', deletedAt: INCLUDE_DELETED },
           data: expect.objectContaining({
-            isActive: true,
             deletedAt: null,
             deletedById: null,
             businessName: 'Nuevo nombre',
@@ -125,7 +124,7 @@ describe('IssuersService', () => {
 
     it('un emisor delegado de un locador no se reactiva por la alta común', async () => {
       const prisma = buildPrismaMock();
-      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'lessor', isActive: false, personId: 'person-1' });
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'lessor', deletedAt: new Date('2026-12-01T00:00:00Z'), personId: 'person-1' });
       const svc = await buildService(prisma);
 
       await expect(svc.createIssuer(VALID_CREATE)).rejects.toThrow(ConflictException);
@@ -178,9 +177,9 @@ describe('IssuersService', () => {
       const svc = await buildService(prisma);
 
       await svc.deleteIssuer(ISSUER_ID);
-      // Eliminación lógica con escritura doble (ADR-0020).
+      // Eliminación lógica (ADR-0020): solo `deletedAt` y quién.
       expect(prisma.client.arcaIssuer.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { isActive: false, deletedAt: expect.any(Date), deletedById: 'user-1' } }),
+        expect.objectContaining({ data: { deletedAt: expect.any(Date), deletedById: 'user-1' } }),
       );
     });
 

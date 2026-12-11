@@ -550,10 +550,9 @@ export class LeadsService {
       });
     }
 
-    // `isActive = false` por la escritura doble de la transición (ADR-0020).
     await this.prisma.client.lead.update({
       where: { id },
-      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log(`Lead soft-deleted`, {
@@ -644,7 +643,7 @@ export class LeadsService {
 
       await tx.lead.update({
         where: { id, ...includeDeleted() },
-        data: { ...restoreData({ clearVia: true }), isActive: true, currentStageId: stageId },
+        data: { ...restoreData({ clearVia: true }), currentStageId: stageId },
       });
       await this.audit.record(tx, {
         action: 'UPDATE',

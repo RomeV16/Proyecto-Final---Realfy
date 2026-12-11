@@ -1,4 +1,3 @@
-import { withDeletedParam } from '@realfy/shared';
 import {
   Controller,
   Get,
@@ -28,8 +27,7 @@ export class LeadsController {
   @Get()
   async findAll(@Query() query: Record<string, any>) {
     const coerced = { ...query };
-    // `isActive` es el parámetro anterior: equivale a `deleted` durante una versión (docs/api.md).
-    return this.leadsService.findAll(withDeletedParam(coerced));
+    return this.leadsService.findAll(coerced);
   }
 
   /**

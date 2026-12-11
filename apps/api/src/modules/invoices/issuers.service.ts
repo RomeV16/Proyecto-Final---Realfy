@@ -36,7 +36,7 @@ export class IssuersService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     return this.prisma.client.arcaIssuer.findMany({
-      where: { tenantId, isActive: true },
+      where: { tenantId },
       include: { puntosDeVenta: true },
       orderBy: { createdAt: 'asc' },
     });
@@ -57,7 +57,7 @@ export class IssuersService {
     const existing = await this.prisma.client.arcaIssuer.findFirst({
       where: { tenantId, cuit: data.cuit, ...includeDeleted() },
     });
-    if (existing && (existing.isActive || existing.personId || personId)) {
+    if (existing && (!existing.deletedAt || existing.personId || personId)) {
       throw new ConflictException({
         error: 'ISSUER_CUIT_DUPLICATE', params: { cuit: data.cuit },
         message: `An issuer with CUIT ${data.cuit} already exists for this tenant`,
@@ -69,7 +69,6 @@ export class IssuersService {
         where: { id: existing.id, ...includeDeleted() },
         data: {
           ...restoreData(),
-          isActive: true,
           businessName: data.businessName,
           fiscalCondition: data.fiscalCondition as FiscalCondition,
           ingresosBrutos: data.ingresosBrutos ?? null,
@@ -164,8 +163,7 @@ export class IssuersService {
     }
 
     // Un emisor con comprobantes no se da de baja (CP-1922): los comprobantes lo nombran y la baja lo sacaría de la
-    // emisión de sus notas de crédito. Sin ellos se elimina en forma lógica (ADR-0020), con `isActive = false` por la
-    // escritura doble; dar de alta otra vez el mismo CUIT reactiva la fila.
+    // emisión de sus notas de crédito. Sin ellos se elimina en forma lógica (ADR-0020); dar de alta otra vez el mismo CUIT reactiva la fila.
     const comprobanteCount = await this.prisma.client.comprobante.count({
       where: { issuerId: id },
     });
@@ -190,7 +188,7 @@ export class IssuersService {
 
     return this.prisma.client.arcaIssuer.update({
       where: { id },
-      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
   }
 

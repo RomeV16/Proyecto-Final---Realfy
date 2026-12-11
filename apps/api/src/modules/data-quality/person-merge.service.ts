@@ -60,7 +60,7 @@ interface DiscardedRows {
   rows: unknown[];
 }
 
-const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'deletedAt', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
+const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'deletedAt', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
 
 const pick = (row: Record<string, unknown>) =>
   Object.fromEntries(SNAPSHOT_FIELDS.filter((k) => k in row).map((k) => [k, row[k]]));
@@ -68,7 +68,7 @@ const pick = (row: Record<string, unknown>) =>
 /**
  * Une personas repetidas: todo lo que apunta a las personas unidas pasa a la
  * conservada y las unidas quedan eliminadas en forma lógica (ADR-0020: `deletedAt`,
- * `mergedIntoId` con la conservada, `isActive = false` por la escritura doble, sin
+ * `mergedIntoId` con la conservada, sin
  * CUIT y con una nota que dice con quién se unieron). No se borra ninguna fila de
  * persona y queda la referencia (`externalRef`) de la carga original.
  *
@@ -168,7 +168,6 @@ export class PersonMergeService {
             ...removal,
             ...identity,
             mergedIntoId: keepId,
-            isActive: false,
             notes: [m.notes, note].filter(Boolean).join('\n'),
           },
         });
@@ -237,7 +236,7 @@ export class PersonMergeService {
           entity: 'Person',
           entityId: m.id,
           before: pick(m),
-          after: { isActive: false, cuit: null, dni: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
+          after: { cuit: null, dni: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
           metadata: { operation: 'persons.merge' },
         });
       }

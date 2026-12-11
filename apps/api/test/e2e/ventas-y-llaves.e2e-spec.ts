@@ -242,7 +242,7 @@ describe('Ventas y llaves (e2e)', () => {
       const { token } = await agency('v-eliminado');
       const s = await sale(token, 'v-eliminado');
       const otro = await person(token, 'v-eliminado-o@ven.test');
-      await rawPrisma().person.update({ where: { id: otro }, data: { isActive: false, deletedAt: new Date() } });
+      await rawPrisma().person.update({ where: { id: otro }, data: { deletedAt: new Date() } });
       const res = await addDeposit(token, s.id, { kind: 'Reserva', amount: '2000', payerPersonId: otro }, 409);
       expect(res.body.error).toBe('PERSON_INACTIVE');
       await addDeposit(token, s.id, { kind: 'Reserva', amount: '2000', payerPersonId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11' }, 404);

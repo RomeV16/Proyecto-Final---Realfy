@@ -45,8 +45,8 @@ const FROZEN: Record<string, { writes: number; picks: number }> = {
   'modules/persons/person-create.ts': { writes: 1, picks: 0 }, // alta única: quien llama acota los campos (pickPersonFields, lista fija o esquema de fila)
   'modules/persons/persons.service.ts': { writes: 1, picks: 1 }, // edición (el alta pasa por person-create.ts)
   'modules/providers/providers.service.ts': { writes: 1, picks: 1 }, // edición (el alta pasa por person-create.ts)
-  'modules/persons/person-removal.ts': { writes: 1, picks: 0 }, // eliminación lógica: solo softDeleteData e isActive
-  'modules/persons/person-restore.ts': { writes: 1, picks: 0 }, // restauración: solo restoreData e isActive
+  'modules/persons/person-removal.ts': { writes: 1, picks: 0 }, // eliminación lógica: solo softDeleteData
+  'modules/persons/person-restore.ts': { writes: 1, picks: 0 }, // restauración: solo restoreData
   'modules/import-export/batch/person.importer.ts': { writes: 2, picks: 0 }, // `personFields(row)`: lista explícita y la referencia externa de la adopción (el alta pasa por person-create.ts)
   'modules/data-quality/person-merge.service.ts': { writes: 2, picks: 0 }, // `MERGE_FILL_FIELDS` y baja de las unidas
 };

@@ -232,7 +232,7 @@ describe('Importación por lotes (e2e)', () => {
   it('CP-1770 — reenviar un contrato ya cargado cuya inquilina, locador o propiedad se eliminó después opera sobre lo existente; un vínculo nuevo con lo eliminado es REFERENCE_INACTIVE', async () => {
     await post({ dryRun: false, ...portfolio() }).expect(201);
     const eliminar = (model: 'person' | 'property', externalRef: string) =>
-      (rawPrisma() as any)[model].updateMany({ where: { externalRef }, data: { isActive: false, deletedAt: new Date() } });
+      (rawPrisma() as any)[model].updateMany({ where: { externalRef }, data: { deletedAt: new Date() } });
     await eliminar('person', 'P-INQ-1');
     await eliminar('person', 'P-LOC-2');
     await eliminar('property', 'U-1');

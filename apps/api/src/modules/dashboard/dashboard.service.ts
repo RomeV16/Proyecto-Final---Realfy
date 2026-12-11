@@ -893,7 +893,7 @@ export class DashboardService {
       // ── 4. Issuer delegation status counts ──────────────────────────────
       (this.prisma.baseClient as any).arcaIssuer.groupBy({
         by: ['delegationStatus'],
-        where: { tenantId, isActive: true },
+        where: { tenantId, deletedAt: null },
         _count: { _all: true },
       }),
     ]);

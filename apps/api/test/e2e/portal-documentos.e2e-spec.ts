@@ -233,7 +233,7 @@ describe('Portal: documentos compartidos (e2e)', () => {
     expect((await list(s.tokenA).expect(200)).body).toHaveLength(1);
 
     // La persona eliminada deja de ver y de abrir, con o sin sesión viva.
-    await rawPrisma().person.update({ where: { id: s.a.id }, data: { deletedAt: new Date(), isActive: false } });
+    await rawPrisma().person.update({ where: { id: s.a.id }, data: { deletedAt: new Date() } });
     expect([200]).not.toContain((await list(s.tokenA)).status);
     expect([200]).not.toContain((await open(s.tokenA, toUnshare.fileId)).status);
     const stillThere = await rawPrisma().storedFile.findUniqueOrThrow({ where: { id: toUnshare.fileId } });

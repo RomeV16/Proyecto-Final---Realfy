@@ -352,7 +352,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const res = await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(200);
       expect(res.body.scope).toBe('profile');
       const person = (await get(`/persons/${provider.id}`).expect(200)).body;
-      expect(person.isActive).toBe(true);
+      expect(person.deletedAt).toBeNull();
       expect(person.roles.map((r: any) => r.role)).toEqual([PersonRole.Garante]);
       expect((await get('/providers').expect(200)).body.data.map((p: any) => p.id)).not.toContain(provider.id);
     });
@@ -413,7 +413,7 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       expect(results.map((r) => r.status).filter((st) => st >= 500)).toEqual([]);
       const person = await rawPlain().person.findUniqueOrThrow({ where: { id: provider.id } });
       expect(person.deletedAt).toBeNull();
-      expect(person.isActive).toBe(true);
+      expect(person.deletedAt).toBeNull();
       const left = await rawPlain().personRoleAssignment.findMany({ where: { personId: provider.id, deletedAt: null } });
       const rejected = results.filter((r) => r.status === 409);
       if (rejected.length > 0) {

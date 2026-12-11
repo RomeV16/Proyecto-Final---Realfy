@@ -202,7 +202,6 @@ export class LessorInvoicingService {
             delegationStatus: issuer.delegationStatus,
             delegationVerifiedAt: issuer.delegationVerifiedAt,
             delegationLastError: issuer.delegationLastError,
-            isActive: issuer.isActive,
             puntosDeVenta: issuer.puntosDeVenta ?? [],
           }
         : null,
@@ -225,7 +224,7 @@ export class LessorInvoicingService {
       throw withParams(badRequest('FISCAL_CONDITION_CANNOT_INVOICE', `A ${person.fiscalCondition} cannot issue invoices`), { condition: person.fiscalCondition });
     }
     const existing = await this.findIssuer(personId, false);
-    if (existing?.isActive) throw conflict('LESSOR_ISSUER_EXISTS', 'The lessor already has a delegated issuer');
+    if (existing && !existing.deletedAt) throw conflict('LESSOR_ISSUER_EXISTS', 'The lessor already has a delegated issuer');
     const issuerData = {
       cuit: person.cuit,
       businessName: personName(person),
@@ -235,7 +234,7 @@ export class LessorInvoicingService {
     if (existing) {
       return this.prisma.client.arcaIssuer.update({
         where: { id: existing.id, ...includeDeleted() },
-        data: { ...issuerData, ...restoreData(), isActive: true, delegationStatus: 'Pending', delegationLastError: null },
+        data: { ...issuerData, ...restoreData(), delegationStatus: 'Pending', delegationLastError: null },
         include: { puntosDeVenta: true },
       });
     }
@@ -423,7 +422,7 @@ export class LessorInvoicingService {
     const tenantId = this.tenantId;
     const agency = (await this.operationalDefaults.get(tenantId)).invoicing;
     const issuers = await this.prisma.client.arcaIssuer.findMany({
-      where: { tenantId, personId: { not: null }, isActive: true, delegationStatus: 'Active' },
+      where: { tenantId, personId: { not: null }, delegationStatus: 'Active' },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const floor = Date.now() - AUTO_LOOKBACK_DAYS * 86_400_000;
@@ -806,7 +805,7 @@ export class LessorInvoicingService {
   private async findIssuer(personId: string, activeOnly = true) {
     return this.prisma.client.arcaIssuer.findFirst({
       // Sin `activeOnly` se busca también el dado de baja, para reactivarlo (el único por persona es completo).
-      where: { tenantId: this.tenantId, personId, ...(activeOnly ? { isActive: true } : includeDeleted()) },
+      where: { tenantId: this.tenantId, personId, ...(activeOnly ? {} : includeDeleted()) },
       include: { puntosDeVenta: { orderBy: { number: 'asc' } } },
     });
   }

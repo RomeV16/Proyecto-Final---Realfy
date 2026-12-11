@@ -156,7 +156,7 @@ describe('ArcaService', () => {
     it('throws BadRequestException for inactive issuer', async () => {
       prismaMock.client.arcaIssuer.findFirst.mockResolvedValueOnce({
         ...ISSUER_A,
-        isActive: false,
+        deletedAt: new Date('2026-12-01T00:00:00Z'),
       });
 
       await expect(service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD, 101)).rejects.toThrow(

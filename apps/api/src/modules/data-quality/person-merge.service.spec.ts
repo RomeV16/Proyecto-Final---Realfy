@@ -88,7 +88,6 @@ const person = (id: string, extra: Row = {}): Row => ({
   id,
   firstName: 'Ana',
   lastName: 'Sintética',
-  isActive: true,
   deletedAt: null,
   tenantId: 't1',
   cuit: null,
@@ -119,7 +118,7 @@ describe('PersonMergeService', () => {
     const missing = setup({ person: [person(KEEP)] });
     await expect(missing.service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toBeInstanceOf(NotFoundException);
 
-    const inactive = setup({ person: [person(KEEP), person(A, { isActive: false, deletedAt: new Date('2026-11-01') })] });
+    const inactive = setup({ person: [person(KEEP), person(A, { deletedAt: new Date('2026-11-01') })] });
     await expect(inactive.service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -177,12 +176,12 @@ describe('PersonMergeService', () => {
     expect(t.personBankAccount.find((r: Row) => r.id === 'acc-b')).toMatchObject({ personId: KEEP, isDefault: false });
 
     const keep = t.person.find((r: Row) => r.id === KEEP);
-    expect(keep).toMatchObject({ email: 'a@ejemplo.com', isActive: true });
+    expect(keep).toMatchObject({ email: 'a@ejemplo.com', deletedAt: null });
     // El CUIT pasa a la conservada solo cifrado (no se escribe en claro) y abre con el id de esa fila.
     expect(keep).not.toHaveProperty('cuit', '20123456786');
     expect(testPii().open('cuit', 't1', KEEP, keep.cuitEnc)).toBe('20123456786');
     const merged = t.person.find((r: Row) => r.id === A);
-    expect(merged.isActive).toBe(false);
+    expect(merged).not.toHaveProperty('isActive');
     expect(merged).toMatchObject({ mergedIntoId: KEEP, deletedById: 'u-1' });
     expect(merged.deletedAt).toBeInstanceOf(Date);
     expect(merged.cuitEnc).toBeNull();
@@ -215,7 +214,7 @@ describe('PersonMergeService', () => {
     });
     expect(audit.record.mock.calls[1][1]).toMatchObject({
       entityId: A,
-      after: { isActive: false, cuit: null, dni: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
+      after: { cuit: null, dni: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
     });
   });
 
@@ -273,7 +272,7 @@ describe('PersonMergeService', () => {
     const plan = await service.preview({ keepId: KEEP, mergeIds: [A] });
     expect(plan.items).toEqual([{ entity: 'propertyOwnership', field: 'personId', count: 1 }]);
     expect(db.tables.propertyOwnership[0].personId).toBe(A);
-    expect(db.tables.person.every((p: Row) => p.isActive)).toBe(true);
+    expect(db.tables.person.every((p: Row) => p.deletedAt == null)).toBe(true);
   });
 
   it('409 y sin cambios si las dos personas tienen perfil de proveedor', async () => {

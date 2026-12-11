@@ -56,7 +56,6 @@ const items = [
       { id: 'r-1', role: 'Inquilino' },
       { id: 'r-2', role: 'Propietario' },
     ],
-    isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
   {
@@ -64,7 +63,6 @@ const items = [
     firstName: 'Marta',
     lastName: 'Ficticia',
     roles: [],
-    isActive: true,
     createdAt: '2026-11-01T15:00:00.000Z',
   },
 ];

@@ -9,7 +9,7 @@ describe('PersonsService.softDelete', () => {
     const client: any = {
       person: {
         findFirst: jest.fn().mockResolvedValue(person),
-        update: jest.fn().mockResolvedValue({ id: 'p-1', isActive: false }),
+        update: jest.fn().mockResolvedValue({ id: 'p-1', deletedAt: new Date() }),
       },
       lead: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
@@ -37,16 +37,17 @@ describe('PersonsService.softDelete', () => {
     property: { title },
   });
 
-  it('CP-1732 — elimina a una persona sin contratos abiertos: deletedAt, autor e isActive, y arrastra sus interesados', async () => {
+  it('CP-1732 — elimina a una persona sin contratos abiertos: deletedAt y autor, y arrastra sus interesados', async () => {
     const { service, client } = build([]);
-    await expect(service.softDelete('p-1')).resolves.toMatchObject({ isActive: false });
+    await expect(service.softDelete('p-1')).resolves.toMatchObject({ id: 'p-1' });
     const { where, data } = client.person.update.mock.calls[0][0];
     expect(where).toEqual({ id: 'p-1' });
-    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data).toMatchObject({ deletedById: 'u-1' });
+    expect(data).not.toHaveProperty('isActive');
     expect(data.deletedAt).toBeInstanceOf(Date);
     const leads = client.lead.updateMany.mock.calls[0][0];
     expect(leads.where).toEqual({ personId: 'p-1', status: { notIn: ['Convertido', 'Perdido'] } });
-    expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1', isActive: false });
+    expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1' });
     // CP-1778: la baja empieza bloqueando la fila de la persona, con su inmobiliaria.
     expect(client.$queryRaw.mock.calls[0][0].sql).toMatch(/FROM persons WHERE id = \? AND "tenantId" = \? FOR UPDATE/);
     expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.contract.findMany.mock.invocationCallOrder[0]);
