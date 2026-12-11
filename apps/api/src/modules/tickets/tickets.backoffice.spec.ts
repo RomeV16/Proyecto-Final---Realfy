@@ -114,9 +114,9 @@ describe('TicketsService: responsable y listado', () => {
 
   it('CP-3529 — lista usuarios asignables activos con algún rol de gestión de tickets entre los suyos, con sus roles en orden', async () => {
     const m = make(null);
-    m.client.user.findMany.mockResolvedValue([{ id: UID, firstName: 'A', lastName: 'B', role: 'Soporte', roles: ['Ventas', 'Soporte'] }]);
+    m.client.user.findMany.mockResolvedValue([{ id: UID, firstName: 'A', lastName: 'B', roles: ['Soporte', 'Ventas'] }]);
     await expect(m.service.listAssignableUsers()).resolves.toEqual([
-      { id: UID, firstName: 'A', lastName: 'B', role: 'Soporte', roles: ['Ventas', 'Soporte'] },
+      { id: UID, firstName: 'A', lastName: 'B', role: 'Ventas', roles: ['Ventas', 'Soporte'] },
     ]);
     const arg = m.client.user.findMany.mock.calls[0][0];
     expect(arg.where).toMatchObject({ tenantId: 't1', isActive: true });

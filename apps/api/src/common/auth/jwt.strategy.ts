@@ -15,7 +15,7 @@ export interface JwtPayload {
   type: 'staff';
   /** Roles al emitirse: solo informan a la interfaz; los permisos se leen de la base en cada pedido. */
   roles: UserRole[];
-  /** Rol principal, para el código anterior a los roles múltiples. Se retira con la columna `users.role`. */
+  /** Rol principal, calculado desde `roles` (ya no hay columna `users.role`): lo leen clientes y tokens anteriores. */
   role?: UserRole;
   iat?: number;
   exp?: number;
@@ -28,13 +28,9 @@ export interface StaffRequestUser {
   roles: UserRole[];
 }
 
-/**
- * Un token del personal: `type: 'staff'`, o uno emitido antes de los roles múltiples, sin `type` y con `role`.
- * Cualquier otro (el del portal, o uno sin tipo ni rol) no entra a las rutas del personal.
- */
+/** Un token del personal lleva `type: 'staff'`; cualquier otro (el del portal, o uno sin tipo) no entra a las rutas del personal. */
 function isStaffToken(payload: Record<string, unknown>): boolean {
-  if (payload.type === 'staff') return true;
-  return payload.type === undefined && typeof payload.role === 'string' && payload.role.length > 0;
+  return payload.type === 'staff';
 }
 
 /**

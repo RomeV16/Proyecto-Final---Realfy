@@ -73,7 +73,7 @@ export function makeFakePrisma(options: FakePrismaOptions = {}) {
     payment: [],
     ownerStatement: [],
     arcaRequestLog: [],
-    user: [{ id: 'user-admin', tenantId: 'tenant-1', isActive: true, role: 'Admin' }],
+    user: [{ id: 'user-admin', tenantId: 'tenant-1', isActive: true, roles: ['Admin'] }],
     notification: [],
     auditLog: [],
   };

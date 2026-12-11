@@ -67,7 +67,7 @@ El pedido público de una contraseña nueva responde siempre 202 con el mismo cu
 si dos chocan, queda con el valor la activa y más antigua y las demás en `NULL` (hay que invitarlas de nuevo; la migración
 avisa cuántas, sin direcciones). Copia las invitaciones del portal pendientes y vigentes a `access_links` con el hash del token
 en claro, de modo que los enlaces ya mandados siguen sirviendo, y reemplaza todos los tokens de `portal_invitations` por
-`migrado:<id>`: ninguno queda en claro. La tabla vieja no se escribe más hasta su retiro. La migración no se deshace en los
+`migrado:<id>`: ninguno queda en claro. La tabla vieja no se escribe más; su retiro (`retiro_del_rol_unico_y_de_las_invitaciones_viejas`) la quita junto con `user_invitations`, con una guarda que se niega si queda una invitación vigente sin su enlace o un token en claro. La migración no se deshace en los
 datos: con el código anterior las invitaciones pendientes dejan de servir y se invita de nuevo (falla cerrado).
 
 ### Choques de correo del portal y despliegue
