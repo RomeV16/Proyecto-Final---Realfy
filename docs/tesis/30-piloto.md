@@ -76,7 +76,7 @@ El ritmo lo marca el ciclo de la inmobiliaria: la liquidación se prepara alrede
 | C3 | ≈ 20/01/2027 | La inmobiliaria opera en Realfy, con su sistema actual como respaldo; las tres personas están activas | Métricas antes y después; FB y defectos del uso real |
 | C4 | ≈ 20/02/2027 | Realfy es el sistema principal | Cierre del piloto |
 
-Estas fechas son las del plan. El 7/12/2026 el titular de la inmobiliaria operó el sistema en una sesión, con cuatro casos de cada una de tres tareas; no se cerró ningún ciclo mensual completo.
+Estas fechas son las del plan. El 7/12/2026 hubo una demostración: el titular de la inmobiliaria miró el sistema junto con un integrante del equipo y dio su opinión y sus tiempos estimados. No operó el sistema, no hubo medición con cronómetro ni casos de prueba ejecutados por él, y en el ambiente del piloto no hay cobros, estados de cuenta ni ingresos de la inmobiliaria registrados. La migración sigue incompleta (faltan boletas, saldos iniciales, plantillas y ventas) y no se cerró ningún ciclo mensual.
 
 - **30/11/2026.** Entrega final con el piloto en curso: relevamiento, plan, línea base, C1 y registro de feedback hasta esa fecha.
 - **Defensa, febrero de 2027.** Se presenta con el anexo del piloto actualizado tras C2 y C3. Si el C4 cae después de la defensa, se informa como cierre posterior.

@@ -35,7 +35,7 @@ El registro distingue dos orígenes y no los mezcla:
 - **Relevamiento** (`origen:relevamiento`). Reglas y fricciones que surgen de leer cómo funciona la inmobiliaria hoy: respuestas escritas y archivos del sistema actual. Es información sobre el negocio, previa al uso de Realfy.
 - **Uso real** (`origen:uso-real`). Hallazgos de personas que operan con Realfy durante los ciclos en sombra, paralelo y propio. Solo este origen es feedback de uso.
 
-Los FB-01 a FB-28 de esta versión son todos de relevamiento. Al redactarla no había feedback de uso real, porque ninguna persona de la inmobiliaria había usado el sistema (la primera sesión de uso fue el 7/12/2026 y no cerró un ciclo mensual); el primer ciclo en el que eso ocurre es el C2 (ver `30-piloto.md`). Los hallazgos de uso real que sigan se agregan desde FB-29 y se declaran como tales; no se presenta el relevamiento como validación de uso.
+Los FB-01 a FB-28 de esta versión son todos de relevamiento. Todavía no hay feedback de uso real, porque ninguna persona de la inmobiliaria usó el sistema: el primer ciclo en el que eso ocurre es el C2 (ver `30-piloto.md`). Los hallazgos de uso real que sigan se agregan desde FB-29 y se declaran como tales; no se presenta el relevamiento como validación de uso.
 
 ## Registro
 

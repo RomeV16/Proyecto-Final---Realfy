@@ -1001,7 +1001,7 @@ issue enlazado con su origen; pruebas unitarias de la lógica y de integración 
 ruta con casos de permisos y de aislamiento; prueba de regresión en rojo antes de
 corregir un defecto; migración probada sobre una base vacía y sobre datos
 sintéticos con la forma real; textos en los dos idiomas; documentación en el mismo
-pedido, e integración continua en verde con la revisión de otro integrante.
+pedido, e integración continua en verde con la aprobación registrada de otro integrante (qué acredita esa aprobación se aclara en 9.4).
 
 **Ciclos.** El calendario no lo fija el equipo sino el ciclo de la inmobiliaria,
 que prepara la liquidación alrededor del día 20 del mes anterior.
@@ -1017,8 +1017,12 @@ que prepara la liquidación alrededor del día 20 del mes anterior.
 ### 9.4. Lo entregado por oleada
 
 Entre el 30/10 y el 3/11/2026 se integraron cincuenta pedidos de incorporación
-(#105 a #183), todos con la revisión de otro integrante y con la rama principal
-protegida. Con ellos quedaron entregadas las seis oleadas de desarrollo. Hasta el
+(#105 a #183), con la rama principal protegida. Con ellos quedaron entregadas las
+seis oleadas de desarrollo. En esos pedidos, y en los posteriores, la aprobación se
+registró desde la cuenta de otro integrante y se apoyó en revisiones hechas con
+herramientas de IA, con instrucciones específicas según el tipo de cambio. No equivale
+a una lectura humana de cada cambio; el control que se puede acreditar son las ocho
+verificaciones obligatorias. Hasta el
 4/11/2026 la rama principal suma 67 pedidos del piloto (#105 a #237): los diecisiete
 posteriores son la oleada 6, de migración y boletas, y documentación. La tabla los
 agrupa por oleada.
@@ -1143,7 +1147,7 @@ a la rama principal, que está protegida desde el 30/10/2026.
 piloto (DEF-09 a DEF-176; la numeración reserva rangos por área y por eso no es
 correlativa), además de los ocho anteriores (DEF-01 a DEF-08). Todos se cerraron con
 el mismo circuito: prueba de regresión que falla contra el código anterior,
-corrección en un pedido revisado y la misma prueba en verde
+corrección en un pedido aprobado y la misma prueba en verde
 (`../calidad/06-registro-de-defectos.md`). Los treinta y uno que se sumaron entre el
 3/11 y el 4/11 salen casi todos de los ensayos generales del ciclo (9.6).
 
@@ -1476,7 +1480,7 @@ medía. La remedición de cierre, que sí lo incluye, está en la tabla siguient
 | Cobertura de líneas de la web y del paquete compartido | — | 78,52 % y 73,37 % | 79,12 % y 74,08 % | Ídem |
 | Duplicación por paquete (api, web, shared) | — | 1,01 %, 1,74 % y 0,54 % | 0,98 %, 1,69 % y 0,56 % | Ídem, trabajo de código muerto y duplicación (jscpd) |
 | Cobertura combinada de unitarias e integración, y duplicación del repositorio | — | 82,9 % y 1,2 % | 83,4 % y 1,2 % | Último análisis de SonarCloud sobre `main`: `ba78a78` el 3/11 y `6b16803` el 4/11 (ver la nota sobre la fuente) |
-| Pedidos de incorporación desde el inicio del piloto | — | 50 (#105 a #183), todos con revisión de otro integrante | 67 (#105 a #237), todos con revisión de otro integrante | Historial de la rama principal |
+| Pedidos de incorporación desde el inicio del piloto | — | 50 (#105 a #183), todos con aprobación registrada (ver 9.4) | 67 (#105 a #237), todos con aprobación registrada (ver 9.4) | Historial de la rama principal |
 
 **Fuente de las pruebas y la cobertura.** La medición del 4/11 sale de la ejecución
 41762887734 de la integración continua sobre `main` en `c7b3eac`, cancelada al final
@@ -1532,7 +1536,7 @@ continua y no mueve ninguna de estas cifras.
 | Cobertura de líneas de la web y del paquete compartido | 79,76 % y 75,43 % |
 | Duplicación por paquete (api, web, shared) | 0,97 %, 1,66 % y 0,54 % |
 | Cobertura combinada de unitarias e integración, y duplicación del repositorio | 83,9 % y 1,1 % (análisis de SonarCloud de `7759554`) |
-| Pedidos de incorporación desde el inicio del piloto | 73 (#105 a #244), todos con revisión de otro integrante |
+| Pedidos de incorporación desde el inicio del piloto | 73 (#105 a #244), todos con aprobación registrada (ver 9.4) |
 | Pedidos de incorporación y commits de todo el proyecto | 148 pedidos integrados y 851 commits de trabajo, sin contar los de integración |
 
 Las cifras de la operación de la inmobiliaria (cartera, tiempos, diferencias de
@@ -1584,7 +1588,7 @@ están confirmados; la mensajería está implementada pero apagada; el ingreso b
 usuario sólo por su correo, que podría repetirse entre inmobiliarias, y el
 consentimiento para publicar cifras está pendiente. En el informe de la tesis figuran como L-13 a L-18.
 
-Dos de estas seis limitaciones y el estado del consentimiento cambiaron después: ver la sección 10.8.
+La limitación del ingreso por correo y el estado del consentimiento cambiaron después: ver la sección 10.8.
 
 ---
 
@@ -1658,8 +1662,7 @@ que volver a aplicar el libro de supresiones (`operacion-piloto.md`).
 El catálogo de casos de prueba tiene 3.205 renglones (identificadores de CP-01 a
 CP-4913, sin repetidos: la prueba de integridad de la documentación falla si uno se
 repite o si queda una marca de conflicto) y el registro tiene 647 defectos con su ficha,
-de DEF-01 a DEF-848 (la tabla resumen del comienzo llega al DEF-830). Los cambios de dinero, facturación y contratos pasaron por revisiones
-independientes del código antes de integrarse, y las que tocan concurrencia llevan
+de DEF-01 a DEF-848 (la tabla resumen del comienzo llega al DEF-830). Los cambios de dinero, facturación y contratos pasaron por revisiones adicionales del código, hechas con herramientas de IA, antes de integrarse, y las que tocan concurrencia llevan
 además pruebas con barreras que fuerzan el entrelazado. Las pruebas de navegador siguen
 sin existir como recorridos contra la aplicación levantada: el hueco que describe la
 sección 4 se achicó con las pruebas de pantalla de la web, pero no desapareció.
@@ -1769,7 +1772,7 @@ del procedimiento y la confirmación de un contador, y quedan cuatro limitacione
 conocidas (`docs/homologacion-arca.md`). La emisión en producción sigue bloqueada por
 `ARCA_PRODUCTION_ENABLED`.
 
-**Uso por la inmobiliaria.** El 7/12/2026 el titular de la inmobiliaria operó el sistema en una sesión, con cuatro casos de cada una de tres tareas; no se cerró ningún ciclo mensual completo. La validación de un ciclo en uso real sigue dependiendo
+**Uso por la inmobiliaria.** El 7/12/2026 hubo una demostración: el titular de la inmobiliaria miró el sistema junto con un integrante del equipo y dio su opinión y sus tiempos estimados. No operó el sistema, no hubo medición con cronómetro ni casos de prueba ejecutados por él, y en el ambiente del piloto no hay cobros, estados de cuenta ni ingresos de la inmobiliaria registrados. La migración sigue incompleta (faltan boletas, saldos iniciales, plantillas y ventas) y no se cerró ningún ciclo mensual. La validación de un ciclo en uso real sigue dependiendo
 del calendario de la inmobiliaria y de terceros. El ingreso por un correo que podía
 repetirse entre inmobiliarias, anotado en 9.11, quedó resuelto con la regla de un correo,
 una cuenta.
