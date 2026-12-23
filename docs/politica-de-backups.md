@@ -50,7 +50,7 @@ equipo. Que ese registro esté completo y al día es un punto a verificar (ver
 | Capa | Qué cubre | Frecuencia | Retención | Dónde |
 |---|---|---|---|---|
 | 1. Copia nativa de Railway | Volúmenes de `db` y `storage` de `piloto` | Diaria y semanal | Diaria: 6 días; semanal: 27 días (valores de la documentación del proveedor) | Railway, mismo proyecto y ambiente |
-| 2. Copia lógica de la base | `pg_dump -Fc` por `railway ssh`, cifrada | Diaria, 06:30 UTC | Local: 14 copias. R2: todas las de 30 días, la del lunes de cada semana hasta 12 semanas y la del día 1 de cada mes hasta 12 meses | Servidor del equipo y bucket privado de Cloudflare R2 |
+| 2. Copia lógica de la base | `pg_dump -Fc` por `railway ssh`, cifrada | Diaria, 07:30 UTC | Local: ver «Copias diarias cifradas». R2 (cuando esté habilitado): todas las de 30 días, la del lunes de cada semana hasta 12 semanas y la del día 1 de cada mes hasta 12 meses | Servidor del equipo y bucket privado de Cloudflare R2 |
 | 3. Copia de los archivos | Directorio de datos del volumen de `storage`, comprimido y cifrado | Diaria, junto con la anterior | Igual que la capa 2 | Servidor del equipo y R2 |
 | 4. Copia previa a un cambio | La base, con el mismo procedimiento que la capa 2 y el parámetro de solo base | Antes de cada despliegue a `piloto` y de cada carga de datos | Se rota con las locales | Servidor del equipo y R2 |
 
@@ -162,6 +162,11 @@ en los ensayos.
 
 ## Estado real al 28 de noviembre de 2026
 
+Foto anterior a las copias diarias, que se conserva. Desde el 2 de diciembre las copias
+de la base de `piloto` y de la demostración son diarias y cifradas (ver «Copias diarias
+cifradas»); R2 sigue sin habilitar.
+
+
 Esta sección se actualiza en cada revisión. Hoy la política objetivo no se cumple
 en estos puntos:
 
@@ -267,22 +272,15 @@ a cerrar.
 
 ## Activación
 
-Pasos del responsable, que no se hacen desde el repositorio:
+Las copias diarias cifradas de la base ya están activas: corren desde una tarea
+programada del servidor del equipo, con dos destinatarios, y una ejecución fallida deja
+registro y avisa por correo al responsable. Los pasos siguientes son del responsable y
+no se hacen desde el repositorio:
 
-1. Crear un bucket privado en Cloudflare R2 y un token limitado a ese bucket con
-   lectura y escritura de objetos.
-2. Cada destinatario genera su par de claves con `age-keygen` en su equipo y
-   entrega solo la clave pública; la privada va a su gestor de contraseñas y a
-   una copia fuera de línea.
-3. En el servidor del equipo, instalar `age` y `rclone`, guardar la lista de
-   claves públicas y el archivo de configuración de `rclone` con las credenciales
-   de R2 (permisos 600).
-4. Ejecutar el script nuevo con el parámetro de comprobación previa: valida
-   herramientas y archivos sin conectarse a ninguna base.
-5. Reemplazar el script anterior, instalar la tarea diaria (06:30 UTC) y la de
-   comprobación (07:30 UTC) y definir el canal de aviso.
-6. Mirar el registro al día siguiente y hacer el primer ensayo de restauración
-   de la sección siguiente.
+1. Mover la clave de custodia fuera del servidor (ver «Pendiente de custodia»).
+2. Habilitar R2 (ver «Habilitar R2»).
+3. Programar la comprobación independiente de antigüedad de «Monitoreo y alerta».
+4. Retirar la tarea semanal anterior, si sigue instalada.
 
 ## Procedimiento de restauración previsto
 
@@ -387,13 +385,12 @@ los ensayos.
 
 ## Pendientes
 
-- Activar el servicio de copias nuevo y la comprobación (sección «Activación»).
+- Cerrar los pasos de «Activación»: custodia, R2 y comprobación de antigüedad.
 - Verificar en el panel qué copias nativas existen en el plan Hobby y con qué
   retención.
 - Repetir el ensayo de Railway con la copia cifrada de R2, los archivos de
   `storage` y la copia nativa (el del 1 de diciembre cubrió la base con una copia
   de la demo: [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md)).
-- Elegir el canal de aviso de la alerta.
 - Confirmar que los secretos del ambiente `piloto` tienen un registro propio
   fuera de Railway.
 - Confirmar con un ensayo el punto de montaje del volumen de `storage` y que

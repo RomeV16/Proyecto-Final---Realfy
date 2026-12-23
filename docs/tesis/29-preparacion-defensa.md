@@ -4,14 +4,14 @@ Material de trabajo para la defensa. No es un guion de la exposición: el recorr
 del sistema está en `docs/demo.md` y no se repite acá. Este documento reúne las
 preguntas que esperamos del tribunal, con su respuesta y su evidencia; los puntos
 fuertes; los puntos débiles y qué contestar en cada uno, y el reparto de la
-exposición entre los tres integrantes. Las cifras son las de la remedición de
-cierre del informe final (sección 10.7, commit `abd95f0a`, 3/12/2026), salvo donde se
-aclara que corresponden a la primera versión.
+exposición entre los tres integrantes. Las cifras son las de la medición de
+cierre del informe final (sección 10.7, commit `3b8a66d9`, 11/12/2026), salvo donde se
+aclara que corresponden a otra fecha.
 
 Acordamos tres reglas para la defensa:
 
 1. Lo que no está, se dice antes de que lo pregunten. Todo lo que falta está
-   declarado en las secciones 5, 7 y 9.11 del informe final.
+   declarado en las secciones 5, 7, 9.11 y 10.8 del informe final.
 2. Ninguna cifra se dice de memoria si no está medida. Las que están en el
    informe se pueden volver a medir en el momento; las que no están en el informe
    no se dicen.
@@ -131,10 +131,11 @@ corrió); sección 5 del informe final.
 
 **Corto.** Hay dos números y conviene decir los dos. Al cierre de la primera
 versión la cobertura de líneas de la API era 42,44 %, con 43,52 % de funciones y
-32,28 % de ramas, y el informe la declaraba como baja. En la remedición de cierre
-es 81,65 % de líneas, 81,74 % de sentencias, 82,44 % de funciones y 73,86 % de
-ramas. La web, que no tenía pruebas, tiene 79,76 % de líneas, y el paquete
-compartido, 75,43 %.
+32,28 % de ramas, y el informe la declaraba como baja. En la medición de cierre
+es 81,39 % de líneas, 80,46 % de sentencias, 79,92 % de funciones y 70,23 % de
+ramas. La web, que no tenía pruebas, tiene 96,02 % de líneas, y el paquete
+compartido, 96,48 % (el informe advierte que no se verificó cuánto de ese salto
+responde a un cambio de alcance de la medición).
 
 **Si insisten.** Subió durante el piloto porque cambió el proceso: la definición
 de hecho de cada pedido exige pruebas unitarias y de integración, y el control de
@@ -143,12 +144,11 @@ cobertura. El piso de la integración continua sigue en 38 % de líneas, funcion
 y sentencias y 27 % de ramas. Es un punto débil y hay que reconocerlo: quedó muy
 por debajo de la cobertura real y hoy no detectaría una caída grande. Lo que
 frena una regresión es el control sobre el código nuevo. La suite de integración
-corre aparte y no cuenta para la medición de la API: son 2.312 pruebas en 141
-archivos, y su cobertura se suma en SonarCloud, que mide la combinada.
+corre aparte y no cuenta para la medición de la API: son 2.322 pruebas en 146 archivos, y su cobertura se suma en SonarCloud, que mide la combinada.
 
 **Evidencia.** `apps/api/jest.config.ts` (el piso); `docs/pruebas.md`, sección de
 cobertura; `../calidad/08-herramienta-sonarcloud.md` (las condiciones del control
-de calidad); informe final, secciones 4 y 9.10.
+de calidad); informe final, secciones 4 y 10.7.
 
 ### 1.6. ¿Por qué no hay pruebas de navegador, si estaban en los objetivos?
 
@@ -167,7 +167,7 @@ primer día. Con lo que sabemos ahora, habría sido mejor recortar una de las do
 funciones con modelo de lenguaje, que el plan de sprints contemplaba, y entregar
 los recorridos.
 
-**Qué cambió con el piloto.** La web tiene ahora 3.412 pruebas en 313 archivos,
+**Qué cambió con el piloto.** La web tiene ahora 3.516 pruebas en 314 archivos,
 que corren en la integración continua. Son pruebas de componentes y de pantallas
 sobre un DOM simulado, no recorridos en un navegador contra la API levantada. El
 hueco se achicó pero sigue: un error de contrato entre la pantalla y el servidor
@@ -193,6 +193,10 @@ electrónicamente no dependa de una configuración que no le corresponde; por es
 una instancia sin esa clave levanta igual. Y si la clave maestra es incorrecta,
 el desenvolvimiento falla y la operación falla: no hay camino que devuelva la
 clave privada sin la clave maestra correcta.
+
+Después de la revisión del profesor, el mismo criterio se extendió a los
+datos personales (CUIT, DNI y CBU) y a los archivos, con otra clave maestra
+(ADR-0024 y ADR-0027).
 
 **Lo que hay que reconocer.** La clave maestra es una variable de ambiente. La
 protección es tan buena como la protección del ambiente de despliegue; no hay
@@ -274,7 +278,7 @@ facturación, que va por el cliente sin extensión y con la inmobiliaria puesta 
 o sea el camino que el ADR declara legítimo. Pero nada había impedido que se agregara
 sin sumarlo. Se corrigieron las dos discrepancias, se agregó la prueba que compara
 lista y esquema, y se verificó que esa prueba falla al quitar un modelo de la lista.
-Con el piloto el modelo pasó de 55 a 103 entidades y la prueba siguió cumpliendo su
+Desde entonces el modelo pasó de 55 a 113 entidades y la prueba siguió cumpliendo su
 función.
 
 **Con qué cerrar.** La deuda está declarada en el ADR y tiene dos salidas
@@ -317,8 +321,16 @@ prueba automatizada consulta al organismo: sería dependencia externa dentro de 
 integración continua. Las unitarias simulan las llamadas HTTP al organismo, y una
 suite de integración recorre la emisión completa hasta la base con el simulador
 activo (`ARCA_MOCK=1`): emisión, numeración correlativa, dos emisores con el mismo
-número, idempotencia y aislamiento. Lo que no se hizo es homologar contra el
-ambiente de prueba del organismo, y se dice así.
+número, idempotencia y aislamiento. Contra el ambiente de prueba del
+organismo se verificó una parte: el 7/12/2026 ARCA autorizó en homologación una
+factura C a consumidor final y su nota de crédito. No se probaron las clases A y
+B, ni la moneda extranjera, ni el emisor delegado, falta la confirmación de un
+contador y la emisión en producción sigue bloqueada.
+
+**El caso que conviene contar.** El primer intento falló: el pedido de acceso se
+firmaba de una forma que el organismo rechaza, y ni las pruebas ni el simulador lo
+veían porque no validan la firma (DEF-846). La misma corrida dejó cuatro
+limitaciones que siguen abiertas.
 
 **Si insisten.** Si la demostración corre contra el simulador, se dice; está
 previsto así en el guion. Y si el organismo no responde
@@ -326,7 +338,8 @@ durante una emisión en vivo, la contingencia también está prevista: se muestr
 comprobante ya emitido con su número de autorización y su PDF, y se explica el
 circuito sobre eso.
 
-**Evidencia.** `docs/pruebas.md` (el simulador y su variable);
+**Evidencia.** `docs/homologacion-arca.md` (lo probado y lo que falta);
+`docs/pruebas.md` (el simulador y su variable);
 `apps/api/src/modules/invoices/arca/`; `docs/demo.md`, paso 10 y contingencias.
 
 ### 1.13. La anulación de un comprobante, ¿borra algo?
@@ -357,12 +370,12 @@ Hito 2.
 ### 1.15. ¿Por qué las modalidades de ajuste no son las que dice el documento de alcance?
 
 **Corto.** Porque el documento de alcance decía IPC, UVA y valor manual, y lo
-entregado son IPC, ICL, CCP, porcentaje fijo y personalizado, con la tabla
-histórica de índices admitiendo IPC, ICL, CVS, CER y UVA. El cambio es de dominio:
-el índice que la normativa vigente usa para los alquileres es el ICL, y la
-modalidad que la planificación llamaba UVA quedó cubierta por el porcentaje fijo y
-el personalizado. La documentación de planificación se corrigió contra el sistema
-en la última etapa.
+primera versión entregó son IPC, ICL, CCP, porcentaje fijo y personalizado, con la
+tabla histórica de índices admitiendo IPC, ICL, CVS, CER y UVA. El cambio fue de
+dominio: se priorizó el ICL, y el valor manual quedó cubierto por el porcentaje
+fijo y el personalizado. Después se sumó UVA, que hoy se ofrece en el alta; el
+escalonado está en el modelo y no se ofrece. La documentación de planificación se
+corrigió contra el sistema en la última etapa.
 
 **Lo que hay que reconocer.** Que se corrigió al final es en sí un desvío, y está
 declarado: durante meses hubo documentos de planificación que describían un sistema
@@ -453,7 +466,9 @@ recorre cada rama.
 **Corto.** Depende de la variable. Si falta la conexión a la base de datos o, en
 producción, el secreto de firma de los tokens, la API no arranca. Si falta la clave
 maestra de los certificados, el sistema levanta igual y el error aparece recién en
-la operación que necesita cifrar o descifrar, que es deliberado.
+la operación que necesita cifrar o descifrar, que es deliberado. En cambio, si en
+producción falta la clave maestra de los datos y los archivos, `/api/health`
+responde 503 y el despliegue nuevo no reemplaza al anterior.
 
 **Con qué cerrar.** El secreto de firma fue, hasta la revisión final, una
 limitación declarada: la aplicación arrancaba con un valor de reserva escrito en el
@@ -531,11 +546,10 @@ integración continua.
 
 **Cuántos quedan.** No se sabe. Lo que se puede decir es dónde se buscó y dónde
 no: hay pruebas unitarias, de componentes de la web y de integración de la API;
-no hay pruebas de navegador, y la única medición de carga es la de lectura de
-índices (`../calidad/10-stress.md`), por lo que el informe no hace afirmaciones de
-rendimiento sobre liquidaciones ni reportes. Tampoco hay todavía defectos
-encontrados por uso real, porque nadie de la inmobiliaria operó el sistema. Las
-limitaciones conocidas están en las secciones 7 y 9.11 del informe.
+no hay pruebas de navegador, y la medición de carga de la API completa son dos
+corridas, de una sola pasada cada una (`../prueba-de-estres.md`). El uso real es
+mínimo: una sesión del titular el 7/12/2026, sin un ciclo mensual completo. Las
+limitaciones conocidas están en las secciones 7, 9.11 y 10.8 del informe.
 
 **Evidencia.** Sección 5 del informe final (el desvío de método), sección 6
 (las cuatro vías), sección 7 (lo que queda abierto).
@@ -558,7 +572,8 @@ la posibilidad de calcular, se le mandan datos sin información personal, se val
 lo que vuelve contra las cifras conocidas y hay siempre un camino determinista de
 respaldo. El esquema se puede aplicar en otros dominios.
 
-La tercera es la validación con una operación real. El relevamiento de una
+La tercera es la validación con una operación real, todavía sin un ciclo mensual
+cerrado. El relevamiento de una
 inmobiliaria cambió el modelo antes de cargar datos (locadores, reglas pactables
 por contrato, tres flujos de cobro), y la reconciliación al centavo contra su
 sistema actual es el criterio de aceptación, primero con casos sintéticos en cada
@@ -569,7 +584,7 @@ secciones 8 y 9 del informe final.
 
 ### Preguntas sobre el piloto
 
-Se agregaron el 2 de noviembre de 2026, con el piloto en curso, y se actualizaron con el estado del 4 de noviembre, que es el del informe final. Se vuelven a actualizar con el anexo de validación después de cada ciclo; en la defensa se contesta con el estado del último ciclo cerrado, no con el plan.
+Se agregaron el 2 de noviembre de 2026, con el piloto en curso, y se actualizaron con el estado del 4 de noviembre, que es el de la sección 9 del informe final, y se revisaron después contra la sección 10. Se vuelven a actualizar con el anexo de validación después de cada ciclo; en la defensa se contesta con el estado del último ciclo cerrado, no con el plan.
 
 ### 1.25. ¿Por qué el locador no es el propietario? ¿No es lo mismo?
 
@@ -583,7 +598,10 @@ Se agregaron el 2 de noviembre de 2026, con el piloto en curso, y se actualizaro
 
 **Corto.** Con una inmobiliaria real y su ciclo mensual, en cuatro escalones que no se saltean: una línea base que mide cómo trabaja hoy, un ciclo en sombra en el que el equipo reproduce su mes en Realfy, un ciclo en paralelo en el que la inmobiliaria compara, y un ciclo en el que opera ella con su sistema actual de respaldo. Las metas (diferencia cero en la reconciliación, tiempo del ciclo, atraso del estado de cuenta y valoración de uso) se fijaron antes de medir.
 
-**Lo que hay que decir sin que lo pregunten.** Al 4/11 el piloto tiene hecho el relevamiento (28 hallazgos, 26 implementados), la carga de la cartera real con sus servicios y reglas de traslado, y dos ensayos generales del primer ciclo sobre una copia de la base, que encontraron veinticuatro defectos ya corregidos. A la entrega del 30/11 se suma, si el calendario se cumple, el primer ciclo en sombra; el feedback de uso real empieza con el segundo ciclo. Todos los hallazgos registrados son del relevamiento y así se presentan: el registro distingue los dos orígenes con etiquetas distintas. Nadie de la inmobiliaria operó todavía el sistema.
+**Lo que hay que decir sin que lo pregunten.** El escalonado de ciclos es el plan y no
+se completó. Al 4/11 el piloto tiene hecho el relevamiento (28 hallazgos, 26 implementados), la carga de la cartera real con sus servicios y reglas de traslado, y dos ensayos generales del primer ciclo sobre una copia de la base, que encontraron veinticuatro defectos ya corregidos. El 7/12/2026 el titular de la inmobiliaria operó el sistema en una sesión, con cuatro casos de cada una de tres tareas; no se cerró ningún ciclo mensual completo. Los hallazgos del registro de feedback son
+del relevamiento y así se presentan: el registro distingue los dos orígenes con
+etiquetas distintas.
 
 **Evidencia.** `30-piloto.md`, «Objetivos y métricas» y «Fases y fechas»; `31-registro-de-feedback.md`, «Relevamiento y uso real»; `../calidad/12-piloto.md`; el anexo de validación en campo del informe final.
 
@@ -591,15 +609,17 @@ Se agregaron el 2 de noviembre de 2026, con el piloto en curso, y se actualizaro
 
 **Corto.** En el repositorio no hay ningún dato real: ni nombres, ni documentos, ni montos, ni el nombre de la inmobiliaria. Los datos reales viven solo en el ambiente `piloto`, que tiene base, almacenamiento y secretos propios, separados del de demostración; los scripts de migración, las listas de corrección y la evidencia de cada ciclo se guardan fuera del repositorio con acceso restringido al equipo. La demostración de la defensa usa datos sintéticos.
 
-**Si insisten.** La base legal del tratamiento es la ejecución de los contratos de locación, que la Ley 25.326 exceptúa del consentimiento; lo que excede el contrato, como la mensajería instantánea, exige consentimiento y baja, y por eso la mensajería registra el consentimiento por canal y está en modo apagado en `piloto`. Las cifras agregadas del piloto no se publican mientras la inmobiliaria no dé su consentimiento, que sigue pendiente. Las lecturas sensibles —documento, cuentas bancarias, comisiones, rendiciones, reportes, facturas y auditoría— tienen una política por rol que se puede cerrar sin desarrollo, y la API falla cerrado si no la puede cargar.
+**Si insisten.** La base legal del tratamiento es la ejecución de los contratos de locación, que la Ley 25.326 exceptúa del consentimiento; lo que excede el contrato, como la mensajería instantánea, exige consentimiento y baja, y por eso la mensajería registra el consentimiento por canal y está en modo apagado en `piloto`. El 7/12/2026 el titular de la inmobiliaria autorizó, de palabra, que se la nombre y que se den cifras agregadas en el informe formal de la tesis, que es un documento aparte y no está en este repositorio. En este repositorio, que es público, no se la nombra ni se publican cifras de su cartera. No hay un acuerdo escrito de tratamiento de datos. Las lecturas sensibles —documento, cuentas bancarias, comisiones, rendiciones, reportes, facturas y auditoría— tienen una política por rol que se puede cerrar sin desarrollo, y la API falla cerrado si no la puede cargar.
 
 **Evidencia.** `../privacidad-datos.md`; `../adr/0014-ambiente-piloto-con-datos-reales.md`; `../operacion-piloto.md`; `02-roles-y-casos-uso.md`, «Matriz de lectura de datos sensibles».
 
 ### 1.28. ¿Qué pasó con la reconciliación?
 
-**Corto.** El criterio es diferencia cero por contrato —total del recibo, comisión y neto al locador— y por locador —total del estado de cuenta—, o cada diferencia explicada y registrada como hallazgo o como defecto. La respuesta concreta depende del ciclo: la primera reconciliación es la del ciclo en sombra, alrededor del 20/11/2026, y cubre recibos; la de estados de cuenta empieza con el segundo ciclo. En la defensa se informa el resultado del último ciclo cerrado, con las diferencias encontradas y su destino, aunque no sean cero.
+**Corto.** El criterio es diferencia cero por contrato —total del recibo, comisión y neto al locador— y por locador —total del estado de cuenta—, o cada diferencia explicada y registrada como hallazgo o como defecto. No se cerró ningún ciclo mensual completo, así que no hay un resultado de
+reconciliación en campo para informar. Si antes de la defensa se cierra uno, se
+informan sus diferencias y el destino de cada una, aunque no sean cero.
 
-**Lo que ya se sabe.** Los dos ensayos generales del 3 y el 4/11, sobre una copia de la base de `piloto`, reprodujeron octubre sin diferencias por regla ni por error del sistema en alquiler, comisión, cargos y punitorios; la diferencia fue la falta de las boletas de impuestos y servicios, que todavía no estaban cargadas. Son ensayos corridos por el equipo y no el resultado del C1, y sus cifras no se dicen sin el consentimiento de la inmobiliaria.
+**Lo que ya se sabe.** Los dos ensayos generales del 3 y el 4/11, sobre una copia de la base de `piloto`, reprodujeron octubre sin diferencias por regla ni por error del sistema en alquiler, comisión, cargos y punitorios; la diferencia fue la falta de las boletas de impuestos y servicios, que todavía no estaban cargadas. Son ensayos corridos por el equipo y no el resultado del C1, y sus cifras no están en este repositorio.
 
 **Si insisten.** La reconciliación tiene dos mitades. La que corre en la integración continua usa casos sintéticos con la forma real y se puede repetir en el momento; la que usa los datos reales corre fuera del repositorio y solo se publica agregada. Una diferencia que viene de algo que el sistema anterior hacía implícitamente se registra como hallazgo; una que viene de un error de Realfy, como defecto, con su prueba primero en rojo.
 
@@ -635,16 +655,16 @@ Los que conviene mencionar primero, con lo que los respalda.
 3. **El aislamiento entre inmobiliarias se revisó como problema de seguridad.**
    La revisión encontró dos fugas reales en código ya revisado y la corrección
    fue estructural. Está documentada con alternativas y consecuencias.
-4. **Las decisiones están registradas.** Diecinueve registros de decisión, seis de
-   la primera versión y trece del piloto (índice en `../adr/README.md`), con
+4. **Las decisiones están registradas.** Veintiocho registros de decisión: seis de la primera versión, trece del piloto y
+   nueve de la revisión posterior (índice en `../adr/README.md`), con
    contexto, alternativas descartadas y consecuencias negativas asumidas. El
    ADR-0003 está fechado antes del primer módulo de dominio; el ADR-0006 documenta
    la corrección de un riesgo que ese mismo ADR había anotado.
 5. **La verificación está automatizada.** Doce trabajos en cada cambio, ocho de
    ellos obligatorios para integrar: estilo, compilación, código muerto y
-   duplicación, pruebas unitarias con cobertura (4.998 de la API, 1.367 del
-   paquete compartido y 3.412 de la web), aplicación de las 127 migraciones sobre
-   una base vacía y su ensayo sobre datos sintéticos, 2.312 pruebas de integración
+   duplicación, pruebas unitarias con cobertura (5.080 de la API, 1.365
+   del paquete compartido y 3.516 de la web), aplicación de las 130 migraciones sobre
+   una base vacía y su ensayo sobre datos sintéticos, 2.322 pruebas de integración
    contra PostgreSQL, despliegue efímero con prueba de humo y de esfuerzo, y el
    análisis de SonarCloud. El contrato con las fuentes externas de
    índices, no es obligatorio porque depende de terceros.
@@ -658,14 +678,14 @@ Los que conviene mencionar primero, con lo que los respalda.
    pruebas, manual de usuario por rol, guía de despliegue y guion de la
    demostración.
 9. **El sistema se está validando con una inmobiliaria real.** La cartera real
-   está cargada, el ciclo mensual se ensayó dos veces sobre una copia y se
-   reconcilia contra su sistema actual ciclo por ciclo, y cada hallazgo sigue el
+   está cargada y el ciclo mensual se ensayó dos veces sobre una copia; la
+   reconciliación en campo ciclo por ciclo todavía no se hizo. Cada hallazgo sigue el
    mismo camino hasta una corrección verificada. El relevamiento cambió el modelo
    (locadores, reglas pactables, tres flujos de cobro) antes de cargar datos, que
    es cuando cambiarlo cuesta menos.
 
-Las cifras de los puntos 4 y 5 son las de la remedición de cierre del informe
-final (sección 9.10). Antes de la defensa se vuelven a medir y se dice la fecha
+Las cifras de los puntos 4 y 5 son las de la medición de cierre del informe
+final (sección 10.7). Antes de la defensa se vuelven a medir y se dice la fecha
 de medición.
 
 ---
@@ -676,9 +696,9 @@ Cada uno con lo que hay que contestar. La regla es adelantarlos.
 
 | Punto débil | Con qué contestar |
 |---|---|
-| No hay pruebas de navegador, y estaban comprometidas | Es un desvío declarado. Se explica la decisión de asignación de esfuerzo, se nombra el defecto concreto que costó y se dice cuál habría sido la mejor decisión con lo que se sabe hoy. Las 1.727 pruebas de la web son de componentes, no de navegador (1.6). |
-| La cobertura de la primera versión era de 42 % de líneas y 32 % de ramas | Se dicen los dos números: 42,44 % al cierre de la primera versión y 81,65 % de líneas y 73,86 % de ramas en la remedición de cierre. El piso de la integración continua quedó en 38 %, muy por debajo de la cobertura real, y se reconoce (1.5). |
-| No hay medición de capacidad sobre liquidaciones ni reportes | El ítem 27 la contemplaba y no se hizo. Lo único medido es la lectura de índices, con una prueba de esfuerzo que corre en la integración continua (`../calidad/10-stress.md`). Sobre la generación del mes y los reportes no se afirma nada. |
+| No hay pruebas de navegador, y estaban comprometidas | Es un desvío declarado. Se explica la decisión de asignación de esfuerzo, se nombra el defecto concreto que costó y se dice cuál habría sido la mejor decisión con lo que se sabe hoy. Las 3.516 pruebas de la web son de componentes, no de navegador (1.6). |
+| La cobertura de la primera versión era de 42 % de líneas y 32 % de ramas | Se dicen los dos números: 42,44 % al cierre de la primera versión y 81,39 % de líneas y 70,23 % de ramas en la medición de cierre. El piso de la integración continua quedó en 38 %, muy por debajo de la cobertura real, y se reconoce (1.5). |
+| La capacidad se midió tarde y con poco margen de confianza | El ítem 27 la contemplaba y en la primera versión no se hizo. Después hubo dos corridas sobre toda la API, de una pasada cada una: con 25 usuarios el p95 pasó de 3,09 s a 0,73 s (`../prueba-de-estres.md`). Quedan un techo cerca de 18 pedidos por segundo sin diagnosticar, y el panel, los cobros y el inicio de sesión lejos de su meta. La generación en segundo plano (#331) no se volvió a medir. |
 | La lista de modelos filtrados se mantiene a mano | Se cuenta que había un modelo afuera, que se detectó comparando la lista contra el esquema, que se corrigió, y que ahora una prueba impide que vuelva a pasar. La mejora estructural queda declarada como pendiente (1.10). |
 | El secreto de firma tenía valor de reserva en el código | Estaba declarado como limitación y se corrigió en la revisión final: en producción, sin la variable la API no arranca (1.20). |
 | Hay pedidos de incorporación sin aprobación de otro integrante | Se dice el número exacto: de los 148 pedidos integrados, 134 tienen aprobación de otro integrante. Los 14 restantes son anteriores a la protección de la rama principal (30/10/2026): tres tienen revisión con comentarios y once no tienen ninguna. Los 73 pedidos del piloto están todos aprobados. No se agregaron revisiones a posteriori. |
@@ -689,12 +709,12 @@ Cada uno con lo que hay que contestar. La regla es adelantarlos.
 | El aislamiento depende de la aplicación y no del motor | La alternativa está evaluada y descartada con las razones escritas en el ADR-0006, y es el paso siguiente si el proyecto crece (1.11). |
 | No se puede representar una propiedad administrada por dos inmobiliarias | Es la consecuencia aceptada del aislamiento por fila. La forma de resolverlo está identificada y no pasa por una excepción en el filtro (1.8). |
 | El disparo de las tareas programadas no está probado en un ambiente levantado | Varias tienen prueba unitaria propia; el antecedente de la primera versión se cuenta (1.21). |
-| El piloto no terminó al momento de la defensa | Se dice qué ciclos se cerraron y cuáles no. El cuarto ciclo cae alrededor del 20/02/2027 y puede quedar después de la defensa; si es así, se informa como cierre posterior, sin adelantar resultados (1.26). |
-| El feedback de uso real es de pocos ciclos | A la entrega del 30/11 todos los hallazgos son del relevamiento, y se presentan así; el uso real empieza con el segundo ciclo. Lo que se muestra es el mecanismo y lo que produjo hasta la fecha, no una validación estadística (1.26). |
-| Hay datos personales reales en un ambiente operado por el equipo | Ambiente separado con secretos propios, copias fuera del proveedor, restauración medida, despliegue controlado y nada en el repositorio. El consentimiento para cifras agregadas está pendiente y por eso no se muestran (1.27). |
+| El piloto no terminó al momento de la defensa | No se cerró ningún ciclo mensual completo; se dice cuáles se cierran antes de la defensa y cuáles no. El cuarto ciclo cae alrededor del 20/02/2027 y puede quedar después de la defensa; si es así, se informa como cierre posterior, sin adelantar resultados (1.26). |
+| El uso real es mínimo | Una sesión del titular el 7/12/2026, con cuatro casos de cada una de tres tareas, y ningún ciclo mensual completo. Los hallazgos del registro de feedback son del relevamiento. Se muestra el mecanismo, no una validación estadística (1.26). |
+| Hay datos personales reales en un ambiente operado por el equipo | Ambiente separado con secretos propios, copias fuera del proveedor, restauración ensayada con datos de demostración, despliegue controlado y nada en el repositorio. No hay acuerdo escrito de tratamiento de datos (1.27). |
 | La reconciliación con datos reales no se puede reproducir desde el repositorio | Es a propósito: los datos no pueden estar ahí. Se reproduce la suite con casos sintéticos de la misma forma y se muestran los resultados agregados de cada ciclo (1.28). |
 | La mensajería está apagada en el piloto | El dominio de correo está verificado y el envío de prueba llegó; faltan la cuenta de WhatsApp y la aprobación de la inmobiliaria para enviar a su cartera. Mientras tanto los documentos se descargan, los enlaces los comparte el Admin y el sistema no marca como enviado lo que no se envió. |
-| Los resultados del piloto no tienen cifras | El consentimiento de la inmobiliaria para publicar cifras agregadas está pendiente. Se muestran el método, los defectos encontrados y su corrección; las cifras de la cartera y de la reconciliación no se dicen (1.27 y 1.28). |
+| Los resultados del piloto no tienen cifras en el repositorio | El titular autorizó de palabra, el 7/12/2026, cifras agregadas solo en el informe formal. Acá se muestran el método, los defectos encontrados y su corrección (1.27 y 1.28). |
 
 ---
 
@@ -814,13 +834,10 @@ falta agregar es lo que corresponde a la preparación y no al recorrido:
   medidos en un ensayo completo y no estimados.
 - **Ninguna credencial en pantalla.** Los accesos van en una hoja aparte, no en el
   repositorio, y las variables de configuración no se muestran.
-- **Volver a medir las cifras.** Las de este documento son las de la remedición de
-  cierre (`7759554`). Antes de exponer se repite la medición sobre la rama
-  principal y se corrigen acá y en la sección 9.10 del informe si cambiaron.
-- **La defensa es en febrero de 2027.** Antes, el anexo de validación en campo se
-  actualiza con el segundo y el tercer ciclo, y las respuestas de 1.25 a 1.30 se
+- **Volver a medir las cifras.** Las de este documento son las de la medición de cierre (`3b8a66d9`). Antes de exponer se repite la medición sobre la rama principal y se corrigen acá y en la sección 10.7 del informe si cambiaron.
+- **La defensa es en febrero de 2027.** Antes, el anexo de validación en campo se actualiza con los ciclos que se cierren, y las respuestas de 1.25 a 1.30 se
   repasan con el resultado del último ciclo cerrado.
 - **El piloto no se muestra en vivo.** La demostración corre en el ambiente de
   demostración con datos sintéticos; del ambiente `piloto` no se abre ninguna
-  pantalla ni se proyecta ninguna captura. Lo que se muestra del piloto son cifras
-  agregadas y solo si la inmobiliaria dio su consentimiento.
+  pantalla ni se proyecta ninguna captura. En este repositorio no hay cifras de la cartera; las agregadas van en el
+  informe formal, con la autorización de palabra del 7/12/2026.

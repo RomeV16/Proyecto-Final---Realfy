@@ -10,6 +10,8 @@
 | Ambiente | `piloto`, con datos reales; la evidencia vive fuera del repositorio |
 | Historial | 1.0: versión inicial, antes de la línea base y del primer ciclo. 1.1: suite de reconciliación sintética (sección 9) y procedimiento del C1 con la versión privada. 1.2: dos ensayos generales del C1 sobre una copia de `piloto` y procedimiento del C1 ajustado con lo que mostraron (sección 10) |
 
+**Estado posterior a esta versión.** El 7/12/2026 el titular de la inmobiliaria operó el sistema en una sesión, con cuatro casos de cada una de tres tareas; no se cerró ningún ciclo mensual completo. Las fechas de los ciclos de la sección 3 son las del plan. El 7/12/2026 el titular de la inmobiliaria autorizó, de palabra, que se la nombre y que se den cifras agregadas en el informe formal de la tesis, que es un documento aparte y no está en este repositorio. En este repositorio, que es público, no se la nombra ni se publican cifras de su cartera. No hay un acuerdo escrito de tratamiento de datos. Donde este plan condiciona una publicación al consentimiento o dice «a completar» tras él, en este repositorio esas cifras no se publican.
+
 ## 1. Qué se prueba y qué no
 
 **Dentro del alcance.** Que Realfy produzca, para el mes que se liquida, los mismos importes que la inmobiliaria obtiene con su sistema actual, contrato por contrato y locador por locador, y que lo haga con las reglas pactadas en cada contrato. La prueba no es sobre una función aislada sino sobre el ciclo completo con una cartera real: si un recibo difiere, la causa puede estar en el ajuste, en el reparto de una boleta, en un cargo, en el punitorio, en la comisión o en los datos importados, y el procedimiento tiene que poder decir cuál.

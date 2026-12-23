@@ -2,6 +2,8 @@
 
 Este capítulo describe cómo se pasa la cartera de la inmobiliaria piloto del sistema que usa hoy a Realfy: los pasos, qué se valida en cada uno, cómo se ensaya contra una copia antes de tocar el ambiente `piloto` y cómo se reconcilia el primer ciclo en paralelo. Describe el procedimiento y no contiene datos de la inmobiliaria: el repositorio es público y las extracciones, los mapeos y las correcciones de datos viven fuera de él (ADR-0014 y ADR-0015). El contexto del piloto está en `30-piloto.md` y el registro de hallazgos en `31-registro-de-feedback.md`.
 
+El 7/12/2026 el titular de la inmobiliaria autorizó, de palabra, que se la nombre y que se den cifras agregadas en el informe formal de la tesis, que es un documento aparte y no está en este repositorio. En este repositorio, que es público, no se la nombra ni se publican cifras de su cartera. No hay un acuerdo escrito de tratamiento de datos. Donde este documento dice «a completar tras el consentimiento», esas cifras no se publican en este repositorio.
+
 ## Principios
 
 - **Se migra lo vigente con su regla; lo no vigente, como historial; lo dudoso, marcado para revisión.** Un contrato vencido o rescindido se carga igual (puede reingresar, FB-04) pero no ocupa la propiedad ni genera ajustes pendientes. Un reparto entre locadores que el sistema anterior no distingue se carga con `needsReview` y se confirma en pantalla.
