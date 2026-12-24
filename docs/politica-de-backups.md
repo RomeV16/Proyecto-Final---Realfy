@@ -85,8 +85,10 @@ manuales deben vigilarse contra ese límite.
 ## Cifrado y gestión de la clave
 
 Las copias que salen del proveedor se cifran con `age` antes de guardarse o
-subirse. Se usa criptografía de clave pública, de modo que el servidor que genera
-las copias solo conoce la clave pública y no puede descifrarlas.
+subirse. Se usa criptografía de clave pública, de modo que para generar
+las copias alcanza con la clave pública. El objetivo es que el servidor no pueda
+descifrarlas; hoy todavía conserva la clave del operador (ver «Clave de custodia fuera
+del servidor»).
 
 - **Clave pública.** Está en un archivo de configuración del servidor del equipo,
   con la lista de destinatarios. Se recomienda al menos dos destinatarios: el
@@ -275,10 +277,10 @@ local y comparar migraciones, inmobiliarias, contratos y personas con los de la
 base viva; registrar fecha, copia usada y tiempo. Cada semestre, repetirlo con la
 clave de custodia.
 
-**Pendiente de custodia.** Hasta que el responsable mueva la clave de custodia a
-su gestor de contraseñas y la borre del servidor, ambas claves viven en el mismo
-lugar y el cifrado no protege contra quien entre al servidor. Es el primer paso
-a cerrar.
+**Clave de custodia fuera del servidor.** El 24 de diciembre de 2026 el responsable guardó la clave de
+custodia y las claves maestras de los dos ambientes en su gestor de contraseñas, y la de custodia se borró
+del servidor. Si el servidor se pierde, las copias de la segunda ubicación se abren con ella. La clave del
+operador sigue en el servidor porque verifica cada copia: quien entre a él puede descifrarlas.
 
 ## Activación
 
@@ -287,9 +289,8 @@ programada del servidor del equipo, con dos destinatarios, y una ejecución fall
 registro y avisa por correo al responsable. Los pasos siguientes son del responsable y
 no se hacen desde el repositorio:
 
-1. Mover la clave de custodia fuera del servidor (ver «Pendiente de custodia»).
-2. Programar la comprobación independiente de antigüedad de «Monitoreo y alerta».
-3. Retirar la tarea semanal anterior, si sigue instalada.
+1. Programar la comprobación independiente de antigüedad de «Monitoreo y alerta».
+2. Retirar la tarea semanal anterior, si sigue instalada.
 
 ## Procedimiento de restauración previsto
 
@@ -393,7 +394,8 @@ los ensayos.
 
 ## Pendientes
 
-- Cerrar los pasos de «Activación»: custodia y comprobación de antigüedad. Mientras las claves estén solo en el servidor, su pérdida deja ilegibles también las copias de la segunda ubicación.
+- Cerrar los pasos de «Activación»: comprobación de antigüedad.
+- Sacar del servidor la clave del operador, lo que exige verificar las copias en otro equipo.
 - Verificar en el panel qué copias nativas existen en el plan Hobby y con qué
   retención.
 - Repetir el ensayo de Railway con la copia de la segunda ubicación, los archivos de
