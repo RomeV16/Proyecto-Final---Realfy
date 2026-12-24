@@ -2887,7 +2887,8 @@ mano: se avisa al equipo (la fuente oficial no debería traer eso).
 
 La imagen `minio/minio` fue retirada de Docker Hub. Los dos ambientes corren
 ahora `bitnamilegacy/minio:2025.7.23-debian-12-r5`, con la variable
-`RAILWAY_RUN_UID=0` y el volumen montado en `/bitnami/minio/data`. La versión
+`RAILWAY_RUN_UID=0` y el volumen montado en `/bitnami/minio/data`. Al crear el
+servicio de cero hace falta además `PORT=9000`: sin ella el dominio responde 502. La versión
 está fijada a propósito: una etiqueta móvil volvería a exponer el servicio a que
 otra imagen de terceros desaparezca o cambie sin aviso. El almacenamiento de
 `production` se cambió a esta imagen el 2026-10-31.

@@ -686,6 +686,28 @@ ni sus ambientes `piloto` y `production` ni sus variables) y la URL de la API de
 la prueba responde 404. Los secretos del ambiente se fueron con él y
 `RATE_LIMIT_DISABLED=1` no quedó en ningún otro servicio.
 
+## Tercera medición (24 de diciembre de 2026, sin rampa)
+
+Mismo método y mismos datos sobre `d95c360b`, con 10 y 25 usuarios. La máquina del cliente estaba compartida
+con otros trabajos y no se tomaron métricas de consumo, así que la comparación es indicativa.
+
+| Medida | 1 dic | 2 dic | 24 dic, mes por generar | 24 dic, mes ya generado |
+|---|---|---|---|---|
+| 10 usuarios, p95 | 1,18 s | 448 ms | 1,48 s | 448 ms |
+| 25 usuarios, p95 | 3,09 s | 729 ms | 1,77 s | 718 ms |
+| 25 usuarios, errores | 0 % | 0,05 % | 0 % | 0 % |
+| 25 usuarios, inicio de sesión p95 (15 muestras) | 2,06 s | 2,03 s | 6,26 s | 3,28 s |
+
+La columna comparable con las corridas anteriores es la del mes por generar, y da peor que la del 2 de
+diciembre. Con el mes ya generado vuelve al valor anterior, lo que apunta a la generación concurrente; no se
+perfiló.
+
+- **Generar un mes grande (DEF-725).** El pedido ya no se cuelga: responde en menos de un segundo y genera en
+  segundo plano. La tarea de 110 contratos tardó 76,9 s bajo carga y entre 9,5 y 15,8 s en reposo. Mejora
+  posible, no hecha: limitar cuántas generaciones corren a la vez.
+- **Inicio de sesión (DEF-728).** En reposo, 25 a la vez dieron p50 de 1,15 s y p95 de 1,56 s, por encima de
+  la meta de 1 s. Bajo carga salió peor que en las corridas anteriores y no se determinó la causa.
+
 ## Pendiente
 
 - ~~Repetir después de las correcciones 1 a 4~~ Hecho (ver [Segunda corrida](#segunda-corrida-después-de-las-mejoras)):

@@ -398,10 +398,8 @@ los ensayos.
 - Sacar del servidor la clave del operador, lo que exige verificar las copias en otro equipo.
 - Verificar en el panel qué copias nativas existen en el plan Hobby y con qué
   retención.
-- Repetir el ensayo de Railway con la copia de la segunda ubicación, los archivos de
-  `storage` y la copia nativa (el del 1 de diciembre cubrió la base con una copia
-  de la demo: [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md)).
+- Ensayar la copia nativa y la restauración del piloto. La de la demostración completa, con archivos y
+  desde la segunda ubicación, se hizo el 24 de diciembre en unos 23 minutos
+  ([`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md)).
 - Confirmar que los secretos del ambiente `piloto` tienen un registro propio
   fuera de Railway.
-- Confirmar con un ensayo que los archivos del paquete se vuelven a subir a
-  `storage` y la aplicación los sirve.
