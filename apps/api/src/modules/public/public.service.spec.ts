@@ -149,6 +149,17 @@ describe('PublicService (micrositio)', () => {
       updatedAt: new Date('2026-11-01T00:00:00Z'),
     });
 
+    it('CP-4952 — una operación sin precio propio sale con el precio y la moneda de la ficha', async () => {
+      const { service, baseClient } = build({ published: [{ propertyId: 'p1', operationType: 'Venta' }] });
+      const row = { id: 'p1', title: 'Casa', type: 'Casa', price: 150000, currency: 'USD', media: [] };
+      baseClient.property.findMany.mockResolvedValue([
+        { ...row, operations: [{ operationType: 'Venta', price: null, currency: 'ARS' }] },
+      ]);
+      baseClient.property.count.mockResolvedValue(1);
+      const page = await service.findProperties('t1', {});
+      expect(page.items[0]).toMatchObject({ price: 150000, currency: 'USD', operationType: 'Venta' });
+    });
+
     it('CP-4384 — el listado y la ficha piden solo fotos con copia pública, sin traer la clave privada', async () => {
       const { service, baseClient } = build();
       await service.findProperties(TENANT, {});

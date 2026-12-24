@@ -212,7 +212,8 @@
    "defaults": "Valores por defecto",
    "pending": "Pendientes",
    "creditNote": "Nota de crédito",
-   "new": "Nuevo"
+   "new": "Nuevo",
+   "edit": "Editar"
   },
   "unreadCount": "{count, plural, one {# aviso sin leer} other {# avisos sin leer}}"
  },
@@ -6091,7 +6092,10 @@
     "Resuelto": "Resuelto",
     "Cerrado": "Cerrado",
     "Cancelado": "Cancelado",
-    "Reabierto": "Reabierto"
+    "Reabierto": "Reabierto",
+    "PendienteAutorizacion": "Pendiente de autorización",
+    "Presupuestado": "Presupuestado",
+    "PresupuestoAprobado": "Presupuesto aprobado"
    },
    "next": {
     "Abierto": "Lo recibimos. La inmobiliaria lo va a revisar.",
@@ -6103,7 +6107,10 @@
     "Resuelto": "Resuelto. Si el problema sigue, abrí un reclamo nuevo.",
     "Cerrado": "Cerrado.",
     "Cancelado": "Cancelado.",
-    "Reabierto": "Reabierto: lo estamos revisando otra vez."
+    "Reabierto": "Reabierto: lo estamos revisando otra vez.",
+    "PendienteAutorizacion": "Falta una autorización para poder avanzar.",
+    "Presupuestado": "Ya hay un presupuesto, falta que se apruebe.",
+    "PresupuestoAprobado": "El presupuesto está aprobado: se va a coordinar el trabajo."
    },
    "form": {
     "hint": "Contanos qué pasa. Solo el título es obligatorio.",

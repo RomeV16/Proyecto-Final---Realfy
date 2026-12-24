@@ -130,7 +130,7 @@ function mockApi(opts: Opts = {}) {
     }
     if (path === '/persons/pe-1') return Promise.resolve().then(opts.person ?? (() => person()));
     if (path === '/scoring/persons/pe-1') {
-      return Promise.resolve().then(opts.score ?? (() => score));
+      return Promise.resolve().then(opts.score ?? (() => score)).then((value) => ({ score: value }));
     }
     if (path === '/persons/pe-1/consents') {
       return Promise.resolve({
@@ -378,9 +378,7 @@ describe('PersonDetailPage', () => {
           roles: [],
           documents: [],
         }),
-      score: () => {
-        throw new ApiRequestError(404, 'NF', 'sin puntuar');
-      },
+      score: () => null,
     });
     await renderPage();
     expect(screen.getByText('Sin roles asignados')).toBeInTheDocument();
@@ -608,12 +606,11 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByText('Error al subir el documento')).toBeInTheDocument();
   });
 
-  it('puntúa a una persona sin puntuación', async () => {
+  it('CP-4955: puntúa a una persona sin puntuación', async () => {
     let scored = false;
     mockApi({
       score: () => {
-        if (!scored) throw new ApiRequestError(404, 'NF', 'sin puntuar');
-        return score;
+        return scored ? score : null;
       },
       mutate: () => {
         scored = true;

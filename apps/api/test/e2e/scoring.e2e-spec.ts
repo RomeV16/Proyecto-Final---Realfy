@@ -99,7 +99,7 @@ describe('Scoring (e2e)', () => {
   // ─── Person Score Endpoints ──────────────────────────
 
   describe('GET /scoring/persons/:personId', () => {
-    it('returns 404 when no score exists', async () => {
+    it('CP-4954: a person without a score answers { score: null }, not an error', async () => {
       const admin = await createTestUser(app);
 
       // Create a person
@@ -112,9 +112,9 @@ describe('Scoring (e2e)', () => {
       const res = await request(app.getHttpServer())
         .get(`/api/scoring/persons/${personRes.body.id}`)
         .set('Authorization', `Bearer ${admin.accessToken}`)
-        .expect(404);
+        .expect(200);
 
-      expect(res.body.error).toBe('SCORE_NOT_FOUND');
+      expect(res.body).toEqual({ score: null });
     });
   });
 
@@ -203,8 +203,8 @@ describe('Scoring (e2e)', () => {
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .expect(200);
 
-      expect(Number(getRes.body.totalScore)).toBeCloseTo(70, 1);
-      expect(getRes.body.notes).toBe('Updated score');
+      expect(Number(getRes.body.score.totalScore)).toBeCloseTo(70, 1);
+      expect(getRes.body.score.notes).toBe('Updated score');
     });
 
     it('computes totalScore with custom weights', async () => {
@@ -367,11 +367,12 @@ describe('Scoring (e2e)', () => {
       // Tenant 2
       const admin2 = await createTestUser(app, { email: `admin2-${Date.now()}@test.com` });
 
-      // Tenant 2 cannot access Tenant 1's person score (person doesn't exist in their tenant)
-      await request(app.getHttpServer())
+      // Tenant 2 cannot see Tenant 1's person score (person doesn't exist in their tenant)
+      const other = await request(app.getHttpServer())
         .get(`/api/scoring/persons/${person1Res.body.id}`)
         .set('Authorization', `Bearer ${admin2.accessToken}`)
-        .expect(404);
+        .expect(200);
+      expect(other.body).toEqual({ score: null });
 
       // Tenant 2's config is separate
       const config2Res = await request(app.getHttpServer())

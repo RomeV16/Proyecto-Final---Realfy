@@ -212,7 +212,8 @@
    "defaults": "Defaults",
    "pending": "Pending",
    "creditNote": "Credit note",
-   "new": "New"
+   "new": "New",
+   "edit": "Edit"
   },
   "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}"
  },
@@ -6091,7 +6092,10 @@
     "Resuelto": "Resolved",
     "Cerrado": "Closed",
     "Cancelado": "Cancelled",
-    "Reabierto": "Reopened"
+    "Reabierto": "Reopened",
+    "PendienteAutorizacion": "Pending authorization",
+    "Presupuestado": "Quoted",
+    "PresupuestoAprobado": "Quote approved"
    },
    "next": {
     "Abierto": "We got it. The agency will review it.",
@@ -6103,7 +6107,10 @@
     "Resuelto": "Resolved. If the problem persists, open a new request.",
     "Cerrado": "Closed.",
     "Cancelado": "Cancelled.",
-    "Reabierto": "Reopened: we are looking at it again."
+    "Reabierto": "Reopened: we are looking at it again.",
+    "PendienteAutorizacion": "An authorization is needed before moving on.",
+    "Presupuestado": "There is a quote, waiting for approval.",
+    "PresupuestoAprobado": "The quote is approved: the work will be scheduled."
    },
    "form": {
     "hint": "Tell us what happened. Only the title is required.",

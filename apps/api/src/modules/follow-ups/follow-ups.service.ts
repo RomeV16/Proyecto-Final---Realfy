@@ -1,6 +1,7 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
+  ContractStatus,
   FollowUpFilterSchema,
   FollowUpKind,
   FollowUpOutcome,
@@ -41,6 +42,12 @@ const FOLLOW_UP_INCLUDE = {
   },
 } as const;
 
+/**
+ * Un contrato rescindido no tiene nada que renovar ni devolver por vencimiento. La rescisión cierra sus seguimientos;
+ * los de contratos rescindidos antes de que lo hiciera siguen abiertos en la base y no se listan.
+ */
+const OPEN_ON_TERMINATED = { status: FollowUpStatus.Abierto, contract: { status: ContractStatus.Rescindido } };
+
 /** Fecha sin hora (medianoche UTC) del fin efectivo. */
 const dateOnly = (date: Date) => new Date(date.toISOString().slice(0, 10) + 'T00:00:00.000Z');
 
@@ -71,7 +78,7 @@ export class FollowUpsService {
   async list(query: unknown, today: Date = todayInAR()) {
     const filters = parseOrThrow(FollowUpFilterSchema, query, 'Invalid filter parameters');
     const t = await this.thresholds();
-    const where: Record<string, any> = {};
+    const where: Record<string, any> = { NOT: OPEN_ON_TERMINATED };
     if (filters.kind) where.kind = filters.kind;
     if (filters.status) where.status = filters.status;
     if (filters.assigneeId) where.assigneeId = filters.assigneeId;

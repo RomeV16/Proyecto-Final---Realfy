@@ -1186,7 +1186,7 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 |---|---|---|---|
 | GET | `/scoring/config` | Pesos de los componentes del puntaje. | Admin, Gerente |
 | PATCH | `/scoring/config` | Actualiza los pesos. | Admin, Gerente |
-| GET | `/scoring/persons/:personId` | Puntaje de una persona. | Admin, Gerente |
+| GET | `/scoring/persons/:personId` | Puntaje de una persona: `{ score }`, con `score: null` si todavía no se la puntuó. | Admin, Gerente |
 | PUT | `/scoring/persons/:personId` | Recalcula y guarda el puntaje. El total se computa siempre en el servidor. | Admin, Gerente |
 
 ## Panel

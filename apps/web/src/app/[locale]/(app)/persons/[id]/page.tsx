@@ -393,7 +393,11 @@ function ScoringSection({ personId, readOnly = false }: { personId: string; read
 
   const loadScore = useCallback(async () => {
     try {
-      const data = await apiClient<TenantScoreData>(`/scoring/persons/${personId}`);
+      const { score: data } = await apiClient<{ score: TenantScoreData | null }>(`/scoring/persons/${personId}`);
+      if (!data) {
+        setNotScored(true);
+        return;
+      }
       setScore(data);
       setNotScored(false);
       setFormValues({
@@ -405,11 +409,7 @@ function ScoringSection({ personId, readOnly = false }: { personId: string; read
         notes: data.notes || '',
       });
     } catch (err) {
-      if (err instanceof ApiRequestError && err.statusCode === 404) {
-        setNotScored(true);
-      } else if (err instanceof ApiRequestError) {
-        setError(err);
-      }
+      if (err instanceof ApiRequestError) setError(err);
     } finally {
       setLoading(false);
     }
