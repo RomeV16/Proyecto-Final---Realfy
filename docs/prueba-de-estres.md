@@ -629,7 +629,9 @@ tiempo acumulan son ahora las lecturas de liquidaciones del listado
    generado cumple (mediana de 240 a 380 ms), pero crear el mes de una
    inmobiliaria grande por primera vez tardó 18,6 s con 10 usuarios (antes,
    27,4 s) y con 25 uno de 21 pedidos agotó los 30 s. Lo que no se implementó
-   es la propuesta de responder 202 y procesar en segundo plano.
+   es la propuesta de responder 202 y procesar en segundo plano. Se implementó después
+   de esta corrida (#331): la generación corre en segundo plano con su avance en
+   pantalla. No se volvió a medir.
 3. **El inicio de sesión no mejoró con 25 simultáneos** (DEF-728): p50 de 1,48 s
    (antes, 1,31 s). `UV_THREADPOOL_SIZE=8` ayudó con 10 usuarios (mediana de 654
    a 391 ms) pero el costo de bcrypt es de CPU y, con 25 inicios en el mismo

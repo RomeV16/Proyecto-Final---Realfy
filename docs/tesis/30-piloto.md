@@ -6,7 +6,7 @@ El registro de hallazgos está en `31-registro-de-feedback.md`, su trazabilidad 
 
 ## Contexto
 
-La inmobiliaria piloto es una empresa familiar de administración de alquileres que lleva el ciclo mensual completo con una base de datos de escritorio y planillas: ajustes de alquiler, impuestos y servicios, recibos al inquilino, cobros, rendición a cada locador y un estado de cuenta por locador que se arma a mano. Lo usan tres personas, cada una con una función distinta. Su nombre, su ubicación y sus datos no figuran en este repositorio: el repositorio es público y el acuerdo de uso de cifras agregadas con la inmobiliaria sigue pendiente (ver «Gobernanza de datos»).
+La inmobiliaria piloto es una empresa familiar de administración de alquileres que lleva el ciclo mensual completo con una base de datos de escritorio y planillas: ajustes de alquiler, impuestos y servicios, recibos al inquilino, cobros, rendición a cada locador y un estado de cuenta por locador que se arma a mano. Lo usan tres personas, cada una con una función distinta. Su nombre, su ubicación y sus datos no figuran en este repositorio: el repositorio es público (ver «Gobernanza de datos»).
 
 Dos hechos organizan todo el piloto:
 
@@ -35,7 +35,7 @@ La validación en uso real corrige una limitación que el alcance original de la
 | Errores de carga | Datos corregidos después de emitido el recibo | Se mide en la línea base | Se informa la evolución por ciclo |
 | Tiempo de detección a corrección | Días entre el registro de un FB o defecto y su corrección verificada | No aplica | Se informa por ciclo |
 
-Las metas son umbrales de aceptación fijados antes de medir; los valores de la línea base se toman en el primer ciclo y se publican en la tabla única de cifras del informe, con su fecha de medición. En este repositorio no se publican valores derivados de los datos de la inmobiliaria sin su consentimiento.
+Las metas son umbrales de aceptación fijados antes de medir; los valores de la línea base se toman en el primer ciclo y se publican en la tabla única de cifras del informe, con su fecha de medición. En este repositorio no se publican valores derivados de los datos de la inmobiliaria.
 
 ## Alcance
 
@@ -60,7 +60,7 @@ Las decisiones de diseño que atraviesan todo el trabajo son tres: toda regla se
 | Liquidación tributaria del propietario o del inquilino | Sigue fuera; la facturación de honorarios se hace por cuenta del locador y sus parámetros fiscales se validan con el contador |
 | App móvil nativa y firma digital con certificación oficial | Siguen fuera |
 
-Además, el alcance original no preveía el uso con datos reales de personas; el piloto lo incorpora en un ambiente separado (ver «Gobernanza de datos»). Quedan fuera del piloto y se declaran como trabajo futuro: el inventario estructurado con fotos (se mantiene como adjunto), el portal del propietario y una capa de análisis de garantes más allá del scoring actual.
+Además, el alcance original no preveía el uso con datos reales de personas; el piloto lo incorpora en un ambiente separado (ver «Gobernanza de datos»). Quedan fuera del piloto y se declaran como trabajo futuro: el inventario estructurado con fotos (se mantiene como adjunto), el portal del propietario y una capa de análisis de garantes más allá del scoring actual. El portal del propietario se construyó después, a partir de la revisión del profesor (`29-informe-final.md`, sección 10).
 
 La versión vigente del alcance se actualiza en el PR de cada ítem que mueve una de estas fronteras.
 
@@ -75,6 +75,8 @@ El ritmo lo marca el ciclo de la inmobiliaria: la liquidación se prepara alrede
 | C2 | ≈ 20/12/2026 | Paralelo completo: la inmobiliaria mira y compara | Reconciliación de recibos y estados de cuenta; primeros FB de uso real |
 | C3 | ≈ 20/01/2027 | La inmobiliaria opera en Realfy, con su sistema actual como respaldo; las tres personas están activas | Métricas antes y después; FB y defectos del uso real |
 | C4 | ≈ 20/02/2027 | Realfy es el sistema principal | Cierre del piloto |
+
+Estas fechas son las del plan. El 7/12/2026 hubo una demostración: el titular de la inmobiliaria miró el sistema junto con un integrante del equipo y dio su opinión y sus tiempos estimados. No operó el sistema, no hubo medición con cronómetro ni casos de prueba ejecutados por él, y en el ambiente del piloto no hay cobros, estados de cuenta ni ingresos de la inmobiliaria registrados. La migración sigue incompleta (faltan boletas, saldos iniciales, plantillas y ventas) y no se cerró ningún ciclo mensual.
 
 - **30/11/2026.** Entrega final con el piloto en curso: relevamiento, plan, línea base, C1 y registro de feedback hasta esa fecha.
 - **Defensa, febrero de 2027.** Se presenta con el anexo del piloto actualizado tras C2 y C3. Si el C4 cae después de la defensa, se informa como cierre posterior.
@@ -225,8 +227,8 @@ Antes de la importación al ambiente `piloto`, el procedimiento de carga se ensa
 - **Ambiente separado.** El piloto corre en un ambiente `piloto`, con su base de datos y su almacenamiento propios, distinto del de demostración. No se reinicia ni se recrea la base con datos reales.
 - **Nada real en el repositorio.** Ni datos, ni capturas, ni cifras derivadas. Los casos de prueba, los ejemplos y los documentos usan datos sintéticos. Las fuentes del relevamiento y los datos reales se guardan fuera del repositorio, con acceso restringido al equipo.
 - **Aislamiento entre inmobiliarias.** Se mantiene lo decidido en ADR-0006; todo modelo nuevo se registra en el filtro por inmobiliaria.
-- **Copias de respaldo.** Copias nativas diarias y semanales del proveedor y una copia lógica de la base fuera del proveedor de alojamiento, semanal y además antes de cada despliegue, con prueba de restauración repetida sobre los datos reales (ver `../despliegue.md`).
-- **Cifras en la tesis.** Los resultados del piloto se reportan agregados, con la fecha de medición, y solo con consentimiento de la inmobiliaria, que se decide más adelante y sigue pendiente.
+- **Copias de respaldo.** Copias nativas diarias y semanales del proveedor y una copia lógica de la base fuera del proveedor de alojamiento, semanal y además antes de cada despliegue (desde el 2/12/2026, diaria y cifrada; ver `../politica-de-backups.md`), con prueba de restauración repetida sobre los datos reales (ver `../despliegue.md`).
+- **Cifras en la tesis.** Los resultados del piloto se reportan agregados y con la fecha de medición. El 7/12/2026 el titular de la inmobiliaria autorizó, de palabra, que se la nombre y que se den cifras agregadas en el informe formal de la tesis, que es un documento aparte y no está en este repositorio. En este repositorio, que es público, no se la nombra ni se publican cifras de su cartera. No hay un acuerdo escrito de tratamiento de datos.
 
 La decisión está registrada en `../adr/0014-ambiente-piloto-con-datos-reales.md`, y el procedimiento de despliegue, copias, restauración e incidentes en `../operacion-piloto.md`.
 

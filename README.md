@@ -9,7 +9,7 @@ locador y facturación por cuenta del locador. Varias inmobiliarias usan la mism
 instalación sin ver los datos de las otras.
 
 Es el trabajo final de carrera de Manuel Ferreras, Romeo Valdomero y Mariano
-(`marianonallar`). Desde octubre de 2026 se valida en un piloto con una inmobiliaria real.
+(`marianonallar`). Desde octubre de 2026 se valida en un piloto con una inmobiliaria real; todavía no se cerró un ciclo mensual completo en uso real.
 
 Hay una demostración con datos sintéticos en <https://demo.realfy.app>; el guion
 para recorrerla está en [docs/demo.md](./docs/demo.md).
@@ -27,9 +27,9 @@ Contratos y partes:
   (ADR-0007).
 - Reglas negociables: valores por defecto de la inmobiliaria, reglas del contrato
   versionadas y acuerdos con fecha (ADR-0010).
-- Ajustes por IPC, ICL, CCP, porcentaje fijo o personalizado, con rezago,
-  estimación y corrección posterior (ADR-0011). UVA y escalonado están en el
-  modelo, pero el alta de contratos todavía no los ofrece.
+- Ajustes por IPC, ICL, CCP, UVA, porcentaje fijo o personalizado, con rezago,
+  estimación y corrección posterior (ADR-0011). El escalonado está en el modelo,
+  pero el alta de contratos no lo ofrece.
 - Vencimientos con semáforo y seguimiento, prórroga de palabra y renovación;
   depósitos con moneda, tenedor, cuotas y liquidación de egreso.
 
@@ -45,7 +45,9 @@ Ciclo mensual y dinero:
   arrastrado (ADR-0009).
 - Facturación por cuenta del locador a través de ARCA con emisor delegado, cola
   idempotente y notas de crédito (ADR-0017), además de la facturación propia de
-  la inmobiliaria.
+  la inmobiliaria. Contra ARCA solo se verificó, en homologación, una factura C y
+  su nota de crédito; la emisión en producción está bloqueada
+  ([estado](./docs/homologacion-arca.md)).
 - Honorarios de alta, renovación, venta y tasación, con cuotas y comisiones del
   personal.
 - Cobranza escalonada con recordatorios y etapa prejudicial, apagada por defecto
@@ -54,7 +56,9 @@ Ciclo mensual y dinero:
 Operación y comunicación:
 
 - Incidencias y reparaciones con preautorización, presupuestos, pago al proveedor
-  e imputación al inquilino o al locador. Portal del inquilino con reclamos.
+  e imputación al inquilino o al locador. Portal del inquilino con reclamos y
+  portal de titulares con sus propiedades, cuenta corriente y estados de cuenta
+  (ADR-0028).
 - Mensajería por correo (Resend) y WhatsApp Cloud API a través de una bandeja de
   salida, con consentimiento por canal y tres modos de envío: apagado, lista
   permitida y en vivo. Viene apagada (ADR-0013).
@@ -136,8 +140,9 @@ contexto la consulta se rechaza en lugar de ejecutarse
 El sistema corre en Railway, en dos ambientes con los mismos cuatro servicios
 (`web`, `api`, `db`, `storage`) y sin datos ni secretos compartidos: `production`
 es la demostración, con datos sintéticos, y `piloto` es el que usa la
-inmobiliaria, con datos reales. El despliegue es manual (`railway up` desde un
-commit ya integrado), primero a `production` y después a `piloto`, con una copia
+inmobiliaria, con datos reales. El despliegue es manual: un flujo de GitHub Actions que se dispara a mano corre
+`railway up` desde un commit ya integrado, primero a `production` y después a
+`piloto`, con una copia
 de la base antes de cada despliegue al piloto. En `piloto` la mensajería está
 apagada hasta que la inmobiliaria apruebe los envíos a sus clientes. El detalle
 está en [docs/despliegue.md](./docs/despliegue.md) y
@@ -179,8 +184,13 @@ JWT_SECRET=un_valor_propio
 CORS_ORIGINS=http://localhost:3000
 S3_ENDPOINT=http://localhost:9000
 MESSAGING_MODE=off        # off | allowlist | live
+S3_ACCESS_KEY=minioadmin
+S3_SECRET_KEY=minioadmin
 ARCA_MOCK=1               # simulador local de ARCA
 ```
+
+Para subir archivos hay que crear en MinIO (consola en `http://localhost:9001`)
+los buckets `realfy-files` y `realfy-public`.
 
 La web queda en `http://localhost:3000` y la API en `http://localhost:3001/api`.
 No hay datos precargados: la primera inmobiliaria y su usuario Admin se crean
@@ -233,8 +243,9 @@ funciones y sentencias y 27 % de ramas, en `apps/api/jest.config.ts`) y SonarClo
 exige 80 % sobre el código nuevo de cada cambio. La cobertura medida está muy por
 encima del piso. Las cantidades de pruebas y la cobertura vigentes, con su fecha y
 la ejecución de la que salen, están en
-[docs/tesis/29-informe-final.md](./docs/tesis/29-informe-final.md) (sección 9.10)
-y en [docs/calidad/09-metricas.md](./docs/calidad/09-metricas.md). El detalle de
+[docs/tesis/29-informe-final.md](./docs/tesis/29-informe-final.md) (sección 10.7);
+las mediciones anteriores, en
+[docs/calidad/09-metricas.md](./docs/calidad/09-metricas.md). El detalle de
 cada suite y de los trabajos del pipeline está en
 [docs/pruebas.md](./docs/pruebas.md).
 

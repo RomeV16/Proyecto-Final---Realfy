@@ -9,17 +9,22 @@ vigente y esta se conserva debajo, para ver la evolución. Las secciones que sig
 La versión 1.4 suma la remedición de cierre, sobre el último commit de `main` con
 los nueve trabajos del pipeline en verde.
 
-## Cifras de cierre del 3 de diciembre de 2026 (`abd95f0a`)
+## Medición vigente
 
-Las secciones siguientes conservan las mediciones de noviembre. La medición vigente
-es la de la sección 10.7 de `../tesis/29-informe-final.md`, sobre `abd95f0a` (ejecución
-47074195440 del flujo CI, doce trabajos en verde): 4.998 pruebas unitarias de la API en
-376 archivos (más 231 en 11 del trabajo por módulo), 1.367 del paquete compartido en 67,
-3.412 de la web en 313, 64 del Worker de correo en 4 y 2.312 de integración en 141
-archivos; cobertura unitaria de la API de 79,97 % de líneas (por debajo del 80 %, sin
-causa investigada); 127 migraciones, 78 verificaciones del ensayo de migraciones (la
-última, la 94), 3.171 casos de prueba y 496 defectos. Las cifras de SonarCloud de este
-documento no se volvieron a medir para esa fecha.
+La medición vigente es la de la sección 10.7 de `../tesis/29-informe-final.md`, sobre
+`3b8a66d9` (11 de diciembre de 2026); sus cifras no se repiten acá. Las secciones
+siguientes conservan mediciones anteriores, y las de SonarCloud de este documento no se
+volvieron a medir.
+
+## Medición del 3 de diciembre de 2026 (`abd95f0a`), reemplazada
+
+Ejecución 47074195440 del flujo CI, doce trabajos en verde: 4.998 pruebas unitarias de
+la API en 376 archivos (más 231 en 11 del trabajo por módulo), 1.367 del paquete
+compartido en 67, 3.412 de la web en 313, 64 del Worker de correo en 4 y 2.312 de
+integración en 141 archivos; cobertura unitaria de la API de 79,97 % de líneas (la causa
+de la baja se explica en la sección 10.7 del informe); 127 migraciones, 78
+verificaciones del ensayo de migraciones (la última, la 94), 3.171 casos de prueba y 496
+defectos.
 
 ## Remedición de cierre (`7759554`, 4 de noviembre de 2026)
 

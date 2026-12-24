@@ -23,9 +23,9 @@ La demostración se hace en el ambiente `production`, que tiene solo datos
 inventados: la web está en `https://demo.realfy.app` y la API en
 `https://api.demo.realfy.app`. El ambiente `piloto` tiene los datos reales de la
 inmobiliaria piloto y no se muestra en la defensa: ni en vivo, ni en capturas, ni en
-diapositivas. Los resultados del piloto se presentan con las cifras agregadas del
-informe final, y solo si la inmobiliaria dio su consentimiento
-(`tesis/29-informe-final.md`, sección 9).
+diapositivas. Las cifras agregadas del piloto van
+en el informe formal de la tesis, no en este repositorio (`tesis/29-informe-final.md`,
+sección 10.8).
 
 ### Accesos
 
@@ -243,8 +243,11 @@ locador*: la factura sale con el emisor delegado del locador, al inquilino, por 
 parte del locador (ADR-0017). Repetir la acción no emite otra.
 
 Si la demostración corre contra el simulador, decirlo explícitamente: es más
-claro aclararlo que dejar que lo pregunten. Y que los criterios fiscales de la
-facturación por cuenta del locador están pendientes de confirmación del contador.
+claro aclararlo que dejar que lo pregunten. Y que los criterios fiscales de
+la facturación por cuenta del locador están pendientes de confirmación del contador. En
+homologación solo se autorizaron una factura C y su nota de crédito; el PDF de la nota
+no menciona la factura y, sin renglones, el detalle dice «Servicios de alquiler»
+(`homologacion-arca.md`).
 
 ### 11. Vencimientos, depósito y honorarios
 
@@ -364,7 +367,7 @@ editor:
   despliegue nuevo no reemplaza al anterior (ADR-0021).
 - La respuesta uniforme de error: forzar un error de validación y mostrar el
   cuerpo con su código y su identificador de traza (ADR-0005).
-- La integración continua: los nueve trabajos, en particular el que aplica todas
+- La integración continua: los doce trabajos, en particular el que aplica todas
   las migraciones sobre una base vacía y las ensaya sobre datos sintéticos.
 - La suite de reconciliación: un mes sintético con la forma de la cartera real
   que se compara al centavo contra lo calculado a mano en cada cambio, y que

@@ -19,7 +19,7 @@ se conservan sin reescribir para que se pueda ver de dónde partió el trabajo. 
 sección 9 es la validación en uso real en una inmobiliaria, que empezó el
 30/10/2026, e incluye la tabla de cifras del sistema, con su fecha y su
 fuente de medición (sección 9.10). La sección 10 recoge lo que cambió después de la
-revisión del profesor y trae la medición de cierre del 3/12/2026 (sección 10.7).
+revisión del profesor y trae la medición de cierre del 11/12/2026 (sección 10.7).
 Donde una cifra de las secciones 1 a 8 difiere de
 esa tabla, vale la de la tabla, y sobre las dos la de la sección 10.7; los resultados de campo que todavía no existen
 figuran como «a completar» con la fecha del ciclo que los produce.
@@ -857,7 +857,7 @@ Y las tareas programadas tienen más prueba unitaria: a las que ya existían al
 28/10 (obtención de índices, proceso fiscal, avisos y punitorios) el piloto sumó
 la del recorrido por inmobiliaria y las de liquidaciones, reportes, ventas y plazo
 de respuesta de la bandeja de consultas; el disparo por horario sigue sin
-probarse en un ambiente levantado. El resto sigue vigente.
+probarse en un ambiente levantado. El resto sigue vigente. La capacidad que esta lista pide medir se midió después de la revisión posterior al piloto (sección 10.5).
 
 ---
 
@@ -888,7 +888,7 @@ otros dominios.
 
 Lo que la primera versión no logró está declarado: no hay pruebas de navegador ni
 medición de capacidad, la cobertura unitaria estaba en el orden del cuarenta por
-ciento, quedan las limitaciones de la sección 7, y la documentación de
+ciento, quedan las limitaciones de la sección 7 (la capacidad se midió después, sección 10.5), y la documentación de
 planificación describió durante meses un sistema que no era el que se estaba
 construyendo. Este último punto es el que más tendríamos en cuenta en un proyecto
 siguiente: la documentación se actualiza con cada cambio, y haberla dejado para
@@ -1001,7 +1001,7 @@ issue enlazado con su origen; pruebas unitarias de la lógica y de integración 
 ruta con casos de permisos y de aislamiento; prueba de regresión en rojo antes de
 corregir un defecto; migración probada sobre una base vacía y sobre datos
 sintéticos con la forma real; textos en los dos idiomas; documentación en el mismo
-pedido, e integración continua en verde con la revisión de otro integrante.
+pedido, e integración continua en verde con la aprobación registrada de otro integrante (qué acredita esa aprobación se aclara en 9.4).
 
 **Ciclos.** El calendario no lo fija el equipo sino el ciclo de la inmobiliaria,
 que prepara la liquidación alrededor del día 20 del mes anterior.
@@ -1017,8 +1017,12 @@ que prepara la liquidación alrededor del día 20 del mes anterior.
 ### 9.4. Lo entregado por oleada
 
 Entre el 30/10 y el 3/11/2026 se integraron cincuenta pedidos de incorporación
-(#105 a #183), todos con la revisión de otro integrante y con la rama principal
-protegida. Con ellos quedaron entregadas las seis oleadas de desarrollo. Hasta el
+(#105 a #183), con la rama principal protegida. Con ellos quedaron entregadas las
+seis oleadas de desarrollo. En esos pedidos, y en los posteriores, la aprobación se
+registró desde la cuenta de otro integrante y se apoyó en revisiones hechas con
+herramientas de IA, con instrucciones específicas según el tipo de cambio. No equivale
+a una lectura humana de cada cambio; el control que se puede acreditar son las ocho
+verificaciones obligatorias. Hasta el
 4/11/2026 la rama principal suma 67 pedidos del piloto (#105 a #237): los diecisiete
 posteriores son la oleada 6, de migración y boletas, y documentación. La tabla los
 agrupa por oleada.
@@ -1143,7 +1147,7 @@ a la rama principal, que está protegida desde el 30/10/2026.
 piloto (DEF-09 a DEF-176; la numeración reserva rangos por área y por eso no es
 correlativa), además de los ocho anteriores (DEF-01 a DEF-08). Todos se cerraron con
 el mismo circuito: prueba de regresión que falla contra el código anterior,
-corrección en un pedido revisado y la misma prueba en verde
+corrección en un pedido aprobado y la misma prueba en verde
 (`../calidad/06-registro-de-defectos.md`). Los treinta y uno que se sumaron entre el
 3/11 y el 4/11 salen casi todos de los ensayos generales del ciclo (9.6).
 
@@ -1340,6 +1344,8 @@ sujeto al consentimiento de la inmobiliaria para publicar cifras de su operació
   cantidades de los ensayos generales de 9.6 son agregadas, sin nombres ni importes,
   y se retiran del repositorio si el consentimiento no llega.
 
+Esto describe el estado al 4/11/2026. El consentimiento, el uso y las copias vigentes están en las secciones 10.6 y 10.8; donde esta sección dice «a completar tras el consentimiento», esas cifras no se publican en este repositorio.
+
 ### 9.8. Desvíos
 
 Los desvíos del piloto se declaran con la misma regla que los de la sección 5. En
@@ -1474,7 +1480,7 @@ medía. La remedición de cierre, que sí lo incluye, está en la tabla siguient
 | Cobertura de líneas de la web y del paquete compartido | — | 78,52 % y 73,37 % | 79,12 % y 74,08 % | Ídem |
 | Duplicación por paquete (api, web, shared) | — | 1,01 %, 1,74 % y 0,54 % | 0,98 %, 1,69 % y 0,56 % | Ídem, trabajo de código muerto y duplicación (jscpd) |
 | Cobertura combinada de unitarias e integración, y duplicación del repositorio | — | 82,9 % y 1,2 % | 83,4 % y 1,2 % | Último análisis de SonarCloud sobre `main`: `ba78a78` el 3/11 y `6b16803` el 4/11 (ver la nota sobre la fuente) |
-| Pedidos de incorporación desde el inicio del piloto | — | 50 (#105 a #183), todos con revisión de otro integrante | 67 (#105 a #237), todos con revisión de otro integrante | Historial de la rama principal |
+| Pedidos de incorporación desde el inicio del piloto | — | 50 (#105 a #183), todos con aprobación registrada (ver 9.4) | 67 (#105 a #237), todos con aprobación registrada (ver 9.4) | Historial de la rama principal |
 
 **Fuente de las pruebas y la cobertura.** La medición del 4/11 sale de la ejecución
 41762887734 de la integración continua sobre `main` en `c7b3eac`, cancelada al final
@@ -1530,7 +1536,7 @@ continua y no mueve ninguna de estas cifras.
 | Cobertura de líneas de la web y del paquete compartido | 79,76 % y 75,43 % |
 | Duplicación por paquete (api, web, shared) | 0,97 %, 1,66 % y 0,54 % |
 | Cobertura combinada de unitarias e integración, y duplicación del repositorio | 83,9 % y 1,1 % (análisis de SonarCloud de `7759554`) |
-| Pedidos de incorporación desde el inicio del piloto | 73 (#105 a #244), todos con revisión de otro integrante |
+| Pedidos de incorporación desde el inicio del piloto | 73 (#105 a #244), todos con aprobación registrada (ver 9.4) |
 | Pedidos de incorporación y commits de todo el proyecto | 148 pedidos integrados y 851 commits de trabajo, sin contar los de integración |
 
 Las cifras de la operación de la inmobiliaria (cartera, tiempos, diferencias de
@@ -1580,8 +1586,9 @@ datos reales todavía no se ejecutó; nadie de la inmobiliaria operó el sistema
 que todos los hallazgos son del relevamiento; los parámetros fiscales y legales no
 están confirmados; la mensajería está implementada pero apagada; el ingreso busca al
 usuario sólo por su correo, que podría repetirse entre inmobiliarias, y el
-consentimiento para publicar cifras está pendiente. En el informe de la tesis
-figuran como L-13 a L-18.
+consentimiento para publicar cifras está pendiente. En el informe de la tesis figuran como L-13 a L-18.
+
+La limitación del ingreso por correo y el estado del consentimiento cambiaron después: ver la sección 10.8.
 
 ---
 
@@ -1654,15 +1661,13 @@ que volver a aplicar el libro de supresiones (`operacion-piloto.md`).
 
 El catálogo de casos de prueba tiene 3.205 renglones (identificadores de CP-01 a
 CP-4913, sin repetidos: la prueba de integridad de la documentación falla si uno se
-repite o si queda una marca de conflicto) y el registro tiene 646 defectos con su ficha,
-de DEF-01 a DEF-848 (la tabla resumen del comienzo llega al DEF-830). Los cambios de dinero, facturación y contratos pasaron por revisiones
-independientes del código antes de integrarse, y las que tocan concurrencia llevan
+repite o si queda una marca de conflicto) y el registro tiene 647 defectos con su ficha,
+de DEF-01 a DEF-848 (la tabla resumen del comienzo llega al DEF-830). Los cambios de dinero, facturación y contratos pasaron por revisiones adicionales del código, hechas con herramientas de IA, antes de integrarse, y las que tocan concurrencia llevan
 además pruebas con barreras que fuerzan el entrelazado. Las pruebas de navegador siguen
 sin existir como recorridos contra la aplicación levantada: el hueco que describe la
 sección 4 se achicó con las pruebas de pantalla de la web, pero no desapareció.
 
-Cada cambio con migraciones pasa por un ensayo sobre datos sintéticos: setenta y ocho
-verificaciones numeradas (la última, la 94) que cargan filas como las del piloto,
+Cada cambio con migraciones pasa por un ensayo sobre datos sintéticos: ochenta y una verificaciones numeradas (la última, la 96) que cargan filas como las del piloto,
 migran por etapas y comprueban el resultado. La integración continua corre doce
 trabajos: compilación, estilo, pruebas unitarias con cobertura, código muerto y
 duplicación, migraciones desde cero, la integración de la API en tres tandas más el
@@ -1691,7 +1696,7 @@ trabajaba y que el cuello estaba en patrones de la aplicación. Se corrigieron
 Cada corrida se hizo una sola vez, sin barras de error, y los números incluyen unos 130
 a 150 ms de red entre el cliente y Railway. Quedan dos puntos lentos: el inicio de
 sesión y la generación de liquidaciones de un mes grande, que ahora corre en segundo
-plano con su avance en pantalla en lugar de dentro del pedido.
+plano con su avance en pantalla en lugar de dentro del pedido (#331). Ese cambio se integró después de la segunda corrida y no se volvió a medir: los tiempos de generación de la prueba son los del proceso dentro del pedido.
 
 ### 10.6. Despliegue y operación
 
@@ -1728,7 +1733,7 @@ esta.
 | Registros de arquitectura | 19 | 28 | `docs/adr/` |
 | Casos de uso | 50 | 50 | `02-roles-y-casos-uso.md` |
 | Casos de prueba del catálogo | 771 | 3.205 (sin identificadores repetidos) | Renglones de `../calidad/05-casos-de-prueba.md` |
-| Defectos registrados | 68 | 646 fichas, hasta el DEF-848 (496 en la tabla resumen, que llega al DEF-830) | Registros de `../calidad/06-registro-de-defectos.md` |
+| Defectos registrados | 68 | 647 con ficha, hasta el DEF-848 (496 en la tabla resumen, que llega al DEF-830) | Registros de `../calidad/06-registro-de-defectos.md` |
 | Verificaciones del ensayo de migraciones | — | 81 (la última, la 96) | `apps/api/test/migration-data/checks/` |
 | Pruebas unitarias de la API | 2.772 en 207 archivos | 5.080 en 383 archivos, y 231 en 11 del trabajo por módulo | Integración continua, trabajo «Unit Tests & Coverage» |
 | Pruebas unitarias del paquete compartido | 1.162 en 51 archivos | 1.365 en 67 archivos | Ídem |
@@ -1758,15 +1763,26 @@ código nuevo bien cubierto y qué parte a un cambio de alcance de la medición.
 
 El sistema entregado cubre el circuito completo y las observaciones del profesor están
 atendidas en el código y en la documentación. Lo que sigue pendiente figura en la
-sección 9.11 y en los documentos de operación: la validación en uso real depende del
-calendario de la inmobiliaria y de terceros; la facturación electrónica real solo se
-verificó en modo simulado y el paso a producción contra el organismo está bloqueado
-por una variable hasta que se pruebe en homologación (`docs/homologacion-arca.md`); el
-envío de mensajes del ambiente piloto sigue apagado; el segundo proveedor de copias de
-seguridad (R2) espera su cuenta; y la limitación que la sección 9.11 anotaba sobre el
-ingreso por un correo que podía repetirse entre inmobiliarias quedó resuelta con la
-regla de un correo, una cuenta. Las pruebas de navegador, la medición con el cliente
-dentro de Railway y un volumen diez veces mayor son el trabajo futuro más claro.
+sección 9.11, en los documentos de operación y en esta sección.
+
+**Facturación electrónica.** El 7/12/2026 ARCA autorizó en homologación una factura C a
+consumidor final y su nota de crédito, con la firma del pedido de acceso corregida
+(DEF-846 a DEF-848). Es una verificación parcial: faltan las clases A y B, varios puntos
+del procedimiento y la confirmación de un contador, y quedan cuatro limitaciones
+conocidas (`docs/homologacion-arca.md`). La emisión en producción sigue bloqueada por
+`ARCA_PRODUCTION_ENABLED`.
+
+**Uso por la inmobiliaria.** El 7/12/2026 hubo una demostración: el titular de la inmobiliaria miró el sistema junto con un integrante del equipo y dio su opinión y sus tiempos estimados. No operó el sistema, no hubo medición con cronómetro ni casos de prueba ejecutados por él, y en el ambiente del piloto no hay cobros, estados de cuenta ni ingresos de la inmobiliaria registrados. La migración sigue incompleta (faltan boletas, saldos iniciales, plantillas y ventas) y no se cerró ningún ciclo mensual. La validación de un ciclo en uso real sigue dependiendo
+del calendario de la inmobiliaria y de terceros. El ingreso por un correo que podía
+repetirse entre inmobiliarias, anotado en 9.11, quedó resuelto con la regla de un correo,
+una cuenta.
+
+**Consentimiento.** El 7/12/2026 el titular de la inmobiliaria autorizó, de palabra, que se la nombre y que se den cifras agregadas en el informe formal de la tesis, que es un documento aparte y no está en este repositorio. En este repositorio, que es público, no se la nombra ni se publican cifras de su cartera. No hay un acuerdo escrito de tratamiento de datos.
+
+**Otros pendientes.** El envío de mensajes del ambiente piloto sigue apagado y el segundo
+proveedor de copias de seguridad (R2) espera su cuenta. Las pruebas de navegador, la
+medición con el cliente dentro de Railway y un volumen diez veces mayor son el trabajo
+futuro más claro.
 
 Tres tareas técnicas que figuraban como abiertas en la versión anterior de esta sección
 se integraron y se desplegaron en la demostración y en el piloto el 11/12/2026: la baja

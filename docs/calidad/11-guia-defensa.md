@@ -2,7 +2,9 @@
 
 Preguntas que un docente puede hacer sobre el TP, con la respuesta corta
 que se puede dar de memoria y dónde está la evidencia. Está pensada para
-poder responder "qué pruebas hicimos, dónde y para qué".
+poder responder "qué pruebas hicimos, dónde y para qué". Las respuestas son las del
+TP de calidad; lo que cambió después se aclara en cada una, y las cifras vigentes del
+sistema están en la sección 10.7 de `../tesis/29-informe-final.md`.
 
 ## Sobre el módulo y el alcance
 
@@ -17,7 +19,7 @@ bajas de la API: 44,9 % de líneas y 25,3 % de ramas con 18 pruebas.
 Obtiene todos los días a las 06:00 los índices ICL y UVA del BCRA y el IPC
 del INDEC, los guarda, permite cargarlos a mano, y con ellos calcula el
 nuevo alquiler de un contrato según cinco modalidades: IPC, ICL, CCP,
-porcentaje fijo y personalizado. Es el caso de uso CU-08 y los requisitos
+porcentaje fijo y personalizado (después se sumó UVA al alta). Es el caso de uso CU-08 y los requisitos
 RF-12, RF-13 y RF-14.
 
 **¿Qué nivel declararon y por qué?**
@@ -38,9 +40,9 @@ SonarCloud.
 
 **¿Dónde está cada prueba?**
 - Unitarias: `apps/api/src/modules/index-data/*.spec.ts` (111 casos al cierre
-  del TP; con lo que sumó el piloto, la suite del módulo corre hoy 224) y
+  del TP; con lo que sumó el piloto, la suite del módulo llegó a 224 al 4/11) y
   `packages/shared/src/adjustment-engine/adjustment-engine.spec.ts` (18).
-- Integración de API: `apps/api/test/e2e/index-data.e2e-spec.ts` (17 al cierre del TP, 19 hoy) e
+- Integración de API: `apps/api/test/e2e/index-data.e2e-spec.ts` (17 al cierre del TP, 19 al 4/11) e
   `index-data-scraper.e2e-spec.ts` (4), más CP-58 en
   `contracts.e2e-spec.ts` (ajustes consecutivos).
 - Contrato externo: `apps/api/test/integration/external.contract.spec.ts`
@@ -66,7 +68,8 @@ la tesis tenía valores como 7045,47 (niveles) y la prueba "pasaba" porque
 reproducía el mismo malentendido del código. Es la paradoja del pesticida.
 
 **¿Qué es el smoke y cuándo corre?**
-Seis pasos sobre una instancia recién desplegada: salud con base
+Al cierre del TP, seis pasos sobre una instancia recién desplegada (después se sumaron
+la generación de liquidaciones y la regla de destinatarios de reportes): salud con base
 conectada, registro, listado de índices, carga manual, último valor y 401
 sin token. Corre en el pipeline después de construir la imagen Docker de
 la API y arrancarla con sus migraciones contra una base vacía, en cada
@@ -175,10 +178,12 @@ el plan de contingencia de `01-objetivos-de-calidad.md`.
 tiene un criterio esperado calculado a mano, y los números del informe
 vienen de ejecuciones propias del pipeline y de SonarCloud.
 
-**¿Qué no pudieron hacer?** Desplegar en Railway (sin acceso a la cuenta):
+**¿Qué no pudieron hacer?** En el TP, desplegar en Railway (sin acceso a la cuenta):
 se reemplazó por un despliegue efímero real en el pipeline. Un gate
 propio en SonarCloud (plan gratuito). Y la misma suma de meses defectuosa
-existe en el módulo de contratos, fuera del alcance: se reporta.
+existía en el módulo de contratos, fuera del alcance: se reportó.
+Después el sistema se desplegó en Railway y el módulo de contratos pasó a sumar meses
+con la función corregida.
 
 **¿La cobertura del 96 % garantiza que el módulo funciona?** No. Tenía
 pruebas en verde y cuatro defectos. Lo que lo encontró fueron las pruebas
