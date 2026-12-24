@@ -150,7 +150,7 @@ export default async function PublicPropertyDetailPage({ params }: PropertyDetai
             )}
 
             <p className="font-display mt-4 text-2xl font-medium tabular-nums tracking-[var(--tracking-tight)] text-[var(--color-text)] [overflow-wrap:anywhere] sm:text-3xl">
-              {property.price ? formatMoney(property.price, property.currency) : t('card.noPrice')}
+              {property.price ? formatMoney(property.price, property.currency, { locale }) : t('card.noPrice')}
             </p>
             {property.price != null && (
               <p className="mt-1 text-xs text-[var(--color-muted)]">

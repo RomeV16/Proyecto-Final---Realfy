@@ -5,7 +5,6 @@ import {
   Put,
   Param,
   Body,
-  NotFoundException,
 } from '@nestjs/common';
 import { ScoringService } from './scoring.service';
 import { Roles } from '../../common/auth/roles.decorator';
@@ -34,17 +33,11 @@ export class ScoringController {
 
   /**
    * GET /scoring/persons/:personId — Get score for a specific person.
+   * `{ score: null }` when the person has none yet: not having been scored is not an error.
    */
   @Get('persons/:personId')
   async getPersonScore(@Param('personId') personId: string) {
-    const score = await this.scoringService.getPersonScore(personId);
-    if (!score) {
-      throw new NotFoundException({
-        error: 'SCORE_NOT_FOUND',
-        message: `No score found for person ${personId}`,
-      });
-    }
-    return score;
+    return { score: (await this.scoringService.getPersonScore(personId)) ?? null };
   }
 
   /**

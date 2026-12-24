@@ -56,3 +56,17 @@ export function allocateLargestRemainder(total: MoneyInput, weights: MoneyInput[
   }
   return cents.map((c) => c.div(100));
 }
+
+/**
+ * Precio que se muestra de una operación de una propiedad. La operación puede fijar el suyo; si no tiene, vale el de
+ * referencia de la ficha, con la moneda de la ficha: importe y moneda salen siempre del mismo lugar (una operación sin
+ * precio nace en pesos, y esa moneda no dice nada del precio de la ficha).
+ */
+export function displayPrice<P, C>(
+  operation: { price?: P | null; currency?: C | null } | null | undefined,
+  property: { price?: P | null; currency?: C | null },
+): { price: P | null | undefined; currency: C | null | undefined } {
+  return operation?.price != null
+    ? { price: operation.price, currency: operation.currency }
+    : { price: property.price, currency: property.currency };
+}

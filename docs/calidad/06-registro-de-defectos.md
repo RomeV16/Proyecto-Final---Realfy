@@ -8370,3 +8370,69 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Corrección:** `toAfipIso` convierte a la hora de Argentina (UTC−3, sin horario de verano) y siempre agrega `-03:00`.
 - **Prueba de regresión:** CP-4911.
 - **Evidencia rojo/verde:** con la función anterior CP-4911 falla (da `20:00:00-03:00`) y con el cambio pasa.
+
+## DEF-860 — El portal del inquilino mostraba la clave en lugar del estado del reclamo
+
+- **Requisito afectado:** consulta de sus reclamos en el portal.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4950.
+- **Severidad:** media.
+- **Resultado obtenido:** un reclamo en «Presupuesto aprobado» se veía como `portal.claims.statuses.PresupuestoAprobado`, en español y en inglés; lo mismo «Presupuestado» y «Pendiente de autorización».
+- **Causa raíz:** `portal.claims.statuses` y `portal.claims.next` no tenían los tres estados que sumó el circuito de reparaciones, y la clave se arma con el valor del enum, sin que el compilador la controle.
+- **Corrección:** textos de los tres estados en los dos idiomas; los demás enums que traducen los portales de inquilino y titular estaban completos y quedan cubiertos por la misma prueba.
+- **Prueba de regresión:** CP-4950.
+
+## DEF-861 — Una venta en dólares se publicaba con el signo de pesos
+
+- **Requisito afectado:** precio publicado en el micrositio y mostrado en el panel.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4951, CP-4952.
+- **Severidad:** alta: el importe publicado se lee en otra moneda.
+- **Resultado obtenido:** el micrositio, el listado y la ficha de propiedades mostraban con «$» un precio cargado en dólares.
+- **Causa raíz:** el precio y la moneda se elegían por separado: con una operación sin precio propio se tomaba el precio de la ficha y la moneda de la operación, que nace en pesos.
+- **Corrección:** `displayPrice` toma importe y moneda del mismo lugar (la operación con precio, o la ficha).
+- **Prueba de regresión:** CP-4951, CP-4952.
+
+## DEF-862 — Error de hidratación en el micrositio
+
+- **Requisito afectado:** carga del micrositio.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4953.
+- **Severidad:** baja: React vuelve a dibujar la grilla y deja el error #418 en la consola.
+- **Resultado obtenido:** `/en/p/<identificador>` registraba el error #418.
+- **Causa raíz:** la grilla formateaba el precio sin idioma: el servidor lo hacía en español y el navegador en el de la pantalla.
+- **Corrección:** el idioma de la pantalla se pasa al formato, también en la ficha pública.
+- **Prueba de regresión:** CP-4953.
+
+## DEF-863 — La ficha de una persona sin puntaje dejaba un 404 en la consola
+
+- **Requisito afectado:** ficha de persona.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4954, CP-4955.
+- **Severidad:** baja.
+- **Resultado obtenido:** `GET /api/scoring/persons/:id` respondía 404 para toda persona sin puntuar.
+- **Causa raíz:** no tener puntaje, que es el estado inicial, se informaba como error.
+- **Corrección:** la consulta responde 200 con `{ score }`, `null` si no hay.
+- **Prueba de regresión:** CP-4954, CP-4955.
+
+## DEF-864 — Auditoría sin traducir en la miga y el título de la pestaña
+
+- **Requisito afectado:** navegación en los dos idiomas.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4957.
+- **Severidad:** baja.
+- **Resultado obtenido:** el encabezado decía «Auditoria», sin tilde y sin traducir en inglés.
+- **Causa raíz:** el segmento `auditoria` de la ruta no tenía rótulo y se mostraba el nombre de la dirección; lo mismo `plantillas-de-correo` y `edit`.
+- **Corrección:** se agregan los tres rótulos y la prueba recorre las rutas del panel.
+- **Prueba de regresión:** CP-4957.
+
+## DEF-865 — Un contrato rescindido seguía con la renovación abierta en Vencimientos
+
+- **Requisito afectado:** seguimiento de vencimientos.
+- **Origen:** recorrido de la demo.
+- **Casos que lo detectan:** CP-4956.
+- **Severidad:** media.
+- **Resultado obtenido:** el seguimiento de un contrato rescindido seguía listado como abierto.
+- **Causa raíz:** la rescisión cierra los seguimientos desde el 30 de noviembre de 2026, pero los de contratos rescindidos antes quedaron abiertos en la base y el listado no miraba el estado del contrato.
+- **Corrección:** el listado deja afuera los seguimientos abiertos de contratos rescindidos, sin migración ni cambios en los datos.
+- **Prueba de regresión:** CP-4956.

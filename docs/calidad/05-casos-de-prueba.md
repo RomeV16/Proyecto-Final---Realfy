@@ -4292,3 +4292,16 @@ filas dadas de baja solo con `isActive`. `isActive` sigue donde es una pausa o u
 | CP-4886 | La web no lee `isActive` de lo eliminado | los tipos de persona, propiedad, emisor y la lista de emisores usables ya no dependen de `isActive`; `pnpm --filter @realfy/web typecheck` y las pruebas de las pantallas pasan | `pnpm --filter @realfy/web typecheck`, `invoices/new-invoice/*.screen.test.tsx`, `persons/person-list.screen.test.tsx`, `properties/property-list.screen.test.tsx` | verde (4 dic, local) |
 | CP-4887 | Consulta previa al despliegue | `prisma/pre-deploy/retiro-is-active.sql` solo lee y trae, con el mismo texto, los cinco controles de la guarda; da filas exactamente cuando la guarda se niega | `unit/retiro-de-is-active-pre-despliegue.spec.ts::CP-4887`, `e2e/guarda-del-retiro-de-is-active.e2e-spec.ts` | verde (4 dic, local) |
 | CP-4888 | SQL compensatorio (vuelta atrás) | sobre la base migrada, `prisma/compensacion/retiro-is-active.sql` devuelve `isActive` y sus dos índices en personas, propiedades, interesados y emisores (falso si la fila está eliminada), permite escribirlo como la imagen anterior y borra el registro de la migración; es el mismo texto que figura en `docs/despliegue.md` | `e2e/retiro-de-is-active-vuelta-atras.e2e-spec.ts::CP-4888`, `unit/retiro-de-is-active-pre-despliegue.spec.ts::CP-4888` | verde (4 dic, local) |
+
+## Defectos del recorrido de la demo (DEF-860 a DEF-865)
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4950 | Estados y tipos de los portales | cada valor de los enums que traducen los portales de inquilino y titular tiene texto en español y en inglés | `apps/web/src/components/portal/portal-translations.test.ts::CP-4950` | verde (24 dic, local) |
+| CP-4951 | Importe y moneda que se muestran | una operación sin precio muestra el precio y la moneda de la ficha; con precio propio, los de la operación | `packages/shared/src/money/money.spec.ts::CP-4951` | verde (24 dic, local) |
+| CP-4952 | Micrositio con una venta en dólares sin precio en la operación | el listado público devuelve el importe de la ficha en USD | `apps/api/src/modules/public/public.service.spec.ts::CP-4952` | verde (24 dic, local) |
+| CP-4953 | Hidratación de la grilla pública en es y en | lo dibujado en el servidor hidrata sin errores y muestra US$ | `apps/web/src/components/portal-publico/property-grid.hydration.test.tsx::CP-4953` | verde (24 dic, local) |
+| CP-4954 | Consulta del puntaje de una persona sin puntuar | 200 con `{ score: null }`; otra inmobiliaria tampoco ve el puntaje ajeno | `apps/api/test/e2e/scoring.e2e-spec.ts::CP-4954` | verde (24 dic, local) |
+| CP-4955 | Ficha de una persona sin puntuar | dice «Sin puntuación» y permite puntuarla | `apps/web/src/app/[locale]/(app)/persons/[id]/page.screen.test.tsx::CP-4955` | verde (24 dic, local) |
+| CP-4956 | Vencimientos de un contrato rescindido | la rescisión cierra el seguimiento y uno que haya quedado abierto no se lista | `apps/api/test/e2e/contratos-rescision.e2e-spec.ts::CP-4956` | verde (24 dic, local) |
+| CP-4957 | Rótulos de la miga y de la pestaña | toda ruta del panel tiene rótulo; «Auditoría» y «Audit log» | `apps/web/src/components/layout/segment-labels.test.ts::CP-4957` | verde (24 dic, local) |

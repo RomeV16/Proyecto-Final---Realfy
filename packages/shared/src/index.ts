@@ -698,7 +698,7 @@ export {
   AR_TIME_ZONE,
   normalizeTimeZone,
 } from './date-utils';
-export { Money, round2, toAmountString, sumMoney, allocateLargestRemainder } from './money';
+export { Money, round2, toAmountString, sumMoney, allocateLargestRemainder, displayPrice } from './money';
 export type { MoneyInput } from './money';
 
 // Formato de datos para mostrar

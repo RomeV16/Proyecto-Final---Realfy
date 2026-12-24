@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { Money, allocateLargestRemainder, round2, sumMoney, toAmountString } from './index';
+import { Money, allocateLargestRemainder, round2, sumMoney, toAmountString, displayPrice } from './index';
 
 describe('Money', () => {
   it('no modifica la configuración global de Decimal', () => {
@@ -87,5 +87,18 @@ describe('allocateLargestRemainder', () => {
   it('rechaza pesos negativos o que suman cero', () => {
     expect(() => allocateLargestRemainder(10, [1, -1, 2])).toThrow();
     expect(() => allocateLargestRemainder(10, [0, 0])).toThrow();
+  });
+});
+
+describe('CP-4951: el importe y la moneda que se muestran salen del mismo lugar', () => {
+  const property = { price: '150000', currency: 'USD' };
+
+  it('una operación sin precio muestra el de la ficha con la moneda de la ficha', () => {
+    expect(displayPrice({ price: null, currency: 'ARS' }, property)).toEqual(property);
+    expect(displayPrice(undefined, property)).toEqual(property);
+  });
+
+  it('la operación con precio propio manda, con su moneda', () => {
+    expect(displayPrice({ price: '900000', currency: 'ARS' }, property)).toEqual({ price: '900000', currency: 'ARS' });
   });
 });

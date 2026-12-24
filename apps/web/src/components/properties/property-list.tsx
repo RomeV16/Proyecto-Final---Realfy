@@ -5,6 +5,7 @@ import {
   PropertyType,
   PropertyOperationType,
   PropertyState,
+  displayPrice,
 } from '@realfy/shared';
 import { Link } from '@/i18n/navigation';
 import { PropertyStateBadge } from './property-state-badge';
@@ -131,8 +132,9 @@ function PropertyCard({
     .join(', ');
   /* La operación puede fijar su propio precio (p. ej. venta y alquiler con
      valores distintos); si no lo hace, vale el precio de referencia de la ficha. */
-  const price = primaryOp?.price ?? property.price;
-  const currency = primaryOp?.currency || property.currency || 'ARS';
+  const shown = displayPrice<unknown, string>(primaryOp, property);
+  const price = shown.price as typeof property.price;
+  const currency = shown.currency || 'ARS';
   const href = `/properties/${property.id}`;
 
   const specs: Array<{ icon?: 'mapPin'; label: string }> = [];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { EntityCard } from '@/components/ui/entity-card';
 import { CardGrid } from '@/components/ui/card-grid';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -27,6 +27,9 @@ function PublicPropertyCard({
   href: string;
 }) {
   const t = useTranslations('properties');
+  // El idioma va explícito: sin él, el servidor formatea en español y el navegador en el de la pantalla, y los textos
+  // no coinciden al hidratar.
+  const locale = useLocale();
 
   // En la práctica siempre viene una operación — el listado público solo
   // trae propiedades con al menos una operación disponible — pero el tipo
@@ -68,7 +71,7 @@ function PublicPropertyCard({
       <EntityCard.Body>
         {property.price ? (
           <EntityCard.Amount
-            value={formatMoney(property.price, property.currency)}
+            value={formatMoney(property.price, property.currency, { locale })}
             hint={operationLabel}
           />
         ) : (

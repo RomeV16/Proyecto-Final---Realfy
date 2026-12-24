@@ -17,6 +17,7 @@ import {
   PropertyState,
   getManualTransitions,
   formatEditableNumber,
+  displayPrice,
   type NumberLocale,
   type TransitionOperationBody,
 } from '@realfy/shared';
@@ -265,8 +266,9 @@ function DetailView({
   /* La operación puede fijar su propio precio; si no lo hace, vale el precio de
      referencia de la ficha. */
   const primaryOp = operations[0];
-  const headlinePrice = primaryOp?.price ?? property.price;
-  const headlineCurrency = primaryOp?.currency || property.currency || 'ARS';
+  const shown = displayPrice<unknown, string>(primaryOp, property);
+  const headlinePrice = shown.price as typeof property.price;
+  const headlineCurrency = shown.currency || 'ARS';
 
   const amenities = property.amenities || [];
   const personRoles = [...(property.personRoles || [])].sort(

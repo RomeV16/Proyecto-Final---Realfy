@@ -458,6 +458,30 @@ describe('Contratos: rescisión (e2e)', () => {
     });
   });
 
+  describe('Vencimientos', () => {
+    it('CP-4956 — el seguimiento que quedó abierto de un contrato ya rescindido no se lista; los de los demás contratos y los de otra inmobiliaria no cambian', async () => {
+      const ctx = await context('venc');
+      const contract = await october(ctx);
+      const open = () =>
+        prisma.baseClient.contractFollowUp.create({
+          data: { tenantId: ctx.tenantId, contractId: contract.id, kind: 'Renovacion', dueDate: new Date('2028-10-01') },
+        });
+      const followUp = await open();
+      const list = async (query: string) => (await http().get(`/api/follow-ups${query}`).set(ctx.auth).expect(200)).body;
+      expect((await list('?status=Abierto')).total).toBe(1);
+
+      await terminate(ctx, contract.id, { reason: REASON }).expect(201);
+      // La rescisión lo cierra.
+      expect((await prisma.baseClient.contractFollowUp.findUniqueOrThrow({ where: { id: followUp.id } })).status).toBe('Cerrado');
+      // Como quedó en los contratos rescindidos antes de que la rescisión lo cerrara.
+      await prisma.baseClient.contractFollowUp.update({ where: { id: followUp.id }, data: { status: 'Abierto', closedAt: null } });
+
+      for (const query of ['', '?status=Abierto', `?contractId=${contract.id}`, '?light=green']) {
+        expect({ query, total: (await list(query)).total }).toEqual({ query, total: 0 });
+      }
+    });
+  });
+
   describe('cruces con barrera', () => {
     it('CP-2979 — rescindir mientras la generación del mes siguiente retiene el contrato: la rescisión espera, ve el borrador nuevo y responde 409', async () => {
       const ctx = await context('b-generacion');

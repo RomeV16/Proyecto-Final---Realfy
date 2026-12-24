@@ -11,6 +11,8 @@ export const SEGMENT_KEYS: Record<string, string> = {
   liquidaciones: 'liquidaciones',
   tickets: 'tickets',
   configuracion: 'settings',
+  auditoria: 'audit',
+  'plantillas-de-correo': 'emailTemplates',
   perfil: 'segments.profile',
   notifications: 'notifications',
   delinquency: 'delinquency',
@@ -50,4 +52,5 @@ export const SEGMENT_KEYS: Record<string, string> = {
   pending: 'segments.pending',
   nc: 'segments.creditNote',
   new: 'segments.new',
+  edit: 'segments.edit',
 };
