@@ -78,8 +78,13 @@ describe('Filtros múltiples en todos los listados (e2e)', () => {
   it('CP-4920 — reclamos: varios estados, prioridades y responsables a la vez; título y descripción sin acentos', async () => {
     const a = await agency('fm-1');
     const b = await agency('fm-1-otra');
+    const propertyOf = new Map<string, string>();
+    for (const { token } of [a, b]) {
+      const property = await post(token, '/properties', { title: 'Depto', type: PropertyType.Departamento, street: 'Calle Uno', city: 'Neuquén' }).expect(201);
+      propertyOf.set(token, property.body.id);
+    }
     const ticket = async (token: string, title: string, priority: TicketPriority, extra: object = {}) =>
-      (await post(token, '/tickets', { title, priority, ...extra }).expect(201)).body.id as string;
+      (await post(token, '/tickets', { propertyId: propertyOf.get(token), title, priority, ...extra }).expect(201)).body.id as string;
     const alta = await ticket(a.token, 'Pérdida de agua', TicketPriority.Alta, { assignedToUserId: a.userId });
     const baja = await ticket(a.token, 'Cerradura', TicketPriority.Baja, { description: 'El portón quedó trabado' });
     await ticket(a.token, 'Pintura', TicketPriority.Media);
@@ -130,7 +135,7 @@ describe('Filtros múltiples en todos los listados (e2e)', () => {
       ['/renditions', 'status', 'Borrador,Aprobada'],
       ['/invoices', 'type', 'FacturaA,FacturaB'],
       ['/fees', 'status', 'Pendiente,Pagado'],
-      ['/fees', 'payerRole', 'Locador,Locatario'],
+      ['/fees', 'payerRole', 'Locador,Inquilino'],
       ['/fees/installments', 'status', 'Pendiente,Pagada'],
       ['/sales-operations', 'status', 'Reservada,Boleto'],
       ['/collection-cases', 'stage', 'Recordatorio,Judicial'],

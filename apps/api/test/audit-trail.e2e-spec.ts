@@ -187,10 +187,10 @@ describe('Audit Trail (e2e)', () => {
     const other = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person').set(auth).expect(200);
     expect(other.body.total).toBe(0);
 
-    // Varias entidades a la vez (`entity=a&entity=b`) traen la suma; un valor con otra forma es un 400.
+    // Varias entidades a la vez (`entity=a&entity=b`) traen la suma; una acción inválida entre varias es un 400.
     const list = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person&entity=Property').set(auth).expect(200);
     expect(list.body.total).toBe(2);
-    const bad = await request(app.getHttpServer()).get('/api/audit-logs?entity[x]=1').set(auth).expect(400);
+    const bad = await request(app.getHttpServer()).get('/api/audit-logs?action=CREATE,NADA').set(auth).expect(400);
     expect(bad.body.error).toBe('VALIDATION_ERROR');
   });
 
