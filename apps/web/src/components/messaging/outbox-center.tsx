@@ -14,11 +14,11 @@ import {
 import { useCan } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Select } from '@/components/ui/select';
 import { listPagination } from '@/components/fees/fee-filters';
 import { OutboxTable } from './outbox-table';
 import { useMessageText } from './use-message-text';
 import { useApiData } from './use-api-data';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 50;
 
@@ -91,42 +91,18 @@ export function OutboxCenter({ initialFilters = EMPTY_OUTBOX_FILTERS }: { initia
       )}
 
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="outbox-status" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.status')}
-          </label>
-          <Select
-            id="outbox-status"
-            value={filters.status}
-            onChange={(e) => list.setFilter('status', e.target.value)}
-            className="w-44"
-          >
-            <option value="">{t('filters.all')}</option>
-            {MESSAGE_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {t(`statuses.${s}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="outbox-channel" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.channel')}
-          </label>
-          <Select
-            id="outbox-channel"
-            value={filters.channel}
-            onChange={(e) => list.setFilter('channel', e.target.value)}
-            className="w-40"
-          >
-            <option value="">{t('filters.all')}</option>
-            {MESSAGE_CHANNELS.map((c) => (
-              <option key={c} value={c}>
-                {text.channel(c)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MultiSelectFilter
+          label={t('filters.status')}
+          options={MESSAGE_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+          value={parseMulti(filters.status)}
+          onChange={(next) => list.setFilter('status', joinMulti(next))}
+        />
+        <MultiSelectFilter
+          label={t('filters.channel')}
+          options={MESSAGE_CHANNELS.map((c) => ({ value: c, label: text.channel(c) }))}
+          value={parseMulti(filters.channel)}
+          onChange={(next) => list.setFilter('channel', joinMulti(next))}
+        />
         {scope && (
           <div className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-1.5 text-sm">
             <span className="text-[var(--color-text)]">{scope}</span>

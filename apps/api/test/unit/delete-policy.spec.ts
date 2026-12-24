@@ -292,7 +292,10 @@ function templateEnd(text: string, i: number): number {
 const PHYSICAL_DELETE_OPERATIONS = ['operations/erase-person.ts'];
 
 /** Archivos con SQL que no se puede leer como texto literal, con su justificación. */
-const RAW_SQL_EXCEPTIONS: Record<string, string> = {};
+const RAW_SQL_EXCEPTIONS: Record<string, string> = {
+  'common/search/accent-insensitive.ts':
+    'tabla y columnas de una lista cerrada; solo devuelve ids, y la consulta que los usa aplica la eliminación lógica',
+};
 
 /**
  * Texto de cada consulta escrita a mano: `$queryRaw`/`$executeRaw` (también

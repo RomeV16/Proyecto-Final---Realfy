@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import {
   Currency,
@@ -85,7 +86,7 @@ export const SetSalesPartiesSchema = z
 
 export const SalesFilterSchema = z
   .object({
-    status: z.nativeEnum(SalesOperationStatus).optional(),
+    status: multiEnum(SalesOperationStatus),
     /** Solo las operaciones abiertas (ni escrituradas ni canceladas). */
     open: z
       .enum(['true', 'false'])

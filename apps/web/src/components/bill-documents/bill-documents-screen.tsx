@@ -16,13 +16,12 @@ import { cn } from '@/lib/cn';
 import { DateText } from '@/components/ui/date-text';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
-import { FormField } from '@/components/ui/form-field';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { PaginationBar } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { UploadPanel } from './upload-panel';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 30;
 const INITIAL_FILTERS = { status: BillDocumentStatus.RequiereRevision as string, channel: '' };
@@ -167,30 +166,18 @@ export function BillDocumentsScreen() {
       <div className={cn('grid grid-cols-1 gap-6', canUpload && 'xl:grid-cols-[minmax(0,1fr)_22rem]')}>
         <section aria-label={t('inbox.label')} className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-end gap-3">
-            <FormField label={t('filters.status')} className="w-full sm:w-52">
-              {(c) => (
-                <Select {...c} value={list.filters.status} onChange={(e) => list.setFilter('status', e.target.value)}>
-                  <option value="">{t('filters.allStatuses')}</option>
-                  {Object.values(BillDocumentStatus).map((status) => (
-                    <option key={status} value={status}>
-                      {t(`statuses.${status}`)}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
-            <FormField label={t('filters.channel')} className="w-full sm:w-52">
-              {(c) => (
-                <Select {...c} value={list.filters.channel} onChange={(e) => list.setFilter('channel', e.target.value)}>
-                  <option value="">{t('filters.allChannels')}</option>
-                  {Object.values(BillChannel).map((channel) => (
-                    <option key={channel} value={channel}>
-                      {t(`channels.${channel}`)}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
+              <MultiSelectFilter
+              label={t('filters.status')}
+              options={Object.values(BillDocumentStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+              value={parseMulti(list.filters.status)}
+              onChange={(next) => list.setFilter('status', joinMulti(next))}
+            />
+            <MultiSelectFilter
+              label={t('filters.channel')}
+              options={Object.values(BillChannel).map((c) => ({ value: c, label: t(`channels.${c}`) }))}
+              value={parseMulti(list.filters.channel)}
+              onChange={(next) => list.setFilter('channel', joinMulti(next))}
+            />
             {!list.isLoading && list.error == null && list.total > 0 && (
               <p className="pb-3 text-sm text-[var(--color-muted)] sm:ml-auto">{t('inbox.count', { count: list.total })}</p>
             )}

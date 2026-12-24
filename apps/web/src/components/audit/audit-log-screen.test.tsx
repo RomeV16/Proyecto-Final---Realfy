@@ -54,6 +54,9 @@ function mockApi(items: unknown[] = [entry('a'), entry('b', { action: 'CREATE', 
 
 const listCalls = () => apiClient.mock.calls.map(([p]) => String(p)).filter((p) => p.startsWith('/audit-logs?'));
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string | RegExp) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('AuditLogScreen', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -105,13 +108,16 @@ describe('AuditLogScreen', () => {
     const user = userEvent.setup();
     renderEsWithQuery(<AuditLogScreen />);
     await screen.findByRole('list', { name: 'Registro de auditoría' });
-    await screen.findByRole('option', { name: 'Contrato' });
-    await user.selectOptions(screen.getByLabelText('Entidad'), 'Lead');
+    await screen.findByRole('button', { name: 'Contrato' });
+    await user.click(chip('Entidad', 'Contrato'));
+    await waitFor(() => expect(listCalls().at(-1)).toContain('entity=Contract'));
+    await user.click(chip('Entidad', 'Contrato'));
+    await user.click(chip('Entidad', 'Interesado'));
     await waitFor(() => expect(listCalls().at(-1)).toContain('entity=Lead'));
-    await user.selectOptions(screen.getByLabelText('Acción'), 'DELETE');
+    await user.click(chip('Acción', 'Eliminación'));
     await waitFor(() => expect(listCalls().at(-1)).toContain('action=DELETE'));
-    await screen.findByRole('option', { name: 'Carla Ejemplo' });
-    await user.selectOptions(screen.getByLabelText('Persona'), 'u2');
+    await screen.findByRole('button', { name: 'Carla Ejemplo' });
+    await user.click(chip('Persona', 'Carla Ejemplo'));
     await waitFor(() => expect(listCalls().at(-1)).toContain('userId=u2'));
     await user.type(screen.getByLabelText('Desde'), '2026-11-01');
     await user.type(screen.getByLabelText('Hasta'), '2026-11-30');
@@ -154,7 +160,7 @@ describe('AuditLogScreen', () => {
     const user = userEvent.setup();
     renderEsWithQuery(<AuditLogScreen />);
     await screen.findByText('No hay registros de auditoría');
-    await user.selectOptions(screen.getByLabelText('Acción'), 'CREATE');
+    await user.click(chip('Acción', 'Creación'));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
   });
 

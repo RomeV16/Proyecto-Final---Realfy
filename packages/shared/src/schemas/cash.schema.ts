@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { CashCategory, CashDirection, Currency, FinancialAccountKind } from '../enums';
 import { MANUAL_CASH_CATEGORIES } from '../cash';
@@ -56,7 +57,7 @@ export const FinancialAccountFilterSchema = z.object({
 
 export const CashMovementFilterSchema = z.object({
   accountId: z.string().uuid().optional(),
-  category: z.nativeEnum(CashCategory).optional(),
+  category: multiEnum(CashCategory),
   contractId: z.string().uuid().optional(),
   from: dateOnly.optional(),
   to: dateOnly.optional(),

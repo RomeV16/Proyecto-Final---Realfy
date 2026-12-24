@@ -34,7 +34,7 @@ describe('esquemas de la cuenta corriente del locador', () => {
     expect(GenerateOwnerStatementsSchema.safeParse({ period: '2026-10' }).success).toBe(true);
     expect(GenerateOwnerStatementsSchema.safeParse({ period: '2026-13' }).success).toBe(false);
     expect(OwnerLedgerFilterSchema.parse({})).toEqual({ currency: 'ARS', page: 1, limit: 50 });
-    expect(OwnerStatementListSchema.parse({ status: 'Emitido', page: '2' })).toMatchObject({ status: 'Emitido', page: 2 });
+    expect(OwnerStatementListSchema.parse({ status: 'Emitido', page: '2' })).toMatchObject({ status: ['Emitido'], page: 2 });
     expect(AnnulOwnerStatementSchema.safeParse({ reason: '' }).success).toBe(false);
   });
 

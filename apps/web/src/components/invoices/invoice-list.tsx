@@ -26,6 +26,7 @@ import {
   type Voucher,
   type VoucherState,
 } from './voucher';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 interface PaginatedResponse {
   items: Voucher[];
@@ -155,19 +156,12 @@ export function InvoiceList() {
       <TestingNotice environment={environment.environment} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <Select
-          aria-label={tFilters('type')}
-          value={filters.type}
-          onChange={(e) => setFilters({ type: e.target.value, page: 1 })}
-          className="w-full sm:w-56"
-        >
-          <option value="">{tFilters('typePlaceholder')}</option>
-          {Object.values(ComprobanteType).map((ct) => (
-            <option key={ct} value={ct}>
-              {tTypes(ct)}
-            </option>
-          ))}
-        </Select>
+        <MultiSelectFilter
+          label={tFilters('type')}
+          options={Object.values(ComprobanteType).map((ct) => ({ value: ct, label: tTypes(ct) }))}
+          value={parseMulti(filters.type)}
+          onChange={(next) => setFilters({ type: joinMulti(next), page: 1 })}
+        />
         {filters.type && (
           <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(INITIAL_FILTERS)}>
             {tFilters('clear')}

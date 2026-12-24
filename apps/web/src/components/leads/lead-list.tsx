@@ -9,7 +9,7 @@ import { readPositiveAmount } from '@/lib/cash';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { DuplicateNotice, acknowledgedIds, duplicateWarningsOf, type PersonMatch } from '@/components/persons/duplicate-notice';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
-import { LeadSource } from '@realfy/shared';
+import { LeadSource, LeadStatus } from '@realfy/shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Avatar } from '@/components/ui/avatar';
@@ -23,6 +23,7 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 import { ReassignModal, ConvertModal, LoseModal, type UserOption } from './lead-modals';
 import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
 import { DeletedRowInfo } from '@/components/restore/deleted-row-info';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 /* ──────────── Types ──────────── */
 
@@ -86,15 +87,13 @@ interface PipelineOption {
 
 /* ──────────── Filters ──────────── */
 
-type StatusTab = 'all' | 'active' | 'Convertido' | 'Perdido';
-
 interface Filters {
   search: string;
   pipelineId: string;
   currentStageId: string;
   assignedToUserId: string;
   source: string;
-  statusTab: StatusTab;
+  status: string;
   /** Lo vigente o la vista de eliminados (`deleted=only`). */
   view: DeletedView;
   page: number;
@@ -106,31 +105,12 @@ const INITIAL_FILTERS: Filters = {
   currentStageId: '',
   assignedToUserId: '',
   source: '',
-  statusTab: 'all',
+  status: '',
   view: 'active',
   page: 1,
 };
 
 const LIMIT = 12;
-
-/** Estados de un lead en curso: los que muestra la pestaña "Activos". */
-const ACTIVE_STATUSES = ['Nuevo', 'Contactado', 'Calificado'];
-
-/** Tamaño de página al traer todos los leads para filtrarlos acá (el máximo que acepta la API). */
-const ALL_LIMIT = 500;
-const ALL_MAX_PAGES = 10;
-
-/** Mapea las pestañas de estado al filtro que espera la API, que acepta un solo estado. */
-function statusTabToFilter(tab: StatusTab): string | undefined {
-  switch (tab) {
-    case 'Convertido':
-      return 'Convertido';
-    case 'Perdido':
-      return 'Perdido';
-    default:
-      return undefined;
-  }
-}
 
 /* ──────────── Helpers ──────────── */
 
@@ -620,41 +600,17 @@ export function LeadList() {
     setLoadError(null);
     try {
       const params = new URLSearchParams();
-      const activeTab = f.statusTab === 'active';
-      params.set('page', activeTab ? '1' : String(f.page));
-      params.set('limit', String(activeTab ? ALL_LIMIT : LIMIT));
+      params.set('page', String(f.page));
+      params.set('limit', String(LIMIT));
       if (f.search) params.set('search', f.search);
       if (f.pipelineId) params.set('pipelineId', f.pipelineId);
       if (f.currentStageId) params.set('currentStageId', f.currentStageId);
       if (f.assignedToUserId) params.set('assignedToUserId', f.assignedToUserId);
       if (f.source) params.set('source', f.source);
-      const statusVal = statusTabToFilter(f.statusTab);
-      if (statusVal) params.set('status', statusVal);
+      if (f.status) params.set('status', f.status);
       if (f.view === 'deleted') params.set('deleted', 'only');
 
-      const res = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
-      if (!activeTab) {
-        setData(res);
-        return;
-      }
-
-      // "Activos" reúne tres estados: se trae todo y se filtra y pagina acá.
-      const all = [...res.items];
-      for (let next = 2; next <= Math.min(res.totalPages, ALL_MAX_PAGES); next++) {
-        params.set('page', String(next));
-        const more = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
-        all.push(...more.items);
-      }
-      const active = all.filter((lead) => ACTIVE_STATUSES.includes(lead.status));
-      const totalPages = Math.ceil(active.length / LIMIT);
-      const page = Math.min(f.page, Math.max(totalPages, 1));
-      setData({
-        items: active.slice((page - 1) * LIMIT, page * LIMIT),
-        total: active.length,
-        page,
-        limit: LIMIT,
-        totalPages,
-      });
+      setData(await apiClient<PaginatedLeads>(`/leads?${params.toString()}`));
     } catch (err) {
       // Un error de carga no es una lista vacía: se avisa y se ofrece reintentar.
       setLoadError(err);
@@ -685,18 +641,11 @@ export function LeadList() {
     void fetchLeads(filters);
   }
 
-  const hasFilters = filters.search || filters.pipelineId || filters.currentStageId || filters.assignedToUserId || filters.source || filters.statusTab !== 'all' || filters.view !== 'active';
+  const hasFilters = filters.search || filters.pipelineId || filters.currentStageId || filters.assignedToUserId || filters.source || filters.status || filters.view !== 'active';
   const items = data?.items || [];
   const total = data?.total || 0;
   const totalPages = data?.totalPages || 0;
   const now = new Date();
-
-  const statusTabs: { key: StatusTab; label: string }[] = [
-    { key: 'all', label: t('statusTabs.all') },
-    { key: 'active', label: t('statusTabs.active') },
-    { key: 'Convertido', label: t('statusTabs.Convertido') },
-    { key: 'Perdido', label: t('statusTabs.Perdido') },
-  ];
 
   return (
     <div className="space-y-6">
@@ -721,26 +670,9 @@ export function LeadList() {
 
       {canSeeDeleted && <DeletedViewToggle value={filters.view} onChange={(next) => updateFilter('view', next)} />}
 
-      {/* Pestañas de estado */}
-      <div className="flex gap-1 bg-slate-100 rounded-lg p-1">
-        {statusTabs.map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => updateFilter('statusTab', tab.key)}
-            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-              filters.statusTab === tab.key
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* Filtros */}
       <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">{tFilters('search')}</label>
             <div className="flex gap-2">
@@ -763,45 +695,46 @@ export function LeadList() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">{tFilters('stage')}</label>
-            <select value={filters.currentStageId} onChange={e => updateFilter('currentStageId', e.target.value)}
-              disabled={!filters.pipelineId}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 disabled:opacity-50">
-              <option value="">{tFilters('stagePlaceholder')}</option>
-              {selectedPipelineStages.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">{tFilters('source')}</label>
-            <select value={filters.source} onChange={e => updateFilter('source', e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
-              <option value="">{tFilters('sourcePlaceholder')}</option>
-              {Object.values(LeadSource).map(s => <option key={s} value={s}>{t(`sources.${s}`)}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">{tFilters('assignee')}</label>
-            <div className="flex gap-2">
-              <select value={filters.assignedToUserId} onChange={e => updateFilter('assignedToUserId', e.target.value)}
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
-                <option value="">{tFilters('assigneePlaceholder')}</option>
-                {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
-              </select>
-              {hasFilters && (
-                <button
-                  onClick={clearFilters}
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                  title={tFilters('clear')}
-                  aria-label={tFilters('clear')}
-                >
-                  <Icon name="close" className="h-4 w-4" strokeWidth={2} />
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="mt-4 flex flex-col gap-3">
+          <MultiSelectFilter
+            label={tFilters('status')}
+            options={Object.values(LeadStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+            value={parseMulti(filters.status)}
+            onChange={(next) => updateFilter('status', joinMulti(next))}
+          />
+          {selectedPipelineStages.length > 0 && (
+            <MultiSelectFilter
+              label={tFilters('stage')}
+              options={selectedPipelineStages.map((s) => ({ value: s.id, label: s.name }))}
+              value={parseMulti(filters.currentStageId)}
+              onChange={(next) => updateFilter('currentStageId', joinMulti(next))}
+            />
+          )}
+          <MultiSelectFilter
+            label={tFilters('source')}
+            options={Object.values(LeadSource).map((s) => ({ value: s, label: t(`sources.${s}`) }))}
+            value={parseMulti(filters.source)}
+            onChange={(next) => updateFilter('source', joinMulti(next))}
+          />
+          {users.length > 0 && (
+            <MultiSelectFilter
+              label={tFilters('assignee')}
+              options={users.map((u) => ({ value: u.id, label: `${u.firstName} ${u.lastName}` }))}
+              value={parseMulti(filters.assignedToUserId)}
+              onChange={(next) => updateFilter('assignedToUserId', joinMulti(next))}
+            />
+          )}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="self-start rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              {tFilters('clear')}
+            </button>
+          )}
         </div>
       </div>
 

@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
+import { MultiSelectFilter, exclusiveOption } from '@/components/ui/multi-select-filter';
 import { PaginationBar } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useStaffUsers } from '@/components/fees/use-staff-users';
@@ -174,51 +174,31 @@ export function InboxScreen() {
             onChange={(e) => setFilter('search', e.target.value)}
           />
         </div>
-        <div className="min-w-0 flex-1 basis-40 sm:flex-none sm:basis-auto">
-        <Select
-          aria-label={t('filters.scope')}
-          value={filters.status || filters.scope}
-          onChange={(e) => {
-            const v = e.target.value;
-            setListPage(1);
-            if (v === 'open' || v === 'all') setFilters((f) => ({ ...f, scope: v, status: '' }));
-            else setFilters((f) => ({ ...f, status: v as InboxFilters['status'] }));
-          }}
-        >
-          <option value="open">{t('filters.open')}</option>
-          <option value="all">{t('filters.all')}</option>
-          {INBOX_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t(`statuses.${s}`)}
-            </option>
-          ))}
-        </Select>
-        </div>
-        <div className="min-w-0 flex-1 basis-40 sm:flex-none sm:basis-auto">
-        <Select
-          aria-label={t('filters.channel')}
+        <MultiSelectFilter
+          label={t('filters.scope')}
+          options={[
+            { value: 'open', label: t('filters.open') },
+            ...INBOX_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) })),
+          ]}
+          value={filters.status}
+          onChange={(next) => setFilter('status', exclusiveOption(filters.status, next, 'open') as InboxFilters['status'])}
+          className="basis-full"
+        />
+        <MultiSelectFilter
+          label={t('filters.channel')}
+          options={INBOX_CHANNELS.map((c) => ({ value: c, label: t(`channels.${c}`) }))}
           value={filters.channel}
-          onChange={(e) => setFilter('channel', e.target.value as InboxFilters['channel'])}
-        >
-          <option value="">{t('filters.anyChannel')}</option>
-          {INBOX_CHANNELS.map((c) => (
-            <option key={c} value={c}>
-              {t(`channels.${c}`)}
-            </option>
-          ))}
-        </Select>
-        </div>
-        <div className="min-w-0 flex-1 basis-40 sm:flex-none sm:basis-auto">
-        <Select
-          aria-label={t('filters.assignee')}
+          onChange={(next) => setFilter('channel', next as InboxFilters['channel'])}
+        />
+        <MultiSelectFilter
+          label={t('filters.assignee')}
+          options={[
+            { value: 'me', label: t('filters.mine') },
+            { value: 'none', label: t('filters.unassigned') },
+          ]}
           value={filters.assignee}
-          onChange={(e) => setFilter('assignee', e.target.value as InboxFilters['assignee'])}
-        >
-          <option value="">{t('filters.anyAssignee')}</option>
-          <option value="me">{t('filters.mine')}</option>
-          <option value="none">{t('filters.unassigned')}</option>
-        </Select>
-        </div>
+          onChange={(next) => setFilter('assignee', next as InboxFilters['assignee'])}
+        />
         <label className="flex items-center gap-2 text-sm text-[var(--color-text)]">
           <input type="checkbox" checked={filters.slaBreached} onChange={(e) => setFilter('slaBreached', e.target.checked)} />
           {t('filters.breached')}

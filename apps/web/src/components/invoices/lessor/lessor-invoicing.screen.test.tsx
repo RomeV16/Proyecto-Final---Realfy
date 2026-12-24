@@ -55,6 +55,9 @@ const state = (o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('LessorInvoicingTab', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -292,7 +295,7 @@ describe('PendingLessorInvoices', () => {
     apiClient.mockImplementation(async () => page([]));
     renderEs(<PendingLessorInvoices />);
     expect(await screen.findByText('No hay facturas pendientes')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Emitido');
+    await user.click(chip('Estado (sin elegir: pendientes y fallidas)', 'Emitido'));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/invoices/pending?page=1&limit=20&status=Emitido'));
   });
 

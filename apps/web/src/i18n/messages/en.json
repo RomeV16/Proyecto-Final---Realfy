@@ -3017,8 +3017,7 @@
    "year": "Year",
    "yearPlaceholder": "All years",
    "clear": "Clear filters",
-   "search": "Search",
-   "receivable": "To collect"
+   "search": "Search"
   },
   "months": {
    "1": "January",
@@ -3779,12 +3778,6 @@
    "sourcePlaceholder": "All sources",
    "status": "Status",
    "clear": "Clear filters"
-  },
-  "statusTabs": {
-   "all": "All",
-   "active": "Active",
-   "Convertido": "Converted",
-   "Perdido": "Lost"
   },
   "table": {
    "name": "Lead",
@@ -9955,6 +9948,7 @@
    "notReady": "A voided statement is not invoiced; its invoice is already queued for the credit note."
   },
   "pending": {
+   "filterOrOpen": "Status (none selected: pending and failed)",
    "title": "Pending invoices on behalf of the lessor",
    "subtitle": "What is queued to be issued or failed (for example, ARCA did not answer). A failure never affects the payment or the lessor statement.",
    "run": "Issue pending",
@@ -10716,6 +10710,7 @@
    "Cerrado": "Closed"
   },
   "filters": {
+   "stageOrOpen": "Stage (none selected: open cases)",
    "stage": "Stage",
    "open": "Open",
    "minDays": "Overdue",

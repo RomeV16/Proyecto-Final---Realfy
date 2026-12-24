@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import {
   AdjustmentBase,
@@ -316,7 +317,7 @@ export const ImportBatchRequestSchema = z
   .strict();
 
 export const ImportBatchRowsQuerySchema = z.object({
-  action: z.nativeEnum(ImportRowAction).optional(),
+  action: multiEnum(ImportRowAction),
   entity: z.nativeEnum(ImportEntity).optional(),
 });
 

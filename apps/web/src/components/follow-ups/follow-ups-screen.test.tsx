@@ -108,6 +108,9 @@ beforeEach(() => {
   search.value = '';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Vencimientos', () => {
   it('lista los seguimientos con el semáforo, los días y el avance', async () => {
     setup();
@@ -154,10 +157,10 @@ describe('Vencimientos', () => {
     const user = userEvent.setup();
     setup(paged([]));
     await screen.findByText('No hay seguimientos');
-    await user.selectOptions(screen.getByLabelText('Tipo'), 'Devolucion');
+    await user.click(chip('Tipo', 'Devolución'));
     expect(await screen.findByText('Ningún seguimiento coincide con los filtros')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Quitar filtros' }));
-    await waitFor(() => expect(screen.getByLabelText('Tipo')).toHaveValue(''));
+    await waitFor(() => expect(chip('Tipo', 'Devolución')).toHaveAttribute('aria-pressed', 'false'));
     expect(lastUrl()).not.toContain('kind=');
   });
 
@@ -179,16 +182,16 @@ describe('Vencimientos', () => {
     setup();
     await screen.findAllByText('Depto Sintético');
 
-    await user.selectOptions(screen.getByLabelText('Semáforo'), 'red');
+    await user.click(chip('Semáforo', 'Urgente'));
     await waitFor(() => expect(lastUrl()).toContain('light=red'));
     expect(lastUrl()).not.toContain('status=');
-    expect(screen.getByLabelText('Estado')).toBeDisabled();
+    expect(chip('Estado', 'Cerrado')).toBeDisabled();
 
-    await user.selectOptions(screen.getByLabelText('Semáforo'), '');
-    await user.selectOptions(screen.getByLabelText('Tipo'), 'Devolucion');
+    await user.click(chip('Semáforo', 'Urgente'));
+    await user.click(chip('Tipo', 'Devolución'));
     await waitFor(() => expect(lastUrl()).toContain('kind=Devolucion'));
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Cerrado');
-    await waitFor(() => expect(lastUrl()).toContain('status=Cerrado'));
+    await user.click(chip('Estado', 'Cerrado'));
+    await waitFor(() => expect(lastUrl()).toContain('status=Abierto%2CCerrado'));
     await user.click(screen.getByLabelText('Solo los míos'));
     await waitFor(() => expect(lastUrl()).toContain('assigneeId=u1'));
   });

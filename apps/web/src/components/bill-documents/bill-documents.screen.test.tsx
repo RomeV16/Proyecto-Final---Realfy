@@ -79,6 +79,9 @@ beforeEach(() => {
   auth.role = 'Liquidaciones';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('BillDocumentsScreen', () => {
   it('lista por defecto lo que espera revisión, con motivo legible, proveedor y confianza', async () => {
     route({
@@ -107,14 +110,14 @@ describe('BillDocumentsScreen', () => {
     route({ '/bills-intake/documents': () => page([]) });
     renderEsWithQuery(<BillDocumentsScreen />);
     await screen.findByText('Sin boletas recibidas', {}, { timeout: 3000 }).catch(() => undefined);
-    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'Duplicada');
-    await userEvent.selectOptions(screen.getByLabelText('Canal'), 'Mail');
+    await userEvent.click(chip('Estado', 'Duplicada'));
+    await userEvent.click(chip('Canal', 'Correo'));
     await waitFor(() => {
       const last = apiClient.mock.calls.at(-1)?.[0] as string;
-      expect(last).toContain('status=Duplicada');
+      expect(last).toContain('status=RequiereRevision%2CDuplicada');
       expect(last).toContain('channel=Mail');
     });
-    await userEvent.selectOptions(screen.getByLabelText('Estado'), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar selección de Estado' }));
     await waitFor(() => expect(apiClient.mock.calls.at(-1)?.[0]).not.toContain('status='));
   });
 

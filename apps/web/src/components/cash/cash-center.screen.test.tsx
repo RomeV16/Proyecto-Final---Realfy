@@ -194,6 +194,9 @@ beforeEach(() => {
   auth.role = 'Admin';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Caja: cuentas', () => {
   it('muestra los totales por moneda, las cuentas con su clase y saldo, y explica la custodia', async () => {
     setup();
@@ -422,7 +425,7 @@ describe('Caja: movimientos', () => {
     // La segunda página arranca con el saldo anterior de la primera.
     await waitFor(() => expect(nb(screen.getAllByRole('row')[1].textContent)).toContain('$ 155.000,00'));
 
-    await user.selectOptions(screen.getByLabelText('Categoría'), 'Gasto');
+    await user.click(chip('Categoría', 'Gasto'));
     await pick(user, document.body, 'Contrato', /Depto Sintético · 2026-01/);
     await user.type(screen.getByLabelText('Desde'), '2026-11-01');
     await user.type(screen.getByLabelText('Hasta'), '2026-11-30');
@@ -445,7 +448,7 @@ describe('Caja: movimientos', () => {
     renderEs(<CashCenter />);
     const user = userEvent.setup();
     expect(await screen.findByText('Los cobros, pagos, gastos y conversiones aparecen acá.')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Categoría'), 'Gasto');
+    await user.click(chip('Categoría', 'Gasto'));
     expect(await screen.findByText('Ningún movimiento coincide con estos filtros.')).toBeInTheDocument();
   });
 
@@ -461,8 +464,10 @@ describe('Caja: movimientos', () => {
     renderEs(<CashCenter />);
     const user = userEvent.setup();
     await screen.findAllByText('Plomero sintético');
-    await user.selectOptions(screen.getByLabelText('Categoría'), 'Gasto');
-    await user.selectOptions(screen.getByLabelText('Categoría'), 'PagoProveedor');
+    await user.click(chip('Categoría', 'Gasto'));
+    // Se quita la primera y se elige otra antes de que llegue su respuesta.
+    await user.click(chip('Categoría', 'Gasto'));
+    await user.click(chip('Categoría', 'Pago a proveedor'));
     await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
     releaseSlow(paged([]));
     await new Promise((resolve) => setTimeout(resolve, 0));

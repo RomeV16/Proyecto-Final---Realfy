@@ -572,7 +572,7 @@ describe('LessorInvoicingService — cola y facturación automática', () => {
     });
     expect(page.totalPages).toBe(3);
     await service.listJobs({ status: 'Emitido', personId: '9b2a1f0c-0d8e-4c3b-8a55-0f6d6f3a1c11' });
-    expect(client.lessorInvoiceJob.findMany.mock.calls[1][0].where).toMatchObject({ status: 'Emitido' });
+    expect(client.lessorInvoiceJob.findMany.mock.calls[1][0].where).toMatchObject({ status: { in: ['Emitido'] } });
   });
 
   it('la cola muestra el motivo del fallo en palabras y guarda aparte el texto técnico', async () => {

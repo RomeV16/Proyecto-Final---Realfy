@@ -91,6 +91,9 @@ async function mount() {
   return userEvent.setup();
 }
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('LiquidacionList', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -256,7 +259,7 @@ describe('LiquidacionList', () => {
     mockList(() => page([item('l-1')]));
     const user = await mount();
     await screen.findByText('Noviembre 2026');
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Pagada');
+    await user.click(chip('Estado', 'Pagada'));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(expect.stringContaining('status=Pagada')));
     await user.selectOptions(screen.getByLabelText('Mes'), '11');
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(expect.stringContaining('month=11')));
@@ -286,7 +289,7 @@ describe('LiquidacionList', () => {
     render(wrap());
     await screen.findByRole('heading', { level: 1, name: 'Liquidaciones' });
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Pagada');
+    await user.click(chip('Estado', 'Pagada'));
     await screen.findByText('Depto Filtrado');
 
     releaseSlow(page([item('l-slow', { contract: { id: 'c-1', property: { id: 'p-1', title: 'Depto Sin Filtro' } } })]));
@@ -299,7 +302,7 @@ describe('LiquidacionList', () => {
     mockList((path) => (path.includes('status=Anulada') ? page([]) : page([item('l-1')])));
     const user = await mount();
     await screen.findByText('Noviembre 2026');
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Anulada');
+    await user.click(chip('Estado', 'Anulada'));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     expect(screen.getByText('No se encontraron liquidaciones con los filtros aplicados')).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: 'Limpiar filtros' });

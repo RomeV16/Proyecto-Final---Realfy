@@ -356,7 +356,7 @@ export class LessorInvoicingService {
   async listJobs(query: unknown) {
     const filters = parseOrThrow(LessorInvoiceJobFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, unknown> = { tenantId: this.tenantId };
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     else where.status = { in: ['Pendiente', 'EnCurso', 'Fallido'] };
     if (filters.personId) where.personId = filters.personId;
     const [items, total] = await Promise.all([

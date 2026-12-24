@@ -16,6 +16,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { ExpiryBadge } from './expiry-badge';
 import { PendingDepositsPanel } from './pending-deposits-panel';
 import { SalesCreateDialog } from './sales-create-dialog';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 type Tab = 'operations' | 'deposits';
 const LIMIT = 50;
@@ -129,19 +130,13 @@ function OperationsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="sales-status" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.status')}
-          </label>
-          <Select id="sales-status" value={list.filters.status} onChange={(e) => list.setFilter('status', e.target.value)} className="w-48">
-            <option value="">{t('filters.all')}</option>
-            {SALES_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {t(`statuses.${s}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MultiSelectFilter
+          label={t('filters.status')}
+          options={SALES_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+          value={parseMulti(list.filters.status)}
+          onChange={(next) => list.setFilter('status', joinMulti(next))}
+          className="w-full"
+        />
         <div className="flex flex-col gap-1">
           <label htmlFor="sales-open" className="text-xs font-medium text-[var(--color-muted)]">
             {t('filters.open')}

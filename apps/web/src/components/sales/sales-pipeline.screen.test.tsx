@@ -58,6 +58,9 @@ beforeEach(() => {
   apiClient.mockReset();
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string | RegExp) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Ventas: embudo', () => {
   it('lista las operaciones con sus partes, etapa, precio, documentación y vencimiento de la reserva', async () => {
     setup();
@@ -78,7 +81,7 @@ describe('Ventas: embudo', () => {
   it('los filtros viajan a la API', async () => {
     setup();
     await screen.findAllByText('Casa Sintética');
-    await userEvent.selectOptions(screen.getByLabelText('Etapa'), 'Boleto');
+    await userEvent.click(chip('Etapa', 'Boleto'));
     await userEvent.selectOptions(screen.getByLabelText('Estado'), 'true');
     await userEvent.selectOptions(screen.getByLabelText('Exclusividad'), 'false');
     await waitFor(() => {

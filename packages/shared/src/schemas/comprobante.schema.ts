@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { ComprobanteType } from '../enums';
 
@@ -34,7 +35,7 @@ export const ComprobanteFilterSchema = z.object({
   personId: z.string().uuid().optional(),
   /** De dónde sale: un cobro, un estado de cuenta del locador o una cuota de honorario. */
   source: z.enum(['Payment', 'OwnerStatement', 'FeeInstallment']).optional(),
-  type: z.nativeEnum(ComprobanteType).optional(),
+  type: multiEnum(ComprobanteType),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
 });

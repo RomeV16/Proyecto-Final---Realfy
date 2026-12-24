@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { Currency, OwnerLedgerEntryType, OwnerStatementStatus } from '../enums';
 
@@ -67,7 +68,7 @@ export const GenerateOwnerStatementsSchema = z
 export const OwnerStatementListSchema = z.object({
   period: period.optional(),
   personId: z.string().uuid().optional(),
-  status: z.nativeEnum(OwnerStatementStatus).optional(),
+  status: multiEnum(OwnerStatementStatus),
   currency: z.nativeEnum(Currency).optional(),
   ...page,
 });

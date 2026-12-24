@@ -7,9 +7,10 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { canReadResource, userRolesOf } from '@realfy/shared';
+import { AuditLogFilterSchema, canReadResource, userRolesOf } from '@realfy/shared';
 import type { ReadResource as ReadResourceName } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
+import { parseOrThrow } from '../../common/validation/zod';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { entityAliases } from '../../common/audit/audit-entity';
@@ -20,7 +21,6 @@ import { auditSealCutoff } from '../../common/pii/audit-seal-cutoff';
 import { PiiService } from '../../common/pii/pii.service';
 import { AccessLogService } from '../../common/files/access-log.service';
 
-const AUDIT_ACTIONS = ['CREATE', 'UPDATE', 'DELETE'] as const;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Una fecha sola (`2026-11-29`) abarca el día argentino completo; un instante se usa tal cual. */
@@ -28,8 +28,6 @@ function boundary(value: string, edge: 'start' | 'end'): Date {
   if (!DATE_ONLY_RE.test(value)) return new Date(value);
   return new Date(edge === 'start' ? `${value}T00:00:00.000-03:00` : `${value}T23:59:59.999-03:00`);
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller('audit-logs')
 export class AuditLogsController {
@@ -56,25 +54,14 @@ export class AuditLogsController {
   async findAll(
     @Req() req: { user?: { roles?: unknown; tenantId?: string } },
     @Query('entity') entity?: string | string[],
-    @Query('action') action?: string,
-    @Query('userId') userId?: string,
+    @Query('action') action?: string | string[],
+    @Query('userId') userId?: string | string[],
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    if (entity !== undefined && typeof entity !== 'string') {
-      throw new BadRequestException({
-        error: 'VALIDATION_ERROR',
-        message: 'entity debe ser un solo nombre de entidad',
-      });
-    }
-    if (action !== undefined && !(AUDIT_ACTIONS as readonly string[]).includes(action)) {
-      throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'action must be CREATE, UPDATE or DELETE' });
-    }
-    if (userId !== undefined && !UUID_RE.test(userId)) {
-      throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'userId must be a UUID' });
-    }
+    const filters = parseOrThrow(AuditLogFilterSchema, { entity, action, userId }, 'Invalid filter parameters');
     for (const [name, value] of [['from', from], ['to', to]] as const) {
       if (value && Number.isNaN(new Date(value).getTime())) {
         throw new BadRequestException({ error: 'VALIDATION_ERROR', message: `${name} must be a valid date` });
@@ -86,14 +73,13 @@ export class AuditLogsController {
 
     const where: Record<string, any> = {};
 
-    if (entity) {
+    if (filters.entity) {
       // Los registros anteriores al mapa de entidades usan el nombre derivado de la URL.
-      const names = entityAliases(entity);
-      where.entity = names.length > 1 ? { in: names } : entity;
+      where.entity = { in: [...new Set(filters.entity.flatMap((name) => entityAliases(name)))] };
     }
 
-    if (action) where.action = action;
-    if (userId) where.userId = userId;
+    if (filters.action) where.action = { in: filters.action };
+    if (filters.userId) where.userId = { in: filters.userId };
 
     if (from || to) {
       where.createdAt = {};

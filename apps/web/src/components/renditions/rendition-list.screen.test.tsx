@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import es from '@/i18n/messages/es.json';
@@ -67,6 +67,9 @@ async function mount() {
   await screen.findByRole('heading', { level: 1, name: 'Rendiciones' });
   return userEvent.setup();
 }
+
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string | RegExp) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
 
 describe('RenditionList', () => {
   beforeEach(() => {
@@ -154,8 +157,8 @@ describe('RenditionList', () => {
     mockList(() => page([item('r-1')]));
     const user = await mount();
     await screen.findByText('Noviembre 2026');
-    const [status, month, year] = screen.getAllByRole('combobox');
-    await user.selectOptions(status!, 'Aprobada');
+    const [month, year] = screen.getAllByRole('combobox');
+    await user.click(chip('Estado', 'Aprobada'));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(expect.stringContaining('status=Aprobada')));
     await user.selectOptions(month!, '11');
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(expect.stringContaining('month=11')));
@@ -170,7 +173,7 @@ describe('RenditionList', () => {
     mockList((path) => (path.includes('status=Depositada') ? page([]) : page([item('r-1')])));
     const user = await mount();
     await screen.findByText('Noviembre 2026');
-    await user.selectOptions(screen.getAllByRole('combobox')[0]!, 'Depositada');
+    await user.click(chip('Estado', 'Transferida'));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     expect(screen.getByText('No se encontraron rendiciones con los filtros aplicados')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Limpiar filtros' }).at(-1)!);

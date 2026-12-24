@@ -12,9 +12,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Input } from '@/components/ui/input';
 import { PaginationBar } from '@/components/ui/pagination';
-import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { auditDetail } from './audit-diff';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 interface AuditEntry {
   id: string;
@@ -115,33 +115,26 @@ export function AuditLogScreen() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2 lg:grid-cols-5">
-        <label className="space-y-1 text-xs font-medium text-[var(--color-muted)]">
-          {t('filters.entity')}
-          <Select value={list.filters.entity} onChange={(e) => list.setFilter('entity', e.target.value)}>
-            <option value="">{t('filters.entityPlaceholder')}</option>
-            {entities.map((name) => (
-              <option key={name} value={name}>{entityLabel(name)}</option>
-            ))}
-          </Select>
-        </label>
-        <label className="space-y-1 text-xs font-medium text-[var(--color-muted)]">
-          {t('filters.action')}
-          <Select value={list.filters.action} onChange={(e) => list.setFilter('action', e.target.value)}>
-            <option value="">{t('filters.actionPlaceholder')}</option>
-            {ACTIONS.map((a) => (
-              <option key={a} value={a}>{t(`actions.${a}`)}</option>
-            ))}
-          </Select>
-        </label>
-        <label className="space-y-1 text-xs font-medium text-[var(--color-muted)]">
-          {t('filters.user')}
-          <Select value={list.filters.userId} onChange={(e) => list.setFilter('userId', e.target.value)}>
-            <option value="">{t('filters.userPlaceholder')}</option>
-            {team.map((u) => (
-              <option key={u.id} value={u.id}>{`${u.firstName} ${u.lastName}`}</option>
-            ))}
-          </Select>
-        </label>
+        <div className="flex flex-col gap-3 sm:col-span-2 lg:col-span-5">
+          <MultiSelectFilter
+            label={t('filters.entity')}
+            options={entities.map((name) => ({ value: name, label: entityLabel(name) }))}
+            value={parseMulti(list.filters.entity)}
+            onChange={(next) => list.setFilter('entity', joinMulti(next))}
+          />
+          <MultiSelectFilter
+            label={t('filters.action')}
+            options={ACTIONS.map((a) => ({ value: a, label: t(`actions.${a}`) }))}
+            value={parseMulti(list.filters.action)}
+            onChange={(next) => list.setFilter('action', joinMulti(next))}
+          />
+          <MultiSelectFilter
+            label={t('filters.user')}
+            options={team.map((u) => ({ value: u.id, label: `${u.firstName} ${u.lastName}` }))}
+            value={parseMulti(list.filters.userId)}
+            onChange={(next) => list.setFilter('userId', joinMulti(next))}
+          />
+        </div>
         <label className="space-y-1 text-xs font-medium text-[var(--color-muted)]">
           {t('filters.dateFrom')}
           <Input type="date" value={list.filters.from} max={list.filters.to || undefined} onChange={(e) => list.setFilter('from', e.target.value)} />

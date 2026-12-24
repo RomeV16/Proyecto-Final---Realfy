@@ -1,3 +1,4 @@
+import { multiEnum, multiValue } from '../schemas/multi-value';
 import { z } from 'zod';
 import { ConversationChannel, ConversationStatus } from '../enums';
 
@@ -15,12 +16,12 @@ const queryBool = z.preprocess((v) => {
 
 export const ConversationFilterSchema = z
   .object({
-    status: z.nativeEnum(ConversationStatus).optional(),
+    status: multiEnum(ConversationStatus),
     /** Sólo las que siguen abiertas (ni resueltas ni archivadas). */
     open: queryBool.optional(),
-    channel: z.nativeEnum(ConversationChannel).optional(),
+    channel: multiEnum(ConversationChannel),
     /** `me` para las propias, `none` para las sin responsable, o el id de un usuario. */
-    assignee: z.union([z.literal('me'), z.literal('none'), uuid]).optional(),
+    assignee: multiValue(z.union([z.literal('me'), z.literal('none'), uuid])),
     slaBreached: queryBool.optional(),
     search: z.string().trim().max(100).optional(),
     page: z.coerce.number().int().min(1).default(1),

@@ -117,6 +117,9 @@ async function renderList() {
   return userEvent.setup();
 }
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('LeadList', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -169,14 +172,15 @@ describe('LeadList', () => {
     });
     await renderList();
     expect(screen.getByText('Oferta realizada')).toBeInTheDocument();
-    expect(screen.queryByText('Nuevo')).not.toBeInTheDocument();
-    expect(screen.getByText('Convertido')).toBeInTheDocument();
+    // Sin contar las opciones del filtro, que son botones.
+    expect(screen.queryByText('Nuevo', { ignore: 'button, option' })).not.toBeInTheDocument();
+    expect(screen.getByText('Convertido', { ignore: 'button, option' })).toBeInTheDocument();
   });
 
   it('acepta los embudos y los usuarios también con la forma paginada', async () => {
     mockApi({ paged: true });
     await renderList();
-    expect(screen.getByRole('option', { name: 'Carla Ejemplo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Carla Ejemplo' })).toBeInTheDocument();
   });
 
   it('los enlaces de las fichas llevan el prefijo de idioma', async () => {
@@ -224,35 +228,33 @@ describe('LeadList', () => {
     expect(screen.queryByRole('button', { name: /Nuevo interesado/ })).not.toBeInTheDocument();
   });
 
-  it('las pestañas de estado y los filtros arman la consulta', async () => {
+  it('CP-4928 — los filtros de varias opciones arman la consulta', async () => {
     mockApi();
     const user = await renderList();
-    await user.click(screen.getByRole('button', { name: 'Activos' }));
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('limit=500')));
-    expect(apiClient.mock.lastCall?.[0]).not.toContain('status=');
-    await user.click(screen.getByRole('button', { name: 'Convertidos' }));
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Convertido')));
-    await user.click(screen.getByRole('button', { name: 'Perdidos' }));
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Perdido')));
-    await user.click(screen.getByRole('button', { name: 'Todos' }));
+    await user.click(chip('Estado', 'Convertido'));
+    await user.click(chip('Estado', 'Perdido'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Convertido%2CPerdido')));
+    await user.click(screen.getByRole('button', { name: 'Limpiar selección de Estado' }));
 
     await user.type(screen.getByPlaceholderText('Nombre, correo o teléfono…'), 'Inv');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('search=Inv')));
 
-    const [pipeline, stage, source, assignee] = screen.getAllByRole('combobox');
-    expect(stage).toBeDisabled();
+    const pipeline = screen.getAllByRole('combobox')[0];
+    expect(screen.queryByRole('group', { name: 'Etapa' })).not.toBeInTheDocument();
     await user.selectOptions(pipeline, 'pi-1');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('pipelineId=pi-1')));
-    expect(stage).toBeEnabled();
-    await user.selectOptions(stage, 'st-2');
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('currentStageId=st-2')));
-    await user.selectOptions(source, 'Referral');
+    const stages = within(screen.getByRole('group', { name: 'Etapa' })).getAllByRole('button');
+    await user.click(stages[0]);
+    await user.click(stages[1]);
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('currentStageId=st-1%2Cst-2')));
+    await user.click(chip('Origen', 'Referido'));
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('source=Referral')));
-    await user.selectOptions(assignee, 'u2');
+    const assignees = within(screen.getByRole('group', { name: 'Asignado a' })).getAllByRole('button');
+    await user.click(assignees[0]);
     await waitFor(() =>
       expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('assignedToUserId=u2')),
     );
-    await user.click(screen.getByTitle('Limpiar filtros'));
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/leads?page=1&limit=12'));
   });
 
@@ -261,47 +263,10 @@ describe('LeadList', () => {
     renderEs(<LeadList />);
     await screen.findByText('No hay interesados');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Perdidos' }));
+    await user.click(chip('Estado', 'Perdido'));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]);
     expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
-  });
-
-  it('la pestaña Activos pide sin estado y muestra solo los leads en curso', async () => {
-    mockApi();
-    const user = await renderList();
-    expect(screen.getByText('Luis Inventado d')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Activos' }));
-    await waitFor(() => expect(screen.queryByText('Luis Inventado d')).not.toBeInTheDocument());
-    expect(screen.queryByText('Luis Inventado e')).not.toBeInTheDocument();
-    for (const id of ['a', 'b', 'c']) expect(screen.getByText(`Luis Inventado ${id}`)).toBeInTheDocument();
-    const leadCalls = apiClient.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/leads?'));
-    expect(leadCalls.at(-1)).toContain('limit=500');
-    expect(leadCalls.some((path) => path.includes('status=') && path.includes('%2C'))).toBe(false);
-  });
-
-  it('la pestaña Activos pagina sobre lo filtrado y junta las páginas de la API', async () => {
-    const many = [
-      ...Array.from({ length: 14 }, (_, i) => lead(`n${i}`, { status: i % 2 ? 'Contactado' : 'Calificado' })),
-      lead('x', { status: 'Perdido' }),
-    ];
-    apiClient.mockImplementation((path: string) => {
-      if (!path.startsWith('/leads')) return Promise.resolve([]);
-      if (!path.includes('limit=500')) return Promise.resolve(page());
-      const second = path.includes('page=2');
-      return Promise.resolve({ items: second ? many.slice(8) : many.slice(0, 8), total: 15, page: second ? 2 : 1, limit: 500, totalPages: 2 });
-    });
-    renderEs(<LeadList />);
-    const user = userEvent.setup();
-    await screen.findByText('Luis Inventado a');
-    await user.click(screen.getByRole('button', { name: 'Activos' }));
-    expect(await screen.findByText('Mostrando 1-12 de 14')).toBeInTheDocument();
-    expect(screen.getByText('Luis Inventado n11')).toBeInTheDocument();
-    expect(screen.queryByText('Luis Inventado n12')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
-    expect(await screen.findByText('Mostrando 13-14 de 14')).toBeInTheDocument();
-    expect(screen.getByText('Luis Inventado n13')).toBeInTheDocument();
-    expect(screen.queryByText('Luis Inventado x')).not.toBeInTheDocument();
   });
 
   it('pagina hacia adelante y atrás', async () => {
@@ -347,7 +312,7 @@ describe('LeadList', () => {
     auth.role = 'Ventas';
     mockApi();
     await renderList();
-    expect(screen.getByRole('option', { name: 'Carla Ejemplo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Carla Ejemplo' })).toBeInTheDocument();
     const paths = apiClient.mock.calls.map(([path]) => String(path));
     expect(paths).toContain('/leads/assignable-users');
     expect(paths).not.toContain('/users');

@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { normalizeSearch } from '@realfy/shared';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { Input } from '@/components/ui/input';
@@ -56,9 +57,9 @@ export function ServicePicker({ value, onChange }: ServicePickerProps) {
     });
 
   const options = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = normalizeSearch(search);
     const items = (query.data ?? []).map((s) => ({ id: s.id, text: label(s) }));
-    return needle ? items.filter((o) => o.text.toLowerCase().includes(needle) || o.id === value) : items;
+    return needle ? items.filter((o) => normalizeSearch(o.text).includes(needle) || o.id === value) : items;
     // `label` depende sólo de las traducciones, que no cambian mientras el selector está abierto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query.data, search, value]);

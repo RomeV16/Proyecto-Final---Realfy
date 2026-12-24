@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
-import { MultiSelectFilter, joinMulti, parseMulti } from './multi-select-filter';
+import { MultiSelectFilter, exclusiveOption, joinMulti, parseMulti } from './multi-select-filter';
 
 const OPTIONS = [
   { value: 'A', label: 'Alfa' },
@@ -79,5 +79,21 @@ describe('MultiSelectFilter', () => {
     await user.tab();
     await user.keyboard('{Enter}');
     expect(onChange).toHaveBeenLastCalledWith(['A', 'B']);
+  });
+
+  it('CP-4929 — deshabilitado no deja cambiar ni limpiar la selección', async () => {
+    const onChange = vi.fn();
+    renderEs(<MultiSelectFilter label="Estado" options={OPTIONS} value={['A']} onChange={onChange} disabled />);
+    expect(screen.getByRole('button', { name: 'Alfa' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Limpiar/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Beta' }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('CP-4929 — el atajo reemplaza a las opciones y elegir otra lo quita', () => {
+    expect(exclusiveOption([], ['A'], 'T')).toEqual(['A']);
+    expect(exclusiveOption(['A', 'B'], ['T', 'A', 'B'], 'T')).toEqual(['T']);
+    expect(exclusiveOption(['T'], ['T', 'A'], 'T')).toEqual(['A']);
+    expect(exclusiveOption(['T'], [], 'T')).toEqual([]);
   });
 });

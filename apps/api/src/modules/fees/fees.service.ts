@@ -69,9 +69,9 @@ export class FeesService {
   async findAll(query: unknown) {
     const filters = parseOrThrow(FeeFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, unknown> = {};
-    if (filters.kind) where.kind = filters.kind;
-    if (filters.status) where.status = filters.status;
-    if (filters.payerRole) where.payerRole = filters.payerRole;
+    if (filters.kind) where.kind = { in: filters.kind };
+    if (filters.status) where.status = { in: filters.status };
+    if (filters.payerRole) where.payerRole = { in: filters.payerRole };
     if (filters.payerPersonId) where.payerPersonId = filters.payerPersonId;
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.propertyId) where.propertyId = filters.propertyId;
@@ -94,11 +94,11 @@ export class FeesService {
   async findInstallments(query: unknown) {
     const filters = parseOrThrow(FeeInstallmentFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, any> = {};
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.period) where.dueDate = monthRange(filters.period);
     const fee: Record<string, unknown> = {};
-    if (filters.kind) fee.kind = filters.kind;
-    if (filters.payerRole) fee.payerRole = filters.payerRole;
+    if (filters.kind) fee.kind = { in: filters.kind };
+    if (filters.payerRole) fee.payerRole = { in: filters.payerRole };
     if (filters.contractId) fee.contractId = filters.contractId;
     if (Object.keys(fee).length) where.fee = fee;
     const [rows, total] = await Promise.all([

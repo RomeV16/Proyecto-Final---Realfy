@@ -42,6 +42,7 @@ import {
   splitEqualPct,
   findInvalidShareDates,
   todayInAR,
+  normalizeSearch,
 } from '@realfy/shared';
 import type { InvalidShareDate } from '@realfy/shared';
 import { assertTransition } from '../../common/errors/assert-transition';
@@ -176,7 +177,6 @@ function requiresInquilino(contractType: string): boolean {
 }
 
 /** Campos de la propiedad por los que busca el listado de contratos. */
-const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
 /** De cada locador, solo lo que muestra la fila del listado. */
 /** `deletedAt` marca en la ficha histórica a un locador eliminado (ADR-0020). */
 const LESSOR_PERSON = { id: true, firstName: true, lastName: true, deletedAt: true } as const;
@@ -218,17 +218,13 @@ export class ContractsService {
       });
     }
 
-    // Búsqueda: cada palabra debe estar en el nombre de algún inquilino, locador o garante, o en la dirección.
+    // Búsqueda: cada palabra debe estar en el nombre de algún inquilino, locador o garante, o en la dirección,
+    // sin importar acentos ni mayúsculas (las columnas `searchText` de la persona y de la propiedad).
     const words = searchWords(filters.search);
     for (const word of words) {
-      const has = { contains: escapeLike(word), mode: 'insensitive' };
-      const personMatches = { OR: [{ firstName: has }, { lastName: has }] };
+      const has = { searchText: { contains: escapeLike(normalizeSearch(word)) } };
       and.push({
-        OR: [
-          { persons: { some: { person: personMatches } } },
-          { lessors: { some: { person: personMatches } } },
-          { property: { OR: PROPERTY_SEARCH_FIELDS.map((field) => ({ [field]: has })) } },
-        ],
+        OR: [{ persons: { some: { person: has } } }, { lessors: { some: { person: has } } }, { property: has }],
       });
     }
     if (and.length > 0) where.AND = and;

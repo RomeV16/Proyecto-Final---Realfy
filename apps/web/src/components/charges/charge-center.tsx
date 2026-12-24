@@ -4,17 +4,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { CHARGE_KINDS, CHARGE_STATUSES, CHARGE_TARGETS, type ChargesResponse } from '@/lib/charges';
-import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
 import { currentMonth } from '@/lib/service-bills';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { inputStyles } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
 import { ChargeBulkEntry } from './charge-bulk-entry';
 import { ChargeQuickAdd } from './charge-quick-add';
 import { ChargeTable } from './charge-table';
 import { useChargeTargets } from './use-charge-targets';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 50;
 
@@ -106,34 +105,27 @@ export function ChargeCenter() {
       )}
 
       <div className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <ChipGroup
+        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <MultiSelectFilter
             label={t('filters.status')}
-            value={status}
-            onChange={(value) => filter(() => setStatus(value))}
-            options={[...CHARGE_STATUSES.map((s) => ({ value: s as string, label: t(`statuses.${s}`) })), { value: '', label: t('filters.all') }]}
+            options={CHARGE_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+            value={parseMulti(status)}
+            onChange={(next) => filter(() => setStatus(joinMulti(next)))}
           />
-          <ChipGroup
+          <MultiSelectFilter
             label={t('filters.chargedTo')}
-            value={chargedTo}
-            onChange={(value) => filter(() => setChargedTo(value))}
-            options={[{ value: '', label: t('filters.all') }, ...CHARGE_TARGETS.map((c) => ({ value: c as string, label: t(`targets.${c}`) }))]}
+            options={CHARGE_TARGETS.map((c) => ({ value: c, label: t(`targets.${c}`) }))}
+            value={parseMulti(chargedTo)}
+            onChange={(next) => filter(() => setChargedTo(joinMulti(next)))}
+          />
+          <MultiSelectFilter
+            label={t('filters.kind')}
+            options={CHARGE_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
+            value={parseMulti(kind)}
+            onChange={(next) => filter(() => setKind(joinMulti(next)))}
           />
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--color-border)] pt-3">
-          <div className="flex items-center gap-2">
-            <label htmlFor="charges-kind" className="text-xs font-medium text-[var(--color-muted)]">
-              {t('filters.kind')}
-            </label>
-            <Select id="charges-kind" value={kind} onChange={(e) => filter(() => setKind(e.target.value))} className="w-52">
-              <option value="">{t('filters.allKinds')}</option>
-              {CHARGE_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`kinds.${k}`)}
-                </option>
-              ))}
-            </Select>
-          </div>
           <div className="flex items-center gap-2">
             <label htmlFor="charges-period" className="text-xs font-medium text-[var(--color-muted)]">
               {t('filters.period')}
@@ -184,41 +176,6 @@ export function ChargeCenter() {
           onSaved={refresh}
         />
       )}
-    </div>
-  );
-}
-
-interface ChipGroupProps {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}
-
-/** Filtro rápido: una fila de chapas donde siempre hay una elegida. */
-function ChipGroup({ label, value, options, onChange }: ChipGroupProps) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs font-medium text-[var(--color-muted)]">{label}</span>
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
-            key={option.value || 'all'}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
-              active
-                ? 'border-[var(--color-text)] bg-[var(--color-text)] text-[var(--color-surface)]'
-                : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)] hover:border-[var(--color-slate-400)] hover:text-[var(--color-text)]',
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
     </div>
   );
 }

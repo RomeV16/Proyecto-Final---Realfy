@@ -16,6 +16,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiData } from '@/components/messaging/use-api-data';
 import { CaseQueue } from './case-queue';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 50;
 const LINK = 'font-medium text-[var(--color-brand-600)] hover:underline';
@@ -97,19 +98,13 @@ export function CollectionsCenter() {
       )}
 
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="cases-stage" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.stage')}
-          </label>
-          <Select id="cases-stage" value={filters.stage} onChange={(e) => list.setFilter('stage', e.target.value)} className="w-44">
-            <option value="">{t('filters.open')}</option>
-            {COLLECTION_STAGES.map((s) => (
-              <option key={s} value={s}>
-                {t(`stages.${s}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MultiSelectFilter
+          label={t('filters.stageOrOpen')}
+          options={COLLECTION_STAGES.map((s) => ({ value: s, label: t(`stages.${s}`) }))}
+          value={parseMulti(filters.stage)}
+          onChange={(next) => list.setFilter('stage', joinMulti(next))}
+          className="w-full"
+        />
         <div className="flex flex-col gap-1">
           <label htmlFor="cases-days" className="text-xs font-medium text-[var(--color-muted)]">
             {t('filters.minDays')}

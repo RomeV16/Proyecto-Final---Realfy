@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { Currency, FeeBasis, FeeInstallmentStatus, FeeKind, FeePayerRole, FeeSettlement, FeeStatus, FeeVatMode, PaymentMethod } from '../enums';
 import { SaleAsset } from '../fee-engine';
@@ -131,9 +132,9 @@ export const UpdateFeeSchema = z.object({ notes }).strict();
 export const CancelFeeSchema = z.object({ reason: z.string().trim().min(3).max(1000) }).strict();
 
 export const FeeFilterSchema = z.object({
-  kind: z.nativeEnum(FeeKind).optional(),
-  status: z.nativeEnum(FeeStatus).optional(),
-  payerRole: z.nativeEnum(FeePayerRole).optional(),
+  kind: multiEnum(FeeKind),
+  status: multiEnum(FeeStatus),
+  payerRole: multiEnum(FeePayerRole),
   payerPersonId: uuid.optional(),
   contractId: uuid.optional(),
   propertyId: uuid.optional(),
@@ -143,9 +144,9 @@ export const FeeFilterSchema = z.object({
 });
 
 export const FeeInstallmentFilterSchema = z.object({
-  kind: z.nativeEnum(FeeKind).optional(),
-  status: z.nativeEnum(FeeInstallmentStatus).optional(),
-  payerRole: z.nativeEnum(FeePayerRole).optional(),
+  kind: multiEnum(FeeKind),
+  status: multiEnum(FeeInstallmentStatus),
+  payerRole: multiEnum(FeePayerRole),
   contractId: uuid.optional(),
   /** Cuotas que vencen en el mes. */
   period: period.optional(),

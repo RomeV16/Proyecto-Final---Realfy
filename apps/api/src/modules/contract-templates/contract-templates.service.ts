@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { softDeleteData } from '../../common/prisma/soft-delete';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
@@ -147,9 +148,7 @@ export class ContractTemplatesService {
     }
 
     if (filters.search) {
-      where.OR = [
-        { name: { contains: filters.search, mode: 'insensitive' } },
-      ];
+      where.id = { in: await idsMatchingText(this.prisma.client, tenantId, 'contract_templates', ['name'], filters.search) };
     }
 
     const skip = (filters.page - 1) * filters.limit;

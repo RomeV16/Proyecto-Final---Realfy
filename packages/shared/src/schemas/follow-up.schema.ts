@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { AdjustmentPeriod, AdjustmentType, Currency, FollowUpKind, FollowUpOutcome, FollowUpStatus } from '../enums';
 import { ExpirationLight } from '../follow-up';
@@ -15,9 +16,9 @@ const pct = z
 
 export const FollowUpFilterSchema = z
   .object({
-    light: z.nativeEnum(ExpirationLight).optional(),
-    kind: z.nativeEnum(FollowUpKind).optional(),
-    status: z.nativeEnum(FollowUpStatus).optional(),
+    light: multiEnum(ExpirationLight),
+    kind: multiEnum(FollowUpKind),
+    status: multiEnum(FollowUpStatus),
     assigneeId: z.string().uuid().optional(),
     contractId: z.string().uuid().optional(),
     page: z.coerce.number().int().positive().optional().default(1),

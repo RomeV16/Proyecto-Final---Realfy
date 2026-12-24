@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { FEE_KINDS, FEE_PAYER_ROLES } from '@/lib/fees';
 import type { DataTablePagination } from '@/components/ui/data-table';
 import { inputStyles } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 /** Un `type` (no una interfaz) para que sirva como filtros de `usePaginatedList`. */
 export type FeeFilterValues = {
@@ -39,39 +39,24 @@ export function FeeFilters({ idPrefix, values, onFilter, statuses, statusLabel }
 
   return (
     <div className="flex flex-wrap items-end gap-4">
-      <div className="flex flex-col gap-1">
-        {label('kind')}
-        <Select id={id('kind')} value={values.kind} onChange={(e) => onFilter('kind', e.target.value)} className="w-48">
-          <option value="">{t('filters.all')}</option>
-          {FEE_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {t(`kinds.${k}`)}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div className="flex flex-col gap-1">
-        {label('status')}
-        <Select id={id('status')} value={values.status} onChange={(e) => onFilter('status', e.target.value)} className="w-40">
-          <option value="">{t('filters.all')}</option>
-          {statuses.map((s) => (
-            <option key={s} value={s}>
-              {statusLabel(s)}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div className="flex flex-col gap-1">
-        {label('payerRole')}
-        <Select id={id('payerRole')} value={values.payerRole} onChange={(e) => onFilter('payerRole', e.target.value)} className="w-40">
-          <option value="">{t('filters.all')}</option>
-          {FEE_PAYER_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {t(`roles.${r}`)}
-            </option>
-          ))}
-        </Select>
-      </div>
+      <MultiSelectFilter
+        label={t('filters.kind')}
+        options={FEE_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
+        value={parseMulti(values.kind)}
+        onChange={(next) => onFilter('kind', joinMulti(next))}
+      />
+      <MultiSelectFilter
+        label={t('filters.status')}
+        options={statuses.map((s) => ({ value: s, label: statusLabel(s) }))}
+        value={parseMulti(values.status)}
+        onChange={(next) => onFilter('status', joinMulti(next))}
+      />
+      <MultiSelectFilter
+        label={t('filters.payerRole')}
+        options={FEE_PAYER_ROLES.map((r) => ({ value: r, label: t(`roles.${r}`) }))}
+        value={parseMulti(values.payerRole)}
+        onChange={(next) => onFilter('payerRole', joinMulti(next))}
+      />
       <div className="flex flex-col gap-1">
         {label('period')}
         <input

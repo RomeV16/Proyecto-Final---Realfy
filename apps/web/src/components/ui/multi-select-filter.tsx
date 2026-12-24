@@ -16,6 +16,8 @@ interface MultiSelectFilterProps {
   /** Valores elegidos; vacío = sin filtrar. */
   value: readonly string[];
   onChange: (next: string[]) => void;
+  /** Muestra las opciones sin poder cambiarlas (el filtro no aplica con lo elegido en otro). */
+  disabled?: boolean;
   className?: string;
 }
 
@@ -27,6 +29,15 @@ export function parseMulti(value: string): string[] {
 /** `['A', 'B']` → `'A,B'`, en el orden en que se muestran las opciones. */
 export function joinMulti(values: readonly string[]): string {
   return values.join(',');
+}
+
+/**
+ * Para un grupo con un atajo que reúne varias opciones (p. ej. «Abiertos»): elegir el atajo deja solo el atajo,
+ * y elegir otra opción lo quita. La API cruza el atajo con los estados, así que juntos no suman.
+ */
+export function exclusiveOption(previous: readonly string[], next: string[], exclusive: string): string[] {
+  if (!next.includes(exclusive)) return next;
+  return previous.includes(exclusive) ? next.filter((v) => v !== exclusive) : [exclusive];
 }
 
 /**
@@ -44,7 +55,7 @@ export function joinMulti(values: readonly string[]): string {
  *     onChange={(next) => list.setFilter('role', joinMulti(next))}
  *   />
  */
-export function MultiSelectFilter({ label, options, value, onChange, className }: MultiSelectFilterProps) {
+export function MultiSelectFilter({ label, options, value, onChange, disabled = false, className }: MultiSelectFilterProps) {
   const t = useTranslations('common.multiFilter');
   const labelId = useId();
   const selected = new Set(value);
@@ -67,7 +78,7 @@ export function MultiSelectFilter({ label, options, value, onChange, className }
         <span aria-live="polite" className="tabular-nums text-[var(--color-muted)]">
           {selected.size > 0 ? t('selected', { count: selected.size }) : ''}
         </span>
-        {selected.size > 0 && (
+        {selected.size > 0 && !disabled && (
           <button
             type="button"
             onClick={() => {
@@ -91,10 +102,11 @@ export function MultiSelectFilter({ label, options, value, onChange, className }
               ref={index === 0 ? firstOption : undefined}
               type="button"
               aria-pressed={active}
+              disabled={disabled}
               onClick={() => toggle(option.value)}
               className={cn(
                 'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50',
                 active
                   ? 'border-[var(--color-text)] bg-[var(--color-text)] text-[var(--color-surface)]'
                   : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)] hover:text-[var(--color-text)]',

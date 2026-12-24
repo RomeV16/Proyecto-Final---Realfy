@@ -131,6 +131,9 @@ beforeEach(() => {
   auth.role = 'Liquidaciones';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Centro de carga: lista', () => {
   it('muestra los cargos pendientes con su estado, concepto, destino e importe', async () => {
     setup({
@@ -286,18 +289,18 @@ describe('Centro de carga: lista', () => {
     expect(status.getByRole('button', { name: 'Pendiente' })).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(status.getByRole('button', { name: 'Imputado' }));
-    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&status=Imputado'));
-    await user.click(status.getByRole('button', { name: 'Todos' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&status=Pendiente%2CImputado'));
+    await user.click(screen.getByRole('button', { name: 'Limpiar selección de Estado' }));
     await user.click(within(screen.getByRole('group', { name: 'A cargo de' })).getByRole('button', { name: 'Locador' }));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&chargedTo=Locador'));
-    await user.click(within(screen.getByRole('group', { name: 'A cargo de' })).getByRole('button', { name: 'Todos' }));
+    await user.click(screen.getByRole('button', { name: 'Limpiar selección de A cargo de' }));
     await user.click(screen.getByLabelText('Solo los que piden anticipo'));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&requiresUpfront=true'));
     await user.type(screen.getByLabelText('Mes'), '2026-11');
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&period=2026-11&requiresUpfront=true'));
 
     // La clase se filtra en el servidor (DEF-260), no sobre la página.
-    await user.selectOptions(screen.getByLabelText('Clase'), 'Devolucion');
+    await user.click(chip('Clase', 'Devolución'));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&kind=Devolucion&period=2026-11&requiresUpfront=true'),
     );

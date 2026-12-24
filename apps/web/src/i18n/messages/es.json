@@ -3017,8 +3017,7 @@
    "year": "Año",
    "yearPlaceholder": "Todos los años",
    "clear": "Limpiar filtros",
-   "search": "Buscar",
-   "receivable": "Por cobrar"
+   "search": "Buscar"
   },
   "months": {
    "1": "Enero",
@@ -3779,12 +3778,6 @@
    "sourcePlaceholder": "Todos los orígenes",
    "status": "Estado",
    "clear": "Limpiar filtros"
-  },
-  "statusTabs": {
-   "all": "Todos",
-   "active": "Activos",
-   "Convertido": "Convertidos",
-   "Perdido": "Perdidos"
   },
   "table": {
    "name": "Interesado",
@@ -9955,6 +9948,7 @@
    "notReady": "Un estado anulado no se factura; su factura ya quedó en cola para la nota de crédito."
   },
   "pending": {
+   "filterOrOpen": "Estado (sin elegir: pendientes y fallidas)",
    "title": "Facturas pendientes por cuenta del locador",
    "subtitle": "Lo que está en cola para emitirse o falló (por ejemplo, ARCA no respondió). Un fallo no afecta al cobro ni al estado de cuenta.",
    "run": "Emitir pendientes",
@@ -10716,6 +10710,7 @@
    "Cerrado": "Cerrado"
   },
   "filters": {
+   "stageOrOpen": "Etapa (sin elegir: casos abiertos)",
    "stage": "Etapa",
    "open": "Abiertos",
    "minDays": "Mora",

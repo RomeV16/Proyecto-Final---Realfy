@@ -162,7 +162,8 @@ describe('LiquidacionList: acciones en lote, generación y totales', () => {
     mount(() => ({}), { items: [row], total: 1 });
     await screen.findByText('Unidad nueve');
     expect(nb(document.body.textContent)).toMatch(/Venció hace \d+ días/);
-    expect(screen.getByRole('button', { name: /vencida/i })).toBeInTheDocument();
+    // El atajo de «Para atender», además de la opción «Vencida» del filtro.
+    expect(screen.getAllByRole('button', { name: /vencida/i })).toHaveLength(2);
   });
 
   it('CP-1834 (DEF-255) — los totales del mes son los del servidor: lo cobrado incluye el pago parcial', async () => {

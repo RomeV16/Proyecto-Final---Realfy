@@ -203,7 +203,7 @@ export class InvoicesService {
     if (filters.source === 'Payment') where.paymentId = { not: null };
     if (filters.source === 'OwnerStatement') where.ownerStatementId = { not: null };
     if (filters.source === 'FeeInstallment') where.feeInstallmentId = { not: null };
-    if (filters.type) where.type = filters.type;
+    if (filters.type) where.type = { in: filters.type };
 
     const skip = (filters.page - 1) * filters.limit;
 

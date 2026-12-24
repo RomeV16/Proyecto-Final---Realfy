@@ -13,23 +13,27 @@ describe('inboxQuery', () => {
     expect(inboxQuery(EMPTY_INBOX_FILTERS)).toBe('page=1&limit=50&open=true');
   });
 
-  it('un estado explícito pesa más que "abiertas" y se suman canal, responsable, plazo y búsqueda', () => {
+  it('los estados elegidos pesan más que "abiertas" y se suman canales, responsables, plazo y búsqueda', () => {
     const q = new URLSearchParams(
-      inboxQuery({ scope: 'open', status: 'Resuelta', channel: 'Email', assignee: 'me', slaBreached: true, search: ' iris ' } as never, 2, 10),
+      inboxQuery(
+        { status: ['Resuelta', 'Archivada'], channel: ['Email', 'Telefono'], assignee: ['me', 'none'], slaBreached: true, search: ' iris ' } as never,
+        2,
+        10,
+      ),
     );
     expect(Object.fromEntries(q)).toEqual({
       page: '2',
       limit: '10',
-      status: 'Resuelta',
-      channel: 'Email',
-      assignee: 'me',
+      status: 'Resuelta,Archivada',
+      channel: 'Email,Telefono',
+      assignee: 'me,none',
       slaBreached: 'true',
       search: 'iris',
     });
   });
 
-  it('"todas" no manda filtro de estado', () => {
-    expect(inboxQuery({ ...EMPTY_INBOX_FILTERS, scope: 'all' })).toBe('page=1&limit=50');
+  it('sin estados elegidos no manda filtro de estado', () => {
+    expect(inboxQuery({ ...EMPTY_INBOX_FILTERS, status: [] })).toBe('page=1&limit=50');
   });
 });
 

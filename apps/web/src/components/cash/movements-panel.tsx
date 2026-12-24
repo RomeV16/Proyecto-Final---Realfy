@@ -18,6 +18,7 @@ import { ConversionForm } from './conversion-form';
 import { runningBalances, signedCents, toCents } from './ledger';
 import { MovementForm } from './movement-form';
 import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 50;
 
@@ -176,19 +177,13 @@ export function MovementsPanel({ accounts, ready, canManage, onChanged }: Props)
             ))}
           </Select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="cash-filter-category" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.category')}
-          </label>
-          <Select id="cash-filter-category" value={category} onChange={(e) => filter(() => setCategory(e.target.value))} className="md:w-48">
-            <option value="">{t('filters.allCategories')}</option>
-            {CASH_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {t(`categories.${c}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MultiSelectFilter
+          label={t('filters.category')}
+          options={CASH_CATEGORIES.map((c) => ({ value: c, label: t(`categories.${c}`) }))}
+          value={parseMulti(category)}
+          onChange={(next) => filter(() => setCategory(joinMulti(next)))}
+          className="col-span-2 md:basis-full"
+        />
         <div className="md:w-64">
           <ContractPicker
             label={t('filters.contract')}

@@ -136,6 +136,9 @@ beforeEach(() => {
   auth.id = 'u-me';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Bandeja de consultas: lista', () => {
   it('muestra las consultas con canal, estado, plazo, sin leer y contadores', async () => {
     route({ list: [item(), item({ id: 'c2', counterpartName: null, address: 'a@b.com', channel: 'Email', status: 'Asignada', assigneeName: 'Ana Demo', unread: 0, slaDueAt: PAST, slaState: 'breached' }), item({ id: 'c3', counterpartName: 'Mario Demo', firstResponseAt: PAST, status: 'EnCurso' })] });
@@ -159,12 +162,13 @@ describe('Bandeja de consultas: lista', () => {
     renderEs(<InboxPage />);
     await screen.findByRole('list', { name: 'Consultas' });
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText('Canal'), 'Email');
-    await user.selectOptions(screen.getByLabelText('Responsable'), 'me');
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Resuelta');
+    await user.click(chip('Canal', 'Correo'));
+    await user.click(chip('Responsable', 'Mis consultas'));
+    await user.click(chip('Estado', 'Resuelta'));
+    await waitFor(() => expect(String(calls('GET /conversations').at(-1)![0])).toContain('status=Resuelta'));
     await user.click(screen.getByLabelText('Solo fuera de plazo'));
     await user.type(screen.getByLabelText('Buscar por nombre, dirección o asunto'), 'iris');
-    await user.selectOptions(screen.getByLabelText('Estado'), 'all');
+    await user.click(chip('Estado', 'Resuelta'));
     await waitFor(() => {
       const last = String(calls('GET /conversations').at(-1)![0]);
       expect(last).toContain('channel=Email');
@@ -193,7 +197,7 @@ describe('Bandeja de consultas: lista', () => {
     await screen.findByRole('list', { name: 'Consultas' });
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     await waitFor(() => expect(apiClient.mock.calls.some(([p]) => String(p).startsWith('/conversations?') && String(p).includes('page=2'))).toBe(true));
-    await user.selectOptions(screen.getAllByRole('combobox')[1], 'WhatsApp');
+    await user.click(chip('Canal', 'WhatsApp'));
     await waitFor(() => expect(String(apiClient.mock.calls.filter(([p]) => String(p).startsWith('/conversations?')).at(-1)?.[0])).toContain('page=1'));
   });
 

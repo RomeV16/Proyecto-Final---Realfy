@@ -102,6 +102,9 @@ beforeEach(() => {
   search.value = '';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Mensajería: bandeja de salida', () => {
   it('lista los mensajes con destinatario, canal, plantilla, documento, estado y motivo', async () => {
     mockApi();
@@ -213,9 +216,9 @@ describe('Mensajería: bandeja de salida', () => {
     const user = userEvent.setup();
     renderEsWithQuery(<MessagingPage />);
     await screen.findAllByText('ana@example.test');
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Failed');
+    await user.click(chip('Estado', 'Fallido'));
     await waitFor(() => expect(lastQuery()).toBe('/outbox?page=1&limit=50&status=Failed'));
-    await user.selectOptions(screen.getByLabelText('Canal'), 'WhatsApp');
+    await user.click(chip('Canal', 'WhatsApp'));
     await waitFor(() => expect(lastQuery()).toBe('/outbox?page=1&limit=50&status=Failed&channel=WhatsApp'));
   });
 

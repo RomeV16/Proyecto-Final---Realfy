@@ -6,6 +6,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
@@ -113,20 +114,21 @@ export class LeadsService {
     const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.pipelineId) where.pipelineId = filters.pipelineId;
-    if (filters.currentStageId) where.currentStageId = filters.currentStageId;
-    if (filters.assignedToUserId) where.assignedToUserId = filters.assignedToUserId;
-    if (filters.source) where.source = filters.source;
+    if (filters.currentStageId) where.currentStageId = { in: filters.currentStageId };
+    if (filters.assignedToUserId) where.assignedToUserId = { in: filters.assignedToUserId };
+    if (filters.source) where.source = { in: filters.source };
     if (filters.status) where.status = { in: filters.status };
 
     // Search across person firstName, lastName, and lead notes
     // (el nombre sin importar acentos ni mayúsculas; cada palabra del texto debe estar en el nombre)
     if (filters.search) {
       const words = searchWords(filters.search);
+      const inNotes = await idsMatchingText(this.prisma.client, this.tenantContext.getTenantId(), 'leads', ['notes'], filters.search);
       where.OR = [
         ...(words.length > 0
           ? [{ person: { AND: words.map((word) => ({ searchText: { contains: escapeLike(normalizeSearch(word)) } })) } }]
           : []),
-        { notes: { contains: escapeLike(filters.search), mode: 'insensitive' } },
+        { id: { in: inNotes } },
       ];
     }
 

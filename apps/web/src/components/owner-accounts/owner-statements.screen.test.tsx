@@ -133,6 +133,9 @@ beforeEach(() => {
   auth.role = 'Admin';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Estados de cuenta: lista y generación (CP-475)', () => {
   it('lista los estados del mes con su saldo leído y estado; filtra y pagina', async () => {
     mockApi({ pages: 2 });
@@ -147,7 +150,7 @@ describe('Estados de cuenta: lista y generación (CP-475)', () => {
     const month = screen.getByLabelText('Mes') as HTMLInputElement;
     expect(apiClient).toHaveBeenCalledWith(`/owner-statements?page=1&limit=50&period=${month.value}`);
 
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Emitido');
+    await user.click(chip('Estado', 'Emitido'));
     await user.selectOptions(screen.getByLabelText('Moneda'), 'USD');
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(`/owner-statements?page=1&limit=50&period=${month.value}&status=Emitido&currency=USD`),

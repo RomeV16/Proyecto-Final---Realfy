@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PublicMediaService } from '../../common/files/public-media.service';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { createPersonWithRoles } from '../persons/person-create';
 import { normalizePhone as nationalPhone } from '../data-quality/normalize';
@@ -92,7 +93,9 @@ export class PublicService {
     // `baseClient` también lleva la eliminación lógica: lo eliminado no se publica (ADR-0020).
     const where: any = { tenantId, ...published.propertyWhere };
     if (filters.type) where.type = filters.type;
-    if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
+    if (filters.city) {
+      where.id = { in: await idsMatchingText(this.prisma.baseClient, tenantId, 'properties', ['city'], filters.city) };
+    }
 
     const skip = (filters.page - 1) * filters.limit;
 

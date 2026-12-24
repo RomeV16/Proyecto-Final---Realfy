@@ -1,3 +1,4 @@
+import { multiEnum } from '../schemas/multi-value';
 import { z } from 'zod';
 import { BillChannel, BillDocumentStatus } from '../enums';
 import { BillProviderKeySchema, SPECIFIC_BILL_PROVIDER_KEYS } from './providers';
@@ -25,8 +26,8 @@ export type BillFetchingSettings = z.infer<typeof BillFetchingSettingsSchema>;
 
 export const BillDocumentFilterSchema = z
   .object({
-    status: z.nativeEnum(BillDocumentStatus).optional(),
-    channel: z.nativeEnum(BillChannel).optional(),
+    status: multiEnum(BillDocumentStatus),
+    channel: multiEnum(BillChannel),
     providerKey: BillProviderKeySchema.optional(),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(30),

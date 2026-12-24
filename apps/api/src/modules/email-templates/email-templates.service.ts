@@ -6,6 +6,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
@@ -109,10 +110,8 @@ export class EmailTemplatesService {
     }
 
     if (filters.search) {
-      where.OR = [
-        { name: { contains: filters.search, mode: 'insensitive' } },
-        { subject: { contains: filters.search, mode: 'insensitive' } },
-      ];
+      const tenantId = this.tenantContext.getTenantId();
+      where.id = { in: await idsMatchingText(this.prisma.client, tenantId, 'email_templates', ['name', 'subject'], filters.search) };
     }
 
     const skip = (filters.page - 1) * filters.limit;

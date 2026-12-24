@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DeletedFilterSchema } from './deleted-filter.schema';
 import { LeadSource, LeadStatus, Currency, PersonRole } from '../enums';
-import { multiEnum } from './multi-value';
+import { multiEnum, multiValue } from './multi-value';
 
 /** Presupuesto: número o texto decimal con hasta 13 enteros y dos decimales (cabe en `Decimal(15,2)`), mayor que cero. */
 const MAX_BUDGET = 9_999_999_999_999.99;
@@ -78,9 +78,9 @@ export const LoseLeadSchema = z.object({
 
 export const LeadFilterSchema = z.object({
   pipelineId: z.string().uuid().optional(),
-  currentStageId: z.string().uuid().optional(),
-  assignedToUserId: z.string().uuid().optional(),
-  source: z.nativeEnum(LeadSource).optional(),
+  currentStageId: multiValue(z.string().uuid()),
+  assignedToUserId: multiValue(z.string().uuid()),
+  source: multiEnum(LeadSource),
   status: multiEnum(LeadStatus),
   search: z.string().max(200).optional(),
   deleted: DeletedFilterSchema,

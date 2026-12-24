@@ -7,6 +7,7 @@ import { CommonEmailService } from '../../common/email/common-email.service';
 function createMockPrismaService() {
   return {
     client: {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 't1' }]),
       emailTemplate: {
         create: jest.fn(),
         findMany: jest.fn(),
@@ -154,7 +155,8 @@ describe('EmailTemplatesService', () => {
 
       const call = (prisma.client.emailTemplate.findMany as jest.Mock).mock
         .calls[0][0];
-      expect(call.where.OR).toHaveLength(2);
+      // Los ids salen de la búsqueda sin acentos sobre nombre y asunto.
+      expect(call.where.id).toEqual({ in: ['t1'] });
     });
   });
 

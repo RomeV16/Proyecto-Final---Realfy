@@ -20,6 +20,7 @@ import { BulkOutcome, GenerationOutcome } from './liquidacion-outcome';
 import { GenerationProgress } from './generation-progress';
 import { LegacyPendingNotice } from './legacy-pending-notice';
 import { useErrorText } from '@/lib/use-error-text';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 /* ──────────── Types ──────────── */
 
@@ -367,18 +368,13 @@ export function LiquidacionList() {
       {/* Filtros y atajos a lo que hay que atender */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label={tFilters('status')}
-            value={filters.status}
-            onChange={(e) => updateFilter('status', e.target.value)}
-            className={SELECT_CLASS}
-          >
-            <option value="">{tFilters('statusPlaceholder')}</option>
-            <option value={RECEIVABLE_STATUSES.join(',')}>{tFilters('receivable')}</option>
-            {Object.values(LiquidacionStatus).map((s) => (
-              <option key={s} value={s}>{t(`statuses.${s}`)}</option>
-            ))}
-          </select>
+          <MultiSelectFilter
+            label={tFilters('status')}
+            options={Object.values(LiquidacionStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+            value={parseMulti(filters.status)}
+            onChange={(next) => updateFilter('status', joinMulti(next))}
+            className="w-full"
+          />
           <select
             aria-label={tFilters('month')}
             value={filters.month}
