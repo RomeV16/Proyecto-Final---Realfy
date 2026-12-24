@@ -324,7 +324,7 @@ describe('ChargesService.findAll / findOne', () => {
     client.pendingCharge.count.mockResolvedValue(51);
     const page = await service.findAll({ contractId: CONTRACT_ID, status: 'Pendiente', period: '2026-11', requiresUpfront: 'true', page: '2', limit: '50' });
     const args = client.pendingCharge.findMany.mock.calls[0][0];
-    expect(args.where).toMatchObject({ contractId: CONTRACT_ID, status: 'Pendiente', requiresUpfront: true });
+    expect(args.where).toMatchObject({ contractId: CONTRACT_ID, status: { in: ['Pendiente'] }, requiresUpfront: true });
     expect(args.where.OR).toEqual([
       { targetPeriod: { gte: d('2026-11-01'), lt: d('2026-12-01') } },
       { targetPeriod: null, incurredAt: { gte: d('2026-11-01'), lt: d('2026-12-01') } },

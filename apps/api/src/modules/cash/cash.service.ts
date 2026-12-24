@@ -176,7 +176,7 @@ export class CashService {
     // Un saldo inicial puesto en cero conserva su fila (con importe 0) pero no es un renglón del libro.
     const where: Record<string, unknown> = { NOT: { category: CashCategory.SaldoInicial, amount: 0 } };
     if (filters.accountId) where.accountId = filters.accountId;
-    if (filters.category) where.category = filters.category;
+    if (filters.category) where.category = { in: filters.category };
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.from || filters.to) {
       where.date = {

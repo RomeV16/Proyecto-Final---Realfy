@@ -137,9 +137,9 @@ describe('esquemas de la bandeja', () => {
 
   it('el filtro admite me, none o un id, y pagina', () => {
     const id = '11111111-1111-4111-8111-111111111111';
-    expect(ConversationFilterSchema.parse({ assignee: 'me' }).assignee).toBe('me');
-    expect(ConversationFilterSchema.parse({ assignee: 'none' }).assignee).toBe('none');
-    expect(ConversationFilterSchema.parse({ assignee: id }).assignee).toBe(id);
+    expect(ConversationFilterSchema.parse({ assignee: 'me' }).assignee).toEqual(['me']);
+    expect(ConversationFilterSchema.parse({ assignee: 'none' }).assignee).toEqual(['none']);
+    expect(ConversationFilterSchema.parse({ assignee: id }).assignee).toEqual([id]);
     expect(ConversationFilterSchema.safeParse({ assignee: 'otro' }).success).toBe(false);
     expect(ConversationFilterSchema.parse({})).toMatchObject({ page: 1, limit: 30 });
     expect(ConversationFilterSchema.safeParse({ limit: 500 }).success).toBe(false);

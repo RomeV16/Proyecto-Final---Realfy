@@ -5,6 +5,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { FileService } from '../../common/files/file.service';
@@ -63,7 +64,9 @@ export class PropertiesService {
     if (filters.type) where.type = { in: filters.type };
     if (filters.externalRef) where.externalRef = filters.externalRef;
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
-    if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
+    if (filters.city) {
+      where.id = { in: await idsMatchingText(this.prisma.client, this.tenantContext.getTenantId(), 'properties', ['city'], filters.city) };
+    }
     if (filters.province) where.province = filters.province;
     // Cada palabra debe estar en el título, la calle, el número o la ciudad, sin importar acentos ni mayúsculas ("Belgrano 100").
     const words = searchWords(filters.search);

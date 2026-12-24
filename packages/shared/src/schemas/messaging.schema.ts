@@ -1,11 +1,12 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { ConsentSource, ConsentStatus, MessageChannel, MessageStatus } from '../enums';
 import type { MessageTemplateInfo, MessagingMode, SendingWindow } from '../messaging';
 
 /** Filtros de `GET /outbox`. */
 export const OutboxFilterSchema = z.object({
-  status: z.nativeEnum(MessageStatus).optional(),
-  channel: z.nativeEnum(MessageChannel).optional(),
+  status: multiEnum(MessageStatus),
+  channel: multiEnum(MessageChannel),
   personId: z.string().uuid().optional(),
   relatedType: z.string().min(1).max(40).optional(),
   relatedId: z.string().uuid().optional(),

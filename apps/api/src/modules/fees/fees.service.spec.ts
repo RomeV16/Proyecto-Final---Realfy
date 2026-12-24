@@ -177,7 +177,7 @@ describe('FeesService: lectura y cuotas ajustadas', () => {
     const res = await service.findInstallments({ period: '2026-04', status: 'Pendiente', kind: 'AltaAlquiler', payerRole: 'Inquilino', contractId: CONTRACT_ID });
     expect(res.items).toHaveLength(1);
     expect(res.items[0]).toMatchObject({ n: 2, dueAmount: '200000.00', fee: { kind: 'AltaAlquiler', payerName: 'Paga Sintetico' } });
-    expect(client.feeInstallment.findMany.mock.calls[0][0].where.fee).toEqual({ kind: 'AltaAlquiler', payerRole: 'Inquilino', contractId: CONTRACT_ID });
+    expect(client.feeInstallment.findMany.mock.calls[0][0].where.fee).toEqual({ kind: { in: ['AltaAlquiler'] }, payerRole: { in: ['Inquilino'] }, contractId: CONTRACT_ID });
   });
 
   it('un honorario inexistente es 404', async () => {

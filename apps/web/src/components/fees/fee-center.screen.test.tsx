@@ -235,6 +235,9 @@ beforeEach(() => {
   toastError.mockReset();
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Honorarios: cuotas', () => {
   it('lista las cuotas pendientes con quién paga, la ajustada y filtra por operación, mes y quién paga', async () => {
     const user = userEvent.setup();
@@ -245,8 +248,8 @@ describe('Honorarios: cuotas', () => {
     expect(screen.getAllByText('Ajustada').length).toBeGreaterThan(0);
     expect(calls((p) => p.startsWith('/fees/installments?') && p.includes('limit=50'))[0][0]).toContain('status=Pendiente');
 
-    await user.selectOptions(screen.getByLabelText('Operación'), 'Renovacion');
-    await user.selectOptions(screen.getByLabelText('Quién paga'), 'Locador');
+    await user.click(chip('Operación', 'Renovación'));
+    await user.click(chip('Quién paga', 'Locador'));
     const month = screen.getByLabelText('Vence en');
     await user.type(month, '2026-11');
     await waitFor(() => {

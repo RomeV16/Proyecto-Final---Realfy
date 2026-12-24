@@ -10,12 +10,11 @@ import { formatDate } from '@/lib/format';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { useErrorText } from '@/components/cash/use-cash-data';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 20;
-const ALL = '';
 
 /**
  * Cola de facturación por cuenta del locador: lo pendiente y lo que falló (por ejemplo, ARCA no
@@ -27,7 +26,7 @@ export function PendingLessorInvoices() {
   const canView = useCan('lessorInvoicing.view');
   const canEmit = useCan('lessorInvoicing.emit');
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState(ALL);
+  const [status, setStatus] = useState('');
   const [data, setData] = useState<PendingPage | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [version, setVersion] = useState(0);
@@ -36,7 +35,7 @@ export function PendingLessorInvoices() {
   const load = useCallback(async () => {
     try {
       const query = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
-      if (status !== ALL) query.set('status', status);
+      if (status) query.set('status', status);
       setData(await apiClient<PendingPage>(`/invoices/pending?${query.toString()}`));
       setError(null);
     } catch (err) {
@@ -101,26 +100,15 @@ export function PendingLessorInvoices() {
           </Button>
         )}
       </header>
-      <div className="max-w-xs">
-        <label className="mb-1 block text-sm text-[var(--color-muted)]" htmlFor="pending-status">
-          {t('pending.filter')}
-        </label>
-        <Select
-          id="pending-status"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value={ALL}>{t('pending.open')}</option>
-          {['Pendiente', 'EnCurso', 'Fallido', 'Emitido', 'Omitido'].map((s) => (
-            <option key={s} value={s}>
-              {t(`statuses.${s}`)}
-            </option>
-          ))}
-        </Select>
-      </div>
+      <MultiSelectFilter
+        label={t('pending.filterOrOpen')}
+        options={['Pendiente', 'EnCurso', 'Fallido', 'Emitido', 'Omitido'].map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+        value={parseMulti(status)}
+        onChange={(next) => {
+          setStatus(joinMulti(next));
+          setPage(1);
+        }}
+      />
       <DataTable
         items={data?.items ?? []}
         columns={columns}

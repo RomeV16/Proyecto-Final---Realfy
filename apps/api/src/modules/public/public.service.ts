@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PublicMediaService } from '../../common/files/public-media.service';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { createPersonWithRoles } from '../persons/person-create';
 import { normalizePhone as nationalPhone } from '../data-quality/normalize';
@@ -92,7 +93,9 @@ export class PublicService {
     // `baseClient` también lleva la eliminación lógica: lo eliminado no se publica (ADR-0020).
     const where: any = { tenantId, ...published.propertyWhere };
     if (filters.type) where.type = filters.type;
-    if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
+    if (filters.city) {
+      where.id = { in: await idsMatchingText(this.prisma.baseClient, tenantId, 'properties', ['city'], filters.city) };
+    }
 
     const skip = (filters.page - 1) * filters.limit;
 
@@ -357,7 +360,9 @@ export class PublicService {
     const price: any = {};
     if (opts.minPrice !== undefined) price.gte = opts.minPrice;
     if (opts.maxPrice !== undefined) price.lte = opts.maxPrice;
-    const priceFilter = Object.keys(price).length > 0 ? { price } : {};
+    // La operación sin precio propio se muestra con el de la ficha, y por ese se filtra.
+    const priceFilter =
+      Object.keys(price).length > 0 ? { OR: [{ price }, { price: null, property: { price } }] } : {};
 
     // Una cláusula por tipo de operación: el aviso y el estado Disponible tienen que ser
     // de la misma operación, no de dos distintas de la misma propiedad.

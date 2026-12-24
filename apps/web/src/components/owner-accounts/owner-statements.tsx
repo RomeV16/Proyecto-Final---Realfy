@@ -22,6 +22,7 @@ import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { BalanceAmount } from './balance-amount';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 const LIMIT = 50;
 
@@ -144,19 +145,12 @@ export function OwnerStatements() {
             className={inputStyles({ className: 'w-44' })}
           />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="statements-status" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('statements.status')}
-          </label>
-          <Select id="statements-status" value={status} onChange={(e) => filter(() => setStatus(e.target.value))} className="w-40">
-            <option value="">{t('statements.allStatuses')}</option>
-            {STATEMENT_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {t(`statuses.${s}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <MultiSelectFilter
+          label={t('statements.status')}
+          options={STATEMENT_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+          value={parseMulti(status)}
+          onChange={(next) => filter(() => setStatus(joinMulti(next)))}
+        />
         <div className="flex flex-col gap-1">
           <label htmlFor="statements-currency" className="text-xs font-medium text-[var(--color-muted)]">
             {t('statements.currency')}

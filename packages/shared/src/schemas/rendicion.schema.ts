@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { RendicionStatus, RendicionLineItemType, Currency } from '../enums';
 
@@ -24,7 +25,7 @@ export const TransitionRendicionSchema = z.object({
 // ─── Rendicion Filter Schema ────────────────────────────
 
 export const RendicionFilterSchema = z.object({
-  status: z.nativeEnum(RendicionStatus).optional(),
+  status: multiEnum(RendicionStatus),
   contractId: z.string().uuid().optional(),
   ownerId: z.string().uuid().optional(),
   month: z.coerce.number().int().min(1).max(12).optional(),

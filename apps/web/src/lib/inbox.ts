@@ -88,19 +88,18 @@ export interface InboxSummary {
 }
 
 export interface InboxFilters {
-  scope: 'open' | 'all';
-  status: '' | ConversationStatus;
-  channel: '' | ConversationChannel;
-  assignee: '' | 'me' | 'none';
+  /** Estados elegidos, o `open` (todo lo que sigue abierto); vacío = todas. */
+  status: ('open' | ConversationStatus)[];
+  channel: ConversationChannel[];
+  assignee: ('me' | 'none')[];
   slaBreached: boolean;
   search: string;
 }
 
 export const EMPTY_INBOX_FILTERS: InboxFilters = {
-  scope: 'open',
-  status: '',
-  channel: '',
-  assignee: '',
+  status: ['open'],
+  channel: [],
+  assignee: [],
   slaBreached: false,
   search: '',
 };
@@ -108,10 +107,10 @@ export const EMPTY_INBOX_FILTERS: InboxFilters = {
 /** Query string de la lista a partir de los filtros de la pantalla. */
 export function inboxQuery(filters: InboxFilters, page = 1, limit = 50): string {
   const q = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (filters.status) q.set('status', filters.status);
-  else if (filters.scope === 'open') q.set('open', 'true');
-  if (filters.channel) q.set('channel', filters.channel);
-  if (filters.assignee) q.set('assignee', filters.assignee);
+  if (filters.status.includes('open')) q.set('open', 'true');
+  else if (filters.status.length) q.set('status', filters.status.join(','));
+  if (filters.channel.length) q.set('channel', filters.channel.join(','));
+  if (filters.assignee.length) q.set('assignee', filters.assignee.join(','));
   if (filters.slaBreached) q.set('slaBreached', 'true');
   if (filters.search.trim()) q.set('search', filters.search.trim());
   return q.toString();

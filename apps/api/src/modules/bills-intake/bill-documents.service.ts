@@ -58,8 +58,8 @@ export class BillDocumentsService {
   async list(query: unknown) {
     const filters = parseOrThrow(BillDocumentFilterSchema, query, 'Invalid filter parameters');
     const where = {
-      ...(filters.status && { status: filters.status }),
-      ...(filters.channel && { channel: filters.channel }),
+      ...(filters.status && { status: { in: filters.status } }),
+      ...(filters.channel && { channel: { in: filters.channel } }),
       ...(filters.providerKey && { providerKey: filters.providerKey }),
     };
     const [items, total] = await Promise.all([

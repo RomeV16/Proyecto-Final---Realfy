@@ -38,8 +38,8 @@ export class OutboxAdminService {
   async list(query: unknown): Promise<OutboxPage> {
     const f = parseOrThrow(OutboxFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, unknown> = {};
-    if (f.status) where.status = f.status;
-    if (f.channel) where.channel = f.channel;
+    if (f.status) where.status = { in: f.status };
+    if (f.channel) where.channel = { in: f.channel };
     if (f.personId) where.personId = f.personId;
     if (f.relatedType) where.relatedType = f.relatedType;
     if (f.relatedId) where.relatedId = f.relatedId;

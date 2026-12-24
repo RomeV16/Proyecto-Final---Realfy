@@ -79,7 +79,7 @@ export class CollectionsService {
     const q = parseOrThrow(CollectionCaseFilterSchema, query, 'Invalid collection filter');
     const today = todayInAR();
     const where: Prisma.CollectionCaseWhereInput = {
-      ...(q.stage ? { stage: q.stage } : { stage: { not: CollectionStage.Cerrado } }),
+      ...(q.stage ? { stage: { in: q.stage } } : { stage: { not: CollectionStage.Cerrado } }),
       ...(q.contractId ? { contractId: q.contractId } : {}),
       ...(q.assigneeId ? { assigneeId: q.assigneeId } : {}),
       ...(q.minDays !== undefined ? { overdueSince: { lte: addDays(today, -q.minDays) } } : {}),

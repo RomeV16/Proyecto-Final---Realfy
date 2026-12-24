@@ -59,6 +59,7 @@ describe('TicketsService.transition: precondiciones de los flujos con estado pro
 describe('TicketsService: responsable y listado', () => {
   function make(user: any) {
     const client: any = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'por-texto' }]),
       ticket: {
         findUnique: jest.fn().mockResolvedValue({
           id: TICKET_ID,
@@ -134,7 +135,7 @@ describe('TicketsService: responsable y listado', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({ skip: 1, take: 1 });
     expect(calls[1]).toMatchObject({ skip: 0, take: 3 });
-    expect(JSON.stringify(calls[0].where)).toContain('agua');
+    expect(JSON.stringify(calls[0].where)).toContain('por-texto');
     expect(res.data.map((r: any) => r.group)).toEqual(['open', 'closed']);
   });
 

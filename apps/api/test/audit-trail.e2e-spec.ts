@@ -187,9 +187,11 @@ describe('Audit Trail (e2e)', () => {
     const other = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person').set(auth).expect(200);
     expect(other.body.total).toBe(0);
 
-    // Una lista de entidades (`entity=a&entity=b`) es un error claro y no un 500.
-    const list = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person&entity=Property').set(auth).expect(400);
-    expect(list.body.error).toBe('VALIDATION_ERROR');
+    // Varias entidades a la vez (`entity=a&entity=b`) traen la suma; una acción inválida entre varias es un 400.
+    const list = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person&entity=Property').set(auth).expect(200);
+    expect(list.body.total).toBe(2);
+    const bad = await request(app.getHttpServer()).get('/api/audit-logs?action=CREATE,NADA').set(auth).expect(400);
+    expect(bad.body.error).toBe('VALIDATION_ERROR');
   });
 
   it('CP-1627 — los DELETE de colecciones anidadas registran al hijo y no dan por borrado al padre', async () => {

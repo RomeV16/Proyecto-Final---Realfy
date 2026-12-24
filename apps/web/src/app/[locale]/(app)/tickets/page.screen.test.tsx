@@ -99,6 +99,9 @@ function list(over: Record<string, unknown> = {}) {
   return { data, meta: { total: 3, page: 1, limit: 20, totalPages: 1 }, ...over };
 }
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('TicketListPage', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -174,13 +177,18 @@ describe('TicketListPage', () => {
     renderEs(<TicketListPage />);
     await screen.findByText('Pérdida de agua de prueba');
     const user = userEvent.setup();
-    const status = screen.getByRole('combobox', { name: 'Estado' });
-    const priority = screen.getByRole('combobox', { name: 'Prioridad' });
-    await user.selectOptions(status, 'Abierto');
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Abierto')));
-    await user.selectOptions(priority, 'Urgente');
+    await user.click(chip('Estado', 'Abierto'));
+    await user.click(chip('Estado', 'En progreso'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Abierto%2CEnProgreso')));
+    // «Abiertos» reemplaza a los estados elegidos, y elegir un estado lo quita.
+    await user.click(chip('Estado', 'Abiertos (sin resolver)'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/tickets?page=1&limit=20&open=true'));
+    await user.click(chip('Estado', 'Cerrado'));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/tickets?page=1&limit=20&status=Cerrado'));
+    await user.click(chip('Prioridad', 'Urgente'));
+    await user.click(chip('Prioridad', 'Alta'));
     await waitFor(() =>
-      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('priority=Urgente')),
+      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('priority=Urgente%2CAlta')),
     );
     await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/tickets?page=1&limit=20'));
@@ -202,7 +210,8 @@ describe('TicketListPage', () => {
     });
     renderEs(<TicketListPage />);
     const user = userEvent.setup();
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Estado' }), 'Cerrado');
+    await screen.findByRole('group', { name: 'Estado' });
+    await user.click(chip('Estado', 'Cerrado'));
     await screen.findByText('Ticket cerrado de prueba');
 
     releaseSlow(list());
@@ -223,7 +232,7 @@ describe('TicketListPage', () => {
     renderEs(<TicketListPage />);
     await screen.findByText('No hay tickets');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Estado' }), 'Cerrado');
+    await user.click(chip('Estado', 'Cerrado'));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]);
     expect(await screen.findByText('No hay tickets')).toBeInTheDocument();
@@ -268,15 +277,15 @@ describe('TicketListPage', () => {
     renderEs(<TicketListPage />);
     await screen.findByText('Pérdida de agua de prueba');
     const user = userEvent.setup();
-    await screen.findByRole('option', { name: 'Pedro Simulado' });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Asignado a' }), 'Mis tickets');
+    await screen.findByRole('button', { name: 'Pedro Simulado' });
+    await user.click(chip('Asignado a', 'Mis tickets'));
     await waitFor(() => expect(lastTicketsCall()).toContain('assignedToUserId=u1'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Asignado a' }), 'Pedro Simulado');
-    await waitFor(() => expect(lastTicketsCall()).toContain('assignedToUserId=u2'));
+    await user.click(chip('Asignado a', 'Pedro Simulado'));
+    await waitFor(() => expect(lastTicketsCall()).toContain('assignedToUserId=u1%2Cu2'));
     await user.type(screen.getByLabelText(/Propiedad/), 'dep');
     await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
     await waitFor(() => expect(lastTicketsCall()).toContain('propertyId=p-1'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoría' }), 'Plomería');
+    await user.click(chip('Categoría', 'Plomería'));
     await waitFor(() => expect(lastTicketsCall()).toContain('categoryId=c-1'));
   });
 

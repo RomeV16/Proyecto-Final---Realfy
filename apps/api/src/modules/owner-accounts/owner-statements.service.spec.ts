@@ -266,7 +266,7 @@ describe('OwnerStatementsService — lectura y PDF (CP-458)', () => {
     const res = await service.list({ period: '2026-10', currency: 'ARS', status: 'Borrador' });
     expect(res.total).toBe(2);
     expect(res.items[0]).toMatchObject({ period: day('2026-10-01'), currency: 'ARS', status: 'Borrador' });
-    expect(db.ownerStatement.findMany.mock.calls.at(-1)[0].where).toEqual({ period: day('2026-10-01'), currency: 'ARS', status: 'Borrador' });
+    expect(db.ownerStatement.findMany.mock.calls.at(-1)[0].where).toEqual({ period: day('2026-10-01'), currency: 'ARS', status: { in: ['Borrador'] } });
   });
 
   it('PDF del borrador con nombre de archivo del locador, mes y moneda', async () => {

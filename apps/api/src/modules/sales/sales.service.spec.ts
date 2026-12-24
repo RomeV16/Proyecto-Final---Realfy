@@ -42,7 +42,7 @@ describe('SalesService lectura', () => {
     db.salesOperation.count.mockResolvedValue(1);
     const res = await service.findAll({ status: 'Reservada', personId: IDS.buyer, exclusive: 'true', page: '1', limit: '10' });
     expect(db.salesOperation.findMany.mock.calls[0][0].where).toEqual({
-      status: 'Reservada',
+      status: { in: ['Reservada'] },
       exclusive: true,
       parties: { some: { personId: IDS.buyer } },
     });

@@ -365,6 +365,12 @@ describe('Publicación (e2e)', () => {
     expect(await ids('maxPrice=500000')).toEqual([cheap.id]);
     expect(await ids('minPrice=600000')).toEqual([dear.id]);
 
+    // CP-4958: sin precio propio en la operación, se filtra por el de la ficha, que es el que se muestra.
+    await prisma.baseClient.propertyOperation.update({ where: { id: cheap.operationId }, data: { price: null } });
+    await prisma.baseClient.property.update({ where: { id: cheap.id }, data: { price: 700000 } });
+    expect(await ids('maxPrice=500000')).toEqual([]);
+    expect(await ids('minPrice=600000&maxPrice=800000')).toEqual([cheap.id]);
+
     // La propiedad de A no se ve ni se consulta desde el sitio de B.
     await request(app.getHttpServer()).get(`/api/public/${b.slug}/properties/${cheap.id}`).expect(404);
     const sitemapB = await request(app.getHttpServer()).get(`/api/public/${b.slug}/sitemap`).expect(200);

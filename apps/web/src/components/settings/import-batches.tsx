@@ -14,9 +14,9 @@ import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DateText } from '@/components/ui/date-text';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Icon } from '@/components/ui/icon';
-import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { useRowErrorTranslator } from '@/lib/use-error-text';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 interface ImportBatch {
   id: string;
@@ -151,7 +151,7 @@ export function ImportBatchDetail({ id }: { id: string }) {
     try {
       await downloadFile(
         `/import/batches/${id}/rows/csv${action ? `?action=${action}` : ''}`,
-        `importacion-${action ? action.toLowerCase() : 'filas'}.csv`,
+        `importacion-${action ? parseMulti(action).join('-').toLowerCase() : 'filas'}.csv`,
         { preferServerName: true },
       );
     } catch {
@@ -242,17 +242,12 @@ export function ImportBatchDetail({ id }: { id: string }) {
       ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="text-sm text-slate-700">
-          <span className="mb-1 block">{t('detail.filter')}</span>
-          <Select value={action} onChange={(e) => setAction(e.target.value)} className="min-w-48">
-            <option value="">{t('detail.allActions')}</option>
-            {Object.values(ImportRowAction).map((a) => (
-              <option key={a} value={a}>
-                {t(`actions.${a}`)}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <MultiSelectFilter
+          label={t('detail.filter')}
+          options={Object.values(ImportRowAction).map((a) => ({ value: a, label: t(`actions.${a}`) }))}
+          value={parseMulti(action)}
+          onChange={(next) => setAction(joinMulti(next))}
+        />
         <Button variant="secondary" size="sm" onClick={download} disabled={downloading}>
           <Icon name="download" className="mr-1.5 h-4 w-4" />
           {action === ImportRowAction.Error ? t('detail.downloadErrors') : t('detail.download')}

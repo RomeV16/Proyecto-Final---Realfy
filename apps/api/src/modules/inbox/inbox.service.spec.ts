@@ -36,6 +36,7 @@ function build(opts: { conv?: Record<string, unknown> | null; route?: any; enque
     conversation: { update: jest.fn().mockResolvedValue({}) },
   };
   const client = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: CONV }]),
     conversation: {
       findFirst: jest.fn().mockResolvedValue(opts.conv === undefined ? conversation() : opts.conv),
       findMany: jest.fn().mockResolvedValue([]),
@@ -120,21 +121,21 @@ describe('InboxService.list', () => {
     const args = client.conversation.findMany.mock.calls[0][0];
     expect(args.where).toMatchObject({
       status: { notIn: ['Resuelta', 'Archivada'] },
-      channel: 'WhatsApp',
-      assigneeUserId: USER,
+      channel: { in: ['WhatsApp'] },
       firstResponseAt: null,
       slaDueAt: { lte: expect.any(Date) },
     });
-    expect(args.where.AND).toHaveLength(2);
+    // El responsable, la búsqueda por texto y la de los datos cifrados van como condiciones que se cumplen a la vez.
+    expect(args.where.AND).toEqual([{ OR: [{ assigneeUserId: { in: [USER] } }] }, expect.anything(), expect.anything()]);
     expect(args).toMatchObject({ skip: 10, take: 10, orderBy: [{ lastMessageAt: 'desc' }, { id: 'asc' }] });
   });
 
   it('un estado explícito pesa más que "abiertas"; sin responsable y por id', async () => {
     const { service, client, run } = build();
     await run(() => service.list({ status: 'Resuelta', open: 'true', assignee: 'none' }));
-    expect(client.conversation.findMany.mock.calls[0][0].where).toEqual({ status: 'Resuelta', assigneeUserId: null });
+    expect(client.conversation.findMany.mock.calls[0][0].where).toEqual({ status: { in: ['Resuelta'] }, AND: [{ OR: [{ assigneeUserId: null }] }] });
     await run(() => service.list({ assignee: OTHER }));
-    expect(client.conversation.findMany.mock.calls[1][0].where).toEqual({ assigneeUserId: OTHER });
+    expect(client.conversation.findMany.mock.calls[1][0].where).toEqual({ AND: [{ OR: [{ assigneeUserId: { in: [OTHER] } }] }] });
   });
 
   it('devuelve cada consulta con el responsable, el plazo y una vista previa', async () => {

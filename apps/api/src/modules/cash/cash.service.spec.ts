@@ -128,7 +128,7 @@ describe('CashService — movimientos', () => {
     expect(db.cashMovement.findMany.mock.calls[0][0].where).toEqual({
       NOT: { category: 'SaldoInicial', amount: 0 },
       accountId: ACC,
-      category: 'Gasto',
+      category: { in: ['Gasto'] },
       contractId: ACC2,
       date: { gte: new Date('2026-01-01T00:00:00.000Z'), lte: new Date('2026-01-31T00:00:00.000Z') },
     });

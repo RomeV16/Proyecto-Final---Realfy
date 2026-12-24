@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEsWithQuery } from '../index-data/test-utils';
 
@@ -88,6 +88,9 @@ beforeEach(() => {
   auth.role = 'Liquidaciones';
 });
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('Cobranza: listado de casos', () => {
   it('lista los casos con etapa, mora, saldo, lo que se debe hoy y lo que toca', async () => {
     mockApi();
@@ -156,7 +159,7 @@ describe('Cobranza: listado de casos', () => {
     const user = userEvent.setup();
     renderEsWithQuery(<CollectionsPage />);
     await screen.findAllByText('Calle Demo 742');
-    await user.selectOptions(screen.getByLabelText('Etapa'), 'Prejudicial');
+    await user.click(chip('Etapa (sin elegir: casos abiertos)', 'Prejudicial'));
     await waitFor(() => expect(lastQuery()).toBe('/collection-cases?page=1&limit=50&stage=Prejudicial'));
     await user.selectOptions(screen.getByLabelText('Mora'), '30');
     await waitFor(() => expect(lastQuery()).toBe('/collection-cases?page=1&limit=50&stage=Prejudicial&minDays=30'));
@@ -203,7 +206,7 @@ describe('Cobranza: listado de casos', () => {
     const user = userEvent.setup();
     renderEsWithQuery(<CollectionsPage />);
     await screen.findByText('No hay casos de cobranza');
-    await user.selectOptions(screen.getByLabelText('Etapa'), 'Judicial');
+    await user.click(chip('Etapa (sin elegir: casos abiertos)', 'Judicial'));
     expect(await screen.findByText('Ningún caso coincide con los filtros')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Quitar filtros' }));
     await waitFor(() => expect(lastQuery()).toBe('/collection-cases?page=1&limit=50'));

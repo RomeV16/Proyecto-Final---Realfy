@@ -4293,7 +4293,24 @@ filas dadas de baja solo con `isActive`. `isActive` sigue donde es una pausa o u
 | CP-4887 | Consulta previa al despliegue | `prisma/pre-deploy/retiro-is-active.sql` solo lee y trae, con el mismo texto, los cinco controles de la guarda; da filas exactamente cuando la guarda se niega | `unit/retiro-de-is-active-pre-despliegue.spec.ts::CP-4887`, `e2e/guarda-del-retiro-de-is-active.e2e-spec.ts` | verde (4 dic, local) |
 | CP-4888 | SQL compensatorio (vuelta atrás) | sobre la base migrada, `prisma/compensacion/retiro-is-active.sql` devuelve `isActive` y sus dos índices en personas, propiedades, interesados y emisores (falso si la fila está eliminada), permite escribirlo como la imagen anterior y borra el registro de la migración; es el mismo texto que figura en `docs/despliegue.md` | `e2e/retiro-de-is-active-vuelta-atras.e2e-spec.ts::CP-4888`, `unit/retiro-de-is-active-pre-despliegue.spec.ts::CP-4888` | verde (4 dic, local) |
 
-## Defectos del recorrido de la demo (DEF-860 a DEF-865)
+## Filtros de varias opciones en todos los listados y búsqueda sin acentos (CP-4920 a CP-4939)
+
+Banda CP-4920 a CP-4939 (usados CP-4920 a CP-4925, CP-4928 y CP-4929). Origen: observaciones de la cátedra sobre los filtros y los buscadores. Sin
+migración: los listados admiten el parámetro repetido o separado por comas (`?status=A,B`), igual que personas, propiedades y
+contratos, y la búsqueda usa las columnas `searchText` o la función `realfy_normalize_search` de la base.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-4920 | Reclamos: varios estados, prioridades y responsables | la unión de lo elegido; un valor solo sigue valiendo; uno inválido responde 400; título y descripción se encuentran sin acentos; no aparecen los de otra inmobiliaria | `e2e/filtros-multiples.e2e-spec.ts::CP-4920` | verde (24 dic, local) |
+| CP-4921 | Interesados: varios orígenes, estados y etapas | la unión de lo elegido, solo de la propia inmobiliaria; valores inválidos, 400 | `e2e/filtros-multiples.e2e-spec.ts::CP-4921` | verde (24 dic, local) |
+| CP-4922 | Resto de los listados | liquidaciones, rendiciones, comprobantes, honorarios y cuotas, ventas, cobranza, caja, bandeja, auditoría, boletas, vencimientos, centro de carga, estados de cuenta, mensajería y cola de facturas aceptan dos valores (separados por comas o repetidos) y uno solo, y rechazan con 400 uno inválido | `e2e/filtros-multiples.e2e-spec.ts::CP-4922` | verde (24 dic, local) |
+| CP-4923 | Auditoría: varias entidades | dos entidades traen la suma de cada una, sin registros de otra inmobiliaria | `e2e/filtros-multiples.e2e-spec.ts::CP-4923` | verde (24 dic, local) |
+| CP-4924 | Contratos y locadores sin acentos | «Gomez» encuentra «Gómez» y la dirección se busca sin acentos; no aparece la otra inmobiliaria | `e2e/filtros-multiples.e2e-spec.ts::CP-4924` | verde (24 dic, local) |
+| CP-4925 | Plantillas, bandeja y ciudad | se buscan sin acentos ni mayúsculas, solo en la propia inmobiliaria | `e2e/filtros-multiples.e2e-spec.ts::CP-4925` | verde (24 dic, local) |
+| CP-4928 | Pantalla de interesados | las opciones elegidas viajan juntas en la consulta y *Limpiar* las quita | `leads/lead-list.screen.test.tsx::CP-4928` | verde (24 dic, local) |
+| CP-4929 | Componente de selección múltiple | deshabilitado no cambia la selección; el atajo (*Abiertos*) reemplaza a las opciones sueltas y elegir una lo quita | `ui/multi-select-filter.test.tsx::CP-4929` | verde (24 dic, local) |
+
+## Defectos del recorrido de la demo (DEF-860 a DEF-866)
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -4305,3 +4322,4 @@ filas dadas de baja solo con `isActive`. `isActive` sigue donde es una pausa o u
 | CP-4955 | Ficha de una persona sin puntuar | dice «Sin puntuación» y permite puntuarla | `apps/web/src/app/[locale]/(app)/persons/[id]/page.screen.test.tsx::CP-4955` | verde (24 dic, local) |
 | CP-4956 | Vencimientos de un contrato rescindido | la rescisión cierra el seguimiento y uno que haya quedado abierto no se lista | `apps/api/test/e2e/contratos-rescision.e2e-spec.ts::CP-4956` | verde (24 dic, local) |
 | CP-4957 | Rótulos de la miga y de la pestaña | toda ruta del panel tiene rótulo; «Auditoría» y «Audit log» | `apps/web/src/components/layout/segment-labels.test.ts::CP-4957` | verde (24 dic, local) |
+| CP-4958 | Filtro de precio del micrositio con una operación sin precio propio | se filtra por el precio de la ficha, que es el que se muestra | `apps/api/src/modules/public/public.service.spec.ts` · `apps/api/test/e2e/publicacion.e2e-spec.ts::CP-4958` | verde (24 dic, local) |

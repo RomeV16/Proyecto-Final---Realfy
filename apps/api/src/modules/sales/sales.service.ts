@@ -49,7 +49,7 @@ export class SalesService {
   async findAll(query: unknown) {
     const filters = parseOrThrow(SalesFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, unknown> = {};
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     else if (filters.open !== undefined) where.status = filters.open ? { in: OPEN_SALES_STATUSES } : { notIn: OPEN_SALES_STATUSES };
     if (filters.propertyId) where.propertyId = filters.propertyId;
     if (filters.exclusive !== undefined) where.exclusive = filters.exclusive;

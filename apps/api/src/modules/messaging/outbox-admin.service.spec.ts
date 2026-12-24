@@ -69,7 +69,7 @@ describe('OutboxAdminService', () => {
     const page = await service.list({ status: 'Failed', channel: 'Email', relatedType: 'UserInvitation', page: '1', limit: '10' });
     expect(client.messageOutbox.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: 'Failed', channel: 'Email', relatedType: 'UserInvitation' },
+        where: { status: { in: ['Failed'] }, channel: { in: ['Email'] }, relatedType: 'UserInvitation' },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 10,

@@ -391,7 +391,7 @@ export class ImportBatchService {
   async rows(id: string, query: unknown, page: { limit?: number; offset?: number } = {}) {
     await this.findOne(id);
     const filters = parseOrThrow(ImportBatchRowsQuerySchema, query, 'Invalid rows filter');
-    const where = { batchId: id, tenantId: this.tenantId(), ...filters };
+    const where = this.rowsWhere(id, filters);
     const [data, total] = await Promise.all([
       this.prisma.client.importRowLog.findMany({
         where,
@@ -404,15 +404,20 @@ export class ImportBatchService {
     return { data, total };
   }
 
+  /** La pantalla y la descarga filtran igual. */
+  private rowsWhere(batchId: string, { action, entity }: { action?: ImportRowAction[]; entity?: ImportEntity }) {
+    return { batchId, tenantId: this.tenantId(), ...(action && { action: { in: action } }), ...(entity && { entity }) };
+  }
+
   /** Las filas del lote (filtradas) como CSV para descargar. */
   async rowsCsv(id: string, query: unknown): Promise<{ buffer: Buffer; fileName: string }> {
     await this.findOne(id);
     const filters = parseOrThrow(ImportBatchRowsQuerySchema, query, 'Invalid rows filter');
     const rows = await this.prisma.client.importRowLog.findMany({
-      where: { batchId: id, tenantId: this.tenantId(), ...filters },
+      where: this.rowsWhere(id, filters),
       orderBy: [{ entity: 'asc' }, { rowNumber: 'asc' }],
     });
-    const suffix = filters.action ? `-${filters.action.toLowerCase()}` : '';
+    const suffix = filters.action ? `-${filters.action.join('-').toLowerCase()}` : '';
     return {
       buffer: Buffer.from(rowsToCsv(rows), 'utf-8'),
       fileName: `importacion-${id.slice(0, 8)}${suffix}.csv`,

@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { FileService } from '../../common/files/file.service';
@@ -297,25 +298,22 @@ export class TicketsService {
 
     // Build Prisma where clause
     const prismaWhere: any = {};
-    if (where.status) prismaWhere.status = where.status;
+    if (where.status) prismaWhere.status = { in: where.status };
     // Abiertos: lo que no terminó. Con un estado además pedido, valen los dos filtros.
     if (open) {
       prismaWhere.status = where.status
-        ? { in: [where.status].filter((status) => !CLOSED_STATUSES.includes(status)) }
+        ? { in: where.status.filter((status: TicketStatus) => !CLOSED_STATUSES.includes(status)) }
         : { notIn: CLOSED_STATUSES };
       // Lo mismo que cuenta el panel de inicio: los tickets de propiedades eliminadas no están entre los abiertos.
       prismaWhere.property = { deletedAt: null };
     }
-    if (where.priority) prismaWhere.priority = where.priority;
-    if (where.assignedToUserId)
-      prismaWhere.assignedToUserId = where.assignedToUserId;
+    if (where.priority) prismaWhere.priority = { in: where.priority };
+    if (where.assignedToUserId) prismaWhere.assignedToUserId = { in: where.assignedToUserId };
     if (where.propertyId) prismaWhere.propertyId = where.propertyId;
-    if (where.categoryId) prismaWhere.categoryId = where.categoryId;
+    if (where.categoryId) prismaWhere.categoryId = { in: where.categoryId };
     if (q) {
-      prismaWhere.OR = [
-        { title: { contains: q, mode: 'insensitive' } },
-        { description: { contains: q, mode: 'insensitive' } },
-      ];
+      const tenantId = this.tenantContext.getTenantId();
+      prismaWhere.id = { in: await idsMatchingText(this.prisma.client, tenantId, 'tickets', ['title', 'description'], q) };
     }
 
     // El orden es global: vencidos, abiertos y cerrados, y dentro de cada grupo lo más

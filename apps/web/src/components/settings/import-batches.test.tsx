@@ -61,6 +61,9 @@ const rowsFor = (action?: string) => {
   return { data, total: data.length };
 };
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string | RegExp) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('ImportBatchList', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -169,7 +172,7 @@ describe('ImportBatchDetail', () => {
     renderEsWithQuery(<ImportBatchDetail id="b1" />);
     await screen.findAllByText('P-1');
 
-    await user.selectOptions(screen.getByLabelText('Mostrar filas'), 'Error');
+    await user.click(chip('Mostrar filas', 'Error'));
 
     await waitFor(() => expect(screen.queryAllByText('P-1')).toHaveLength(0));
     expect(screen.getAllByText('C-1').length).toBeGreaterThan(0);
@@ -182,7 +185,7 @@ describe('ImportBatchDetail', () => {
     renderEsWithQuery(<ImportBatchDetail id="b1" />);
     await screen.findAllByText('P-1');
 
-    await user.selectOptions(screen.getByLabelText('Mostrar filas'), 'Error');
+    await user.click(chip('Mostrar filas', 'Error'));
     await user.click(await screen.findByRole('button', { name: 'Descargar errores (CSV)' }));
 
     expect(downloadFile).toHaveBeenCalledWith(

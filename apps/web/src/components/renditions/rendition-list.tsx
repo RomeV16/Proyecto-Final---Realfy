@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
 import { RenditionsHistoricalNotice } from './historical-notice';
 import { RenditionVoucher, VoucherSkeleton, type RenditionSummary } from './rendition-voucher';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 /* ──────────── Types ──────────── */
 
@@ -103,17 +104,13 @@ export function RenditionList() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label={t('filters.status')}
-          value={filters.status}
-          onChange={(e) => updateFilter('status', e.target.value)}
-          className={SELECT_CLASS}
-        >
-          <option value="">{t('filters.statusPlaceholder')}</option>
-          {Object.values(RendicionStatus).map((s) => (
-            <option key={s} value={s}>{t(`statuses.${s}`)}</option>
-          ))}
-        </select>
+        <MultiSelectFilter
+          label={t('filters.status')}
+          options={Object.values(RendicionStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+          value={parseMulti(filters.status)}
+          onChange={(next) => updateFilter('status', joinMulti(next))}
+          className="w-full"
+        />
         <select
           aria-label={t('filters.month')}
           value={filters.month}

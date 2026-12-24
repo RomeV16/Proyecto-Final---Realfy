@@ -15,6 +15,7 @@ import {
   slaState,
   type InboxSettings,
 } from '@realfy/shared';
+import { idsMatchingText } from '../../common/search/accent-insensitive';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertNotDeleted } from '../../common/errors/assert-active';
@@ -90,24 +91,23 @@ export class InboxService {
     const now = new Date();
     const where: Record<string, unknown> = {};
     const and: Record<string, unknown>[] = [];
-    if (f.status) where.status = f.status;
+    if (f.status) where.status = { in: f.status };
     else if (f.open === true) where.status = { notIn: CLOSED_STATUSES };
-    if (f.channel) where.channel = f.channel;
-    if (f.assignee === 'none') where.assigneeUserId = null;
-    else if (f.assignee === 'me') where.assigneeUserId = this.userId() ?? '';
-    else if (f.assignee) where.assigneeUserId = f.assignee;
+    if (f.channel) where.channel = { in: f.channel };
+    if (f.assignee) {
+      // Varios responsables se suman: «sin asignar» es su propia condición porque NULL no entra en un `in`.
+      const ids = f.assignee.filter((a) => a !== 'none').map((a) => (a === 'me' ? this.userId() ?? '' : a));
+      const options: Record<string, unknown>[] = ids.length > 0 ? [{ assigneeUserId: { in: ids } }] : [];
+      if (f.assignee.includes('none')) options.push({ assigneeUserId: null });
+      and.push({ OR: options });
+    }
     if (f.slaBreached === true) {
       Object.assign(where, { firstResponseAt: null, replyHeldAt: null, slaDueAt: { lte: now } });
       and.push({ status: { notIn: CLOSED_STATUSES } });
     }
     if (f.search) {
-      and.push({
-        OR: [
-          { counterpartName: { contains: f.search, mode: 'insensitive' } },
-          { address: { contains: f.search, mode: 'insensitive' } },
-          { subject: { contains: f.search, mode: 'insensitive' } },
-        ],
-      });
+      const columns = ['counterpartName', 'address', 'subject'] as const;
+      and.push({ id: { in: await idsMatchingText(this.prisma.client, this.tenantContext.getTenantId(), 'conversations', columns, f.search) } });
     }
     if (and.length) where.AND = and;
 

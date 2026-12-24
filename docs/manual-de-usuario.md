@@ -161,8 +161,7 @@ contrato: esas dos operaciones quedan en Admin y Gerente.
 Es uno de los tres roles que entran al tablero del embudo (`/pipeline`), junto
 con Admin y Gerente. **Interesados** (`/leads`) lista a los interesados con su etapa, la
 próxima acción («Hacer el primer contacto», «Retomar el contacto», «Asignar un
-responsable») y a quién están asignados, con pestañas *Todos*, *Activos*,
-*Convertidos* y *Perdidos* y filtros por embudo, etapa, origen y responsable. Si la
+responsable») y a quién están asignados, con filtros por estado, embudo, etapa (aparece al elegir un embudo), origen y responsable; salvo el embudo, todos admiten varias opciones a la vez (para ver los interesados en curso se eligen *Nuevo*, *Contactado* y *Calificado*). Si la
 lista no carga, la pantalla lo dice y ofrece *Reintentar*: no la confunde con «No hay
 interesados». Para elegir o cambiar el responsable el rol Ventas ve la lista de quienes
 gestionan interesados (Admin, Gerente y Ventas activos); no necesita acceso a Usuarios.
@@ -321,8 +320,7 @@ propiedad no existe.
 ciudad (cada palabra del texto puede estar en el título, la calle, el número o la
 ciudad) y se filtra por tipo, operación y estado, que admiten varias opciones a la
 vez: una propiedad entra si cumple con cualquiera de las elegidas, el filtro
-resume la selección («2 elegidas») y *Limpiar* la borra. El filtro de ciudad es de
-una sola opción, y *Limpiar filtros* vuelve al listado completo. Las propiedades
+resume la selección («2 elegidas») y *Limpiar* la borra. El filtro de ciudad es un texto (no distingue acentos ni mayúsculas), y *Limpiar filtros* vuelve al listado completo. Las propiedades
 eliminadas no aparecen en el listado, en el panel ni en los selectores de las altas.
 
 Eliminar una propiedad es una operación de Admin o Gerente; editarla, también de
@@ -614,7 +612,7 @@ seguridad conservan lo suprimido hasta que vencen, y la respuesta al titular lo 
 locador, la propiedad, la vigencia, el próximo ajuste, el alquiler actual y el
 estado. La vigencia se ve como una barra que avanza con los meses transcurridos
 («Mes 10 de 24») y avisa cuando el contrato está por vencer («Vence en 34 días»)
-o ya terminó. Se busca por inquilino, locador, garante o dirección y se filtra por
+o ya terminó. Se busca por inquilino, locador, garante o dirección (sin distinguir acentos ni mayúsculas: «Gomez» encuentra «Gómez») y se filtra por
 estado y por tipo de ajuste, y los dos filtros admiten varias opciones a la vez. El
 total y las páginas respetan el texto y los filtros.
 
@@ -923,8 +921,7 @@ El hallazgo *Vencidos sin decisión* de calidad de datos enlaza a su seguimiento
 calcula con el fin efectivo (el fin real si se cargó una prórroga y si no el fin
 pactado): *En plazo* (verde), *Por vencer* (amarillo, hasta los días de aviso),
 *Urgente* (rojo, hasta los días del umbral rojo, 30 de fábrica) y *Vencido* (el fin
-efectivo ya pasó). Se filtra por color, tipo (renovación o devolución), estado
-(abierto o cerrado) y *Solo los míos*.
+efectivo ya pasó). Se filtra por color, tipo (renovación o devolución) y estado (abierto o cerrado), los tres con varias opciones a la vez, y por *Solo los míos*. Al elegir un color el filtro de estado queda deshabilitado, porque el color solo existe en los seguimientos abiertos.
 
 La pantalla es una agenda. Un resumen arriba cuenta los seguimientos por plazo
 (*Vencidos*, *Hoy*, *7 días*, *30 días*, *Después*) y debajo aparecen agrupados en
@@ -1137,8 +1134,7 @@ planilla, con un enlace para revisarlas.
    10 MB*). La barra indica cuántos archivos se procesaron.
 2. **Lista.** A la izquierda de la zona de subida se ven los documentos; al entrar, el
    filtro de estado viene en *Requiere revisión*. Se filtra
-   por estado (Recibida, Procesada, Requiere revisión, Rechazada, Duplicada) y por
-   canal (archivo subido, correo, consulta al proveedor). Cada fila muestra el
+   por estado (Recibida, Procesada, Requiere revisión, Rechazada, Duplicada) y por canal (archivo subido, correo, consulta al proveedor), y en los dos se pueden elegir varias opciones. Cada fila muestra el
    proveedor y la cuenta que se leyeron, la confianza de la lectura, el motivo por el
    que quedó en revisión, escrito en palabras (por ejemplo «Ningún servicio cargado tiene
    esa cuenta», «La lectura no es lo bastante confiable para cargarla sola») y las
@@ -1199,8 +1195,7 @@ gasto se imputa una sola vez.
 El listado es una planilla con un renglón por gasto: mes, propiedad, concepto con su
 clase, a cargo de quién, estado, importe y acciones (*Imputar*, *Ya cobrado*, *Pasar a
 gasto*, *Anular* o *Liberar*, según el caso). Se filtra por estado (*Pendiente*,
-*Imputado*, *Cobrado por adelantado*, *Anulado*), por a cargo de quién, por clase y por
-mes, y con *Solo los que piden anticipo*. Al pie figura la cantidad de renglones y el
+*Imputado*, *Cobrado por adelantado*, *Anulado*), por a cargo de quién, por clase (en los tres se pueden elegir varias opciones) y por mes, y con *Solo los que piden anticipo*. Al pie figura la cantidad de renglones y el
 total por moneda.
 
 **Anticipo.** Si el gasto al inquilino supera el umbral de anticipo de la inmobiliaria
@@ -1285,8 +1280,7 @@ duplicados y *Usar esta persona* funcionan igual que en el contrato.
 
 ### Ventas, señas y llaves
 
-**Ventas** (`/ventas`) sigue cada operación de venta desde que se capta la propiedad hasta la
-escritura. La ven Admin, Gerente, Ventas y Lectura; cargan y mueven las operaciones Admin,
+**Ventas** (`/ventas`) sigue cada operación de venta desde que se capta la propiedad hasta la escritura. La lista se filtra por etapa (varias a la vez), por abiertas o cerradas y por exclusividad. La ven Admin, Gerente, Ventas y Lectura; cargan y mueven las operaciones Admin,
 Gerente y Ventas. La escritura no se gestiona en el sistema: se registra como estado final
 y fecha.
 
@@ -1597,7 +1591,7 @@ tenga varias páginas) y *Cobrado* incluye los pagos parciales: *Pendiente* y *V
 son lo que falta cobrar. Una liquidación enviada cuyo vencimiento ya pasó cuenta como
 vencida aunque todavía no se haya marcado; debajo, un renglón por liquidación con la propiedad y el
 inquilino, el vencimiento (y cuándo se cobró o hace cuánto venció), el estado, el
-importe y la descarga del PDF. Arriba se filtra por estado, mes y año, y *Para
+importe y la descarga del PDF. Arriba se filtra por estado (varios a la vez), mes y año, y *Para
 atender* lleva directo a las vencidas y a las que están sin aprobar.
 
 Cada liquidación nace en Borrador y recorre En Revisión, Aprobada, Enviada y
@@ -1762,7 +1756,7 @@ de caja*, *Cuentas*, *Custodia* y *Recibos*.
 
 - **Libro de caja**: los movimientos de la inmobiliaria con fecha, concepto, ingresos,
   egresos y, cuando se elige una cuenta, el saldo después de cada movimiento. Se filtra
-  por cuenta, categoría, contrato y fechas (con filtros de categoría, contrato o fechas
+  por cuenta, categoría (una o varias), contrato y fechas (con filtros de categoría, contrato o fechas
   el saldo fila por fila no se muestra). Al pie están los totales de la página y el
   saldo anterior a esos movimientos. Con una cuenta elegida aparece al costado el
   *Arqueo*: se escribe lo contado y la pantalla lo compara con el saldo del sistema
@@ -1923,8 +1917,7 @@ pestañas que puede usar):
 **Facturación** (`/invoices`; la ven Admin, Gerente, Liquidaciones, Ventas, Soporte
 y Lectura; Marketing no la tiene en el menú) lista los comprobantes emitidos en una
 tabla: comprobante (tipo y número), emisión, receptor con su CUIT, CAE con su
-vencimiento, importe y estado en ARCA, con el total de la página al pie y un filtro
-por tipo. Un aviso arriba indica si se opera contra *Homologación* o en *modo
+vencimiento, importe y estado en ARCA, con el total de la página al pie y un filtro por tipo que admite varios a la vez. Un aviso arriba indica si se opera contra *Homologación* o en *modo
 simulado*. *Pendientes por cuenta del locador* abre los cobros que todavía no tienen
 su factura.
 
@@ -2002,8 +1995,7 @@ aviso y no la pantalla rota.
 **Locadores** (`/locadores`; la ven Admin, Gerente, Liquidaciones y Lectura) tiene dos
 partes. A la izquierda, la lista de locadores con su saldo por moneda (si la
 inmobiliaria le debe o él le debe), cuánto falta pagarle y su último estado emitido,
-y el total que falta pagar arriba. Se busca por nombre o apellido, se filtra por
-moneda y se ordena por nombre, por saldo o por lo que falta pagarles. Un locador sin
+y el total que falta pagar arriba. Se busca por nombre o apellido (tampoco distingue acentos ni mayúsculas), se filtra por moneda y se ordena por nombre, por saldo o por lo que falta pagarles. Un locador sin
 movimientos ni saldo igual figura, con saldo cero, y también en las otras monedas;
 uno dado de baja solo figura mientras tenga saldo o movimientos. Al elegir uno, a la derecha se ve su cuenta
 corriente sin salir de la pantalla: el saldo actual, el efectivo en custodia y el
@@ -2049,6 +2041,7 @@ custodia no se paga desde acá: se entrega desde la caja (*Custodia* →
 **Estados de cuenta** (`/estados-de-cuenta`) reemplaza a los acumuladores: un estado
 por locador, mes y moneda, con todas sus unidades y el saldo que viene del mes
 anterior.
+La lista se filtra por mes, por estado (varios a la vez) y por moneda.
 
 - *Generar estados del mes* (Admin, Gerente y Liquidaciones) arma un borrador para cada
   locador con movimientos o con saldo; volver a generar recalcula los borradores. Al
@@ -2105,8 +2098,7 @@ honorarios y comisiones de la inmobiliaria se siguen facturando con su emisor pr
   cola lo nuevo y lo emite cada 30 minutos; solo factura lo posterior a la
   activación. Con una de las dos vías automáticas, la otra no factura a mano.
 - Si ARCA falla, el cobro y el estado quedan como estaban y la factura queda en
-  *Facturas → Pendientes por cuenta del locador*, con el motivo. *Emitir pendientes*
-  reintenta todo.
+  *Facturas → Pendientes por cuenta del locador*, con el motivo. La lista se filtra por estado, con varias opciones a la vez (sin elegir ninguna, las pendientes y las fallidas). *Emitir pendientes* reintenta todo.
 - Al anular un estado de cuenta, sus facturas quedan en cola para la nota de
   crédito, que se emite sola o con *Emitir pendientes*. Un alquiler en dólares todavía
   no se factura.
@@ -2144,7 +2136,7 @@ también por la bandeja de salida.
 
 *Mensajería* (`/mensajeria`, todos los roles salvo Marketing) lista los mensajes de
 la inmobiliaria, del más nuevo al más viejo, con la persona, la dirección, el canal, qué se mandó, el estado y el motivo.
-Se filtra por estado y canal; desde la ficha de una persona, *Ver mensajes* abre la
+Se filtra por estado y canal, con varias opciones en cada uno; desde la ficha de una persona, *Ver mensajes* abre la
 bandeja filtrada por ella. Admin y Gerente pueden reintentar uno fallido,
 bloqueado o cancelado (se revisan otra vez el modo, el consentimiento y el horario)
 y cancelar uno pendiente o bloqueado. Un mensaje con un enlace de un solo uso
@@ -2199,8 +2191,7 @@ propiedad y el inquilino, quién lo lleva, la etapa con su avance, los días de 
 lo que se debe hoy con el saldo vencido y la próxima gestión (por ejemplo «Mandar un
 recordatorio», «Esperar el pago prometido», «Confirmar el envío de la carta» o
 «Pedir novedades al abogado»), con su fecha cuando está programada; *Abrir* lleva al
-caso. Arriba figura la cantidad de casos y el total que se debe hoy. Se filtra por
-etapa, por mora mínima y por responsable (*Mis casos*). Si la cobranza está apagada,
+caso. Arriba figura la cantidad de casos y el total que se debe hoy. Se filtra por una o varias etapas (sin elegir ninguna, los casos abiertos), por mora mínima y por responsable (*Mis casos*). Si la cobranza está apagada,
 un aviso lo dice y enlaza a *Valores por defecto* y a Morosidad. El detalle del
 contrato muestra su caso abierto.
 
@@ -2235,8 +2226,7 @@ vencido.
 
 - **La lista** muestra cada consulta con el canal, quién escribió, el último mensaje, el
   estado, el responsable y el plazo de primera respuesta con una cuenta regresiva
-  (15 minutos por defecto). Se filtra por estado (por defecto, las abiertas), canal,
-  responsable (*Mis consultas*, *Sin responsable*) y *Plazo vencido*, y se busca por
+  (15 minutos por defecto). Se filtra por estado (por defecto, *Abiertas*, que reemplaza a los estados sueltos), canal y responsable (*Mis consultas*, *Sin responsable*), con varias opciones en cada uno, y por *Plazo vencido*, y se busca por
   nombre, dirección o asunto.
 - **El hilo** (a la derecha, o en pantalla completa en el celular) muestra los mensajes
   del cliente y las respuestas con su estado de entrega; la autorrespuesta lleva su
@@ -2336,7 +2326,7 @@ fecha elegida; los centavos que sobran van a las primeras. Con *Cuotas con ajust
 una cuota que vence después de un ajuste del alquiler se cobra ajustada en la misma
 proporción que el alquiler: si el alquiler pasó de 500000 a 560000, una cuota de
 100000 que vence después se cobra 112000. La pestaña **Cuotas** lista las cuotas por
-mes, operación, quién paga y estado, con el importe a cobrar.
+mes, operación, quién paga y estado, con el importe a cobrar. En **Cuotas** y en **Honorarios**, operación, estado y quién paga admiten varias opciones a la vez.
 
 **Cobrar una cuota.** *Cobrar* (en la pestaña **Cuotas** o en el detalle del
 honorario) registra el cobro de una cuota pendiente:
@@ -2375,7 +2365,8 @@ talón: a la izquierda el mes, el número y el estado (Borrador, Aprobada, Envia
 Transferida), y a la derecha el locador, la propiedad y la cuenta de lo cobrado menos
 honorarios y gastos, con el neto a transferir. La pantalla muestra y descarga en PDF
 las rendiciones por contrato hechas antes de la cuenta corriente, pero ya no se
-generan, no cambian de estado, no se editan ni se envían. Lo que se le liquida a cada
+generan, no cambian de estado, no se editan ni se envían. La lista se filtra por estado
+(varios a la vez), mes y año. Lo que se le liquida a cada
 locador está ahora en su cuenta corriente y su estado de cuenta mensual.
 
 ### Atender un ticket
@@ -2403,8 +2394,7 @@ nombre queda libre para una nueva y los tickets que ya la tenían la siguen most
 El listado ordena los tickets por plazo, en tres grupos: *Fuera de plazo*, *En curso*
 y *Cerrados*, y el orden no cambia al pasar de página. Cada fila muestra la
 prioridad, el título, la categoría y la propiedad, el estado, el plazo (o hace cuánto
-está fuera de plazo) y el responsable. Se filtra por estado, prioridad, responsable,
-categoría y propiedad, con *Mis tickets* como atajo, y se busca por título o
+está fuera de plazo) y el responsable. Se filtra por estado, prioridad, responsable y categoría, todos con varias opciones a la vez (*Abiertos* reemplaza a los estados sueltos), y por propiedad, con *Mis tickets* entre los responsables, y se busca por título o
 descripción.
 
 El circuito se sigue en el detalle (`/tickets/[id]`). El ticket recorre
@@ -2781,7 +2771,7 @@ interacción.
 `/configuracion/auditoria` (Admin y Gerente, si la política de lectura de la inmobiliaria
 deja leer la auditoría a su rol) muestra el registro de cambios, de solo lectura: quién,
 cuándo, qué acción (creación, actualización o eliminación) y sobre qué entidad. La lista
-se pagina en el servidor y se filtra por entidad, acción, persona y rango de fechas (la
+se pagina en el servidor y se filtra por entidad, acción y persona (una o varias de cada una) y por rango de fechas (la
 fecha sola abarca el día completo). *Ver detalles* muestra qué campos cambiaron, con el
 valor de antes y el de después; los datos sensibles (documento, cuentas bancarias, comisión
 del contrato) salen vacíos para los roles a los que la política de lectura no los deja ver.
@@ -2859,7 +2849,7 @@ el sistema.
 
 ### Importaciones desde el sistema anterior
 
-`/configuracion/importaciones` (solo Admin) muestra los lotes que los scripts de migración enviaron a la API: cada uno con su fecha, su origen, el modo (*Ensayo*, *Ejecución* o *Todo o nada*), su estado y la cantidad de filas y de errores. Al abrir un lote se ve el resumen por entidad (personas, propiedades y contratos, con cuántas filas fueron creadas, actualizadas, sin cambios o con error) y el registro de cada fila, con el código y el mensaje de cada error. El selector *Mostrar filas* deja solo las que tuvieron error y *Descargar errores (CSV)* baja ese listado para corregir el origen. Un ensayo no escribe nada; un lote *Todo o nada* que quedó *Fallido* tampoco: no se cargó ninguna fila. El procedimiento completo está en [la guía de migración](./tesis/32-migracion.md).
+`/configuracion/importaciones` (solo Admin) muestra los lotes que los scripts de migración enviaron a la API: cada uno con su fecha, su origen, el modo (*Ensayo*, *Ejecución* o *Todo o nada*), su estado y la cantidad de filas y de errores. Al abrir un lote se ve el resumen por entidad (personas, propiedades y contratos, con cuántas filas fueron creadas, actualizadas, sin cambios o con error) y el registro de cada fila, con el código y el mensaje de cada error. El filtro *Mostrar filas* admite varias acciones a la vez (por ejemplo, solo las que tuvieron error) y *Descargar errores (CSV)* baja ese listado para corregir el origen. Un ensayo no escribe nada; un lote *Todo o nada* que quedó *Fallido* tampoco: no se cargó ninguna fila. El procedimiento completo está en [la guía de migración](./tesis/32-migracion.md).
 
 ### Calidad de datos
 

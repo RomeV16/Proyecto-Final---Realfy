@@ -74,6 +74,9 @@ const items = [
   },
 ];
 
+/** La opción de un filtro de selección múltiple. */
+const chip = (group: string, name: string | RegExp) => within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+
 describe('InvoiceList', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -204,7 +207,7 @@ describe('InvoiceList', () => {
     renderEs(<InvoiceList />);
     await screen.findAllByText('Cliente de Prueba SA');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByRole('combobox'), 'NotaCreditoA');
+    await user.click(within(screen.getByRole('group', { name: 'Tipo' })).getAllByRole('button')[3]);
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/invoices?type=NotaCreditoA&page=1&limit=20'),
     );
@@ -216,7 +219,7 @@ describe('InvoiceList', () => {
     apiClient.mockResolvedValue(page([]));
     renderEs(<InvoiceList />);
     await waitFor(() => expect(screen.queryByText('Cliente de Prueba SA')).not.toBeInTheDocument());
-    await userEvent.setup().selectOptions(screen.getByRole('combobox'), 'FacturaB');
+    await userEvent.setup().click(within(screen.getByRole('group', { name: 'Tipo' })).getAllByRole('button')[1]);
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/invoices?type=FacturaB&page=1&limit=20'),
     );

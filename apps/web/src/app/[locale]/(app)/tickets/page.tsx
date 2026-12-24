@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
+import { MultiSelectFilter, exclusiveOption, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 type GroupKey = 'overdue' | 'open' | 'closed';
 
@@ -291,25 +292,12 @@ export default function TicketListPage() {
     setPage(1);
   }
 
-  function filterSelect(
-    label: string,
-    value: string,
-    onChange: (v: string) => void,
-    children: React.ReactNode,
-  ) {
-    return (
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setPage(1);
-        }}
-        className={filterClass}
-      >
-        {children}
-      </select>
-    );
+  // Cambiar un filtro vuelve a la primera página.
+  function apply(set: (value: string) => void) {
+    return (value: string) => {
+      set(value);
+      setPage(1);
+    };
   }
 
   const newTicketLink = (
@@ -341,48 +329,43 @@ export default function TicketListPage() {
           maxLength={200}
           className={`${filterClass} w-64`}
         />
-        {filterSelect(
-          t('filters.status'),
-          statusFilter,
-          setStatusFilter,
-          <>
-            <option value="">{t('filters.statusPlaceholder')}</option>
-            <option value="open">{t('filters.statusOpen')}</option>
-            {Object.values(TicketStatus).map((s) => (
-              <option key={s} value={s}>
-                {t(`statuses.${s}`)}
-              </option>
-            ))}
-          </>,
+        <MultiSelectFilter
+          label={t('filters.status')}
+          options={[
+            { value: 'open', label: t('filters.statusOpen') },
+            ...Object.values(TicketStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) })),
+          ]}
+          value={parseMulti(statusFilter)}
+          onChange={(next) => apply(setStatusFilter)(joinMulti(exclusiveOption(parseMulti(statusFilter), next, 'open')))}
+          className="basis-full"
+        />
+        <MultiSelectFilter
+          label={t('filters.priority')}
+          options={Object.values(TicketPriority).map((p) => ({ value: p, label: t(`priorities.${p}`) }))}
+          value={parseMulti(priorityFilter)}
+          onChange={(next) => apply(setPriorityFilter)(joinMulti(next))}
+          className="basis-full"
+        />
+        {(user?.id || users.length > 0) && (
+          <MultiSelectFilter
+            label={t('filters.assignee')}
+            options={[
+              ...(user?.id ? [{ value: user.id, label: t('filters.mine') }] : []),
+              ...users.filter((u) => u.id !== user?.id).map((u) => ({ value: u.id, label: `${u.firstName} ${u.lastName}` })),
+            ]}
+            value={parseMulti(assigneeFilter)}
+            onChange={(next) => apply(setAssigneeFilter)(joinMulti(next))}
+            className="basis-full"
+          />
         )}
-        {filterSelect(
-          t('filters.priority'),
-          priorityFilter,
-          setPriorityFilter,
-          <>
-            <option value="">{t('filters.priorityPlaceholder')}</option>
-            {Object.values(TicketPriority).map((p) => (
-              <option key={p} value={p}>
-                {t(`priorities.${p}`)}
-              </option>
-            ))}
-          </>,
-        )}
-        {filterSelect(
-          t('filters.assignee'),
-          assigneeFilter,
-          setAssigneeFilter,
-          <>
-            <option value="">{t('filters.assigneePlaceholder')}</option>
-            {user?.id && <option value={user.id}>{t('filters.mine')}</option>}
-            {users
-              .filter((u) => u.id !== user?.id)
-              .map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName}
-                </option>
-              ))}
-          </>,
+        {categories.length > 0 && (
+          <MultiSelectFilter
+            label={t('filters.category')}
+            options={categories.map((c) => ({ value: c.id, label: c.name ?? '' }))}
+            value={parseMulti(categoryFilter)}
+            onChange={(next) => apply(setCategoryFilter)(joinMulti(next))}
+            className="basis-full"
+          />
         )}
         <div className="w-72">
           <PropertyPicker
@@ -394,19 +377,6 @@ export default function TicketListPage() {
             }}
           />
         </div>
-        {filterSelect(
-          t('filters.category'),
-          categoryFilter,
-          setCategoryFilter,
-          <>
-            <option value="">{t('filters.categoryPlaceholder')}</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </>,
-        )}
         {hasFilters && (
           <Button variant="secondary" size="sm" onClick={clearFilters}>
             {t('filters.clear')}

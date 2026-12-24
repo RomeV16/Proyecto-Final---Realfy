@@ -1,3 +1,4 @@
+import { multiEnum, multiValue } from './multi-value';
 import { z } from 'zod';
 import { ApprovalChannel, ChargeTarget, Currency, TicketPriority, TicketStatus } from '../enums';
 
@@ -41,13 +42,13 @@ export const UpdateTicketSchema = z.object({
 // ─── Ticket Filtering ───────────────────────────────────
 
 export const TicketFilterSchema = z.object({
-  status: z.nativeEnum(TicketStatus).optional(),
+  status: multiEnum(TicketStatus),
   /** `true`: solo los abiertos (ni resueltos, ni cerrados, ni cancelados): lo que cuenta el panel de inicio. */
   open: z.enum(['true']).optional(),
-  priority: z.nativeEnum(TicketPriority).optional(),
-  assignedToUserId: z.string().uuid().optional(),
+  priority: multiEnum(TicketPriority),
+  assignedToUserId: multiValue(z.string().uuid()),
   propertyId: z.string().uuid().optional(),
-  categoryId: z.string().uuid().optional(),
+  categoryId: multiValue(z.string().uuid()),
   /** Texto a buscar en el título y la descripción. */
   q: z.string().trim().min(1).max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),

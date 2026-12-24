@@ -833,6 +833,7 @@ export type {
   StatementResult,
 } from './owner-ledger';
 export { multiValue, multiEnum } from './schemas/multi-value';
+export { AUDIT_ACTIONS, AuditLogFilterSchema } from './schemas/audit-log.schema';
 export {
   OwnerLedgerFilterSchema,
   OwnerBalancesFilterSchema,

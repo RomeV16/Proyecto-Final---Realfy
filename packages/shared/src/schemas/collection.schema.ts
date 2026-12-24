@@ -1,3 +1,4 @@
+import { multiEnum } from './multi-value';
 import { z } from 'zod';
 import { CollectionActionKind, CollectionActionStatus, CollectionStage, Currency, MessageChannel, MessageStatus } from '../enums';
 import type { CollectionPlanStatus, LetterFields } from '../collection-engine';
@@ -11,7 +12,7 @@ const note = z.string().trim().min(1).max(2000);
 
 /** Filtros de `GET /collection-cases`. Sin `stage`, solo los casos abiertos. */
 export const CollectionCaseFilterSchema = z.object({
-  stage: z.nativeEnum(CollectionStage).optional(),
+  stage: multiEnum(CollectionStage),
   /** Días de mora mínimos del vencimiento impago más viejo. */
   minDays: z.coerce.number().int().min(0).max(3650).optional(),
   assigneeId: z.string().uuid().optional(),

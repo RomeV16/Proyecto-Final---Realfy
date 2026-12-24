@@ -145,7 +145,7 @@ export class RenditionsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const where: any = { tenantId };
 
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.ownerId) where.ownerId = filters.ownerId;
     if (filters.month && filters.year) {

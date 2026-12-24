@@ -14,6 +14,7 @@ import {
   propertyLabel,
   statementPeriodFor,
   todayInAR,
+  normalizeSearch,
 } from '@realfy/shared';
 import Decimal from 'decimal.js';
 import { randomUUID } from 'crypto';
@@ -186,7 +187,7 @@ export class OwnerLedgerService {
     ]);
     const custodyBalances = await this.cash.balances(this.prisma.client, custodies.map((c: any) => c.id));
     const byId = new Map(persons.map((p: any) => [p.id, p]));
-    const words = searchWords(filters.search).map((w) => w.toLocaleLowerCase('es'));
+    const words = searchWords(filters.search).map((w) => normalizeSearch(w));
     const rows = sums
       .map((s) => {
         const custody = custodies.find((c: any) => c.ownerPersonId === s.personId && c.currency === s.currency);
@@ -208,7 +209,7 @@ export class OwnerLedgerService {
         };
       })
       .filter((row) => {
-        const haystack = row.name.toLocaleLowerCase('es');
+        const haystack = normalizeSearch(row.name);
         return words.every((w) => haystack.includes(w));
       });
     const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.name.localeCompare(b.name, 'es') || a.currency.localeCompare(b.currency);

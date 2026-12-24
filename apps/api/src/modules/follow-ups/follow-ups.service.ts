@@ -79,14 +79,14 @@ export class FollowUpsService {
     const filters = parseOrThrow(FollowUpFilterSchema, query, 'Invalid filter parameters');
     const t = await this.thresholds();
     const where: Record<string, any> = { NOT: OPEN_ON_TERMINATED };
-    if (filters.kind) where.kind = filters.kind;
-    if (filters.status) where.status = filters.status;
+    if (filters.kind) where.kind = { in: filters.kind };
+    if (filters.status) where.status = { in: filters.status };
     if (filters.assigneeId) where.assigneeId = filters.assigneeId;
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.light) {
       // El color solo tiene sentido en un seguimiento abierto.
       where.status = FollowUpStatus.Abierto;
-      where.contract = effectiveEndWhere(lightRange(filters.light, today, t));
+      where.OR = filters.light.map((light) => ({ contract: effectiveEndWhere(lightRange(light, today, t)) }));
     }
 
     const [rows, total] = await Promise.all([

@@ -10,12 +10,11 @@ import { useOptionalAuth } from '@/lib/auth-context';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
-import { FormField } from '@/components/ui/form-field';
 import { PaginationBar } from '@/components/ui/pagination';
-import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FollowUpAgenda } from './follow-up-agenda';
 import { FollowUpDrawer } from './follow-up-drawer';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 
 // Lo más que devuelve la API por página: la agenda cuenta por tramo lo que tiene cargado.
 const LIMIT = 100;
@@ -84,39 +83,25 @@ export function FollowUpsScreen() {
       </header>
 
       <div className="flex flex-wrap items-end gap-4">
-        <FormField label={t('filters.light')} className="w-44">
-          {(c) => (
-            <Select {...c} value={filters.light} onChange={(e) => change({ light: e.target.value })}>
-              <option value="">{t('filters.all')}</option>
-              {LIGHTS.map((light) => (
-                <option key={light} value={light}>
-                  {t(`lights.${light}`)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </FormField>
-        <FormField label={t('filters.kind')} className="w-44">
-          {(c) => (
-            <Select {...c} value={filters.kind} onChange={(e) => change({ kind: e.target.value })}>
-              <option value="">{t('filters.all')}</option>
-              {KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`kinds.${kind}`)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </FormField>
-        <FormField label={t('filters.status')} className="w-44">
-          {(c) => (
-            <Select {...c} value={filters.status} disabled={!!filters.light} onChange={(e) => change({ status: e.target.value })}>
-              <option value="">{t('filters.all')}</option>
-              <option value="Abierto">{t('statuses.Abierto')}</option>
-              <option value="Cerrado">{t('statuses.Cerrado')}</option>
-            </Select>
-          )}
-        </FormField>
+        <MultiSelectFilter
+          label={t('filters.light')}
+          options={LIGHTS.map((l) => ({ value: l, label: t(`lights.${l}`) }))}
+          value={parseMulti(filters.light)}
+          onChange={(next) => change({ light: joinMulti(next) })}
+        />
+        <MultiSelectFilter
+          label={t('filters.kind')}
+          options={KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
+          value={parseMulti(filters.kind)}
+          onChange={(next) => change({ kind: joinMulti(next) })}
+        />
+        <MultiSelectFilter
+          label={t('filters.status')}
+          options={(['Abierto', 'Cerrado'] as const).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+          value={parseMulti(filters.status)}
+          onChange={(next) => change({ status: joinMulti(next) })}
+          disabled={!!filters.light}
+        />
         <label className="flex items-center gap-2 pb-2 text-sm text-[var(--color-text)]">
           <input type="checkbox" checked={filters.mine} onChange={(e) => change({ mine: e.target.checked })} className="h-4 w-4" />
           {t('filters.mine')}

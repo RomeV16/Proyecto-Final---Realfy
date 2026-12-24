@@ -70,7 +70,11 @@ describe('PublicService (micrositio)', () => {
           operationType: 'Alquiler',
           propertyId: { in: [PROP] },
           state: 'Disponible',
-          price: { gte: 100, lte: 900 },
+          // CP-4958: sin precio propio, vale el de la ficha.
+          OR: [
+            { price: { gte: 100, lte: 900 } },
+            { price: null, property: { price: { gte: 100, lte: 900 } } },
+          ],
         },
       ]);
     });

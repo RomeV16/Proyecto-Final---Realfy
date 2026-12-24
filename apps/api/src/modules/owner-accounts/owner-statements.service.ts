@@ -179,7 +179,7 @@ export class OwnerStatementsService {
     const where: Record<string, unknown> = {};
     if (filters.period) where.period = monthOf(filters.period);
     if (filters.personId) where.personId = filters.personId;
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.currency) where.currency = filters.currency;
     const [rows, total] = await Promise.all([
       this.prisma.client.ownerStatement.findMany({
