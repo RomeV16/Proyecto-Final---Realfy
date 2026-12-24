@@ -8436,3 +8436,14 @@ Las fallas de `tra-signer`, `wsaa.service`, `reloj-fijo.testing` y de seis prueb
 - **Causa raíz:** la rescisión cierra los seguimientos desde el 30 de noviembre de 2026, pero los de contratos rescindidos antes quedaron abiertos en la base y el listado no miraba el estado del contrato.
 - **Corrección:** el listado deja afuera los seguimientos abiertos de contratos rescindidos, sin migración ni cambios en los datos.
 - **Prueba de regresión:** CP-4956.
+
+## DEF-866 — El filtro de precio del micrositio no encontraba las operaciones sin precio propio
+
+- **Requisito afectado:** micrositio público.
+- **Origen:** revisión del arreglo de DEF-861.
+- **Casos que lo detectan:** CP-4958.
+- **Severidad:** baja.
+- **Resultado obtenido:** al filtrar por precio desaparecían las propiedades cuya operación toma el precio de la ficha.
+- **Causa raíz:** el filtro miraba solo el precio de la operación, y la pantalla muestra el de la ficha cuando la operación no tiene uno.
+- **Corrección:** sin precio en la operación, el filtro usa el de la ficha.
+- **Prueba de regresión:** CP-4958.

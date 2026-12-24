@@ -4310,7 +4310,7 @@ contratos, y la búsqueda usa las columnas `searchText` o la función `realfy_no
 | CP-4928 | Pantalla de interesados | las opciones elegidas viajan juntas en la consulta y *Limpiar* las quita | `leads/lead-list.screen.test.tsx::CP-4928` | verde (24 dic, local) |
 | CP-4929 | Componente de selección múltiple | deshabilitado no cambia la selección; el atajo (*Abiertos*) reemplaza a las opciones sueltas y elegir una lo quita | `ui/multi-select-filter.test.tsx::CP-4929` | verde (24 dic, local) |
 
-## Defectos del recorrido de la demo (DEF-860 a DEF-865)
+## Defectos del recorrido de la demo (DEF-860 a DEF-866)
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -4322,3 +4322,4 @@ contratos, y la búsqueda usa las columnas `searchText` o la función `realfy_no
 | CP-4955 | Ficha de una persona sin puntuar | dice «Sin puntuación» y permite puntuarla | `apps/web/src/app/[locale]/(app)/persons/[id]/page.screen.test.tsx::CP-4955` | verde (24 dic, local) |
 | CP-4956 | Vencimientos de un contrato rescindido | la rescisión cierra el seguimiento y uno que haya quedado abierto no se lista | `apps/api/test/e2e/contratos-rescision.e2e-spec.ts::CP-4956` | verde (24 dic, local) |
 | CP-4957 | Rótulos de la miga y de la pestaña | toda ruta del panel tiene rótulo; «Auditoría» y «Audit log» | `apps/web/src/components/layout/segment-labels.test.ts::CP-4957` | verde (24 dic, local) |
+| CP-4958 | Filtro de precio del micrositio con una operación sin precio propio | se filtra por el precio de la ficha, que es el que se muestra | `apps/api/src/modules/public/public.service.spec.ts` · `apps/api/test/e2e/publicacion.e2e-spec.ts::CP-4958` | verde (24 dic, local) |

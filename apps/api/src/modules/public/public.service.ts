@@ -360,7 +360,9 @@ export class PublicService {
     const price: any = {};
     if (opts.minPrice !== undefined) price.gte = opts.minPrice;
     if (opts.maxPrice !== undefined) price.lte = opts.maxPrice;
-    const priceFilter = Object.keys(price).length > 0 ? { price } : {};
+    // La operación sin precio propio se muestra con el de la ficha, y por ese se filtra.
+    const priceFilter =
+      Object.keys(price).length > 0 ? { OR: [{ price }, { price: null, property: { price } }] } : {};
 
     // Una cláusula por tipo de operación: el aviso y el estado Disponible tienen que ser
     // de la misma operación, no de dos distintas de la misma propiedad.
