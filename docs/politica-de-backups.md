@@ -25,16 +25,16 @@ modo que el RPO respecto de esos cambios es cero.
 | Ambiente | Contenido | Tratamiento |
 |---|---|---|
 | `piloto` | Datos reales de la inmobiliaria: base PostgreSQL (`db`) y archivos (bucket `realfy-media` en `storage`) | Política completa: todas las capas de este documento. |
-| `production` | Demostración con datos inventados | Copia lógica diaria cifrada de la base, con el mismo procedimiento que `piloto` (ver «Copias diarias cifradas»), porque es barata y sirve de ensayo permanente. Los datos también se reconstruyen con el sembrado y los scripts de demostración (`demo.md`); perder este ambiente no pierde información de nadie. |
+| `production` | Demostración con datos inventados | Copia diaria cifrada de la base y de los archivos, con el mismo procedimiento que `piloto` (ver «Copias diarias cifradas»), porque es barata y sirve de ensayo permanente. Los datos también se reconstruyen con el sembrado y los scripts de demostración (`demo.md`); perder este ambiente no pierde información de nadie. |
 | Local y CI | Bases efímeras de desarrollo y pruebas | Sin copia. |
 
 No existen otros ambientes en Railway. Si se crea uno con datos reales (por
 ejemplo, para una segunda inmobiliaria con ambiente propio), entra en el alcance
 completo antes de cargarle datos.
 
-Dentro de `piloto` se copian dos cosas: la base (personas, contratos, pagos,
-ajustes, bitácora) y los archivos (fotos, adjuntos y boletas del bucket
-`realfy-media`). El código está en el repositorio y las imágenes se reconstruyen
+De cada ambiente se copian dos cosas: la base (personas, contratos, pagos,
+ajustes, bitácora) y los archivos (fotos, adjuntos y boletas de los buckets del
+servicio `storage`). El código está en el repositorio y las imágenes se reconstruyen
 desde `main`, por lo que no se respaldan.
 
 Quedan fuera de las copias de datos, y por eso se tratan aparte, los secretos del
@@ -51,7 +51,7 @@ equipo. Que ese registro esté completo y al día es un punto a verificar (ver
 |---|---|---|---|---|
 | 1. Copia nativa de Railway | Volúmenes de `db` y `storage` de `piloto` | Diaria y semanal | Diaria: 6 días; semanal: 27 días (valores de la documentación del proveedor) | Railway, mismo proyecto y ambiente |
 | 2. Copia lógica de la base | `pg_dump -Fc` por `railway ssh`, cifrada | Diaria, 07:30 UTC | Local: ver «Copias diarias cifradas». R2 (cuando esté habilitado): todas las de 30 días, la del lunes de cada semana hasta 12 semanas y la del día 1 de cada mes hasta 12 meses | Servidor del equipo y bucket privado de Cloudflare R2 |
-| 3. Copia de los archivos | Directorio de datos del volumen de `storage`, comprimido y cifrado | Diaria, junto con la anterior | Igual que la capa 2 | Servidor del equipo y R2 |
+| 3. Copia de los archivos | Los objetos de todos los buckets de `storage`, empaquetados (`tar`) y cifrados | Diaria, junto con la anterior | Igual que la capa 2 | Servidor del equipo (R2 cuando esté habilitado) |
 | 4. Copia previa a un cambio | La base, con el mismo procedimiento que la capa 2 y el parámetro de solo base | Antes de cada despliegue a `piloto` y de cada carga de datos | Se rota con las locales | Servidor del equipo y R2 |
 
 Cada capa cubre un fallo distinto. La capa 1 resuelve la corrupción o el borrado
@@ -112,8 +112,8 @@ claves.
 | Ubicación | Contenido | Quién accede |
 |---|---|---|
 | Railway (copias nativas) | Volúmenes de `db` y `storage` | Miembros del proyecto en Railway |
-| Servidor del equipo | Últimas 14 copias cifradas, el registro de ejecuciones y los archivos de «última copia correcta». Directorio con permisos 700 y archivos con 600 | Usuario del servicio de copias; administradores del servidor |
-| Bucket privado de Cloudflare R2 | Copias cifradas con sus `sha256`, en los prefijos `piloto/db/` y `piloto/media/` | Titular de la cuenta de Cloudflare; el token de acceso del servidor |
+| Servidor del equipo | Copias cifradas de la base y de los archivos (retención en «Copias diarias cifradas»), el registro de ejecuciones y los archivos de «última copia correcta». Directorio con permisos 700 y archivos con 600 | Usuario del servicio de copias; administradores del servidor |
+| Bucket privado de Cloudflare R2 | Cuando esté habilitado: solo los paquetes cifrados con sus `sha256`, en los prefijos `db/<ambiente>/` y `archivos/<ambiente>/` | Titular de la cuenta de Cloudflare; el token de acceso del servidor |
 | Claves privadas de `age` | Descifrado de las copias | Solo sus destinatarios, fuera del servidor |
 
 El bucket no tiene acceso público ni dominio asociado. El token de R2 del servidor
@@ -132,9 +132,10 @@ Cada ejecución, antes de dar la copia por buena:
    con error y lo registra.
 2. Base: lista el contenido del volcado con `pg_restore -l` y exige un mínimo de
    50 entradas; calcula el `sha256` del volcado.
-3. Archivos: comprueba la integridad del `tar.gz` y que no esté vacío.
+3. Archivos: compara cada objeto leído con el tamaño y la huella que informa el
+   almacenamiento, y el paquete con el inventario de cada bucket.
 4. Cifra, calcula el `sha256` del archivo cifrado y lo guarda junto al de origen.
-5. Sube a R2 y compara el tamaño remoto con el local.
+5. Si R2 está configurado, sube el paquete cifrado y su `sha256`.
 6. Solo entonces actualiza el archivo de «última copia correcta» con la fecha.
 
 Si cualquier paso falla, la ejecución termina con código distinto de cero, deja
@@ -215,12 +216,19 @@ está implementada pero omitida hasta que exista la cuenta de R2 (ver más abajo
 
 **Qué se copia.** La base completa, con `pg_dump -Fc` ejecutado dentro del
 servicio `db` por `railway ssh` (así coincide la versión de `pg_dump` con la del
-servidor). Los archivos se guardan ya cifrados por la aplicación (ADR-0021 y
-ADR-0024) en MinIO: cuando R2 está configurado se espejan, objeto por objeto y
-de forma incremental, todos los buckets del servicio `storage` de cada ambiente
-a `files/<ambiente>/<bucket>/`, sin borrar nada en destino. Mientras R2 no esté
-configurado no se copian al disco del servidor (para no llenarlo): la ejecución
-solo registra cuántos objetos y bytes tiene cada bucket.
+servidor), y desde el 23 de diciembre de 2026 también los archivos de cada
+ambiente: los objetos de todos los buckets del servicio `storage`, empaquetados
+en un `tar` con su manifiesto y cifrados con `age` para los mismos dos
+destinatarios que la base, con su `sha256`
+(`<ambiente>-<fecha UTC>.archivos.tar.age` y `.sha256`). El contenido no se
+escribe en claro en disco. El espejo objeto por objeto hacia R2 se quitó: a R2,
+cuando se habilite, solo subirán los paquetes cifrados. R2 sigue sin habilitar y
+todas las copias están en un único servidor.
+
+**Recuperación probada.** El 23 de diciembre se recuperaron en el servidor del
+equipo la base y los archivos de la demostración (114 tablas, 6.554 filas, 86 de
+86 archivos registrados abiertos), sin levantar la aplicación completa. No se
+probaron así los de `piloto`.
 
 **Cifrado.** Cada volcado se cifra al vuelo con `age` hacia dos destinatarios,
 el operador (clave en el servidor, para verificar y ensayar) y la custodia (clave
@@ -235,7 +243,8 @@ archivo (`<ambiente>-<fecha UTC>.dump.age` y `.sha256`). Si algo falla, borra el
 archivo parcial y termina con error; todo queda en un registro de ejecuciones.
 
 **Retención local.** Las 14 copias más recientes de cada ambiente y, además, la
-última de cada una de las 8 semanas más recientes. El resto se borra.
+última de cada una de las 8 semanas más recientes, con la base y los archivos
+rotando por separado. El resto se borra.
 
 **Restaurar.**
 
@@ -254,8 +263,9 @@ archivo parcial y termina con error; todo queda en un registro de ejecuciones.
    limitado a ese bucket.
 4. En el servidor, crear el archivo de configuración de R2 con permisos 600 y las
    variables `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y
-   `R2_BUCKET`. Desde la siguiente ejecución se suben las copias a `db/<ambiente>/`
-   y se espejan los archivos; hasta entonces el registro dice «R2 sin configurar».
+   `R2_BUCKET`. Desde la siguiente ejecución se suben los paquetes cifrados a
+   `db/<ambiente>/` y `archivos/<ambiente>/`; hasta entonces el registro dice
+   «R2 sin configurar».
 5. Aplicar en el bucket una regla de ciclo de vida que borre `db/` a los 12 meses,
    según la retención de la tabla de capas.
 
@@ -272,7 +282,7 @@ a cerrar.
 
 ## Activación
 
-Las copias diarias cifradas de la base ya están activas: corren desde una tarea
+Las copias diarias cifradas de la base y de los archivos ya están activas: corren desde una tarea
 programada del servidor del equipo, con dos destinatarios, y una ejecución fallida deja
 registro y avisa por correo al responsable. Los pasos siguientes son del responsable y
 no se hacen desde el repositorio:
@@ -286,8 +296,10 @@ no se hacen desde el repositorio:
 
 Los pasos de la base en Railway se validaron en el primer ensayo del 1 de
 diciembre de 2026 (informe en [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md),
-RTO técnico de unos 6 minutos) y se corrigieron con lo que mostró. Los de archivos y
-la copia nativa siguen siendo hipótesis basadas en la documentación de Railway.
+RTO técnico de unos 6 minutos) y se corrigieron con lo que mostró. Los de archivos en
+Railway y la copia nativa siguen siendo hipótesis: el 23 de diciembre los archivos de
+la demostración se recuperaron y abrieron en el servidor del equipo, sin volver a
+subirlos a un almacenamiento.
 
 ### Antes de empezar
 
@@ -343,13 +355,10 @@ Desde la copia externa:
 
 1. Descargar y descifrar la copia de archivos más reciente y comprobar su
    `sha256`.
-2. Con el servicio `storage` detenido o en un volumen vacío, extraer el contenido
-   en el punto de montaje del volumen (el directorio de datos de MinIO). La copia
-   contiene el formato interno de MinIO, por lo que se devuelve al volumen y no
-   se sube objeto por objeto.
-3. Desplegar la configuración de `storage` y comprobar en la aplicación que las
-   fotos y los adjuntos abren, y que el conteo de objetos coincide con el de la
-   copia.
+2. Extraer el paquete, comprobar cada objeto contra `MANIFIESTO.json` y subir
+   cada uno a su bucket de `storage` con la misma clave.
+3. Comprobar en la aplicación que las fotos y los adjuntos abren, y que el conteo
+   de objetos coincide con el del manifiesto.
 
 ### Cierre
 
@@ -393,5 +402,5 @@ los ensayos.
   de la demo: [`ensayo-de-restauracion.md`](./ensayo-de-restauracion.md)).
 - Confirmar que los secretos del ambiente `piloto` tienen un registro propio
   fuera de Railway.
-- Confirmar con un ensayo el punto de montaje del volumen de `storage` y que
-  la copia de su directorio de datos se restaura bien.
+- Confirmar con un ensayo que los archivos del paquete se vuelven a subir a
+  `storage` y la aplicación los sirve.
