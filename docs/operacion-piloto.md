@@ -469,12 +469,12 @@ art. 16). El plazo legal es de cinco días hábiles. El comando corre dentro de 
    como ya suprimida, pero los pendientes se borran y se informan). Si siguen fallando, se
    borran a mano del bucket con la clave informada.
 5. **Libro de supresiones.** Anotar el id de la persona y la fecha fuera del proveedor
-   (servidor del equipo y R2, en `piloto/supresiones/`). Después de restaurar cualquier
+   (servidor del equipo y segunda ubicación de las copias, en `piloto/supresiones/`). Después de restaurar cualquier
    copia de seguridad hay que volver a aplicar ese libro, o la restauración resucita lo
    suprimido.
 6. **Respuesta al titular.** Informar qué se suprimió, qué se conserva y por qué, y que
    las copias de seguridad conservan lo suprimido hasta que vencen: en Railway hasta 89
-   días, en R2 hasta 12 meses y en el servidor 14 días.
+   días, en la segunda ubicación hasta 12 meses y en el servidor 14 días.
 
 Qué hace el comando:
 

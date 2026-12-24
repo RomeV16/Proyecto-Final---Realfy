@@ -2909,8 +2909,8 @@ Railway de los volúmenes de `db` y `storage`; una copia lógica diaria de la ba
 (`pg_dump -Fc` por `railway ssh`); una copia diaria de los archivos del bucket
 `realfy-media`; y una copia de la base antes de cada despliegue a `piloto` y de
 cada carga de datos. Las tres últimas se cifran con `age`, se guardan en el
-servidor del equipo y en un bucket privado de Cloudflare R2, y cubren la pérdida
-de la cuenta o del proyecto en el proveedor. La copia lógica es además la que se
+servidor del equipo y en un bucket privado de un proyecto aparte, y cubren la pérdida
+del proyecto; ante la pérdida de la cuenta en el proveedor queda la copia del servidor. La copia lógica es además la que se
 restaura para ensayar las migraciones.
 
 Las copias nativas se activaron en los volúmenes de `piloto` (activarlas reinició
