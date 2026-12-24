@@ -55,7 +55,7 @@ efectivo; no se cronometró cada desvío por separado.
 | Con los desvíos de este primer ensayo | bastante por debajo de 2 horas |
 
 Lo que este ensayo **no** incluye y sí cuenta en un incidente real: declarar el
-incidente, descargar y descifrar la copia de R2, restaurar los archivos, apuntar
+incidente, descargar y descifrar la copia externa, restaurar los archivos, apuntar
 el servicio `api` real y revisar con la inmobiliaria. Con una base del tamaño del
 piloto el volumen de datos no es el factor: lo es el tiempo humano. La meta de
 2 horas es holgada para la parte técnica; el margen se gasta en las decisiones y
@@ -122,6 +122,6 @@ local temporal.
 
 ## Pendiente
 
-Repetir con la copia cifrada de R2 (descifrado con la clave privada), la
+Repetir con la copia de la segunda ubicación (descifrado con la clave privada), la
 restauración de archivos del servicio `storage` y el origen «copia nativa», que
 este ensayo no cubrió.
