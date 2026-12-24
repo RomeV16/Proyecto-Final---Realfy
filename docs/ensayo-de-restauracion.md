@@ -122,6 +122,34 @@ local temporal.
 
 ## Pendiente
 
-Repetir con la copia de la segunda ubicación (descifrado con la clave privada), la
-restauración de archivos del servicio `storage` y el origen «copia nativa», que
-este ensayo no cubrió.
+El origen «copia nativa», que ninguno de los dos ensayos cubrió, y un ensayo con datos del piloto.
+
+## Segundo ensayo: aplicación completa (24 de diciembre de 2026)
+
+Se levantó la demostración completa (base, archivos, API y web, código `d95c360b`) en un proyecto temporal
+de Railway a partir de la copia cifrada de la segunda ubicación. Al terminar se borraron el proyecto y los
+datos descifrados.
+
+| | Resultado |
+|---|---|
+| Desde empezar la descarga hasta iniciar sesión y abrir documentos y fotos por la API | 22 min 37 s |
+| Con la web incluida | 24 min 33 s |
+| De ese tiempo, diagnóstico de los problemas de abajo | unos 15 min |
+| Base, contra el volcado | 114 tablas y 6.252 filas, sin diferencias |
+| Archivos subidos, contra el manifiesto | 210 de 210 con el mismo `sha256` |
+| `/api/health` | base, archivos y PDF en orden |
+| Archivos abiertos por la API | 12 libros de IVA, 3 documentos de persona, 32 fotos, 32 miniaturas y 12 fotos públicas; sin fallos |
+
+El tiempo no incluye declarar el incidente ni decidir. La base se descifró con la clave del operador. La
+copia de la base y la de los archivos estaban separadas por casi tres horas.
+
+Problemas encontrados:
+
+1. El almacenamiento respondía 502 hasta definir `PORT=9000` en el servicio `storage`. Quedó agregado en
+   [`despliegue.md`](./despliegue.md).
+2. `minio/minio` ya no se puede bajar: hay que usar la imagen fijada en `despliegue.md`.
+3. La base nueva no trae acceso TCP público. Funcionó el envío en trozos base64 por `railway ssh`.
+
+Sin probar: un navegador, el dominio propio, el correo, ARCA, la subida de archivos nuevos y las contraseñas
+originales (en la copia se reemplazó la de dos administradores). En el almacenamiento copiado había 22 de
+111 objetos cifrados sin fila en la base; no se investigó su origen.
